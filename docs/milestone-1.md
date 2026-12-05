@@ -1,6 +1,10 @@
 # Milestone 1: rebuild the original kernel with modern tools
 
-**Status:** 2026-12-05. Steps 1 and 3 are done (GCC 16; clang not yet). Steps 4, 5 and 6 are done. `kernel.so` boots in QEMU with `eth_if`, `pci`, `ata`, `ata_pci` and `afs` as boot modules: the PCI bus finds QEMU's six devices, the ATA bus finds the DVD-ROM drive, and `afs` initialises. The boot stops at the mount of the boot file system, because there is no disk yet (step 7). The build starts at `system/sys/kernel/CMakeLists.txt`.
+**Status:** 2026-12-06. Steps 1 to 6 are done (GCC 16; clang not yet). Step 7 is partly done: our `kernel.so` with our `pci`, `ata` and `ata_pci` boots the released 0.6.7 CD in QEMU to the installer's graphical terminal, the same point the released kernel reaches. The other drivers and the userland are the released binaries. Still open in step 7: install to a disk image to reach the desktop and use our `afs`, and make this boot a repeatable test. The build starts at `system/sys/kernel/CMakeLists.txt`.
+
+The repository head is newer than the 0.6.7 release. The kernel starts `/boot/system/programs/init`, and the release has `/boot/system/bin/init`. We keep the head source and adapt the test image (owner's decision, 2026-12-06): the test CD is the released CD with `init` also at `/system/programs/init`.
+
+Code that reached the saved registers or a further argument through the address of a function argument is rewritten, because GCC 16 drops such accesses. The system call entry code in `syscall.s` now passes a pointer to the register frame, and the `open()` family uses `va_arg`. A process started inside the kernel with `Fork()` runs a function of its own, because it has a new stack without the caller's local variables.
 
 `ctest` runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
 
@@ -13,6 +17,8 @@ The kernel and drivers are built with `-mgeneral-regs-only`, which the original 
 Serial log: boot with `-append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"`; the kernel's default debug port is COM2.
 
 Behaviour changes so far, each a bug fix approved by the owner: `get_system_info` returns 0 to in-kernel callers; `%ld` prints negative values; `SecToClock()` uses integer arithmetic and no longer returns a time one second late; afs compares float and double keys as integers, so equal infinities are equal and NaN keys have a fixed position; the pci driver reports telephony devices as `DEVICE_UNKNOWN` instead of an undefined value.
+
+Awaiting the owner's approval: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. Also new: `handle_signals()` accepts `NULL` from a kernel thread (the swap daemon), which before read a register frame that did not exist.
 
 **Goal:** the unchanged Syllable 0.6.7 i386 kernel, built with current GCC or clang through CMake on Arch Linux (WSL2), boots in QEMU. No behaviour changes.
 
