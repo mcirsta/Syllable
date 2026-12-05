@@ -1993,12 +1993,6 @@ void DoSchedule( SysCallRegs_s* psRegs )
  		:"r"( g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS ), "r"( psNext->tr_pESP ) : "memory" );
 }
 
-void sys_do_schedule( void* pPtr )
-{
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) &pPtr;
-	DoSchedule( psRegs );
-}
-
 
 
 

@@ -330,7 +330,10 @@ _C_SYM( Schedule ):
 	pushl %eax;
 	ENTER_SYSCALL
 
-	call _C_SYM( sys_do_schedule )
+	movl	%esp,%edx
+	pushl	%edx		# push pointer to stack frame
+	call	_C_SYM( DoSchedule )
+	addl	$4,%esp
 	EXIT_SYSCALL
 	
 
@@ -582,10 +585,24 @@ exc:
 	jmp	ret_from_sys_call1
 
 
+/*
+ * System calls that read or change the saved registers get a pointer to
+ * the stack frame. Inside the call from SysCallEntry the frame lies just
+ * above the return address.
+ */
+#define	SYSCALL_WITH_REGS( name, func )	\
+name:				\
+	leal	4(%esp),%eax;	\
+	pushl	%eax;		\
+	call	_C_SYM( func );	\
+	addl	$4,%esp;	\
+	ret
+
 _sys_nosys:
 	movl	$-ENOSYS, %eax
 	ret
-	
+	SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
+
 SysCallTable:
 	
 .long	_sys_nosys			/* 0 */
@@ -819,7 +836,7 @@ SysCallTable:
 .long	_C_SYM( sys_get_tld_addr )
 
 .long	_C_SYM( sys_get_msg_size ) 
-.long	_C_SYM( sys_do_schedule )
+.long	_sys_do_schedule
 
 .long	_sys_nosys	/* _C_SYM( sys_event ) */
 
