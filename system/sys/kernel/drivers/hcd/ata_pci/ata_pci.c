@@ -27,6 +27,7 @@
 
 #include "ata.h"
 #include <kernel/pci.h>
+#include <kernel/args.h>
 #include <kernel/time.h>
 #include <kernel/signal.h>
 

@@ -24,6 +24,8 @@
  */
 
 #include <kernel/threads.h>
+#include <kernel/args.h>
+#include <kernel/signal.h>
 #include <posix/signal.h>
 #include "ata.h"
 #include "ata_private.h"
