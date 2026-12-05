@@ -527,6 +527,17 @@ static int lookup_parent_inode( Inode_s *psParent, const char *pzPath, const cha
 			{
 				if ( 0 != nLen )
 				{
+					int j;
+
+					/* Slashes that end the path belong to the last name,
+					 * which is left to the caller. */
+					for ( j = i + 1; pzPath[j] == '/'; ++j )
+						/* EMPTY */ ;
+					if ( pzPath[j] == 0 )
+					{
+						break;
+					}
+
 					nError = cfs_locate_inode( psParent, pzCurName, nLen, &psInode, true );
 
 					if ( 0 == nError )
@@ -544,14 +555,9 @@ static int lookup_parent_inode( Inode_s *psParent, const char *pzPath, const cha
 						psInode = NULL;
 						break;
 					}
-					if ( pzPath[i + 1] !=0 )
-					/* looking forward to see if after "/" is another element,
-					*  if not we leave our values as they are */
-					{
-						nLen = 0;
-						psParent = psInode;
-						pzCurName = &pzPath[i + 1];
-					}
+					nLen = 0;
+					psParent = psInode;
+					pzCurName = &pzPath[i + 1];
 				}
 				else
 				{
