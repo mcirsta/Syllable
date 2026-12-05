@@ -80,6 +80,18 @@ add_library(kernel_objs OBJECT
     ${GEN_DIR}/objs/smp_entry.hex)
 target_link_libraries(kernel_objs PRIVATE kernel_flags)
 
+# kernel.so is linked as the old Makefile did: ld with the kernel's own
+# linker script, plus libgcc for the 64-bit division helpers.
+execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-libgcc-file-name
+    OUTPUT_VARIABLE LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
+add_custom_command(
+    OUTPUT kernel.so
+    COMMAND ${CMAKE_LINKER} -m elf_i386 -T ${CMAKE_CURRENT_SOURCE_DIR}/kernel.lnk
+            $<TARGET_OBJECTS:kernel_objs> -o kernel.so ${LIBGCC}
+    DEPENDS kernel_objs $<TARGET_OBJECTS:kernel_objs> kernel.lnk
+    COMMAND_EXPAND_LISTS VERBATIM)
+add_custom_target(kernel ALL DEPENDS kernel.so)
+
 # Ethernet interface module (loaded by the kernel as a driver).
 add_library(eth_if_objs OBJECT net/eth_interface.c net/arp.c)
 target_link_libraries(eth_if_objs PRIVATE kernel_flags)
