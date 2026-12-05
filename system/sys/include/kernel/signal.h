@@ -25,6 +25,7 @@
 #define _NSIG_WORDS	( _NSIG / _NSIG_BPW )
 
 #include <kernel/types.h>
+#include <kernel/syscall.h>
 
 #include <posix/signal.h>
 
@@ -122,7 +123,7 @@ void	(*sys_signal(int nSig, void (*pFunc)(int)))(int);
 
 void	EnterSyscall( int dummy );
 void	ExitSyscall( int dummy );
-int	sys_sig_return( int dummy );
+int	sys_sig_return( SysCallRegs_s *psRegs );
 
 int sys_kill( pid_t nPid, int nSig );
 int sys_sigaction( int nSig, const struct libc_sigaction *__restrict psAct,

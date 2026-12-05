@@ -604,6 +604,7 @@ _sys_nosys:
 	SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
 SYSCALL_WITH_REGS( _sys_execve, sys_execve )
 SYSCALL_WITH_REGS( _sys_Fork, sys_Fork )
+SYSCALL_WITH_REGS( _sys_sig_return, sys_sig_return )
 
 SysCallTable:
 	
@@ -701,7 +702,7 @@ SysCallTable:
 .long	_C_SYM( sys_raw_write_pci_config )
 .long	_C_SYM( sys_get_pci_info )
 .long	_sys_nosys /*_C_SYM( sys_signal )*/		/* 90 */
-.long	_C_SYM( sys_sig_return )
+.long	_sys_sig_return
 .long	_C_SYM( sys_kill )
 .long	_C_SYM( sys_sigaction )
 .long	_C_SYM( sys_sigaddset )

@@ -194,10 +194,9 @@ int get_signal_mode( int nSigNum )
  * SIG_DFL is explicitly said by POSIX to force the signal to be ignored..
  */
 
-int sys_sig_return( const int dummy )
+int sys_sig_return( SysCallRegs_s *psRegs )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
 	SigContext_s sContext;
 
 	memcpy( &sContext, ( void * )psRegs->oldesp, sizeof( sContext ) );
