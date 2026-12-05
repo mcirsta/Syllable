@@ -1254,6 +1254,14 @@ int extended_open( bool bKernel, Inode_s *psRoot, const char *pzPath, Inode_s **
 	return ( nError );
 }
 
+/* The permissions are the optional argument after nFlags of the open()
+ * family. Callers pass them only when they create a file.
+ */
+static int get_open_perms( int nFlags, va_list sArgs )
+{
+	return ( ( nFlags & O_CREAT ) ? va_arg( sArgs, int ) : 0 );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -1265,6 +1273,12 @@ int sys_open( const char *a_pzPath, int nFlags, ... )
 {
 	char *pzPath;
 	int nError;
+	va_list sArgs;
+	int nPerms;
+
+	va_start( sArgs, nFlags );
+	nPerms = get_open_perms( nFlags, sArgs );
+	va_end( sArgs );
 
 	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
 	if ( nError < 0 )
@@ -1272,7 +1286,7 @@ int sys_open( const char *a_pzPath, int nFlags, ... )
 		printk( "Error: sys_open() failed to dup path\n" );
 		return ( nError );
 	}
-	nError = extended_open( false, NULL, pzPath, NULL, nFlags, ( ( int * )&nFlags )[1] );
+	nError = extended_open( false, NULL, pzPath, NULL, nFlags, nPerms );
 	kfree( pzPath );
 	return ( nError );
 }
@@ -1286,7 +1300,14 @@ int sys_open( const char *a_pzPath, int nFlags, ... )
 
 int open( const char *pzPath, int nFlags, ... )
 {
-	return ( extended_open( true, NULL, pzPath, NULL, nFlags, ( ( int * )&nFlags )[1] ) );
+	va_list sArgs;
+	int nPerms;
+
+	va_start( sArgs, nFlags );
+	nPerms = get_open_perms( nFlags, sArgs );
+	va_end( sArgs );
+
+	return ( extended_open( true, NULL, pzPath, NULL, nFlags, nPerms ) );
 }
 
 /** Open a file relative to a given directory.
@@ -1354,6 +1375,12 @@ int based_open( int nRootFD, const char *pzPath, int nFlags, ... )
 {
 	File_s *psFile;
 	int nError;
+	va_list sArgs;
+	int nPerms;
+
+	va_start( sArgs, nFlags );
+	nPerms = get_open_perms( nFlags, sArgs );
+	va_end( sArgs );
 
 	psFile = get_fd( true, nRootFD );
 
@@ -1366,7 +1393,7 @@ int based_open( int nRootFD, const char *pzPath, int nFlags, ... )
 		put_fd( psFile );
 		return ( -ENOTDIR );
 	}
-	nError = extended_open( false, psFile->f_psInode, pzPath, NULL, nFlags, ( ( int * )&nFlags )[1] );
+	nError = extended_open( false, psFile->f_psInode, pzPath, NULL, nFlags, nPerms );
 	put_fd( psFile );
 	return ( nError );
 }
@@ -1383,6 +1410,12 @@ int sys_based_open( int nRootFD, const char *a_pzPath, int nFlags, ... )
 	File_s *psFile;
 	char *pzPath;
 	int nError;
+	va_list sArgs;
+	int nPerms;
+
+	va_start( sArgs, nFlags );
+	nPerms = get_open_perms( nFlags, sArgs );
+	va_end( sArgs );
 
 	psFile = get_fd( false, nRootFD );
 
@@ -1398,7 +1431,7 @@ int sys_based_open( int nRootFD, const char *a_pzPath, int nFlags, ... )
 	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
 	if ( nError >= 0 )
 	{
-		nError = extended_open( false, psFile->f_psInode, pzPath, NULL, nFlags, ( ( int * )&nFlags )[1] );
+		nError = extended_open( false, psFile->f_psInode, pzPath, NULL, nFlags, nPerms );
 		kfree( pzPath );
 	}
 	put_fd( psFile );
