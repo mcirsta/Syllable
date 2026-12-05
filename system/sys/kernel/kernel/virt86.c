@@ -345,9 +345,9 @@ static int do_call_v86( Virtual86Struct_s * psState, SysCallRegs_s * psCallRegs 
 	return ( 0 );
 }
 
-int sys_call_v86( Virtual86Struct_s * psState )
+int sys_call_v86( SysCallRegs_s *psRegs )
 {
-	int nError = do_call_v86( psState, ( SysCallRegs_s * ) & psState );
+	int nError = do_call_v86( ( Virtual86Struct_s * )psRegs->ebx, psRegs );
 
 	return ( nError );
 }

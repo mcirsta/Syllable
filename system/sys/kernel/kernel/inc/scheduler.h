@@ -250,7 +250,7 @@ void handle_v86_fault( Virtual86Regs_s * psRegs, uint32 nErrorCode );
 void handle_v86_pagefault( Virtual86Regs_s * regs, uint32 nErrorCode );
 void handle_v86_divide_exception( Virtual86Regs_s * psRegs, uint32 nErrorCode );
 int call_v86( Virtual86Struct_s * psState );
-int sys_call_v86( Virtual86Struct_s * psState );
+int sys_call_v86( SysCallRegs_s *psRegs );
 
 int LockProcess( void );
 int UnlockProcess( void );

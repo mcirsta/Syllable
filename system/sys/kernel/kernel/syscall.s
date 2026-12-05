@@ -605,6 +605,7 @@ _sys_nosys:
 SYSCALL_WITH_REGS( _sys_execve, sys_execve )
 SYSCALL_WITH_REGS( _sys_Fork, sys_Fork )
 SYSCALL_WITH_REGS( _sys_sig_return, sys_sig_return )
+SYSCALL_WITH_REGS( _sys_call_v86, sys_call_v86 )
 
 SysCallTable:
 	
@@ -733,7 +734,7 @@ SysCallTable:
 .long	_sys_nosys			/* C_SYM( sys_set_strace_level ) */
 .long	_C_SYM( sys_symlink )		/* 120 */
 .long	_C_SYM( sys_readlink )
-.long	_C_SYM( sys_call_v86 )
+.long	_sys_call_v86
 .long	_C_SYM( sys_stat )
 .long	_C_SYM( sys_lstat )
 .long	_C_SYM( sys_setpgid )		/* 125 */
