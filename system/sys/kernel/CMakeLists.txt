@@ -64,8 +64,12 @@ target_link_options(kernel_module INTERFACE
 
 function(add_kernel_module name)
     add_library(${name} MODULE ${ARGN})
+    # All modules go to one directory. Its path must not contain "/drivers/":
+    # the kernel takes a boot module's name from the first "/drivers/" in
+    # its command line, which starts with the file's path.
     set_target_properties(${name} PROPERTIES PREFIX "" SUFFIX ""
-        POSITION_INDEPENDENT_CODE OFF)
+        POSITION_INDEPENDENT_CODE OFF
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/modules)
     target_link_libraries(${name} PRIVATE kernel_module)
 endfunction()
 
@@ -74,9 +78,13 @@ endfunction()
 add_kernel_module(eth_if kernel/net/eth_interface.c kernel/net/arp.c)
 target_link_libraries(eth_if PRIVATE kernel_flags)
 
+# Boot drivers.
+add_subdirectory(drivers/bus/pci)
+
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
 set(BOOT_MODULES "$<TARGET_FILE:eth_if> /system/drivers/net/if/eth_if")
+string(APPEND BOOT_MODULES ",$<TARGET_FILE:pci> /system/drivers/dev/bus/pci")
 add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
     "-DMODULES=${BOOT_MODULES}"
