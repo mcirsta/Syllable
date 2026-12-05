@@ -13,6 +13,7 @@ foreach(line "Boot from CPU #0" "Start init thread" "Enable interrupts"
              "Init boot module '/boot/system/drivers/net/if/eth_if'"
              "PCI: 6 devices detected"
              "Name: QEMU DVD-ROM"
+             "initialize_fs called in afs"
              "Mount boot FS:  afs" "Start init host")
     string(FIND "${log}" "${line}" pos)
     if(pos EQUAL -1)

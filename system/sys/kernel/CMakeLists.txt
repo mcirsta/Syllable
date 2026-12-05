@@ -84,6 +84,7 @@ target_link_libraries(eth_if PRIVATE kernel_flags)
 add_subdirectory(drivers/bus/pci)
 add_subdirectory(drivers/bus/ata)
 add_subdirectory(drivers/hcd/ata_pci)
+add_subdirectory(fs/afs)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
@@ -91,6 +92,7 @@ set(BOOT_MODULES "$<TARGET_FILE:eth_if> /system/drivers/net/if/eth_if")
 string(APPEND BOOT_MODULES ",$<TARGET_FILE:pci> /system/drivers/dev/bus/pci")
 string(APPEND BOOT_MODULES ",$<TARGET_FILE:ata> /system/drivers/dev/bus/ata")
 string(APPEND BOOT_MODULES ",$<TARGET_FILE:ata_pci> /system/drivers/dev/hcd/ata_pci")
+string(APPEND BOOT_MODULES ",$<TARGET_FILE:afs> /system/drivers/fs/afs")
 add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
     "-DMODULES=${BOOT_MODULES}"
