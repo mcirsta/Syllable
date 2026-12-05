@@ -43,7 +43,7 @@ Order:
 3. **Software-only modules.** `net/tun`, `disk/ram`, `fs/nfs`, `fs/ntfs`, `fs/bfs`, `misc/apm`, `misc/battery`, `misc/lp_printer`, `misc/usb_printer`.
 4. **Hardware QEMU does not emulate.** The remaining graphics, network, sound and audio drivers, `bus/agp`, `hcd/agp_gart`, `hcd/usb_uhci_old`, `disk/ata` (superseded by `bus/ata`), `misc/cpia`, `misc/w8378x`. Build and link only.
 
-Open decision for the owner before group 4: which of these drivers to keep. Many are for hardware from before 2005, they cannot be tested, and new drivers will be ported from OpenBSD and NetBSD anyway.
+All drivers are kept and compiled, and the ones that can be tested are tested (owner's decision, 2026-12-06). None is dropped for being old.
 
 Drivers that use `float` or `double` (`misc/cpia`, `net/3c59x`, `fs/bfs`, `fs/ntfs`) need an integer rewrite of that code, as was done for afs.
 
