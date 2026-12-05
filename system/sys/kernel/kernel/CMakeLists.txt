@@ -35,6 +35,10 @@ target_compile_options(kernel_flags INTERFACE
     -fno-strict-aliasing        # kernel C dialect; removal planned later (docs/development-practice.md)
     -fno-optimize-sibling-calls # from the old Makefile; under investigation, to be removed
     -O2 -Wall -Wstrict-prototypes -Wcast-align)
+# Nothing in the kernel reads the unwind tables (.eh_frame). A Debug build
+# keeps them for GDB.
+target_compile_options(kernel_flags INTERFACE
+    $<$<NOT:$<CONFIG:Debug>>:-fno-asynchronous-unwind-tables>)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     # The assembly entry code assumes a 4-byte aligned stack.
     target_compile_options(kernel_flags INTERFACE -mpreferred-stack-boundary=2)
