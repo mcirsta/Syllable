@@ -136,11 +136,13 @@
 
 /*! [Begin] no source code translation */
 
-#if defined(_LINUX) || defined(__linux__)
-#include "aclinux.h"
-
-#elif defined(__SYLLABLE__)
+/* Syllable is checked first: the build may use a Linux-hosted compiler,
+   which defines __linux__. */
+#if defined(__SYLLABLE__)
 #include "acsyllable.h"
+
+#elif defined(_LINUX) || defined(__linux__)
+#include "aclinux.h"
 
 #elif defined(_AED_EFI)
 #include "acefi.h"
