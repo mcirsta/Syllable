@@ -69,7 +69,6 @@ int get_pci_device_type( PCI_Info_s* psInfo )
 				case PCI_HDAUDIO:
 					return DEVICE_AUDIO;
 				case PCI_TELEPHONY:
-					return ;
 				default:
 					return DEVICE_UNKNOWN;
 			}			

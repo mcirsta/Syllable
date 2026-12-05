@@ -44,6 +44,9 @@
 #define ACPI_PCI_ROOT_DRIVER_NAME	"ACPI PCI Root Bridge Driver"
 #define ACPI_PCI_ROOT_DEVICE_NAME	"PCI Root Bridge"
 
+/* In pci_acpi_link.c */
+extern int acpi_pci_link_get_irq( acpi_handle handle, int index, int *edge_level, int *active_high_low );
+
 static int acpi_pci_root_add (struct acpi_device *device);
 static int acpi_pci_root_remove (struct acpi_device *device, int type);
 
@@ -166,6 +169,8 @@ static status_t acpi_pci_add_prt( acpi_handle nHandle, int nSegment, int nBus )
 		psEntry = ( struct acpi_pci_routing_table* )
 			( ( unsigned long ) psEntry + psEntry->length );
 	}
+
+	return ( 0 );
 }
 
 /* Scan one bus */

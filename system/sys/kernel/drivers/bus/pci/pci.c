@@ -22,6 +22,7 @@
 
 #include <posix/errno.h>
 #include <kernel/device.h>
+#include <kernel/args.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/stdlib.h>
@@ -922,6 +923,8 @@ status_t device_uninit( int nDeviceID )
 	{
 		kfree( g_apsPCIBus[i] );
 	}
+
+	return ( 0 );
 }
 
 

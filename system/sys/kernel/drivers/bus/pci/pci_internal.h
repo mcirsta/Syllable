@@ -49,6 +49,7 @@ extern int g_nPCINumDevices;
 extern PCI_Bus_s *g_apsPCIBus[MAX_PCI_BUSSES];
 extern PCI_Entry_s *g_apsPCIDevice[MAX_PCI_DEVICES];
 
+extern void pci_scan_bus( int nBusNum, int nBridgeFrom, int nBusDev );
 extern void init_acpi_pci_links( void );
 extern void init_acpi_pci_router( void );
 extern void init_pci_irq_routing( void );
