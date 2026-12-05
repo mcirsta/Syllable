@@ -725,24 +725,23 @@ int init_apic( bool bScanACPI )
 	if( bFound )
 	{
 		/* Map the APIC registers */
-		g_nApicAddr = 0;
-		area_id hApicArea = create_area( "apic_registers", (void**)&g_nApicAddr, PAGE_SIZE, PAGE_SIZE, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
+		/* g_nApicAddr must stay valid until the registers are mapped:
+		   get_processor_id() reads through it. */
+		void *pApicAddr = NULL;
+		area_id hApicArea = create_area( "apic_registers", &pApicAddr, PAGE_SIZE, PAGE_SIZE, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
 		if( hApicArea < 0 )
 		{
-			g_nApicAddr = ( (uint32)&g_nFakeCPUID ) - APIC_ID;
-
 			kerndbg( KERN_WARNING, "Failed to create APIC area!\n" );
 			return false;
 		}
 
 		if( remap_area( hApicArea, (void*)g_nApicBase ) < 0 )
 		{
-			g_nApicAddr = ( (uint32)&g_nFakeCPUID ) - APIC_ID;
-
 			kerndbg( KERN_WARNING, "Failed to map APIC registers!\n" );
 			delete_area( hApicArea );
 			return false;
 		}
+		g_nApicAddr = (uint32)pApicAddr;
 
 		bFound = test_local_apic();
 		if( bFound == false )
