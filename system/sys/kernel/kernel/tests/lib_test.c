@@ -87,6 +87,7 @@ static void test_sprintf( void )
 	CHECK_FMT( "ff FF 0xff 377 0377", "%x %X %#x %o %#o", 255, 255, 255, 255, 255 );
 	CHECK_FMT( "4294967295", "%u", 4294967295u );
 	CHECK_FMT( "4000000000", "%lu", 4000000000ul );
+	CHECK_FMT( "-5 5", "%ld %ld", -5l, 5l );
 	CHECK_FMT( "-1234567890123", "%Ld", -1234567890123ll );
 	CHECK_FMT( "123456789abcdef0", "%Lx", 0x123456789abcdef0ll );
 	CHECK_FMT( "-32768 32768", "%hd %hu", 0x18000, 0x18000 );

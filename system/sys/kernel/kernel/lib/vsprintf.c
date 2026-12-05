@@ -339,8 +339,11 @@ int vsprintf( char *buf, const char *fmt, va_list args )
 			continue;
 		}
 		if ( qualifier == 'l' )
+		{
 			num = va_arg( args, unsigned long );
-
+			if ( flags & SIGN )
+				num = (signed long) num;
+		}
 		else if ( qualifier == 'L' )
 			num = va_arg( args, long long );
 
