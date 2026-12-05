@@ -60,6 +60,8 @@ target_link_libraries(kernel_module INTERFACE kernel_cflags kernel_stub ${LIBGCC
 target_link_options(kernel_module INTERFACE
     -m32 -nostdlib
     -Wl,--hash-style=sysv   # the kernel's loader reads .hash only
+    -Wl,-Bsymbolic          # a module's own globals win over other modules' (both have "sBus")
+    -Wl,--no-undefined      # a missing kernel symbol fails here, not at load time
     -Wl,-z,notext)          # non-PIC code is relocated in place at load time
 
 function(add_kernel_module name)
