@@ -295,9 +295,15 @@ no_sys:
 _C_SYM( exit_from_sys_call ):
 	cmpl	$__NR_execve, ORIG_EAX(%esp)
 	jne 0f
+	movl	%esp,%edx
+	pushl	%edx		# push pointer to stack frame
 	call	_C_SYM( handle_exec_ptrace )
+	addl	$4,%esp
 0:
+	movl	%esp,%edx
+	pushl	%edx		# push pointer to stack frame
 	call	_C_SYM( HandleSTrace )
+	addl	$4,%esp
 ret_from_sys_call1:
 	cmpw	$USER_CS, CS(%esp)
 	jne	no_sig_check

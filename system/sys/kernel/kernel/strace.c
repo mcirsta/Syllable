@@ -325,10 +325,9 @@ static void strace_print_errno( long nReturnVal )
    EXIT_SYSCALL in syscall.s  HandleSTrace therefore must always check
    if the current process is being traced before doing anything else,
    and the codepath is optimised for the most common case of STRACE_DISABLED */
-void HandleSTrace( int dummy )
+void HandleSTrace( SysCallRegs_s *psRegs )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s* ) &dummy;
 	SyscallExc_s *psExc;
 	bool bExcluded = false;
 	int nSyscall;
