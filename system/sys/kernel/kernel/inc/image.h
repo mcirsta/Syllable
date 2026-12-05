@@ -115,6 +115,7 @@ ImageContext_s *clone_image_context( ImageContext_s * psOrig, MemContext_s *psNe
 void close_all_images( ImageContext_s * psCtx );
 void delete_image_context( ImageContext_s * psCtx );
 int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * psModule, int nMode, ElfImageInst_s **ppsInst, const char *pzLibraryPath );
+int do_get_symbol_address( ImageContext_s * psCtx, int nLibrary, const char *pzName, int nIndex, void **pPtr );
 Inode_s *get_image_inode( int nLibrary );
 void init_image_module( void );
 
