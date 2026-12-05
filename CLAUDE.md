@@ -1,0 +1,35 @@
+# Syllable restart
+
+Restarting development of Syllable OS. This repository is a fork of
+github.com/SyllableOS/Syllable (roughly 0.6.7 despite the `Makeconf` version
+string).
+
+## Project rules
+
+- **Lightweight is a deliberate policy.** Read and follow
+  [docs/lightweight-policy.md](docs/lightweight-policy.md) for every design and
+  code change:
+  - shared services over per-app code;
+  - a thin toolkit;
+  - every dependency justified;
+  - lazy loading and no polling;
+  - budgets measured, with regressions over 5% blocked.
+- **How we develop.** Follow [docs/development-practice.md](docs/development-practice.md):
+  - run first, with nothing new until the previous step builds and boots;
+  - small reviewed commits;
+  - driver imports as an unmodified commit followed by an adaptation commit;
+  - match the existing code style;
+  - build only what is needed now;
+  - agents for research and review, not bulk code.
+- **Parked:** the Slint bridge and `@syllable` style are an unbuilt draft kept outside this repository. Do not extend it until Syllable can run it.
+- **Tooling:**
+  - only C and C++ for the OS;
+  - latest GCC and/or clang;
+  - CMake.
+  - Remove the exotic tooling (the Ruby "Builder", REBOL, Perl build scripts).
+- **Milestone 1:** rebuild the original i386 kernel and system with modern
+  tools, with no behaviour changes, and boot it in QEMU.
+- **Build host:** Arch Linux in WSL2. Do not build on the Windows filesystem,
+  which is case-insensitive.
+
+- **Next step:** [docs/milestone-1.md](docs/milestone-1.md).
