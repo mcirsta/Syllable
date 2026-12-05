@@ -105,3 +105,9 @@ add_executable(lib_test tests/lib_test.c timecalc.c
 target_link_libraries(lib_test PRIVATE kernel_flags gcc)
 target_link_options(lib_test PRIVATE -m32 -nostdlib -static)
 add_test(NAME lib_test COMMAND lib_test)
+
+# Boot test: kernel.so alone in QEMU, checked through the serial log.
+add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel.so
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/boot_test.cmake)
