@@ -1990,7 +1990,7 @@ void DoSchedule( SysCallRegs_s* psRegs )
 	sched_unlock();
 
 	__asm__ __volatile__( "movl %0,%%gs\n\t" "movl %1,%%esp\n\t" "jmp ret_from_sys_call":	/* no outputs */
- 		:"r"( g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS ), "r"( psNext->tr_pESP ) );
+ 		:"r"( g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS ), "r"( psNext->tr_pESP ) : "memory" );
 }
 
 void sys_do_schedule( void* pPtr )

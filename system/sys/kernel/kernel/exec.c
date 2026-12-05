@@ -496,7 +496,7 @@ int sys_execve( const char *a_pzPath, char *const *argv, char *const *envv )
 int execve( const char *pzPath, char *const *argv, char *const *envv )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_execve ), "b"( ( int )pzPath ), "c"( ( int )argv ), "d"( ( int )envv ) );
+	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_execve ), "b"( ( int )pzPath ), "c"( ( int )argv ), "d"( ( int )envv ) : "memory" );
 
 	return ( nError );
 }

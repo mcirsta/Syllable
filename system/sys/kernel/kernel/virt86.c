@@ -339,7 +339,7 @@ static int do_call_v86( Virtual86Struct_s * psState, SysCallRegs_s * psCallRegs 
 	g_asProcessorDescs[get_processor_id()].pi_sTSS.esp0 = psThread->tr_pESP0;
 	
 	__asm__ __volatile__( "movl %0,%%esp\n\t" "jmp ret_from_sys_call":	/* no outputs */
-		:"r"( &sState.regs ) );
+		:"r"( &sState.regs ) : "memory" );
 
 	/* we never return here */
 	return ( 0 );
@@ -355,7 +355,7 @@ int sys_call_v86( Virtual86Struct_s * psState )
 int call_v86( Virtual86Struct_s * psState )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_call_v86 ), "b"( ( int )psState ) );
+	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_call_v86 ), "b"( ( int )psState ) : "memory" );
 
 	return ( nError );
 }
@@ -409,7 +409,7 @@ static inline void return_to_32bit( Virtual86Regs_s * regs16, int retval )
 	atomic_dec( &psThread->tr_nInV86 );
 	psCallerRegs->eax = retval;
 
-	__asm__ __volatile__( "movl %0,%%esp\n\t" "jmp exit_from_sys_call"::"r"( psCallerRegs ) );
+	__asm__ __volatile__( "movl %0,%%esp\n\t" "jmp exit_from_sys_call"::"r"( psCallerRegs ) : "memory" );
 }
 
 /*****************************************************************************

@@ -143,7 +143,7 @@ extern int32 g_nPrintkMax; /* for printk_max parameter */
 static inline int Fork( const char *pzName )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_Fork ), "b"( ( (int)pzName ) ) );
+	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_Fork ), "b"( ( (int)pzName ) ) : "memory" );
 
 	return ( nError );
 }
