@@ -601,7 +601,8 @@ name:				\
 _sys_nosys:
 	movl	$-ENOSYS, %eax
 	ret
-	SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
+
+SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
 SYSCALL_WITH_REGS( _sys_execve, sys_execve )
 SYSCALL_WITH_REGS( _sys_Fork, sys_Fork )
 SYSCALL_WITH_REGS( _sys_sig_return, sys_sig_return )
@@ -614,7 +615,7 @@ SysCallTable:
 .long	_C_SYM( sys_close )
 .long	_C_SYM( sys_read )
 .long	_C_SYM( sys_write )
-.long	_sys_Fork		/* 5 */
+.long	_sys_Fork			/* 5 */
 .long	_C_SYM( sys_exit )
 .long	_C_SYM( sys_rename )
 .long	_C_SYM( sys_getdents )
@@ -687,7 +688,7 @@ SysCallTable:
 
 	
 .long	_C_SYM( sys_clone_area )
-.long	_sys_execve		/* 75 */
+.long	_sys_execve			/* 75 */
 .long	_C_SYM( sys_delete_area )
 .long	_C_SYM( sys_chmod )
 .long	_C_SYM( sys_fchmod )
