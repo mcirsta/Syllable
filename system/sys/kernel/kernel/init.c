@@ -139,6 +139,13 @@ extern uint32 g_anKernelStackEnd[];
 
 extern int32 g_nPrintkMax; /* for printk_max parameter */
 
+/* Starts a new kernel process with the Fork system call. The child runs on
+ * a new kernel stack that holds only the saved registers: the local
+ * variables of the calling function do not exist there. The child must
+ * therefore call a function of its own at once (one that is not inlined
+ * and does not return), and may share data with its parent only through
+ * static variables.
+ */
 // must be inlined in order to work correctly
 static inline int Fork( const char *pzName )
 {
@@ -467,26 +474,145 @@ static int kernel_init( void )
 }
 
 
+/* Shared between the processes that system_init() starts. */
+static char *g_apzBootShellArgs[32];
+static int g_anBootShellPipe[2];
+
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	Waits for child processes forever.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
-void system_init( void )
+static void wait_for_children( void ) __attribute__ ( ( noinline, noreturn ) );
+static void wait_for_children( void )
 {
-	char *apzBootShellArgs[32], **ppzArg = apzBootShellArgs;
-	int i;
-	
-	if ( Fork( "init" ) != 0 )
+	snooze( 2000000 );
+	for ( ;; )
 	{
-		set_thread_priority( 0, -999 );
-		idle_loop();
-		printk( "Panic: idle_loop() returned!!!\n" );
-		return;
+		sys_wait4( -1, NULL, 0, NULL );
 	}
-	
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The "boot-shell" process: connects its output to the pipe of the
+ *	"sh-host" process and executes the init program.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void boot_shell_main( void ) __attribute__ ( ( noinline, noreturn ) );
+static void boot_shell_main( void )
+{
+	char zSysLibPath[256];
+	int nPathLen;
+	int nStdIn;
+	int i;
+
+	if ( setsid() < 0 )
+	{
+		printk( "setsid() failed\n" );
+	}
+
+	nStdIn = sys_open( "/dev/null", O_RDWR );
+
+	kassertw( nStdIn >= 0 );
+	sys_dup2( nStdIn, 0 );
+	sys_dup2( g_anBootShellPipe[1], 1 );
+	sys_dup2( g_anBootShellPipe[1], 2 );
+
+
+	for ( i = 3; i < 256; ++i )
+	{
+		sys_close( i );
+	}
+
+
+	strcpy( zSysLibPath, "DLL_PATH=" );
+	sys_get_system_path( zSysLibPath + 9, 128 );
+	nPathLen = strlen( zSysLibPath );
+
+	if ( '/' != zSysLibPath[nPathLen - 1] )
+	{
+		zSysLibPath[nPathLen] = '/';
+		zSysLibPath[nPathLen + 1] = '\0';
+	}
+	strcat( zSysLibPath, "system/libraries/:/system/index/framework/libraries/" );
+
+	for ( i = 0; i < 255; ++i )
+	{
+		if ( g_apzEnviron[i] == NULL )
+		{
+			g_apzEnviron[i] = zSysLibPath;
+			g_apzEnviron[i + 1] = NULL;
+		}
+	}
+
+	printk( "Starting init...\n" );
+	execve( "/boot/system/programs/init", g_apzBootShellArgs, g_apzEnviron );
+	printk( "Failed to load boot shell\n" );
+
+	wait_for_children();
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The "sh-host" process: starts the "boot-shell" process and copies
+ *	what that writes to its pipe to the debug output.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void sh_host_main( void ) __attribute__ ( ( noinline, noreturn ) );
+static void sh_host_main( void )
+{
+	char zBuffer[256];
+	File_s *psFile;
+
+	sys_pipe( g_anBootShellPipe );
+
+	if ( Fork( "boot-shell" ) == 0 )
+	{
+		boot_shell_main();
+	}
+
+	psFile = get_fd( false, g_anBootShellPipe[0] );
+
+	sys_close( g_anBootShellPipe[0] );
+	for ( ;; )
+	{
+		int nBytesRead = read_p( psFile, zBuffer, 256 );
+
+		if ( nBytesRead <= 0 )
+		{
+			snooze( 1000000 );
+			printk( "... boot shell finished\n" );
+			put_fd( psFile );
+			do_exit( 0 );
+		}
+		debug_write( zBuffer, nBytesRead );
+	}
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The "init" process: finishes the kernel's initialization and starts
+ *	the "sh-host" process.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void init_main( void ) __attribute__ ( ( noinline, noreturn ) );
+static void init_main( void )
+{
+	char **ppzArg = g_apzBootShellArgs;
+
 	kernel_init();
 
 	register_debug_cmd( "umode", "umode mode - Set single(0)/multi(1) user mode", dbg_set_user_mode );
@@ -512,86 +638,28 @@ void system_init( void )
 	printk( "Start init host\n" );
 	if ( Fork( "sh-host" ) == 0 )
 	{
-		int anPipe[2];
-		int nStdIn;
-
-		sys_pipe( anPipe );
-
-		if ( Fork( "boot-shell" ) == 0 )
-		{
-			char zSysLibPath[256];
-			int nPathLen;
-
-			if ( setsid() < 0 )
-			{
-				printk( "setsid() failed\n" );
-			}
-
-			nStdIn = sys_open( "/dev/null", O_RDWR );
-
-			kassertw( nStdIn >= 0 );
-			sys_dup2( nStdIn, 0 );
-			sys_dup2( anPipe[1], 1 );
-			sys_dup2( anPipe[1], 2 );
-
-
-			for ( i = 3; i < 256; ++i )
-			{
-				sys_close( i );
-			}
-
-
-			strcpy( zSysLibPath, "DLL_PATH=" );
-			sys_get_system_path( zSysLibPath + 9, 128 );
-			nPathLen = strlen( zSysLibPath );
-
-			if ( '/' != zSysLibPath[nPathLen - 1] )
-			{
-				zSysLibPath[nPathLen] = '/';
-				zSysLibPath[nPathLen + 1] = '\0';
-			}
-			strcat( zSysLibPath, "system/libraries/:/system/index/framework/libraries/" );
-
-			for ( i = 0; i < 255; ++i )
-			{
-				if ( g_apzEnviron[i] == NULL )
-				{
-					g_apzEnviron[i] = zSysLibPath;
-					g_apzEnviron[i + 1] = NULL;
-				}
-			}
-
-			printk( "Starting init...\n" );
-			execve( "/boot/system/programs/init", apzBootShellArgs, g_apzEnviron );
-			printk( "Failed to load boot shell\n" );
-		}
-		else
-		{
-			char zBuffer[256];
-			File_s *psFile = get_fd( false, anPipe[0] );
-
-			sys_close( anPipe[0] );
-			for ( ;; )
-			{
-				int nBytesRead = read_p( psFile, zBuffer, 256 );
-
-				if ( nBytesRead <= 0 )
-				{
-					snooze( 1000000 );
-					printk( "... boot shell finished\n" );
-					put_fd( psFile );
-					do_exit( 0 );
-				}
-				debug_write( zBuffer, nBytesRead );
-			}
-		}
+		sh_host_main();
 	}
-	snooze( 2000000 );
-	for ( ;; )
+	wait_for_children();
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+void system_init( void )
+{
+	if ( Fork( "init" ) != 0 )
 	{
-		sys_wait4( -1, NULL, 0, NULL );
+		set_thread_priority( 0, -999 );
+		idle_loop();
+		printk( "Panic: idle_loop() returned!!!\n" );
+		return;
 	}
-	do_exit( 0 );
+	init_main();
 }
 
 
