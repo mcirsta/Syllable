@@ -1,0 +1,87 @@
+# Syllable kernel (i386). Builds the same objects as the old Makefile.
+cmake_minimum_required(VERSION 3.25)
+project(syllable-kernel LANGUAGES C ASM)
+
+find_program(NASM nasm REQUIRED)
+
+set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
+
+# On an installed system <syllable/...> is a link to the atheos headers.
+file(MAKE_DIRECTORY ${GEN_DIR}/include ${GEN_DIR}/objs)
+file(CREATE_LINK ${SYS_INCLUDE}/atheos ${GEN_DIR}/include/syllable SYMBOLIC)
+
+# The compiler's own freestanding headers (stdarg.h, stddef.h).
+execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=include
+                OUTPUT_VARIABLE CC_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+add_library(kernel_flags INTERFACE)
+target_compile_definitions(kernel_flags INTERFACE __KERNEL__ __BUILD_KERNEL__)
+# Macros the Syllable GCC target predefines (gcc config/i386/syllable.h).
+target_compile_definitions(kernel_flags INTERFACE __ATHEOS__ __SYLLABLE__ __INTEL__ _X86_)
+# The host compiler targets Linux; the kernel must not see its OS macros.
+target_compile_options(kernel_flags INTERFACE -U__linux__ -U__linux -Ulinux -U__gnu_linux__ -U__unix__ -U__unix -Uunix)
+target_include_directories(kernel_flags INTERFACE ${CMAKE_CURRENT_SOURCE_DIR} ${GEN_DIR})
+target_include_directories(kernel_flags SYSTEM INTERFACE
+    ${SYS_INCLUDE} ${GEN_DIR}/include)
+# CMake removes the compiler's own include directory from include lists,
+# so it is passed as an option.
+target_compile_options(kernel_flags INTERFACE -isystem ${CC_INCLUDE})
+target_compile_options(kernel_flags INTERFACE
+    -m32                        # i386 kernel
+    -ffreestanding -nostdinc    # no host libc, no host headers
+    -fno-pic -fno-pie           # kernel is linked at a fixed address
+    -fno-stack-protector        # no __stack_chk runtime in the kernel
+    -fcf-protection=none        # no CET; the distro compiler enables it by default
+    -mgeneral-regs-only         # kernel code must not use FPU/SSE registers
+    -fno-strict-aliasing        # kernel C dialect; removal planned later (docs/development-practice.md)
+    -fno-optimize-sibling-calls # from the old Makefile; under investigation, to be removed
+    -O2 -Wall -Wstrict-prototypes -Wcast-align)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # The assembly entry code assumes a 4-byte aligned stack.
+    target_compile_options(kernel_flags INTERFACE -mpreferred-stack-boundary=2)
+else()
+    target_compile_options(kernel_flags INTERFACE -mstack-alignment=4)
+endif()
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_EXTENSIONS ON)
+
+# SMP startup code: real-mode binary, included by smp.c as a hex list.
+add_custom_command(
+    OUTPUT ${GEN_DIR}/objs/smp_entry.hex
+    COMMAND ${NASM} ${CMAKE_CURRENT_SOURCE_DIR}/smp_entry.asm -o ${GEN_DIR}/smp_entry.bin
+    COMMAND ${CMAKE_COMMAND} -DIN=${GEN_DIR}/smp_entry.bin -DOUT=${GEN_DIR}/objs/smp_entry.hex
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/bintohex.cmake
+    DEPENDS smp_entry.asm bintohex.cmake
+    VERBATIM)
+
+set(ASM_SOURCES intel.s syscall.s)
+# The old rules ran .s files through the C preprocessor.
+set_source_files_properties(${ASM_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-x;assembler-with-cpp")
+
+add_library(kernel_objs OBJECT
+    ${ASM_SOURCES}
+    cpuid.c descriptors.c kernel.c dbconsole.c ksyms.c init.c fork.c
+    debug.c timer.c process.c threads.c sema.c msgport.c memory.c strace.c
+    smp.c apic.c udelay.c fault.c exec.c pci.c pgroup.c kmalloc.c swap.c dma.c
+    elf.c timecalc.c virt86.c irq.c array.c schedule.c psignals.c mman.c
+    areas.c vmalloc.c pagefault.c bcache.c bcalloc.c vesa_gfx.c random.c
+    devices.c config.c ptrace.c save_i387.c resource.c version.c
+    lib/ct_flags.c lib/ct_upper.c lib/ct_lower.c lib/vsprintf.c lib/string.c
+    lib/strstr.c lib/qsort.c lib/gcc34_memcpy.c lib/strlcpy.c lib/strlcat.c
+    vfs/vfs.c vfs/inode.c vfs/nodemonitor.c vfs/attributes.c vfs/flock.c
+    vfs/root.c vfs/dev.c vfs/fifo.c vfs/pty.c vfs/aio.c
+    net/core.c net/interface.c net/route.c net/ip.c net/udp.c net/tcp.c
+    net/tcp_input.c net/tcp_output.c net/socket.c net/packets.c net/raw.c
+    nls/nls_conv.c nls/nls_iso8859-1.c nls/nls_iso8859-2.c nls/nls_iso8859-3.c
+    nls/nls_ascii.c nls/nls_utf16.c nls/nls_cp1250.c nls/nls_cp1251.c
+    nls/nls_cp1255.c nls/nls_koi8-u.c nls/nls_koi8-r.c nls/nls_cp437.c
+    nls/nls_cp850.c nls/nls_cp852.c
+    ${GEN_DIR}/objs/smp_entry.hex)
+target_link_libraries(kernel_objs PRIVATE kernel_flags)
+
+# Ethernet interface module (loaded by the kernel as a driver).
+add_library(eth_if_objs OBJECT net/eth_interface.c net/arp.c)
+target_link_libraries(eth_if_objs PRIVATE kernel_flags)
