@@ -20,7 +20,7 @@ Behaviour changes so far, each a bug fix approved by the owner: `get_system_info
 
 Approved 2026-12-06: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. The lookup is fixed, and the 2010 change is not reverted.
 
-Not yet confirmed by the owner: `handle_signals()` accepts `NULL` from a kernel thread (the swap daemon), which before read a register frame that did not exist.
+Also approved 2026-12-06: `handle_signals()` accepts `NULL` from a kernel thread (the swap daemon), which before read a register frame that did not exist.
 
 **Goal:** the unchanged Syllable 0.6.7 i386 kernel, built with current GCC or clang through CMake on Arch Linux (WSL2), boots in QEMU. No behaviour changes.
 
