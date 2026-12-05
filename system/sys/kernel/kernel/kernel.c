@@ -256,13 +256,16 @@ status_t get_system_info( system_info * psInfo, int nVersion )
 int dbprintf( int nPort, const char *fmt, ... )
 {
 	char zBuffer[1024];
+	va_list sArgs;
 
 	if ( SysBase == NULL )
 	{
 		return ( 0 );
 	}
 
-	sprintf( zBuffer, fmt, ( ( uint32 * )( &fmt ) )[1], ( ( uint32 * )( &fmt ) )[2], ( ( uint32 * )( &fmt ) )[3], ( ( uint32 * )( &fmt ) )[4], ( ( uint32 * )( &fmt ) )[5], ( ( uint32 * )( &fmt ) )[6], ( ( uint32 * )( &fmt ) )[7], ( ( uint32 * )( &fmt ) )[8], ( ( uint32 * )( &fmt ) )[9], ( ( uint32 * )( &fmt ) )[10], ( ( uint32 * )( &fmt ) )[11], ( ( uint32 * )( &fmt ) )[12] );
+	va_start( sArgs, fmt );
+	vsprintf( zBuffer, fmt, sArgs );
+	va_end( sArgs );
 	sys_debug_write( nPort, zBuffer, strlen( zBuffer ) );
 	return ( 0 );
 }
@@ -280,6 +283,7 @@ int printk( const char *fmt, ... )
 	Thread_s *psThread = CURRENT_THREAD;
 	char String[512];
 	char zBuffer[1024];
+	va_list sArgs;
 	int nFlg;
 
 
@@ -307,7 +311,9 @@ int printk( const char *fmt, ... )
 		sprintf( String, "%d : %s", get_processor_id(), fmt );
 	}
 	put_cpu_flags( nFlg );
-	sprintf( zBuffer, String, ( ( uint32 * )( &fmt ) )[1], ( ( uint32 * )( &fmt ) )[2], ( ( uint32 * )( &fmt ) )[3], ( ( uint32 * )( &fmt ) )[4], ( ( uint32 * )( &fmt ) )[5], ( ( uint32 * )( &fmt ) )[6], ( ( uint32 * )( &fmt ) )[7], ( ( uint32 * )( &fmt ) )[8], ( ( uint32 * )( &fmt ) )[9], ( ( uint32 * )( &fmt ) )[10], ( ( uint32 * )( &fmt ) )[11], ( ( uint32 * )( &fmt ) )[12] );
+	va_start( sArgs, fmt );
+	vsprintf( zBuffer, String, sArgs );
+	va_end( sArgs );
 
 	debug_write( zBuffer, strlen( zBuffer ) );
 #endif
@@ -329,6 +335,7 @@ void sys_dbprintf( const char *fmt, ... )
 		Thread_s *psThread = CURRENT_THREAD;
 		char String[512];
 		char zBuffer[1024];
+		va_list sArgs;
 		int nFlg;
 
 		nFlg = cli();
@@ -351,7 +358,9 @@ void sys_dbprintf( const char *fmt, ... )
 			sprintf( String, "%d : %s", get_processor_id(), fmt );
 		}
 		put_cpu_flags( nFlg );
-		sprintf( zBuffer, String, ( ( uint32 * )( &fmt ) )[1], ( ( uint32 * )( &fmt ) )[2], ( ( uint32 * )( &fmt ) )[3], ( ( uint32 * )( &fmt ) )[4], ( ( uint32 * )( &fmt ) )[5], ( ( uint32 * )( &fmt ) )[6], ( ( uint32 * )( &fmt ) )[7], ( ( uint32 * )( &fmt ) )[8], ( ( uint32 * )( &fmt ) )[9], ( ( uint32 * )( &fmt ) )[10], ( ( uint32 * )( &fmt ) )[11], ( ( uint32 * )( &fmt ) )[12] );
+		va_start( sArgs, fmt );
+		vsprintf( zBuffer, String, sArgs );
+		va_end( sArgs );
 
 		debug_write( zBuffer, strlen( zBuffer ) );
 	}
