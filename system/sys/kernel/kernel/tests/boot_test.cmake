@@ -1,9 +1,9 @@
-# Boots KERNEL in QEMU with ETH_IF as a boot module and checks the serial log.
+# Boots KERNEL in QEMU with MODULES as boot modules and checks the serial log.
 # The kernel has no disk, so it stops after failing to mount the boot file
 # system.
 execute_process(
     COMMAND qemu-system-i386 -kernel ${KERNEL}
-            -initrd "${ETH_IF} /system/drivers/net/if/eth_if"
+            -initrd "${MODULES}"
             -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -display none -serial file:${LOG} -no-reboot -m 256
     TIMEOUT 8)

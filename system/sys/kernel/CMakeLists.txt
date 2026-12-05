@@ -1,0 +1,84 @@
+# Syllable kernel and kernel drivers (i386).
+cmake_minimum_required(VERSION 3.25)
+project(syllable-kernel LANGUAGES C ASM)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_EXTENSIONS ON)
+# No host run path in what we link: these files run on Syllable.
+set(CMAKE_SKIP_RPATH ON)
+enable_testing()
+
+set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+
+# On an installed system <syllable/...> is a link to the atheos headers.
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/gen/include)
+file(CREATE_LINK ${SYS_INCLUDE}/atheos ${CMAKE_BINARY_DIR}/gen/include/syllable SYMBOLIC)
+
+# The compiler's own freestanding headers (stdarg.h, stddef.h).
+execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=include
+                OUTPUT_VARIABLE CC_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
+execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-libgcc-file-name
+                OUTPUT_VARIABLE LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+# Compiler settings shared by the kernel and its drivers.
+add_library(kernel_cflags INTERFACE)
+target_compile_definitions(kernel_cflags INTERFACE __KERNEL__)
+# Macros the Syllable GCC target predefines (gcc config/i386/syllable.h).
+target_compile_definitions(kernel_cflags INTERFACE __ATHEOS__ __SYLLABLE__ __INTEL__ _X86_)
+target_include_directories(kernel_cflags SYSTEM INTERFACE
+    ${SYS_INCLUDE} ${CMAKE_BINARY_DIR}/gen/include)
+# CMake removes the compiler's own include directory from include lists,
+# so it is passed as an option.
+target_compile_options(kernel_cflags INTERFACE -isystem ${CC_INCLUDE})
+target_compile_options(kernel_cflags INTERFACE
+    -m32                        # i386 kernel
+    -ffreestanding -nostdinc    # no host libc, no host headers
+    -fno-pic -fno-pie           # kernel is linked at a fixed address
+    -fno-stack-protector        # no __stack_chk runtime in the kernel
+    -fcf-protection=none        # no CET; the distro compiler enables it by default
+    -mgeneral-regs-only         # kernel code must not use FPU/SSE registers
+    -fno-strict-aliasing        # kernel C dialect; removal planned later (docs/development-practice.md)
+    -fno-optimize-sibling-calls # from the old Makefile; under investigation, to be removed
+    -O2 -Wall -Wstrict-prototypes -Wcast-align)
+# Nothing in the kernel reads the unwind tables (.eh_frame). A Debug build
+# keeps them for GDB.
+target_compile_options(kernel_cflags INTERFACE
+    $<$<NOT:$<CONFIG:Debug>>:-fno-asynchronous-unwind-tables>)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    # The assembly entry code assumes a 4-byte aligned stack.
+    target_compile_options(kernel_cflags INTERFACE -mpreferred-stack-boundary=2)
+else()
+    target_compile_options(kernel_cflags INTERFACE -mstack-alignment=4)
+endif()
+
+add_subdirectory(kernel)
+
+# A driver is a non-PIC shared object that needs libkernel.so. This is what
+# the -kernel option of the old Syllable GCC produced.
+add_library(kernel_module INTERFACE)
+target_link_libraries(kernel_module INTERFACE kernel_cflags kernel_stub ${LIBGCC})
+target_link_options(kernel_module INTERFACE
+    -m32 -nostdlib
+    -Wl,--hash-style=sysv   # the kernel's loader reads .hash only
+    -Wl,-z,notext)          # non-PIC code is relocated in place at load time
+
+function(add_kernel_module name)
+    add_library(${name} MODULE ${ARGN})
+    set_target_properties(${name} PROPERTIES PREFIX "" SUFFIX ""
+        POSITION_INDEPENDENT_CODE OFF)
+    target_link_libraries(${name} PRIVATE kernel_module)
+endfunction()
+
+# Ethernet interface module. Its sources live in the kernel directory and
+# use the kernel's internal headers.
+add_kernel_module(eth_if kernel/net/eth_interface.c kernel/net/arp.c)
+target_link_libraries(eth_if PRIVATE kernel_flags)
+
+# Boot test: kernel.so in QEMU with the modules below as boot modules,
+# checked through the serial log.
+set(BOOT_MODULES "$<TARGET_FILE:eth_if> /system/drivers/net/if/eth_if")
+add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+    "-DMODULES=${BOOT_MODULES}"
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
