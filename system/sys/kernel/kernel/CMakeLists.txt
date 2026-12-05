@@ -19,8 +19,6 @@ add_library(kernel_flags INTERFACE)
 target_compile_definitions(kernel_flags INTERFACE __KERNEL__ __BUILD_KERNEL__)
 # Macros the Syllable GCC target predefines (gcc config/i386/syllable.h).
 target_compile_definitions(kernel_flags INTERFACE __ATHEOS__ __SYLLABLE__ __INTEL__ _X86_)
-# The host compiler targets Linux; the kernel must not see its OS macros.
-target_compile_options(kernel_flags INTERFACE -U__linux__ -U__linux -Ulinux -U__gnu_linux__ -U__unix__ -U__unix -Uunix)
 target_include_directories(kernel_flags INTERFACE ${CMAKE_CURRENT_SOURCE_DIR} ${GEN_DIR})
 target_include_directories(kernel_flags SYSTEM INTERFACE
     ${SYS_INCLUDE} ${GEN_DIR}/include)
