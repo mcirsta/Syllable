@@ -1,12 +1,18 @@
 # Milestone 1: rebuild the original kernel with modern tools
 
-**Status:** 2026-12-05. Steps 1 and 3 are done (GCC 16; clang not yet). Step 4 is done: `kernel.so`, `libkernel.so` and `eth_if` link. Step 5 is done: `kernel.so` boots alone in QEMU up to the failed mount of the boot file system. `ctest` runs a behaviour test for the kernel's `lib/` code and `timecalc.c` (`tests/lib_test.c`) and a QEMU boot test that loads `eth_if` as a boot module and checks the serial log (`tests/boot_test.cmake`).
+**Status:** 2026-12-05. Steps 1 and 3 are done (GCC 16; clang not yet). Steps 4, 5 and 6 are done. `kernel.so` boots in QEMU with `eth_if`, `pci`, `ata`, `ata_pci` and `afs` as boot modules: the PCI bus finds QEMU's six devices, the ATA bus finds the DVD-ROM drive, and `afs` initialises. The boot stops at the mount of the boot file system, because there is no disk yet (step 7). The build starts at `system/sys/kernel/CMakeLists.txt`.
 
-Drivers need no custom compiler. The old Syllable GCC option `-kernel` meant `-D__KERNEL__ -shared -nostdlib -lkernel` plus the static libgcc. The CMake target `kernel_module` carries the same settings, with `--hash-style=sysv` because the kernel's loader reads `.hash` only. Drivers are passed to QEMU as multiboot modules: `-initrd "file /system/drivers/..."`.
+`ctest` runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
+
+Drivers need no custom compiler. The old Syllable GCC option `-kernel` meant `-D__KERNEL__ -shared -nostdlib -lkernel` plus the static libgcc. The CMake target `kernel_module` carries the same settings, with `--hash-style=sysv` because the kernel's loader reads `.hash` only, and `-Bsymbolic --no-undefined` as the old compiler passed them. Drivers are passed to QEMU as multiboot modules: `-initrd "file /system/drivers/..."`. The file's own path must not contain `/drivers/`.
+
+`kernel.so` is linked with `-z noseparate-code`. Without it the linker adds a segment with a load address below 1 MB, and QEMU's loader then overwrites the BIOS ROM, which breaks real-mode BIOS calls.
+
+The kernel and drivers are built with `-mgeneral-regs-only`, which the original build did not have: kernel code does not use the FPU. Code that used floating point is rewritten with integers (`timecalc.c`, the afs key comparison). Not yet built, and containing `float` or `double`: `drivers/misc/cpia`, `drivers/net/3c59x`, `fs/bfs`, `fs/ntfs`.
 
 Serial log: boot with `-append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"`; the kernel's default debug port is COM2.
 
-Behaviour changes so far, each a bug fix approved by the owner: `get_system_info` returns 0 to in-kernel callers; `%ld` prints negative values; `SecToClock()` uses integer arithmetic and no longer returns a time one second late.
+Behaviour changes so far, each a bug fix approved by the owner: `get_system_info` returns 0 to in-kernel callers; `%ld` prints negative values; `SecToClock()` uses integer arithmetic and no longer returns a time one second late; afs compares float and double keys as integers, so equal infinities are equal and NaN keys have a fixed position; the pci driver reports telephony devices as `DEVICE_UNKNOWN` instead of an undefined value.
 
 **Goal:** the unchanged Syllable 0.6.7 i386 kernel, built with current GCC or clang through CMake on Arch Linux (WSL2), boots in QEMU. No behaviour changes.
 
@@ -15,11 +21,11 @@ Behaviour changes so far, each a bug fix approved by the owner: `get_system_info
 Each step must work before the next one starts.
 
 1. **Host.** Arch in WSL2 with `gcc clang lld cmake ninja nasm qemu-system-x86 gdb git`. **Done 2026-12-05** (GCC 16.2, clang 23.1, CMake 4.5, QEMU 11.1). Arch's `gcc` package already includes the 32-bit `libgcc.a`, so `[multilib]` is not needed; a freestanding `-m32` test program compiled and linked.
-2. **Repository.** The owner creates a fork of `SyllableOS/Syllable` on GitHub. Clone it inside the Linux filesystem with full history, and copy `CLAUDE.md` and `docs/` into it.
+2. **Repository.** A public fork of `SyllableOS/Syllable` on GitHub, cloned inside the Linux filesystem with full history, with `CLAUDE.md` and `docs/` in it. **Done 2026-12-05:** `github.com/mcirsta/Syllable`, checked out at `~/syllable` in WSL (`origin` is the fork, `upstream` the original).
 3. **Kernel compiles.** One `CMakeLists.txt` for `system/sys/kernel/kernel`, listing the same objects as the old Makefile. Flags: `-m32 -ffreestanding -fno-pic -std=gnu99 -fno-strict-aliasing -D__KERNEL__ -D__BUILD_KERNEL__`. NASM builds `smp_entry.asm`, and a CMake rule replaces `bintohex`. Fix compile errors one small commit at a time, with no behaviour changes.
 4. **Kernel links.** `ld -m elf_i386 -T kernel.lnk` produces `kernel.so`. Generate `libkernel.so` from the `KSYMBOL` lines in `ksyms.c` with a CMake script.
 5. **Kernel boots alone.** `qemu-system-i386 -kernel kernel.so -serial stdio` shows the kernel's boot log on the serial port, up to the point where it looks for a root disk.
-6. **Boot drivers build.** The drivers the boot needs: `pci`, `ata`, `ata_pci`, `afs`, and the `eth_if` module. Same approach, one driver at a time.
+6. **Boot drivers build.** The drivers the boot needs: `pci`, `ata`, `ata_pci`, `afs`, and the `eth_if` module. Same approach, one driver at a time. **Done 2026-12-05.**
 7. **System boots.** Take the released 0.6.7 CD image, replace its kernel and boot drivers with ours, and boot it in QEMU to the desktop.
 
 **Done when:** step 7 reaches the desktop, the serial log is clean, and the same boot runs as a CI job.
