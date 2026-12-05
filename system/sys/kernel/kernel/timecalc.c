@@ -23,94 +23,36 @@
 
 #include <inc/sysbase.h>
 
-#define	INT(a)	((double)((int)(a)))
-
-#define	JD_1970	2440587.5	/* Julian day 1.1 1970  */
-
-double ClockToJulianDay( ClockTime_s * psTime )
+/** Converts seconds since 1970-01-01 00:00:00 to a Gregorian date and time.
+ * The inverse of ClockToSec(): tm_mday and tm_mon start at 0.
+ */
+void SecToClock( uint32 lSecs, ClockTime_s * psTime )
 {
-	double A;
-	double B;
-	double vYear;
-	double vMonth;
-	double vDay;
-	double jd;
+	uint32 nTime = lSecs % 86400;
+	/* Count days from 0000-03-01, so the leap day is the last day of a year,
+	   then split them into 400-year eras of 146097 days. */
+	uint32 nDays = lSecs / 86400 + 719468;
+	uint32 nEra = nDays / 146097;
+	uint32 nDayOfEra = nDays % 146097;
+	uint32 nYearOfEra = ( nDayOfEra - nDayOfEra / 1460 + nDayOfEra / 36524 - nDayOfEra / 146096 ) / 365;
+	uint32 nDayOfYear = nDayOfEra - ( 365 * nYearOfEra + nYearOfEra / 4 - nYearOfEra / 100 );
+	uint32 nMonth = ( 5 * nDayOfYear + 2 ) / 153;	/* 0 = March */
+	uint32 nYear = nEra * 400 + nYearOfEra;
 
-	if ( psTime->tm_mon > 2 )
+	psTime->tm_sec = nTime % 60;
+	psTime->tm_min = nTime / 60 % 60;
+	psTime->tm_hour = nTime / 3600;
+	psTime->tm_mday = nDayOfYear - ( 153 * nMonth + 2 ) / 5;
+	if ( nMonth < 10 )
 	{
-		vYear = ( double )( psTime->tm_year + 1900 );
-		vMonth = ( double )( psTime->tm_mon + 1 );
+		psTime->tm_mon = nMonth + 2;
 	}
 	else
 	{
-		vYear = ( double )( psTime->tm_year - 1 + 1900 );
-		vMonth = ( double )( psTime->tm_mon + 12 + 1 );
+		psTime->tm_mon = nMonth - 10;
+		nYear++;
 	}
-
-	A = INT( vYear / 100.0 );
-	B = 2.0 - A + INT( A / 4.0 );
-
-
-	vDay = ( double )( psTime->tm_mday + 1 );	/*      First month should be 1, so we must increase the value in psTime with 1 */
-	vDay += ( double )psTime->tm_hour / 24.0;
-	vDay += ( double )psTime->tm_min / ( 24.0 * 60.0 );
-	vDay += ( double )psTime->tm_sec / ( 24.0 * 60.0 * 60.0 );
-
-
-	jd = INT( 365.25 * vYear ) + INT( 30.6001 * ( vMonth + 1.0 ) ) + vDay + 1720994.5 + B;
-
-	return ( jd - JD_1970 );
-}
-
-void JulianDayToClock( double vJD, ClockTime_s * psTime )
-{
-	double Z;
-	double F;
-	double A;
-	double AA;
-	double B;
-	double C;
-	double D;
-	double E;
-
-	double vYear;
-	double vMonth;
-	double vDay;
-	double vHour;
-	double vMin;
-	double vSec;
-
-	vJD += JD_1970;
-
-	Z = INT( vJD + 0.5 );
-	F = ( vJD + 0.5 ) - Z;
-
-	AA = INT( ( Z - 1867216.25 ) / 36524.25 );
-	A = Z + 1.0 + AA - INT( AA / 4.0 );
-	B = A + 1524.0;
-	C = INT( ( B - 122.1 ) / 365.25 );
-	D = INT( 365.25 * C );
-	E = INT( ( B - D ) / 30.6001 );
-
-	vDay = B - D - INT( 30.6001 * E ) + F;
-	vMonth = ( E < 13.5 ) ? ( E - 1.0 ) : ( E - 13.0 );
-	vYear = ( vMonth > 2.5 ) ? ( C - 4716.0 ) : ( C - 4715.0 );
-
-	vHour = ( vDay - INT( vDay ) ) * 24.0;
-	vMin = ( vHour - INT( vHour ) ) * 60.0;
-	vSec = ( vMin - INT( vMin ) ) * 60.0;
-
-	psTime->tm_sec = ( int )vSec;
-	psTime->tm_min = ( int )vMin;
-	psTime->tm_hour = ( int )vHour;
-	psTime->tm_mday = ( ( int )vDay ) - 1;
-	psTime->tm_mon = ( ( int )vMonth ) - 1;
-	psTime->tm_year = ( ( int )vYear ) - 1900;
-}
-
-void SecToClock( uint32 lSecs, ClockTime_s * psTime )
-{
-	JulianDayToClock( ( ( double )lSecs ) / 86400.0, psTime );
+	psTime->tm_year = nYear - 1900;
 }
 
 /** Converts Gregorian date to seconds since 1970-01-01 00:00:00.

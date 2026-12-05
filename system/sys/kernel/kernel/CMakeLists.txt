@@ -84,10 +84,10 @@ target_link_libraries(kernel_objs PRIVATE kernel_flags)
 add_library(eth_if_objs OBJECT net/eth_interface.c net/arp.c)
 target_link_libraries(eth_if_objs PRIVATE kernel_flags)
 
-# Behaviour test for lib/: the same sources and flags as the kernel, run as a
+# Behaviour test for lib/ and timecalc.c: the same sources and flags as the kernel, run as a
 # static 32-bit Linux program (see tests/lib_test.c).
 enable_testing()
-add_executable(lib_test tests/lib_test.c
+add_executable(lib_test tests/lib_test.c timecalc.c
     lib/ct_flags.c lib/ct_upper.c lib/ct_lower.c lib/vsprintf.c lib/string.c
     lib/strstr.c lib/qsort.c lib/gcc34_memcpy.c lib/strlcpy.c lib/strlcat.c)
 target_link_libraries(lib_test PRIVATE kernel_flags gcc)

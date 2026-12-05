@@ -1,7 +1,7 @@
 /*
- *  Behaviour test for the kernel's lib/ code.
+ *  Behaviour test for the kernel's lib/ code and timecalc.c.
  *
- *  The lib/ sources are compiled with the kernel's own flags and run as a
+ *  The sources are compiled with the kernel's own flags and run as a
  *  static 32-bit Linux program, so a compiler or flag change that alters
  *  their behaviour fails here before the kernel boots.
  *  Exit status is the number of failed checks.
@@ -12,8 +12,15 @@
 #include <kernel/string.h>
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
+#include <kernel/time.h>
 #include <kernel/kdebug.h>
 #include <posix/limits.h>
+#include <inc/sysbase.h>
+
+/* Step of the round-trip loop in test_time(); 1 checks every second. */
+#ifndef TIME_TEST_STEP
+#define TIME_TEST_STEP 9973
+#endif
 
 static int g_nFailed = 0;
 
@@ -61,6 +68,9 @@ int printk( const char *pzFmt, ... )
 {
 	return 0;
 }
+
+/* timecalc.c also holds the time system calls, which read this. */
+struct SystemBase g_sSysBase;
 
 void trace_stack( uint32 nEIP, uint32 *pStack )
 {
@@ -276,6 +286,46 @@ static void test_qsort( void )
 	qsort( anValues, 1, sizeof( int ), compare_ints );
 }
 
+static void check_clock( uint32 nSecs, int nYear, int nMon, int nDay, int nHour, int nMin, int nSec )
+{
+	ClockTime_s sTime;
+
+	SecToClock( nSecs, &sTime );
+	CHECK( sTime.tm_year == nYear && sTime.tm_mon == nMon && sTime.tm_mday == nDay );
+	CHECK( sTime.tm_hour == nHour && sTime.tm_min == nMin && sTime.tm_sec == nSec );
+}
+
+static void test_time( void )
+{
+	uint32 nSecs;
+
+	/* tm_year counts from 1900; tm_mon and tm_mday start at 0. */
+	check_clock( 0, 70, 0, 0, 0, 0, 0 );
+	check_clock( 997, 70, 0, 0, 0, 16, 37 );
+	check_clock( 86399, 70, 0, 0, 23, 59, 59 );
+	check_clock( 86400, 70, 0, 1, 0, 0, 0 );
+	check_clock( 951782399, 100, 1, 27, 23, 59, 59 );	/* 2000-02-28 */
+	check_clock( 951782400, 100, 1, 28, 0, 0, 0 );		/* 2000-02-29 */
+	check_clock( 951868800, 100, 2, 0, 0, 0, 0 );		/* 2000-03-01 */
+	check_clock( 1234567890, 109, 1, 12, 23, 31, 30 );	/* 2009-02-13 */
+	check_clock( 4107542399u, 200, 1, 27, 23, 59, 59 );	/* 2100-02-28, not a leap year */
+	check_clock( 4107542400u, 200, 2, 0, 0, 0, 0 );	/* 2100-03-01 */
+	check_clock( 4294967295u, 206, 1, 6, 6, 28, 15 );	/* 2106-02-07 */
+
+	/* SecToClock() and ClockToSec() are inverses over the whole range. */
+	for( nSecs = 0; nSecs < 0xffffd000; nSecs += TIME_TEST_STEP )
+	{
+		ClockTime_s sTime;
+
+		SecToClock( nSecs, &sTime );
+		if( ClockToSec( &sTime ) != nSecs )
+		{
+			CHECK( ClockToSec( &sTime ) == nSecs );
+			break;
+		}
+	}
+}
+
 void _start( void )
 {
 	test_sprintf();
@@ -284,6 +334,7 @@ void _start( void )
 	test_memory();
 	test_ctype();
 	test_qsort();
+	test_time();
 
 	print( g_nFailed == 0 ? "lib_test: all checks passed\n" : "lib_test: FAILED\n" );
 	for( ;; )
