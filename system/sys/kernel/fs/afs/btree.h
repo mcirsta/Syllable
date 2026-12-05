@@ -314,6 +314,10 @@ status_t bt_add_key_to_node( AfsVolume_s * psVolume, AfsInode_s * psInode, BTran
 
 
 /* Some debug functions */
+/* keycmp.c */
+int bt_cmp_float_keys( const void *pKey1, const void *pKey2 );
+int bt_cmp_double_keys( const void *pKey1, const void *pKey2 );
+
 int bt_list_tree( AfsVolume_s * psVolume, AfsInode_s * psInode );
 int test_btree( AfsVolume_s * psVolume, AfsInode_s * psInode );
 

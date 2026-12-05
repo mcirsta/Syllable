@@ -974,8 +974,8 @@ bool bt_will_key_fit( const BNode_s *psNode, int nKeySize )
  * Compare the two given keys of the given type for ordering.  If they are equal,
  * return 0. If they pKey1 is less than pKey2, return a negative number.  Otherwise,
  * return a positive number.  For integer types, just subtract pKey2 from pKey1.
- * For floats, subtract the keys, and return 0 on equality, -1 on less, or 1 on
- * greater.  For strings, subtract each octet of pKey2 from pKey1, and, if they are
+ * For floats, compare the bit patterns (see keycmp.c), and return 0 on equality,
+ * -1 on less, or 1 on greater.  For strings, subtract each octet of pKey2 from pKey1, and, if they are
  * the same up to them minimum length of the two keys, return the difference in the
  * sizes.  Else, return the difference.
  * \par Note:
@@ -1017,31 +1017,9 @@ static int bt_cmp_keys( int nType, const void *pKey1, int nKey1Size, const void 
 	case e_KeyTypeInt64:
 		return( *( ( int64 * )pKey1 ) - *( ( int64 * )pKey2 ) );
 	case e_KeyTypeFloat:
-		{
-			float vRes = *(( float * )pKey1 ) - *( ( float * )pKey2 );
-
-			if( vRes == 0.0f )
-			{
-				return( 0 );
-			}
-			else
-			{
-				return( ( vRes < 0.0f ) ? -1 : 1 );
-			}
-		}
+		return( bt_cmp_float_keys( pKey1, pKey2 ) );
 	case e_KeyTypeDouble:
-		{
-			double vRes = *(( double * )pKey1 ) - *( ( double * )pKey2 );
-
-			if( vRes == 0.0 )
-			{
-				return( 0 );
-			}
-			else
-			{
-				return( ( vRes < 0.0 ) ? -1 : 1 );
-			}
-		}
+		return( bt_cmp_double_keys( pKey1, pKey2 ) );
 	default:
 		printk( "Error : bt_cmp_keys() called with invalid type %d\n", nType );
 		return( 0 );

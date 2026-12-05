@@ -23,6 +23,7 @@
 #include <posix/dirent.h>
 #include <kernel/filesystem.h>
 #include <kernel/kdebug.h>
+#include <macros.h>
 
 #define AFS_PARANOIA
 
