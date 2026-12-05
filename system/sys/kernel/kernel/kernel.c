@@ -164,7 +164,7 @@ status_t do_get_system_info( system_info * psInfo, int nVersion, bool bFromKerne
 			system_info sInfo;
 			int i;
 			int nArgc;
-			char** apzArgv;
+			const char* const* apzArgv;
 			char* pzPos;
 
 			sInfo.nBootTime = g_sSysBase.ex_nBootTime;	/* time of boot (# usec since 1/1/70) */
