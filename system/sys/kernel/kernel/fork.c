@@ -456,14 +456,14 @@ thread_id create_idle_thread( const char *Name )
  * SEE ALSO:
  ****************************************************************************/
 
-thread_id sys_Fork( const char *const pzName )
+thread_id sys_Fork( SysCallRegs_s *psRegs )
 {
+	const char *const pzName = ( const char * )psRegs->ebx;
 	Thread_s *psParentThread;
 	Thread_s *psNewThread;
 	Process_s *psProc;
 	Process_s *psParent;
 	MemContext_s *psMemSeg;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & pzName;
 	proc_id hParentID;
 	thread_id hNewThread = -1;
 	int i;

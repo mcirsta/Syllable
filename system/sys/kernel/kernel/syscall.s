@@ -603,6 +603,7 @@ _sys_nosys:
 	ret
 	SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
 SYSCALL_WITH_REGS( _sys_execve, sys_execve )
+SYSCALL_WITH_REGS( _sys_Fork, sys_Fork )
 
 SysCallTable:
 	
@@ -611,7 +612,7 @@ SysCallTable:
 .long	_C_SYM( sys_close )
 .long	_C_SYM( sys_read )
 .long	_C_SYM( sys_write )
-.long	_C_SYM( sys_Fork )		/* 5 */
+.long	_sys_Fork		/* 5 */
 .long	_C_SYM( sys_exit )
 .long	_C_SYM( sys_rename )
 .long	_C_SYM( sys_getdents )
