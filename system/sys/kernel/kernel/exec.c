@@ -176,9 +176,11 @@ static uint32 *init_stack( uint32 *pnStack, char **argv, char **envv )
 	return ( pnStack - 3 );
 }
 
-int sys_execve( const char *a_pzPath, char *const *argv, char *const *envv )
+int sys_execve( SysCallRegs_s *psRegs )
 {
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & a_pzPath;
+	const char *a_pzPath = ( const char * )psRegs->ebx;
+	char *const *argv = ( char *const * )psRegs->ecx;
+	char *const *envv = ( char *const * )psRegs->edx;
 	Thread_s *psThread;
 	Process_s *psProc;
 	ElfImageInst_s *psImageInst;

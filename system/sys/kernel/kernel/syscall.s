@@ -602,6 +602,7 @@ _sys_nosys:
 	movl	$-ENOSYS, %eax
 	ret
 	SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
+SYSCALL_WITH_REGS( _sys_execve, sys_execve )
 
 SysCallTable:
 	
@@ -683,7 +684,7 @@ SysCallTable:
 
 	
 .long	_C_SYM( sys_clone_area )
-.long	_C_SYM( sys_execve )		/* 75 */
+.long	_sys_execve		/* 75 */
 .long	_C_SYM( sys_delete_area )
 .long	_C_SYM( sys_chmod )
 .long	_C_SYM( sys_fchmod )
