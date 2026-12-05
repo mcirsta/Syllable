@@ -30,6 +30,25 @@ Each step must work before the next one starts.
 
 **Done when:** step 7 reaches the desktop, the serial log is clean, and the same boot runs as a CI job.
 
+## Milestone 1b: the remaining kernel drivers
+
+Starts when step 7 works. Until a driver is rebuilt, the image uses the released binary. The tree has about 100 driver and file system directories under `system/sys/kernel`; five are done.
+
+Method, one driver per commit: add a `CMakeLists.txt` with `add_kernel_module`, fix the build errors properly, replace the released binary in the image, and boot. `--no-undefined` checks every driver's kernel symbols at link time. A driver counts as tested only when QEMU emulates its hardware and the boot log shows it working; the others are marked "builds, untested".
+
+Order:
+
+1. **What the QEMU boot loads.** Read the list from the step 7 boot log. Expected: `fs/iso9660`, `fs/ramfs`, `fs/tmpfs`, `keyboard`, `ps2`, `misc/ps2aux`, `misc/serial`, `misc/random`, `misc/devices`, `disk/bios`, `graphics/vmware`.
+2. **Other hardware QEMU emulates.** `bus/acpi`, `cpu/acpi`, `bus/usb`, `hcd/usb_uhci`, `usb_ohci`, `usb_ehci`, `input/usb_hid`, `usb_mouse`, `disk/usb`, `bus/scsi`, `net/rtl8139`, `ne2000`, `pcnet32`, `eepro100`, `tulip`, `sound/es1370`, `audio/hda`, `fs/fatfs`, `fs/ext2`.
+3. **Software-only modules.** `net/tun`, `disk/ram`, `fs/nfs`, `fs/ntfs`, `fs/bfs`, `misc/apm`, `misc/battery`, `misc/lp_printer`, `misc/usb_printer`.
+4. **Hardware QEMU does not emulate.** The remaining graphics, network, sound and audio drivers, `bus/agp`, `hcd/agp_gart`, `hcd/usb_uhci_old`, `disk/ata` (superseded by `bus/ata`), `misc/cpia`, `misc/w8378x`. Build and link only.
+
+Open decision for the owner before group 4: which of these drivers to keep. Many are for hardware from before 2005, they cannot be tested, and new drivers will be ported from OpenBSD and NetBSD anyway.
+
+Drivers that use `float` or `double` (`misc/cpia`, `net/3c59x`, `fs/bfs`, `fs/ntfs`) need an integer rewrite of that code, as was done for afs.
+
+**Done when:** every driver that is kept builds with CMake, the image contains no released kernel driver binaries, and the old driver Makefiles are removed.
+
 ## Flags and checks
 
 Compiler flags that cover for code problems are removed and the code is fixed (see [development-practice.md](development-practice.md), rule 4). Three checks support that:
