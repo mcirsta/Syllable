@@ -92,9 +92,38 @@ add_custom_command(
     COMMAND_EXPAND_LISTS VERBATIM)
 add_custom_target(kernel ALL DEPENDS kernel.so)
 
+# libkernel.so is what drivers link against. It only carries the names the
+# kernel exports: one empty function per KSYMBOL line of ksyms.c. The kernel
+# never loads it.
+add_custom_command(
+    OUTPUT ${GEN_DIR}/kernel.exports.c
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/ksyms.c
+            -DOUT=${GEN_DIR}/kernel.exports.c
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/ksyms_stub.cmake
+    DEPENDS ksyms.c ksyms_stub.cmake
+    VERBATIM)
+# No host run path in what we link: these files run on Syllable.
+set(CMAKE_SKIP_RPATH ON)
+add_library(kernel_stub SHARED ${GEN_DIR}/kernel.exports.c)
+set_target_properties(kernel_stub PROPERTIES OUTPUT_NAME kernel)
+# -w: the stubs share names with compiler built-ins (memcpy, ...).
+target_compile_options(kernel_stub PRIVATE -m32 -ffreestanding -w)
+target_link_options(kernel_stub PRIVATE -m32 -nostdlib)
+
+# A driver is a non-PIC shared object that needs libkernel.so. This is what
+# the -kernel option of the old Syllable GCC produced.
+add_library(kernel_module INTERFACE)
+target_link_libraries(kernel_module INTERFACE kernel_flags kernel_stub ${LIBGCC})
+target_link_options(kernel_module INTERFACE
+    -m32 -nostdlib
+    -Wl,--hash-style=sysv   # the kernel's loader reads .hash only
+    -Wl,-z,notext)          # non-PIC code is relocated in place at load time
+
 # Ethernet interface module (loaded by the kernel as a driver).
-add_library(eth_if_objs OBJECT net/eth_interface.c net/arp.c)
-target_link_libraries(eth_if_objs PRIVATE kernel_flags)
+add_library(eth_if MODULE net/eth_interface.c net/arp.c)
+set_target_properties(eth_if PROPERTIES PREFIX "" SUFFIX ""
+    POSITION_INDEPENDENT_CODE OFF)
+target_link_libraries(eth_if PRIVATE kernel_module)
 
 # Behaviour test for lib/ and timecalc.c: the same sources and flags as the kernel, run as a
 # static 32-bit Linux program (see tests/lib_test.c).
@@ -106,8 +135,10 @@ target_link_libraries(lib_test PRIVATE kernel_flags gcc)
 target_link_options(lib_test PRIVATE -m32 -nostdlib -static)
 add_test(NAME lib_test COMMAND lib_test)
 
-# Boot test: kernel.so alone in QEMU, checked through the serial log.
+# Boot test: kernel.so in QEMU with eth_if as a boot module, checked through
+# the serial log.
 add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel.so
+    -DETH_IF=$<TARGET_FILE:eth_if>
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/boot_test.cmake)
