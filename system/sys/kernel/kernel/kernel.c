@@ -151,7 +151,10 @@ status_t do_get_system_info( system_info * psInfo, int nVersion, bool bFromKerne
 
 			sInfo.nKernelVersion = g_nKernelVersion;
 			if( bFromKernel )
-				nRet = memcpy( psInfo, &sInfo, sizeof( sInfo ) );
+			{
+				memcpy( psInfo, &sInfo, sizeof( sInfo ) );
+				nRet = 0;
+			}
 			else
 				nRet = memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) );
 			return nRet;
@@ -216,7 +219,10 @@ status_t do_get_system_info( system_info * psInfo, int nVersion, bool bFromKerne
 
 			sInfo.nKernelVersion = g_nKernelVersion;
 			if( bFromKernel )
-				nRet = memcpy( psInfo, &sInfo, sizeof( sInfo ) );
+			{
+				memcpy( psInfo, &sInfo, sizeof( sInfo ) );
+				nRet = 0;
+			}
 			else
 				nRet = memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) );
 			return nRet;
