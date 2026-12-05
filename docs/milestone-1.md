@@ -18,7 +18,9 @@ Serial log: boot with `-append "debug_port=1 debug_baudrate=115200 debug_plainte
 
 Behaviour changes so far, each a bug fix approved by the owner: `get_system_info` returns 0 to in-kernel callers; `%ld` prints negative values; `SecToClock()` uses integer arithmetic and no longer returns a time one second late; afs compares float and double keys as integers, so equal infinities are equal and NaN keys have a fixed position; the pci driver reports telephony devices as `DEVICE_UNKNOWN` instead of an undefined value.
 
-Awaiting the owner's approval: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. Also new: `handle_signals()` accepts `NULL` from a kernel thread (the swap daemon), which before read a register frame that did not exist.
+Approved 2026-12-06: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. The lookup is fixed, and the 2010 change is not reverted.
+
+Not yet confirmed by the owner: `handle_signals()` accepts `NULL` from a kernel thread (the swap daemon), which before read a register frame that did not exist.
 
 **Goal:** the unchanged Syllable 0.6.7 i386 kernel, built with current GCC or clang through CMake on Arch Linux (WSL2), boots in QEMU. No behaviour changes.
 
