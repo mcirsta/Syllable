@@ -171,7 +171,7 @@ void set_cpu_time_handler( bigtime_t ( *pHandler )( int ) )
  * \ingroup CPU
  * \author Arno Klenke
  */
-inline bigtime_t get_cpu_time( int nProcessorID )
+bigtime_t get_cpu_time( int nProcessorID )
 {
 	if( g_pCPUTimeHandler != NULL )
 		return( g_pCPUTimeHandler( nProcessorID ) );

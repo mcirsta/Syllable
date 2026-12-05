@@ -143,35 +143,35 @@ int handle_copy_on_write( MemArea_s *psArea, pte_t * pPte, uintptr_t nVirtualAdd
 uint32_t memmap_no_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess );
 int insert_area( MemContext_s *psCtx, MemArea_s *psArea );
 void remove_area( MemContext_s *psCtx, MemArea_s *psArea );
-inline int find_area( MemContext_s *psCtx, uintptr_t nAddress );
+int find_area( MemContext_s *psCtx, uintptr_t nAddress );
 
 uint32_t find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32_t nSize, uintptr_t nAddress );
 
 int unmap_area( MemContext_s *psSegment, MemArea_s *psArea );
 
-inline MemArea_s *get_area( MemContext_s *psCtx, uintptr_t nAddress );
+MemArea_s *get_area( MemContext_s *psCtx, uintptr_t nAddress );
 MemArea_s *get_area_from_handle( area_id hArea );
 MemArea_s *verify_area( const void *pAddr, uint32_t nSize, bool bWrite );
 int put_area( MemArea_s *psArea );
 
-inline int clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow );
+int clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow );
 void list_areas( MemContext_s *psSeg );
 
 
 int map_area_to_file( area_id hArea, File_s *psFile, uint32_t nProt, off_t nOffset, size_t nLength );
 
 
-extern inline pte_t *pte_offset( pgd_t * dir, uintptr_t address )
+static inline pte_t *pte_offset( pgd_t * dir, uintptr_t address )
 {
 	return ( ( pte_t * ) PGD_PAGE( *dir ) + ( ( address >> PAGE_SHIFT ) & ( PTRS_PER_PTE - 1 ) ) );
 }
 
-extern inline pgd_t *pgd_offset( MemContext_s *mm, uintptr_t address )
+static inline pgd_t *pgd_offset( MemContext_s *mm, uintptr_t address )
 {
 	return ( mm->mc_pPageDir + ( address >> PGDIR_SHIFT ) );
 }
 
-extern inline void set_pte_address( pte_t * psPte, uintptr_t nAddress )
+static inline void set_pte_address( pte_t * psPte, uintptr_t nAddress )
 {
 	PTE_VALUE( *psPte ) = ( PTE_VALUE( *psPte ) & ~PAGE_MASK ) | nAddress;
 }

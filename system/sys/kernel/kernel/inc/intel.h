@@ -216,9 +216,9 @@ static inline void set_page_directory_base_reg( void *pPageTable )
 }
 
 
-inline void load_fpu_state( union i3FPURegs_u *pState );
+void load_fpu_state( union i3FPURegs_u *pState );
 
-inline void save_fpu_state( union i3FPURegs_u *pState );
+void save_fpu_state( union i3FPURegs_u *pState );
 
 static inline void clts( void )
 {

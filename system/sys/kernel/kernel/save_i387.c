@@ -244,7 +244,7 @@ void restore_i387( struct _fpstate *buf )
 }
 
 
-inline void load_fpu_state( union i3FPURegs_u *pState )
+void load_fpu_state( union i3FPURegs_u *pState )
 {
 	if ( g_asProcessorDescs[g_nBootCPU].pi_bHaveFXSR )
 	{
@@ -261,7 +261,7 @@ inline void load_fpu_state( union i3FPURegs_u *pState )
 	}
 }
 
-inline void save_fpu_state( union i3FPURegs_u *pState )
+void save_fpu_state( union i3FPURegs_u *pState )
 {
 	if ( g_asProcessorDescs[g_nBootCPU].pi_bHaveFXSR )
 	{

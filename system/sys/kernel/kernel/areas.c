@@ -1215,7 +1215,7 @@ void delete_mem_context( MemContext_s *psCtx )
  * \return Always returns <code>0</code>.
  * \author Kurt Skauen (kurt@atheos.cx)
  */
-inline status_t clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow )
+status_t clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow )
 {
 	pte_t nPte;
 	int nPageNr;

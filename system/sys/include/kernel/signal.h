@@ -182,7 +182,7 @@ int sys_sigismember( const sigset_t *pSet, int nSigNo );
 		    0; }))
 
 #define __SIGSETFN(NAME, BODY, CONST)					\
-  extern inline int							\
+  static inline int							\
   NAME (CONST sigset_t *__set, int __sig)				\
   {									\
     unsigned long int __mask = __sigmask (__sig);			\

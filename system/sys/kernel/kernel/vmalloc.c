@@ -78,7 +78,7 @@ MemArea_s *get_area_from_handle( area_id hArea )
  * SEE ALSO:
  ****************************************************************************/
 
-inline int find_area( MemContext_s *psCtx, uint32 nAddress )
+int find_area( MemContext_s *psCtx, uint32 nAddress )
 {
 	MemArea_s **apsBase = psCtx->mc_apsAreas;
 	int nBase = 0;
@@ -111,7 +111,7 @@ inline int find_area( MemContext_s *psCtx, uint32 nAddress )
  * SEE ALSO:
  ****************************************************************************/
 
-inline MemArea_s *get_area( MemContext_s *psCtx, uint32 nAddress )
+MemArea_s *get_area( MemContext_s *psCtx, uint32 nAddress )
 {
 	MemArea_s *psArea = NULL;
 	int nIndex;
