@@ -49,9 +49,13 @@ target_link_libraries(kernel_objs PRIVATE kernel_flags)
 
 # kernel.so is linked as the old Makefile did: ld with the kernel's own
 # linker script, plus libgcc for the 64-bit division helpers.
+# noseparate-code: one text segment that starts at 1 MB, as old linkers made
+# it. The default now adds a headers-only segment with a load address just
+# below 1 MB, and a boot loader that honours it writes over the BIOS ROM.
 add_custom_command(
     OUTPUT kernel.so
-    COMMAND ${CMAKE_LINKER} -m elf_i386 -T ${CMAKE_CURRENT_SOURCE_DIR}/kernel.lnk
+    COMMAND ${CMAKE_LINKER} -m elf_i386 -z noseparate-code
+            -T ${CMAKE_CURRENT_SOURCE_DIR}/kernel.lnk
             $<TARGET_OBJECTS:kernel_objs> -o kernel.so ${LIBGCC}
     DEPENDS kernel_objs $<TARGET_OBJECTS:kernel_objs> kernel.lnk
     COMMAND_EXPAND_LISTS VERBATIM)
