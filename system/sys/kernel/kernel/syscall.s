@@ -260,7 +260,10 @@ _C_SYM( probe ):
 
 #	cmpw	$USER_CS, CS(%esp)
 #	jne	no_sig_check
+	movl	%esp,%edx
+	pushl	%edx		# push pointer to stack frame
 	call	_C_SYM( handle_signals )
+	addl	$4,%esp
 #no_sig_check:
 		
 	popl %ebx;
@@ -307,7 +310,10 @@ _C_SYM( exit_from_sys_call ):
 ret_from_sys_call1:
 	cmpw	$USER_CS, CS(%esp)
 	jne	no_sig_check
+	movl	%esp,%edx
+	pushl	%edx		# push pointer to stack frame
 	call	_C_SYM( handle_signals )
+	addl	$4,%esp
 no_sig_check:
 	EXIT_SYSCALL
 

@@ -420,14 +420,16 @@ void handle_signal_ptrace( Thread_s *psThread, SysCallRegs_s *psRegs )
  * SEE ALSO:
  ****************************************************************************/
 
-int handle_signals( int dummy )
+/* psRegs is NULL when a kernel thread calls this itself. It has no
+ * user-mode stack frame, so only the default actions apply to it.
+ */
+int handle_signals( SysCallRegs_s *psRegs )
 {
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
 	Thread_s *psThread = CURRENT_THREAD;
 	Process_s *psProc = psThread->tr_psProcess;
 	sigset_t sOldBlockMask = psThread->tr_sSigBlock;
 
-	if ( psRegs->eflags & EFLG_VM )
+	if ( psRegs != NULL && ( psRegs->eflags & EFLG_VM ) )
 	{
 		return ( -EBUSY );
 	}
@@ -444,7 +446,7 @@ int handle_signals( int dummy )
 	if ( is_signal_pending() )
 	{
 		// If the current thread is being ptraced, we might need to stop it.
-		if ( atomic_read( &psThread->tr_nPTraceFlags ) & PT_PTRACED )
+		if ( psRegs != NULL && ( atomic_read( &psThread->tr_nPTraceFlags ) & PT_PTRACED ) )
 			handle_signal_ptrace( psThread, psRegs );
 
 		// copy signal mask into a 64-bit variable
@@ -510,7 +512,10 @@ int handle_signals( int dummy )
 						/* Core dump */
 						nSigNum |= 0x80;
 						/* fall through */
-						trace_stack( psRegs->eip, ( uint32 * )psRegs->ebp );
+						if ( psRegs != NULL )
+						{
+							trace_stack( psRegs->eip, ( uint32 * )psRegs->ebp );
+						}
 						printk( "Killed by signal %d\n", i + 1 );
 					case SIGKILL:
 
@@ -528,7 +533,7 @@ int handle_signals( int dummy )
 					while ( sys_waitpid( -1, NULL, WNOHANG ) > 0 )
 						/* EMPTY */ ;
 				}
-				else
+				else if ( psRegs != NULL )
 				{
 					handle_signal( nSigNum, psHandler, psRegs, sOldBlockMask );
 					return ( 1 );
@@ -542,7 +547,7 @@ int handle_signals( int dummy )
 	}
 
 	/* are we from a system call? */
-	if ( psRegs->orig_eax >= 0 )
+	if ( psRegs != NULL && psRegs->orig_eax >= 0 )
 	{
 		/* If so, check system call restarting.. */
 		switch ( psRegs->eax )

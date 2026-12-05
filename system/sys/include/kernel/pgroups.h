@@ -21,8 +21,9 @@
 #define __F_KERNEL_PGROUPS_H__
 
 #include <kernel/types.h>
+#include <kernel/syscall.h>
 
-int handle_signals( int dummy );
+int handle_signals( SysCallRegs_s *psRegs );
 int is_orphaned_pgrp( int nProcessGroup );
 
 int	sys_killpg( const pid_t nGrp, const int nSigNum );

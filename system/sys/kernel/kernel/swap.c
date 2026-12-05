@@ -696,7 +696,7 @@ static int age_daemon( void *pData )
 		}
 		
 		snooze( 10000 );
-		handle_signals( 0 );
+		handle_signals( NULL );
 	}
 	return( 0 );
 }
@@ -727,7 +727,7 @@ static int swap_daemon( void *pData )
 		{
 			snooze( 100000 );
 		}
-		handle_signals( 0 );
+		handle_signals( NULL );
 	}
 	return( 0 );
 }
