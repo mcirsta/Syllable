@@ -28,6 +28,7 @@
 #include <kernel/string.h>
 #include <kernel/bcache.h>
 #include <kernel/stat.h>
+#include <kernel/pgroups.h>
 
 #include "afs.h"
 #include "btree.h"

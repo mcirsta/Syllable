@@ -32,6 +32,7 @@
 #include <kernel/device.h>
 #include <kernel/semaphore.h>
 #include <kernel/unistd.h>
+#include <kernel/ioctl.h>
 #include <kernel/stat.h>
 
 #include "afs.h"
