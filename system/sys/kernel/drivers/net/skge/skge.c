@@ -27,6 +27,7 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <kernel/time.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/stdlib.h>
