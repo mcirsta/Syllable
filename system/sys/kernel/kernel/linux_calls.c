@@ -36,6 +36,11 @@
 #include <kernel/stat.h>
 #include <kernel/mman.h>
 #include <kernel/schedule.h>
+#include <kernel/time.h>
+#include <kernel/semaphore.h>
+#include <kernel/string.h>
+#include <kernel/sysinfo.h>
+#include <posix/resource.h>
 #include <kernel/signal.h>
 #include <posix/errno.h>
 #include <posix/uio.h>
@@ -86,6 +91,7 @@ enum
 	LINUX_F_SETLK64 = 13,
 	LINUX_F_SETLKW64 = 14,
 	LINUX_F_DUPFD_CLOEXEC = 1030,
+	LINUX_F_GETPIPE_SZ = 1032,
 	LINUX_AT_FDCWD = -100,
 	LINUX_AT_SYMLINK_NOFOLLOW = 0x100,
 	LINUX_AT_EMPTY_PATH = 0x1000,
@@ -398,6 +404,17 @@ static int sys_fcntl64( int nFile, int nCmd, int nArg )
 			sys_fcntl( nResult, F_SETFD, FD_CLOEXEC );
 		}
 		return ( nResult );
+	case LINUX_F_GETPIPE_SZ:	/* pipes have one size */
+	{
+		struct stat sStat;
+
+		nResult = stat_at( nFile, NULL, true, &sStat );
+		if ( nResult >= 0 )
+		{
+			nResult = S_ISFIFO( sStat.st_mode ) ? PIPE_BUF : -EBADF;
+		}
+		return ( nResult );
+	}
 	case LINUX_F_GETLK64:
 		return ( sys_fcntl( nFile, F_GETLK, nArg ) );
 	case LINUX_F_SETLK64:
@@ -625,6 +642,394 @@ static int sys_linux_munmap( uint32 nAddress, uint32 nSize )
 	return ( sys_munmap( ( void * )nAddress, nSize ) );
 }
 
+/*
+ * Calls of the kernel that Linux has with the same arguments and meaning.
+ * User and group ids are 32 bits wide here, so these are the "32" calls of
+ * Linux for i386.
+ */
+int sys_chdir( const char *pzPath );
+int sys_fchdir( int nFile );
+int sys_chmod( const char *pzPath, mode_t nMode );
+int sys_fchmod( int nFile, mode_t nMode );
+int sys_chown( const char *pzPath, uid_t nUID, gid_t nGID );
+int sys_fchown( int nFile, uid_t nUID, gid_t nGID );
+int sys_access( const char *pzPath, int nMode );
+int sys_sync( void );
+int sys_fsync( int nFile );
+int sys_rename( const char *pzOldName, const char *pzNewName );
+int sys_mkdir( const char *pzPath, mode_t nMode );
+int sys_rmdir( const char *pzPath );
+int sys_dup( int nOldFile );
+int sys_umask( int nMask );
+int sys_symlink( const char *pzSrc, const char *pzDst );
+int sys_readlink( const char *pzPath, char *pzBuffer, size_t nBufSize );
+int sys_truncate( const char *pzPath, uint32 nLenLow, uint32 nLenHigh );
+int sys_ftruncate( int nFile, uint32 nLenLow, uint32 nLenHigh );
+uid_t sys_getuid( void );
+uid_t sys_geteuid( void );
+gid_t sys_getgid( void );
+gid_t sys_getegid( void );
+int sys_setuid( uid_t uid );
+int sys_setgid( gid_t gid );
+int sys_setreuid( uid_t ruid, uid_t euid );
+int sys_setregid( gid_t rgid, gid_t egid );
+int sys_setresuid( uid_t ruid, uid_t euid, uid_t suid );
+int sys_setresgid( gid_t rgid, gid_t egid, gid_t sgid );
+int sys_getresuid( uid_t *ruid, uid_t *euid, uid_t *suid );
+int sys_getresgid( gid_t *rgid, gid_t *egid, gid_t *sgid );
+int sys_getgroups( int gidsetsize, gid_t *grouplist );
+int sys_setgroups( int gidsetsize, gid_t *grouplist );
+int sys_setpgid( pid_t hDest, pid_t hGroup );
+int sys_getpgid( pid_t hPid );
+pid_t sys_getpgrp( void );
+int sys_setsid( void );
+int sys_getsid( pid_t hPid );
+
+/** struct __kernel_timespec: 64-bit seconds on every machine */
+struct linux_timespec64
+{
+	int64 tv_sec;
+	int64 tv_nsec;
+};
+
+enum
+{
+	LINUX_CLOCK_REALTIME = 0,
+	LINUX_CLOCK_MONOTONIC = 1,
+	LINUX_CLOCK_PROCESS_CPUTIME_ID = 2,
+	LINUX_CLOCK_THREAD_CPUTIME_ID = 3,
+	LINUX_CLOCK_MONOTONIC_RAW = 4,
+	LINUX_CLOCK_REALTIME_COARSE = 5,
+	LINUX_CLOCK_MONOTONIC_COARSE = 6,
+	LINUX_CLOCK_BOOTTIME = 7,
+	LINUX_TIMER_ABSTIME = 1,
+	LINUX_RLIMIT_STACK = 3,
+	LINUX_RLIMIT_NOFILE = 7,
+	LINUX_RLIM_NLIMITS = 16,
+	LINUX_RUSAGE_SELF = 0,
+	LINUX_RUSAGE_CHILDREN = -1,
+	LINUX_RUSAGE_THREAD = 1,
+	LINUX_AF_UNIX = 1,
+	LINUX_AT_EACCESS = 0x200
+};
+
+/** The time of a clock in microseconds, or a negative error. */
+static int64 clock_time( int nClock )
+{
+	switch ( nClock )
+	{
+	case LINUX_CLOCK_REALTIME:
+	case LINUX_CLOCK_REALTIME_COARSE:
+		return ( get_real_time() );
+	case LINUX_CLOCK_MONOTONIC:
+	case LINUX_CLOCK_MONOTONIC_RAW:
+	case LINUX_CLOCK_MONOTONIC_COARSE:
+	case LINUX_CLOCK_BOOTTIME:
+		return ( get_system_time() );
+	case LINUX_CLOCK_PROCESS_CPUTIME_ID:	/* one thread, until thread creation is here */
+	case LINUX_CLOCK_THREAD_CPUTIME_ID:
+		return ( CURRENT_THREAD->tr_nCPUTime );
+	default:
+		return ( -EINVAL );
+	}
+}
+
+/** clock_gettime64(). The clocks tick in microseconds. */
+static int sys_clock_gettime64( int nClock, struct linux_timespec64 *psUserTime )
+{
+	struct linux_timespec64 sTime;
+	int64 nTime = clock_time( nClock );
+
+	if ( nTime < 0 )
+	{
+		return ( nTime );
+	}
+	sTime.tv_sec = nTime / 1000000;
+	sTime.tv_nsec = ( nTime % 1000000 ) * 1000;
+	if ( memcpy_to_user( psUserTime, &sTime, sizeof( sTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( 0 );
+}
+
+static int sys_clock_getres64( int nClock, struct linux_timespec64 *psUserTime )
+{
+	struct linux_timespec64 sTime = { 0, 1000 };
+
+	if ( clock_time( nClock ) < 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( psUserTime != NULL && memcpy_to_user( psUserTime, &sTime, sizeof( sTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( 0 );
+}
+
+/**
+ * clock_nanosleep_time64(): sleeps for a time, or until a time of the clock
+ * with TIMER_ABSTIME. A signal ends it; the time left is then returned for
+ * a sleep that is not absolute.
+ */
+static int sys_clock_nanosleep64( int nClock, int nFlags, const struct linux_timespec64 *psUserTime, struct linux_timespec64 *psUserLeft )
+{
+	struct linux_timespec64 sTime;
+	int64 nNow = clock_time( nClock );
+	int64 nDelay;
+	int64 nEnd;
+
+	if ( nNow < 0 || nClock == LINUX_CLOCK_PROCESS_CPUTIME_ID || nClock == LINUX_CLOCK_THREAD_CPUTIME_ID )
+	{
+		return ( -EINVAL );
+	}
+	if ( memcpy_from_user( &sTime, psUserTime, sizeof( sTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	if ( sTime.tv_sec < 0 || sTime.tv_nsec < 0 || sTime.tv_nsec >= 1000000000 )
+	{
+		return ( -EINVAL );
+	}
+	nDelay = sTime.tv_sec * 1000000 + ( sTime.tv_nsec + 999 ) / 1000;
+	if ( nFlags & LINUX_TIMER_ABSTIME )
+	{
+		nDelay -= nNow;
+	}
+	if ( nDelay <= 0 )
+	{
+		return ( 0 );
+	}
+	nEnd = get_system_time() + nDelay;
+	if ( snooze( nDelay ) >= 0 )
+	{
+		return ( 0 );
+	}
+	if ( ( nFlags & LINUX_TIMER_ABSTIME ) == 0 && psUserLeft != NULL )
+	{
+		int64 nLeft = nEnd - get_system_time();
+
+		if ( nLeft < 0 )
+		{
+			nLeft = 0;
+		}
+		sTime.tv_sec = nLeft / 1000000;
+		sTime.tv_nsec = ( nLeft % 1000000 ) * 1000;
+		if ( memcpy_to_user( psUserLeft, &sTime, sizeof( sTime ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+	}
+	return ( -EINTR );
+}
+
+/** pause(): waits for a signal with the mask as it is. */
+static int sys_pause( void )
+{
+	return ( do_sigsuspend( CURRENT_THREAD->tr_sSigBlock ) );
+}
+
+/** struct new_utsname */
+struct linux_utsname
+{
+	char sysname[65];
+	char nodename[65];
+	char release[65];
+	char version[65];
+	char machine[65];
+	char domainname[65];
+};
+
+/**
+ * uname(). The kernel keeps no host name, so the node name is always
+ * "localhost".
+ */
+static int sys_uname( struct linux_utsname *psUserName )
+{
+	struct linux_utsname *psName = kmalloc( sizeof( *psName ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
+	system_info *psInfo = kmalloc( sizeof( *psInfo ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
+	int nError = -ENOMEM;
+
+	if ( psName != NULL && psInfo != NULL )
+	{
+		get_system_info( psInfo, SYS_INFO_VERSION );
+		strcpy( psName->sysname, "Syllable" );
+		strcpy( psName->nodename, "localhost" );
+		sprintf( psName->release, "%d.%d.%d", ( int )( ( psInfo->nKernelVersion >> 32 ) & 0xffff ), ( int )( ( psInfo->nKernelVersion >> 16 ) & 0xffff ), ( int )( psInfo->nKernelVersion & 0xffff ) );
+		strncpy( psName->version, psInfo->zKernelBuildDate, sizeof( psName->version ) - 1 );
+		strcpy( psName->machine, "i686" );
+		strcpy( psName->domainname, "(none)" );
+		nError = ( memcpy_to_user( psUserName, psName, sizeof( *psName ) ) < 0 ) ? -EFAULT : 0;
+	}
+	if ( psName != NULL )
+	{
+		kfree( psName );
+	}
+	if ( psInfo != NULL )
+	{
+		kfree( psInfo );
+	}
+	return ( nError );
+}
+
+/**
+ * getcwd(): the path of the current directory, and its length with the
+ * terminating 0.
+ */
+static int sys_getcwd( char *pzUserBuffer, uint32 nSize )
+{
+	IoContext_s *psCtx = get_current_iocxt( false );
+	Inode_s *psDir;
+	char *pzPath;
+	int nLength;
+
+	pzPath = kmalloc( PATH_MAX, MEMF_KERNEL | MEMF_OKTOFAIL );
+	if ( pzPath == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	LOCK( psCtx->ic_hLock );
+	psDir = psCtx->ic_psCurDir;
+	atomic_inc( &psDir->i_nCount );
+	UNLOCK( psCtx->ic_hLock );
+
+	if ( psDir == psCtx->ic_psRootDir )
+	{
+		strcpy( pzPath, "/" );
+		nLength = 1;
+	}
+	else
+	{
+		nLength = get_dirname( psDir, pzPath, PATH_MAX - 1 );
+		if ( nLength >= 0 )
+		{
+			pzPath[nLength] = '\0';
+		}
+	}
+	put_inode( psDir );
+
+	if ( nLength >= 0 )
+	{
+		if ( nLength + 1 > nSize )
+		{
+			nLength = -ERANGE;
+		}
+		else
+		{
+			nLength = ( memcpy_to_user( pzUserBuffer, pzPath, nLength + 1 ) < 0 ) ? -EFAULT : nLength + 1;
+		}
+	}
+	kfree( pzPath );
+	return ( nLength );
+}
+
+/** struct rlimit64 */
+struct linux_rlimit64
+{
+	uint64 rlim_cur;
+	uint64 rlim_max;
+};
+
+/**
+ * prlimit64(), for the calling process. The kernel enforces no limits: all
+ * are reported as unlimited but the stack, which has a fixed size, and
+ * setting one to anything else fails.
+ */
+static int sys_prlimit64( pid_t hPid, int nResource, const struct linux_rlimit64 *psUserNew, struct linux_rlimit64 *psUserOld )
+{
+	struct linux_rlimit64 sLimit = { ~0ULL, ~0ULL };
+	struct linux_rlimit64 sNew;
+
+	if ( hPid != 0 && hPid != sys_linux_getpid() )
+	{
+		return ( -ESRCH );
+	}
+	if ( nResource < 0 || nResource >= LINUX_RLIM_NLIMITS )
+	{
+		return ( -EINVAL );
+	}
+	if ( nResource == LINUX_RLIMIT_STACK )
+	{
+		sLimit.rlim_cur = sLimit.rlim_max = MAIN_THREAD_STACK_SIZE;
+	}
+	if ( psUserNew != NULL )
+	{
+		if ( memcpy_from_user( &sNew, psUserNew, sizeof( sNew ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		if ( sNew.rlim_cur != sLimit.rlim_cur || sNew.rlim_max != sLimit.rlim_max )
+		{
+			return ( -EPERM );
+		}
+	}
+	if ( psUserOld != NULL && memcpy_to_user( psUserOld, &sLimit, sizeof( sLimit ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( 0 );
+}
+
+/**
+ * getrusage(): the times of the caller. The times of children that ended
+ * are not added up anywhere, so RUSAGE_CHILDREN reports zero.
+ */
+static int sys_getrusage( int nWho, struct rusage *psUserUsage )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	struct rusage sUsage;
+
+	memset( &sUsage, 0, sizeof( sUsage ) );
+	if ( nWho == LINUX_RUSAGE_SELF || nWho == LINUX_RUSAGE_THREAD )
+	{
+		int64 nUserTime = psThread->tr_nCPUTime - psThread->tr_nSysTime;
+
+		sUsage.ru_utime.tv_sec = nUserTime / 1000000;
+		sUsage.ru_utime.tv_usec = nUserTime % 1000000;
+		sUsage.ru_stime.tv_sec = psThread->tr_nSysTime / 1000000;
+		sUsage.ru_stime.tv_usec = psThread->tr_nSysTime % 1000000;
+	}
+	else if ( nWho != LINUX_RUSAGE_CHILDREN )
+	{
+		return ( -EINVAL );
+	}
+	if ( memcpy_to_user( psUserUsage, &sUsage, sizeof( sUsage ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( 0 );
+}
+
+/**
+ * socket(): only to say that there are no local sockets, which is how the C
+ * library learns that no name service daemon runs. The network calls are
+ * not in this table yet.
+ */
+static int sys_linux_socket( int nFamily, int nType, int nProtocol )
+{
+	if ( nFamily != LINUX_AF_UNIX )
+	{
+		printk( "socket(): family %d is not implemented\n", nFamily );
+	}
+	return ( -EAFNOSUPPORT );
+}
+
+/**
+ * faccessat2(), for a path that is absolute or relative to the current
+ * directory. access() of the kernel checks with the effective ids, with or
+ * without AT_EACCESS.
+ */
+static int sys_faccessat2( int nDir, const char *pzPath, int nMode, int nFlags )
+{
+	if ( nDir != LINUX_AT_FDCWD || ( nFlags & ~LINUX_AT_EACCESS ) != 0 )
+	{
+		printk( "faccessat2(): directory %d, flags %x are not implemented\n", nDir, nFlags );
+		return ( -ENOSYS );
+	}
+	return ( sys_access( pzPath, nMode ) );
+}
+
 static int linux_nosys( void )
 {
 	return ( -ENOSYS );
@@ -638,26 +1043,67 @@ static const void *const g_apLinuxCalls[] = {
 	[6] = sys_close,
 	[10] = sys_unlink,
 	[11] = _sys_execve,
+	[12] = sys_chdir,
+	[15] = sys_chmod,
 	[20] = sys_linux_getpid,
+	[29] = sys_pause,
+	[33] = sys_access,
+	[36] = sys_sync,
 	[37] = sys_kill,
+	[38] = sys_rename,
+	[39] = sys_mkdir,
+	[40] = sys_rmdir,
+	[41] = sys_dup,
 	[42] = sys_pipe,
 	[45] = sys_brk,
 	[54] = sys_ioctl,
+	[57] = sys_setpgid,
+	[60] = sys_umask,
 	[63] = sys_dup2,
 	[64] = sys_getppid,
+	[65] = sys_getpgrp,
+	[66] = sys_setsid,
+	[77] = sys_getrusage,
+	[83] = sys_symlink,
+	[85] = sys_readlink,
 	[91] = sys_linux_munmap,
+	[94] = sys_fchmod,
 	[114] = sys_wait4,
+	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
+	[122] = sys_uname,
+	[132] = sys_getpgid,
+	[133] = sys_fchdir,
 	[140] = sys_llseek,
 	[145] = sys_readv,
 	[146] = sys_writev,
+	[147] = sys_getsid,
 	[173] = _sys_linux_rt_sigreturn,
 	[174] = sys_rt_sigaction,
 	[175] = sys_rt_sigprocmask,
 	[176] = sys_rt_sigpending,
 	[179] = sys_rt_sigsuspend,
+	[183] = sys_getcwd,
 	[186] = _sys_linux_sigaltstack,
 	[192] = sys_mmap2,
+	[193] = sys_truncate,
+	[194] = sys_ftruncate,
+	[199] = sys_getuid,
+	[200] = sys_getgid,
+	[201] = sys_geteuid,
+	[202] = sys_getegid,
+	[203] = sys_setreuid,
+	[204] = sys_setregid,
+	[205] = sys_getgroups,
+	[206] = sys_setgroups,
+	[207] = sys_fchown,
+	[208] = sys_setresuid,
+	[209] = sys_getresuid,
+	[210] = sys_setresgid,
+	[211] = sys_getresgid,
+	[212] = sys_chown,
+	[213] = sys_setuid,
+	[214] = sys_setgid,
 	[220] = sys_getdents64,
 	[221] = sys_fcntl64,
 	[224] = sys_gettid,
@@ -666,7 +1112,13 @@ static const void *const g_apLinuxCalls[] = {
 	[252] = sys_exit,		/* exit_group */
 	[258] = sys_set_tid_address,
 	[295] = sys_linux_openat,
+	[340] = sys_prlimit64,
+	[359] = sys_linux_socket,
 	[383] = sys_statx,
+	[403] = sys_clock_gettime64,
+	[406] = sys_clock_getres64,
+	[407] = sys_clock_nanosleep64,
+	[439] = sys_faccessat2,
 };
 
 /**
