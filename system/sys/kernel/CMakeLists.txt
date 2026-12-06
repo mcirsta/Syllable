@@ -108,6 +108,7 @@ add_subdirectory(drivers/disk/usb)
 add_subdirectory(drivers/bus/scsi)
 add_subdirectory(drivers/net/rtl8139)
 add_subdirectory(drivers/net/ne2000)
+add_subdirectory(drivers/net/pcnet32)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
