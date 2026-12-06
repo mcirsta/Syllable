@@ -1,7 +1,0 @@
-authors				Kaj de Vos
-status				testing
-
-configure-options
-;	--sysconfdir=/etc
-	--with-gdktarget=directfb
-;	--enable-gtk-doc

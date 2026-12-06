@@ -137,6 +137,6 @@ Rebuilding the userland is milestone 2. It includes the libc decision (port musl
 
 ## After milestone 1
 
-Record the baseline numbers from [lightweight-policy.md](lightweight-policy.md) into `docs/budgets.md`. Then remove the exotic tooling (Builder, REBOL, Perl scripts) in its own commits.
+Record the baseline numbers from [lightweight-policy.md](lightweight-policy.md) into `docs/budgets.md`. The Builder is removed (2026-12-06): its programs, settings, profiles, distributions and the generic and older package recipes, 2,727 files, with the only REBOL scripts in the build tooling. Kept, by the owner's decision: `system/apps/utils/Builder/packages/Syllable`, the recipes and patches of the newest Syllable ports (glibc 2.7, GCC 4.1.2 and 4.2.3, binutils 2.22 and about 200 more), as the reference for milestone 2. The older ports (glibc 2.1.2 and 2.4, earlier GCC and binutils) are in git history only. Not touched: the Perl files inside imported source trees (`coreutils`, `glibc`, `tar`, `fileutils`), the Ruby installer in `system/build-tools/scripts/install`, the REBOL programs `Packager` and `pkgmanager`, and the old image scripts in `system/build-tools`.
 
 **Serial console shell (planned for milestone 2, owner's decision, 2026-12-06).** A shell on a serial port, started by our own start-up script, so that tests type commands and read the answers over QEMU's serial connection. It replaces the test hook above, which needs a changed released image and one boot per script.

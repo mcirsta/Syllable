@@ -27,7 +27,7 @@ string).
   - the kernel and its modules are C only and use no FPU (`fs/bfs`, the one C++ module, is set aside);
   - latest GCC and/or clang;
   - CMake.
-  - Remove the exotic tooling (the Ruby "Builder", REBOL, Perl build scripts).
+  - The Builder is removed; only its `packages/Syllable` (recipes and patches of the Syllable ports) is kept, as reference for milestone 2. No new Ruby, REBOL or Perl build scripts.
 - **Milestone 1:** rebuild the original i386 kernel and system with modern
   tools, with no behaviour changes, and boot it in QEMU.
 - **Build host:** Arch Linux in WSL2. Do not build on the Windows filesystem,

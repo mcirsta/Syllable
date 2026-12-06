@@ -1,8 +1,0 @@
-authors				Kaj de Vos
-
-inherits			BinaryUtils-2.19.1
-
-install-tree		programs
-install				true
-install-files		binutils/objcopy programs/
-links
