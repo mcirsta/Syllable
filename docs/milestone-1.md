@@ -107,6 +107,8 @@ All drivers are kept and compiled, and the ones that can be tested are tested (o
 
 The kernel and its modules use no `float` or `double`. `misc/cpia` had one `double`, now an integer; `net/3c59x` and `fs/ntfs` turned out to have the words only in comments; `fs/bfs` is set aside.
 
+The old Makefiles of the drivers and file systems that CMake builds are removed (2026-12-06), with the Makefiles that only recursed into them. Kept: `fs/bfs/Makefile`, the Makefiles of the kernel proper and `boot`, and those of the user programs under `misc/cpia` and `misc/w8378x/drivertest`. The image still uses released binaries for every driver that is not a boot module in the tests.
+
 **Done when:** every driver that is kept builds with CMake, the image contains no released kernel driver binaries, and the old driver Makefiles are removed.
 
 ## Flags and checks

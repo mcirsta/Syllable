@@ -1,2 +1,2 @@
-SUBDIRS = driver lib
+SUBDIRS = lib
 include $(ATHEOS_SRC)/recurse.rules

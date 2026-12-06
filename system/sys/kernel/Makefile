@@ -1,2 +1,2 @@
-SUBDIRS = kernel drivers fs
+SUBDIRS = kernel
 include $(ATHEOS_SRC)/recurse.rules
