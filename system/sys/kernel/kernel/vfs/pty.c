@@ -1686,6 +1686,9 @@ static int pty_ioctl( void *pVolData, void *pNode, void *pCookie, int nCmd, void
 
 	switch ( nCmd )
 	{
+	case TCSETS:
+	case TCSETSW:
+	case TCSETSF:
 	case TCSETA:
 	case TCSETAW:
 	case TCSETAF:
@@ -1706,6 +1709,7 @@ static int pty_ioctl( void *pVolData, void *pNode, void *pCookie, int nCmd, void
 			}
 			break;
 		}
+	case TCGETS:
 	case TCGETA:
 		{
 			struct termios *psTermios = pBuf;

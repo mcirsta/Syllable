@@ -298,6 +298,7 @@ if(SYLLABLE_DISK)
         add_musl_test(files)
         add_musl_test(processes)
         add_musl_test(signals)
+        add_musl_test(pty)
     endif()
 
     # bash, unchanged from upstream (tools/fetch-bash.sh), built against our

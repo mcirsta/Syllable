@@ -1,0 +1,212 @@
+/*
+ * Run by pty_test: the terminal behaviour of a pseudo terminal, seen from
+ * both of its ends by one process. What is written to the master is input
+ * for the programs on the slave; what they write, and the echo of the input,
+ * is read from the master.
+ *
+ * Both ends are opened non-blocking, so a missing byte shows as "nothing"
+ * and the test cannot hang.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+
+static int g_nMaster;
+static int g_nSlave;
+static volatile sig_atomic_t g_nSignal;
+
+static void handler( int nSignal )
+{
+	g_nSignal = nSignal;
+}
+
+/* Reads what is there and prints it, control characters as \xNN. */
+static void show( const char *pzName, int nFile )
+{
+	unsigned char anText[256];
+	int nBytes = read( nFile, anText, sizeof( anText ) );
+	int i;
+
+	printf( "  %s: ", pzName );
+	if ( nBytes < 0 )
+	{
+		printf( "%s\n", ( errno == EAGAIN ) ? "nothing" : strerror( errno ) );
+		return;
+	}
+	if ( nBytes == 0 )
+	{
+		printf( "end of file\n" );
+		return;
+	}
+	putchar( '"' );
+	for ( i = 0; i < nBytes; ++i )
+	{
+		if ( anText[i] == '\n' )
+		{
+			printf( "\\n" );
+		}
+		else if ( anText[i] == '\r' )
+		{
+			printf( "\\r" );
+		}
+		else if ( anText[i] < ' ' || anText[i] >= 0x7f )
+		{
+			printf( "\\x%02x", anText[i] );
+		}
+		else
+		{
+			putchar( anText[i] );
+		}
+	}
+	printf( "\"\n" );
+}
+
+/* Types pzKeys on the terminal, then shows the echo and what a program reads. */
+static void type( const char *pzTitle, const char *pzKeys )
+{
+	printf( "%s\n", pzTitle );
+	if ( write( g_nMaster, pzKeys, strlen( pzKeys ) ) != ( int )strlen( pzKeys ) )
+	{
+		printf( "  write failed: %s\n", strerror( errno ) );
+	}
+	show( "echo", g_nMaster );
+	show( "read", g_nSlave );
+}
+
+static void show_signal( void )
+{
+	printf( "  signal: %d\n", ( int )g_nSignal );
+	g_nSignal = 0;
+}
+
+static int test( void )
+{
+	struct termios sTermios;
+	struct winsize sSize;
+	int nCount = -1;
+
+	if ( setsid() < 0 )
+	{
+		printf( "setsid failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	g_nMaster = open( "/dev/pty/mst/pty_test", O_RDWR | O_CREAT | O_NONBLOCK, 0600 );
+	g_nSlave = open( "/dev/pty/slv/pty_test", O_RDWR | O_NONBLOCK );
+	if ( g_nMaster < 0 || g_nSlave < 0 )
+	{
+		printf( "open failed: %d %d %s\n", g_nMaster, g_nSlave, strerror( errno ) );
+		return 1;
+	}
+	signal( SIGINT, handler );
+	signal( SIGQUIT, handler );
+	signal( SIGWINCH, handler );
+
+	printf( "terminal: %d %d, foreground group ours: %d\n", isatty( g_nSlave ), isatty( g_nMaster ), tcgetpgrp( g_nSlave ) == getpgrp() );
+	if ( ioctl( g_nSlave, TIOCGWINSZ, &sSize ) == 0 )
+	{
+		printf( "size: %d rows, %d columns\n", sSize.ws_row, sSize.ws_col );
+	}
+
+	printf( "output\n" );
+	write( g_nSlave, "hello\n", 6 );
+	show( "terminal", g_nMaster );
+	write( g_nSlave, "a\tb\rc\n", 6 );
+	show( "terminal", g_nMaster );
+
+	type( "a line in two parts", "abc" );
+	type( "erase", "\x08" "d\n" );
+	type( "kill line", "one two\x15" "x\n" );
+	type( "erase word", "one two  \x17\n" );
+	type( "erase a tab", "a\tb\x08\x08\x08\n" );
+	type( "control character", "\x01\n" );
+	type( "erase a control character", "\x01\x08\n" );
+	type( "literal next", "\x16\x03\n" );
+	show_signal();
+	type( "carriage return", "line\r" );
+	type( "reprint", "abc\x12" );
+	type( "end of the reprinted line", "\n" );
+	type( "end of file after text", "partial\x04" );
+	type( "end of file alone", "\x04" );
+
+	type( "interrupt", "\x03" );
+	show_signal();
+	type( "quit", "\x1c" );
+	show_signal();
+
+	printf( "bytes waiting\n" );
+	write( g_nMaster, "ab", 2 );
+	ioctl( g_nSlave, FIONREAD, &nCount );
+	printf( "  before the end of the line: %d\n", nCount );
+	write( g_nMaster, "\n", 1 );
+	ioctl( g_nSlave, FIONREAD, &nCount );
+	printf( "  after: %d\n", nCount );
+	show( "echo", g_nMaster );
+	show( "read", g_nSlave );
+
+	printf( "stop and start\n" );
+	write( g_nMaster, "\x13", 1 );
+	write( g_nSlave, "out", 3 );
+	show( "stopped", g_nMaster );
+	write( g_nMaster, "\x11", 1 );
+	show( "started", g_nMaster );
+	show( "read", g_nSlave );
+
+	if ( tcgetattr( g_nSlave, &sTermios ) != 0 )
+	{
+		printf( "tcgetattr failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	printf( "modes: canonical %d, echo %d, signals %d, interrupt key %d\n", ( sTermios.c_lflag & ICANON ) != 0, ( sTermios.c_lflag & ECHO ) != 0, ( sTermios.c_lflag & ISIG ) != 0, sTermios.c_cc[VINTR] );
+	sTermios.c_lflag &= ~( ICANON | ECHO | ISIG );
+	if ( tcsetattr( g_nSlave, TCSANOW, &sTermios ) != 0 )
+	{
+		printf( "tcsetattr failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	type( "raw", "x\x03y" );
+	show_signal();
+	sTermios.c_lflag |= ICANON | ECHO | ISIG;
+	printf( "set after output: %d, set and flush: %d\n", tcsetattr( g_nSlave, TCSADRAIN, &sTermios ), tcsetattr( g_nSlave, TCSAFLUSH, &sTermios ) );
+
+	printf( "window size\n" );
+	sSize.ws_row = 24;
+	sSize.ws_col = 132;
+	printf( "  set: %d\n", ioctl( g_nMaster, TIOCSWINSZ, &sSize ) );
+	show_signal();
+	memset( &sSize, 0, sizeof( sSize ) );
+	ioctl( g_nSlave, TIOCGWINSZ, &sSize );
+	printf( "  size: %d rows, %d columns\n", sSize.ws_row, sSize.ws_col );
+
+	printf( "foreground group: set %d\n", tcsetpgrp( g_nSlave, getpgrp() ) );
+
+	printf( "master closed\n" );
+	close( g_nMaster );
+	show( "read", g_nSlave );
+	return 0;
+}
+
+int main( void )
+{
+	int nStatus = -1;
+	pid_t hChild;
+
+	/* setsid() is not for the leader of a process group, which we may be */
+	fflush( stdout );
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		int nResult = test();
+
+		fflush( stdout );
+		_exit( nResult );
+	}
+	waitpid( hChild, &nStatus, 0 );
+	printf( "status %d\n", WEXITSTATUS( nStatus ) );
+	return 0;
+}

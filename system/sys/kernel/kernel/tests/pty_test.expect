@@ -1,0 +1,79 @@
+TEST BEGIN
+terminal: 1 1, foreground group ours: 1
+size: 80 rows, 25 columns
+output
+  terminal: "hello\r\n"
+  terminal: "a\x09b\rc\r\n"
+a line in two parts
+  echo: "abc"
+  read: nothing
+erase
+  echo: "\x08 \x08d\r\n"
+  read: "abd\n"
+kill line
+  echo: "one two\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08x\r\n"
+  read: "x\n"
+erase word
+  echo: "one two  \x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\r\n"
+  read: "one \n"
+erase a tab
+  echo: "a\x09b\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\r\n"
+  read: "\n"
+control character
+  echo: "^A\r\n"
+  read: "\x01\n"
+erase a control character
+  echo: "^A\x08 \x08\x08 \x08\r\n"
+  read: "\n"
+literal next
+  echo: "^\x08^C\r\n"
+  read: "\x03\n"
+  signal: 0
+carriage return
+  echo: "line\r\n"
+  read: "line\n"
+reprint
+  echo: "abc^R\r\nabc"
+  read: nothing
+end of the reprinted line
+  echo: "\r\n"
+  read: "abc\n"
+end of file after text
+  echo: "partial"
+  read: "partial"
+end of file alone
+  echo: nothing
+  read: end of file
+interrupt
+  echo: nothing
+  read: nothing
+  signal: 2
+quit
+  echo: nothing
+  read: nothing
+  signal: 3
+bytes waiting
+  before the end of the line: 0
+  after: 3
+  echo: "ab\r\n"
+  read: "ab\n"
+stop and start
+  stopped: nothing
+  started: "out"
+  read: nothing
+modes: canonical 1, echo 1, signals 1, interrupt key 3
+raw
+  echo: nothing
+  read: "x\x03y"
+  signal: 0
+set after output: 0, set and flush: 0
+window size
+  set: 0
+  signal: 28
+  size: 24 rows, 132 columns
+foreground group: set 0
+master closed
+  read: I/O error
+status 0
+exit status 0
+TEST END
