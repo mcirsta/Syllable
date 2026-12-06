@@ -131,19 +131,25 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # The drivers we build that the released system also has, with their paths
 # under /system/drivers. The two tests below load them as boot modules. The
 # kernel then uses them in place of the released files of the same path.
+#
+# Not for the driver of a hardware device. The kernel stops a boot module
+# under dev/ and starts it again when it finds the file on the disk, unless
+# it is a bus manager. The USB controller drivers do not survive that.
 set(REBUILT_DRIVERS
-    pci:dev/bus/pci ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
+    acpi:dev/bus/acpi pci:dev/bus/pci ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
     afs:fs/afs iso9660:fs/iso9660 ramfs:fs/ramfs tmpfs:fs/tmpfs
     ps2:dev/ps2 serial:dev/misc/serial random:dev/random
-    devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware)
+    devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware
+    usb:dev/bus/usb scsi:dev/bus/scsi ext2:fs/ext2)
 set(RELEASE_MODULES "")
 foreach(driver ${REBUILT_DRIVERS})
     string(REPLACE ":" ";" driver ${driver})
     list(GET driver 0 name)
     list(GET driver 1 path)
-    string(APPEND RELEASE_MODULES
-        ",${CMAKE_BINARY_DIR}/modules/${name} /system/drivers/${path}")
+    list(APPEND RELEASE_MODULES
+        "${CMAKE_BINARY_DIR}/modules/${name} /system/drivers/${path}")
 endforeach()
+list(JOIN RELEASE_MODULES "," RELEASE_MODULES)
 
 # CD boot test: the released 0.6.7 installation CD with our kernel and the
 # drivers above. The CD image is not in the repository; the test exists when
@@ -161,17 +167,14 @@ endif()
 
 # Disk boot test: a disk image with an installed 0.6.7, with our kernel and
 # the drivers above. The image is not in the repository; the test exists when
-# SYLLABLE_DISK is its path. It uses the acpi driver that cd_boot_test takes
-# from the CD, so it runs after that test.
+# SYLLABLE_DISK is its path.
 set(SYLLABLE_DISK "" CACHE FILEPATH "Disk image with an installed Syllable 0.6.7, for disk_boot_test")
-if(SYLLABLE_CD AND SYLLABLE_DISK)
+if(SYLLABLE_DISK)
     add_test(NAME disk_boot_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
-        -DACPI=${CMAKE_CURRENT_BINARY_DIR}/cd_boot_test/acpi
         -DDISK=${SYLLABLE_DISK}
         -DLOG=${CMAKE_CURRENT_BINARY_DIR}/disk_boot_test.log
         -DSECONDS=150
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/disk_boot_test.cmake)
-    set_tests_properties(disk_boot_test PROPERTIES DEPENDS cd_boot_test)
 endif()

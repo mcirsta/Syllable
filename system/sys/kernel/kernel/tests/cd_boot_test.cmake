@@ -8,15 +8,13 @@
 # init in both places. The copy is made once, in WORK.
 file(MAKE_DIRECTORY ${WORK})
 if(NOT EXISTS ${WORK}/test.iso)
-    foreach(file /boot/drivers/dev/bus/acpi /system/bin/init)
-        get_filename_component(name ${file} NAME)
-        execute_process(
-            COMMAND xorriso -osirrox on -indev ${CD} -extract ${file} ${WORK}/${name}
-            RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
-        if(NOT result EQUAL 0)
-            message(FATAL_ERROR "Could not read ${file} from ${CD}")
-        endif()
-    endforeach()
+    execute_process(
+        COMMAND xorriso -osirrox on -indev ${CD}
+                -extract /system/bin/init ${WORK}/init
+        RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Could not read /system/bin/init from ${CD}")
+    endif()
     execute_process(
         COMMAND xorriso -indev ${CD} -outdev ${WORK}/test.iso
                 -boot_image any discard
@@ -28,13 +26,11 @@ if(NOT EXISTS ${WORK}/test.iso)
     endif()
 endif()
 
-set(modules "${WORK}/acpi /system/drivers/dev/bus/acpi${MODULES}")
-
 set(log ${WORK}/boot.log)
 file(REMOVE ${log})
 execute_process(
     COMMAND qemu-system-i386 -kernel ${KERNEL}
-            -initrd "${modules}"
+            -initrd "${MODULES}"
             -append "rootfs=iso9660 root=@boot disable_config=true debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -cdrom ${WORK}/test.iso
             -display none -vga std -serial file:${log} -no-reboot -m 512
