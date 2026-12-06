@@ -16,6 +16,7 @@
  *	notice is accompanying it.
  */
 
+#include <kernel/time.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/stdlib.h>
