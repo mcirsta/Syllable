@@ -88,6 +88,7 @@ add_subdirectory(fs/afs)
 add_subdirectory(fs/iso9660)
 add_subdirectory(fs/ramfs)
 add_subdirectory(fs/tmpfs)
+add_subdirectory(drivers/ps2)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
