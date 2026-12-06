@@ -866,3 +866,12 @@ void boot_ap_processors( void )
 	}
 }
 
+/** Get the ACPI ID of a processor
+ * \ingroup DriverAPI
+ * \param nProc	The processor's index, as get_processor_id() returns it
+ * \return The ID that the ACPI tables give this processor
+ ****************************************************************************/
+int get_processor_acpi_id( int nProc )
+{
+	return( g_asProcessorDescs[nProc].pi_nAcpiId );
+}

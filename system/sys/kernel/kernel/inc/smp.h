@@ -78,11 +78,6 @@ static inline volatile ProcessorInfo_s* get_processor( void )
 	return( &g_asProcessorDescs[get_processor_id()] );
 }
 
-static inline int get_processor_acpi_id( int nProc )
-{
-	return( g_asProcessorDescs[nProc].pi_nAcpiId );
-}
-
 /* XXXKV */
 #define barrier()	__asm__ __volatile( "": : :"memory")
 

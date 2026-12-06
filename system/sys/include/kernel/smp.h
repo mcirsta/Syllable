@@ -25,6 +25,7 @@
 #ifndef __BUILD_KERNEL__
 int get_processor_id(void);
 #endif
+int get_processor_acpi_id( int nProc );
 
 enum { CPU_EXTENDED_INFO_VERSION = 1 };
 

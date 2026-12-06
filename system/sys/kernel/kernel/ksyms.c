@@ -20,6 +20,7 @@
  */
 
 #include <kernel/threads.h>
+#include <kernel/smp.h>
 #include <kernel/image.h>
 #include <kernel/semaphore.h>
 #include <kernel/pci.h>
