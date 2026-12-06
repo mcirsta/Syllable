@@ -205,7 +205,7 @@ struct _AtaInode
     AtaInode_s*	bi_psNext;
     int		bi_nDeviceHandle;
     char	bi_zName[16];
-    int		bi_nOpenCount;
+    atomic_t	bi_nOpenCount;
     int		bi_nDriveNum;	/* The drive number */
     bool		bi_bDMA;
     int		bi_nNodeHandle;

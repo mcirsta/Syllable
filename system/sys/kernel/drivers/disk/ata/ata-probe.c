@@ -25,6 +25,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <kernel/args.h>
 #include "ata.h"
 #include "ata-probe.h"
 #include "ata-io.h"
@@ -612,7 +613,7 @@ int ata_decode_partitions( AtaInode_s* psInode )
 			}
 		}
 
-		if ( bFound == false && psPartition->bi_nOpenCount > 0 )
+		if ( bFound == false && atomic_read( &psPartition->bi_nOpenCount ) > 0 )
 		{
 			printk( "ata_decode_partitions() Error: Open partition %s on %s has changed\n", psPartition->bi_zName, psInode->bi_zName );
 			nError = -EBUSY;

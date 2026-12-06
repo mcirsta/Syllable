@@ -40,7 +40,7 @@ struct _AtapiInode
 	int				bi_nDeviceHandle;
 	char			bi_zName[16];
 	bool			bi_bDMA;
-	int				bi_nOpenCount;
+	atomic_t		bi_nOpenCount;
 	int				bi_nDriveNum;	/* The drive number */
 	int				bi_nNodeHandle;
 	int				bi_nController;
