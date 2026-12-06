@@ -109,7 +109,9 @@ The kernel and its modules use no `float` or `double`. `misc/cpia` had one `doub
 
 The old Makefiles of the drivers and file systems that CMake builds are removed (2026-12-06), with the Makefiles that only recursed into them. Also removed from `system/sys/kernel`, as leftovers that nothing builds or reads (owner's decision, 2026-12-06): the Makefiles of the kernel proper, `kernel/bintohex.c` (replaced by `bintohex.cmake`), the `.cvsignore` files, two BeOS-style `install.sh` scripts, sources that neither the old nor the new build compiled (`kernel/isa_io.c`, `fs/nfs/gcc34_memcpy.c`, `bus/pci/pci_irq_router.c`, the four `.c` files of `bus/acpi/sleep`), and headers that nothing includes (`kernel/inc/cputable.h`, `sound/es1371/es1371.h`, three in `fs/fatfs/inc`). Removed too: `boot` (the old DOS-hosted second-stage loader; the system boots through GRUB or as a multiboot kernel) and the user programs that sat in the kernel tree (`misc/cpia/lib`, `misc/cpia/fridgecam`, `misc/w8378x/drivertest`). Git history keeps all of it. Kept, not built: `fs/bfs` and the Doxygen sources in `kernel`. The image still uses released binaries for every driver that is not a boot module in the tests.
 
-**Done when:** every driver that is kept builds with CMake, the image contains no released kernel driver binaries, and the old driver Makefiles are removed.
+**Done when:** every driver that is kept builds with CMake, and the old driver Makefiles are removed. **Done 2026-12-06**, with `fs/bfs` set aside.
+
+The test images are left as they are (owner's decision, 2026-12-06): our drivers reach a disk when we build the full image ourselves, in milestone 2, and are tested from the disk then. Until then the 48 drivers that are built and are not boot modules stay untested. What to do with `fs/bfs` is discussed after the rest of the image compiles.
 
 ## Flags and checks
 
