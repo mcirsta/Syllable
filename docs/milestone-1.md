@@ -23,6 +23,8 @@ The log-in is user "Privileged" with password `root`.
 
 Code that reached the saved registers or a further argument through the address of a function argument is rewritten, because GCC 16 drops such accesses. The system call entry code in `syscall.s` now passes a pointer to the register frame, and the `open()` family uses `va_arg`. A process started inside the kernel with `Fork()` runs a function of its own, because it has a new stack without the caller's local variables.
 
+Run the tests with `ctest -j8`: they can run side by side, and a QEMU test ends when the last line it waits for shows (`kernel/tests/run_qemu.sh`). All eight take about 4.5 minutes, against 13.5 one after another with fixed times. `disk_hardware_test` runs alone, because with other tests beside it its boot stops in the scan for disks; that is a fault of ours still to be fixed, as are two kernel faults seen when the system is rebooted while it is still starting.
+
 `ctest` always runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
 
 Drivers need no custom compiler. The old Syllable GCC option `-kernel` meant `-D__KERNEL__ -shared -nostdlib -lkernel` plus the static libgcc. The CMake target `kernel_module` carries the same settings, with `--hash-style=sysv` because the kernel's loader reads `.hash` only, and `-Bsymbolic --no-undefined` as the old compiler passed them. Drivers are passed to QEMU as multiboot modules: `-initrd "file /system/drivers/..."`. The file's own path must not contain `/drivers/`.
@@ -137,6 +139,22 @@ Rebuilding the userland is milestone 2. The C library is musl (owner's decision,
 - the old native interface stays only while the tests need the released userland, and is removed once our own userland boots. The glibc 2.7 port in `system/apps/utils/Builder/packages/Syllable/glibc-2.7` is reference for how the old calls behave;
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
+
+State on 2026-12-06: a static program linked against our unchanged musl runs on Syllable (`hello_test`).
+
+- **Building musl** on the build host: in an empty directory, `~/musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 --prefix=$HOME/musl-i386 --disable-shared`, then `make` and `make install`. Give the kernel build `-DMUSL_PREFIX=$HOME/musl-i386` to get `hello_test`.
+- **Load address.** User programs live at 0x80000000 and above. A program linked at a fixed address needs `-Wl,-Ttext-segment=0x80000000`.
+- **Which calls a program gets** is decided in `sys_execve()` from the ELF type: `ET_EXEC` gets the Linux-shaped calls (`kernel/linux_calls.c`). Released programs are all `ET_DYN`. Static position-independent programs are also `ET_DYN`, so we do not build those while the old calls exist.
+- **Calls so far:** `ioctl`, `writev`, `set_thread_area`, `exit_group`, `set_tid_address`. A call that is missing is named in the kernel log.
+- **Loading** still goes through the section-based loader, which is enough for static programs. Loading by program headers comes with dynamic linking.
+
+Known gaps, to close as the work reaches them:
+
+- each existing call that enters the new table must be checked against Linux's structure layouts, flag values, `ioctl` numbers and error numbers;
+- signals for the new programs (the return trampoline and restart code use the old call numbers);
+- the `%gs` descriptor is one per processor in a shared table, so the entry number that `set_thread_area` returns differs between processors. Schedule() reloads `%gs`, so a running thread is correct, but a fixed entry needs a descriptor table per processor. Tests run on one processor;
+- `set_tid_address` does not keep the address yet (needed with thread creation);
+- the 16 KB thread data block of the old interface is still set up for new programs.
 
 Considered and not chosen: reviving the glibc port (a 2007 release; the add-on mechanism it uses is gone from current glibc), mlibc (easier to port, but partly C++, young, and unstable for out-of-tree ports), newlib and LLVM libc.
 
