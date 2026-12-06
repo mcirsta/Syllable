@@ -234,6 +234,9 @@ typedef struct _HDAAudioDriver
 
 
 status_t hda_initialize_codec( HDAAudioDriver_s* psDriver, int nCodec );
+int hda_send_cmd( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nDirect,
+				int nVerb, int nPara );
+uint32 hda_get_response( HDAAudioDriver_s* psDriver );
 
 #endif
 
