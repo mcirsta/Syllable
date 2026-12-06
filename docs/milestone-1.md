@@ -67,16 +67,13 @@ A boot module under `dev/` is initialised early and unloaded again if nothing us
 
 **Progress, 2026-12-06.** Group 1 is done. In both boot tests: `fs/iso9660`, `fs/ramfs`, `fs/tmpfs`, `ps2`, `misc/serial`, `misc/random`, `misc/devices`, `disk/bios`, `graphics/vmware`. Builds, untested, because the release does not install them (`ps2` replaced both): `keyboard` (`keybd`) and `misc/ps2aux`.
 
-Group 2 builds, except `fs/fatfs`. In both boot tests as boot modules: `bus/acpi`, `bus/usb`, `bus/scsi`, `fs/ext2`. The released `acpi` is no longer used.
+Group 2 builds. In both boot tests as boot modules: `bus/acpi`, `bus/usb`, `bus/scsi`, `fs/ext2`, `fs/fatfs`. The released `acpi` is no longer used. The three C++ files of `fs/fatfs` (`textencoding/`) are now C files (owner's decision, 2026-12-06); they used no C++ features beyond default arguments.
 
 The driver of a hardware device cannot be tested as a boot module. The kernel stops a boot module under `dev/` and starts it again when it finds the file on the disk, unless it is a bus manager. The USB controller drivers do not clean up when stopped, and the second start ends in page faults. The released system has the same code, but it never loads these drivers as boot modules.
 
-These drivers were tested once by hand instead. They were copied onto a copy of the disk image from the released CD's shell, and that image was booted with the hardware added to QEMU. The serial log matched the log of the released drivers line for line, apart from addresses and timing: `cpu/acpi`, `hcd/usb_uhci`, `usb_ohci`, `usb_ehci`, `input/usb_hid`, `disk/usb`, `net/rtl8139`, `ne2000`, `pcnet32`, `eepro100`, `tulip`, `sound/es1370`, `audio/hda`. This shows that each driver finds and starts its device. No network traffic, sound or USB disk access was tested. Builds, untested: `input/usb_mouse` (not in the release), and `fs/ext2` beyond loading, because no ext2 volume was mounted.
+These drivers were tested once by hand instead. They were copied onto a copy of the disk image from the released CD's shell, and that image was booted with the hardware added to QEMU. The serial log matched the log of the released drivers line for line, apart from addresses and timing: `cpu/acpi`, `hcd/usb_uhci`, `usb_ohci`, `usb_ehci`, `input/usb_hid`, `disk/usb`, `net/rtl8139`, `ne2000`, `pcnet32`, `eepro100`, `tulip`, `sound/es1370`, `audio/hda`. This shows that each driver finds and starts its device. No network traffic, sound or USB disk access was tested. Builds, untested: `input/usb_mouse` (not in the release), and `fs/ext2` and `fs/fatfs` beyond loading, because no volume of either was mounted.
 
-Open for the owner:
-
-- `fs/fatfs` has three C++ files (`textencoding/`), compiled as C++ by the old Makefile. They contain no C++ features.
-- How the hardware drivers are tested in a repeatable way.
+Open for the owner: how the hardware drivers are tested in a repeatable way.
 
 Order:
 
