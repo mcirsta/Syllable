@@ -379,6 +379,8 @@ typedef struct ohci {
 	dma_addr_t hcca_dma;
 
 	int irq;
+	int irq_handle;
+	area_id area;			/* maps regs */
 	int disabled;			/* e.g. got a UE, we're hung */
 	int sleeping;
 	atomic_t resume_count;		/* defending against multiple resumes */

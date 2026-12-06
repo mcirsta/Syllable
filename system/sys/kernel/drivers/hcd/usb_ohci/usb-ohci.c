@@ -2519,11 +2519,17 @@ static void hc_release_ohci (ohci_t * ohci)
 	if (ohci->bus->psRootHUB)
 		g_psBus->disconnect (&ohci->bus->psRootHUB);
 
+	/* the root hub timer calls into this driver */
+	if (ohci->rh.urb) {
+		delete_timer (ohci->rh.rh_int_timer);
+		ohci->rh.urb = NULL;
+	}
+
 	if (!ohci->disabled)
 		hc_reset (ohci);
 	
 	if (ohci->irq >= 0) {
-		//release_irq(ohci->irq, ohci);
+		release_irq (ohci->irq, ohci->irq_handle);
 		ohci->irq = -1;
 	}
 	//pci_set_drvdata(ohci->ohci_dev, NULL);
@@ -2540,7 +2546,7 @@ static void hc_release_ohci (ohci_t * ohci)
 	ohci_mem_cleanup (ohci);
     
 	/* unmap the IO address space */
-	//iounmap (ohci->regs);
+	delete_area (ohci->area);
 
 	kfree( ohci->hcca_real );
 //	pci_free_consistent (ohci->ohci_dev, sizeof *ohci->hcca,
@@ -2555,7 +2561,7 @@ static void hc_release_ohci (ohci_t * ohci)
 
 static int
 hc_found_ohci(PCI_Info_s dev , int irq,
-	void *mem_base)
+	void *mem_base, area_id area, ohci_t **found)
 {
 	ohci_t * ohci;
 	char buf[8], *bufp = buf;
@@ -2572,8 +2578,10 @@ hc_found_ohci(PCI_Info_s dev , int irq,
     
 	ohci = hc_alloc_ohci (dev, mem_base);
 	if (!ohci) {
+		delete_area (area);
 		return -ENOMEM;
 	}
+	ohci->area = area;
 	if ((ret = ohci_mem_init (ohci)) < 0) {
 		hc_release_ohci (ohci);
 		return ret;
@@ -2613,8 +2621,9 @@ hc_found_ohci(PCI_Info_s dev , int irq,
 
 	g_psBus->add_bus (ohci->bus);
 	
-	if (request_irq (irq, hc_interrupt, NULL, SA_SHIRQ,
-			"usb_ohci", ohci) < 0 ) {
+	ohci->irq_handle = request_irq (irq, hc_interrupt, NULL, SA_SHIRQ,
+			"usb_ohci", ohci);
+	if (ohci->irq_handle < 0 ) {
 		printk("request interrupt %s failed\n", bufp);
 		hc_release_ohci (ohci);
 		return -EBUSY;
@@ -2630,6 +2639,7 @@ hc_found_ohci(PCI_Info_s dev , int irq,
 #ifdef	DEBUG
 	ohci_dump (ohci, 1);
 #endif
+	*found = ohci;
 	return 0;
 }
 
@@ -2674,6 +2684,8 @@ ohci_pci_probe (int nDeviceID, PCI_Info_s dev)
 	uint32 temp;
 	int	region;
 	unsigned long		resource, len;
+	area_id area;
+	ohci_t *ohci;
 	
 	g_psPCIBus->write_pci_config( dev.nBus, dev.nDevice, dev.nFunction, PCI_COMMAND, 2, g_psPCIBus->read_pci_config( dev.nBus, dev.nDevice, dev.nFunction, PCI_COMMAND, 2 )
 					| PCI_COMMAND_IO | PCI_COMMAND_MASTER );
@@ -2691,24 +2703,27 @@ ohci_pci_probe (int nDeviceID, PCI_Info_s dev)
 	len = get_pci_memory_size( &dev, 0 );
 	len = PAGE_ALIGN( len );
 		
-	remap_area( create_area( "usb_ohci", &base, len + PAGE_SIZE, len + PAGE_SIZE, AREA_ANY_ADDRESS|AREA_KERNEL,
-								AREA_FULL_LOCK ), (void*)( resource & PAGE_MASK ) ); 
+	area = create_area( "usb_ohci", &base, len + PAGE_SIZE, len + PAGE_SIZE, AREA_ANY_ADDRESS|AREA_KERNEL,
+								AREA_FULL_LOCK );
+	remap_area( area, (void*)( resource & PAGE_MASK ) ); 
 	temp = (uint32)base + ( resource - ( resource & PAGE_MASK ) );
 	base = (void*)temp;
 	
 	
 
-	status = hc_found_ohci (dev, dev.u.h0.nInterruptLine, base);
+	status = hc_found_ohci (dev, dev.u.h0.nInterruptLine, base, area, &ohci);
 	if (status < 0) {
+		/* hc_found_ohci() has released everything */
 		printk( "Failed to initialize OHCI\n" );
-		//iounmap (mem_base);
-		//release_mem_region (mem_resource, mem_len);
-		//pci_disable_device (dev);
+		return status;
 	}
 	
 	/* Claim device */
-	if( claim_device( nDeviceID, dev.nHandle, "USB OHCI controller", DEVICE_CONTROLLER ) != 0 )
+	if( claim_device( nDeviceID, dev.nHandle, "USB OHCI controller", DEVICE_CONTROLLER ) != 0 ) {
+		hc_release_ohci (ohci);
 		return( -1 );
+	}
+	set_device_data( dev.nHandle, ohci );
 	
 	return status;
 } 
@@ -2756,6 +2771,14 @@ status_t device_init( int nDeviceID )
 	return( 0 );
 }
 
+
+/* The kernel calls this for every claimed controller before
+   device_uninit(). */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+	hc_release_ohci (pPrivateData);
+	release_device (nDeviceHandle);
+}
 
 status_t device_uninit( int nDeviceID)
 {
