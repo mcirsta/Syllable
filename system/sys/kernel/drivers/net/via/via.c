@@ -90,6 +90,7 @@ static const int multicast_filter_limit = 32;
 #error  You must compile this driver with "-O".
 #endif
 
+#include <kernel/schedule.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/stdlib.h>

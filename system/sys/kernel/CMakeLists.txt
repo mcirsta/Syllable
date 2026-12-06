@@ -143,6 +143,7 @@ add_subdirectory(drivers/net/rtl8169)
 add_subdirectory(drivers/net/sis)
 add_subdirectory(drivers/net/skge)
 add_subdirectory(drivers/net/tg3)
+add_subdirectory(drivers/net/via)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
