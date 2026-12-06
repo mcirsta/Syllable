@@ -22,6 +22,7 @@
 #include <kernel/usb.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
+#include <kernel/stdlib.h>
 #include <kernel/kdebug.h>
 #include <kernel/time.h>
 #include <kernel/bootmodules.h>
