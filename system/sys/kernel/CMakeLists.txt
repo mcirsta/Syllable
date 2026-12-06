@@ -154,6 +154,7 @@ add_subdirectory(drivers/sound/via686a)
 add_subdirectory(drivers/sound/vt82xx)
 add_subdirectory(drivers/sound/ymfpci)
 add_subdirectory(drivers/graphics/geforcefx)
+add_subdirectory(drivers/graphics/i855)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
