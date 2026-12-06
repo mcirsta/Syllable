@@ -203,6 +203,7 @@ struct virt_root_hub {
 
 typedef struct uhci {
 	int irq;
+	int irq_handle;
 	unsigned int io_addr;
 	unsigned int io_size;
 	unsigned int maxports;

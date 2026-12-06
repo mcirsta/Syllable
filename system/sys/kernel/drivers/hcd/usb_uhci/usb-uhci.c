@@ -3007,7 +3007,8 @@ static int alloc_uhci ( int nDeviceID, PCI_Info_s dev, int irq, unsigned int io_
 
 	start_hc (s);
 
-	if (request_irq (dev.u.h0.nInterruptLine, uhci_interrupt, NULL, SA_SHIRQ, "usb_uhci", s) < 0) {
+	s->irq_handle = request_irq (dev.u.h0.nInterruptLine, uhci_interrupt, NULL, SA_SHIRQ, "usb_uhci", s);
+	if (s->irq_handle < 0) {
 		printk("UHCI: request_irq %d failed!\n",irq);
 		g_psBus->free_bus (bus);
 		reset_hc (s);
@@ -3186,6 +3187,40 @@ status_t device_init( int nDeviceID )
 	return( 0 );
 }
 
+
+/* Stops one controller and frees everything that alloc_uhci() set up. The
+   kernel calls this for every claimed controller before device_uninit(). */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+	uhci_t *s = pPrivateData;
+
+	s->running = 0;		/* Don't allow submit_urb */
+
+	/* Stop the root hub timer, which calls into this driver */
+	if (s->rh.rh_int_timer)
+		delete_timer (s->rh.rh_int_timer);
+
+	if (s->bus->psRootHUB)
+		g_psBus->disconnect (&s->bus->psRootHUB);
+
+	reset_hc (s);
+	snooze (1000);
+
+	uhci_unlink_urbs (s, NULL, CLEAN_FORCED);	/* Forced unlink of remaining URBs */
+	uhci_cleanup_unlink (s, CLEAN_FORCED);	/* force cleanup of async killed URBs */
+
+	g_psBus->remove_bus (s->bus);
+
+	release_irq (s->irq, s->irq_handle);
+	g_psBus->free_bus (s->bus);
+	cleanup_skel (s);
+
+	if (devs == s)
+		devs = NULL;
+	kfree (s);
+
+	release_device (nDeviceHandle);
+}
 
 status_t device_uninit( int nDeviceID)
 {
