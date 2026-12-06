@@ -137,6 +137,7 @@ add_subdirectory(drivers/misc/w8378x)
 add_subdirectory(drivers/net/3c509)
 add_subdirectory(drivers/net/3c59x)
 add_subdirectory(drivers/net/dl2k)
+add_subdirectory(drivers/net/dp83815)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
