@@ -35,6 +35,8 @@
 #include <kernel/semaphore.h>
 #include <kernel/spinlock.h>
 #include <kernel/smp.h>
+#include <kernel/signal.h>
+#include <kernel/stdlib.h>
 #include <kernel/usb.h>
 #include <kernel/lp.h>
 
@@ -291,7 +293,7 @@ status_t usbprinter_close( void* pNode, void* pCookie )
 status_t usbprinter_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArgs, bool bFromKernel )
 {
 	struct usb_printer *psPrinter = (struct usb_printer*)pNode;
-	status_t nError;
+	status_t nError = 0;
 	int i, nStatus, nLength;
 	int anTwoints[2];
 
@@ -791,7 +793,7 @@ bool usbprinter_add( USB_device_s* psDevice, unsigned int nIfnum, void **pPrivat
 	USB_desc_interface_s *psInterface;
 	USB_desc_endpoint_s *psEndpoint, *psReadEndpoint, *psWriteEndpoint;
 	struct usb_printer *psPrinter;
-	int nReadPipe, nWritePipe, nMaxRead, nMaxWrite;
+	int nReadPipe, nWritePipe;
 	char *pBuf;
 	bool bFound = false;
 	int i, j, k, nEndpoint;

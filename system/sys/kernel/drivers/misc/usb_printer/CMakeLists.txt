@@ -1,0 +1,2 @@
+add_kernel_module(usb_printer usbprinter.c)
+target_compile_definitions(usb_printer PRIVATE __ENABLE_DEBUG__)
