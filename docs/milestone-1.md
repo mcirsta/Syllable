@@ -127,7 +127,14 @@ KASAN is out of scope for this milestone.
 
 Milestone 1 does not rebuild the userland (glibc, appserver, libsyllable, apps). It uses the binaries from the released image, because rebuilding them needs the glibc port, which exists only as Builder patches. The released image is still listed on the Syllable site (`SyllableDesktop-0.6.7-1.i586.iso.7z`, 93 MB, hosted on SourceForge); the download link has not been tested.
 
-Rebuilding the userland is milestone 2. It includes the libc decision (port musl, or revive the glibc port).
+Rebuilding the userland is milestone 2. The C library is musl (owner's decision, 2026-12-06):
+
+- our own fork of musl, started from upstream master and kept in sync with it;
+- a Syllable backend in the fork, with the glibc 2.7 port in `system/apps/utils/Builder/packages/Syllable/glibc-2.7` as the map from POSIX calls to Syllable system calls;
+- where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
+- a custom allocator when a program needs one, not before.
+
+Considered and not chosen: reviving the glibc port (a 2007 release; the add-on mechanism it uses is gone from current glibc), mlibc (easier to port, but partly C++, young, and unstable for out-of-tree ports), newlib and LLVM libc.
 
 ## Open risks
 
