@@ -329,7 +329,7 @@ static inline int pci_enable_msi( PCI_Info_s *dev )
  * -EIO if device does not support PCI PM.
  * 0 if we can successfully change the power state.
  */
-static inline pci_set_power_state( PCI_Info_s *dev, int state )
+static inline int pci_set_power_state( PCI_Info_s *dev, int state )
 {
 	int pm;
 	int pmcsr;
@@ -439,7 +439,7 @@ static inline void* skb_put( PacketBuf_s* psBuffer, int nSize )
 
 #define IFF_RUNNING 0x40
 
-static inline is_valid_ether_addr( uint8 * addr )
+static inline int is_valid_ether_addr( uint8 * addr )
 {
 	return !( addr[0] & 1 ) && memcmp( addr, "\0\0\0\0\0\0", 6 );
 }
