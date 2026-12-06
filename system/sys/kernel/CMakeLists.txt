@@ -259,30 +259,38 @@ if(SYLLABLE_DISK)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/network_test
         -DSECONDS=240
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.cmake)
-    # A static program linked against our musl (github.com/mcirsta/musl,
-    # installed under MUSL_PREFIX) runs in the same image, on the Linux-shaped
+    # Static programs linked against our musl (github.com/mcirsta/musl,
+    # installed under MUSL_PREFIX) run in the same image, on the Linux-shaped
     # system calls. User programs live at 0x80000000 and above.
+    # add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
+    # in the guest and the output must contain the text of <name>_test.expect.
     set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
-    if(MUSL_PREFIX)
-        set(hello ${CMAKE_CURRENT_BINARY_DIR}/hello_test/hello)
-        add_custom_command(OUTPUT ${hello}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_test
-            COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -static -no-pie -nostdlib -nostdinc
+    function(add_musl_test name)
+        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(program ${CMAKE_CURRENT_BINARY_DIR}/${name}_test/${name})
+        add_custom_command(OUTPUT ${program}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
+            COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -Wall -static -no-pie -nostdlib -nostdinc
                     -isystem ${MUSL_PREFIX}/include -Wl,-Ttext-segment=0x80000000
-                    -o ${hello} ${MUSL_PREFIX}/lib/crt1.o ${MUSL_PREFIX}/lib/crti.o
-                    ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/hello.c
+                    -o ${program} ${MUSL_PREFIX}/lib/crt1.o ${MUSL_PREFIX}/lib/crti.o
+                    ${tests}/${name}.c
                     -L${MUSL_PREFIX}/lib -lc -lgcc ${MUSL_PREFIX}/lib/crtn.o
-            DEPENDS kernel/tests/hello.c ${MUSL_PREFIX}/lib/libc.a
+            DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a
             VERBATIM)
-        add_custom_target(hello ALL DEPENDS ${hello})
-        add_test(NAME hello_test COMMAND ${CMAKE_COMMAND}
+        add_custom_target(${name} ALL DEPENDS ${program})
+        add_test(NAME ${name}_test COMMAND ${CMAKE_COMMAND}
             -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
             "-DMODULES=${RELEASE_MODULES}"
             -DDISK=${SYLLABLE_DISK}
-            -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/hello_test.sh
-            -DPROGRAM=${hello}
-            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/hello_test
+            -DSCRIPT=${tests}/${name}_test.sh
+            -DEXPECT=${tests}/${name}_test.expect
+            -DPROGRAM=${program}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}_test
             -DSECONDS=150
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/hello_test.cmake)
+            -P ${tests}/musl_test.cmake)
+    endfunction()
+    if(MUSL_PREFIX)
+        add_musl_test(hello)
+        add_musl_test(files)
     endif()
 endif()

@@ -1,0 +1,11 @@
+TEST BEGIN
+memory: 0 90
+read: echo "TEST BEGIN"
+missing: -1 No such file or directory
+stat: size 10 mode 640 regular 1
+seek: 789
+unlink: No such file or directory
+directory: . .. files test.sh
+done
+exit status 0
+TEST END

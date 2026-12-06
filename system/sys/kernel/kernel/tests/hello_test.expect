@@ -1,0 +1,4 @@
+TEST BEGIN
+hello from musl, argc=3 argv=/test/hello one two HELLO_TEST=yes
+exit status 7
+TEST END

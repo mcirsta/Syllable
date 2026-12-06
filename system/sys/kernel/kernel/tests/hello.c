@@ -8,8 +8,8 @@
 
 int main( int argc, char **argv )
 {
-	const char *pzTerm = getenv( "TERM" );
+	const char *pzVariable = getenv( "HELLO_TEST" );
 
-	printf( "hello from musl, argc=%d argv=%s %s %s TERM=%s\n", argc, argv[0], argv[1], argv[2], pzTerm ? pzTerm : "(none)" );
+	printf( "hello from musl, argc=%d argv=%s %s %s HELLO_TEST=%s\n", argc, argv[0], argv[1], argv[2], pzVariable ? pzVariable : "(none)" );
 	return 7;
 }

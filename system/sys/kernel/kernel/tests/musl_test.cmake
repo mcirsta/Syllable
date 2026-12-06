@@ -1,13 +1,15 @@
 # Boots a disk image (DISK) that holds an installed Syllable 0.6.7 in QEMU,
 # with our KERNEL and the drivers in MODULES as boot modules, and runs SCRIPT
 # in it. The script runs PROGRAM, a static program linked against our musl,
-# which uses the Linux-shaped system calls.
+# which uses the Linux-shaped system calls. The output must contain the text
+# of the file EXPECT.
 #
 # The image needs the test hook that docs/milestone-1.md describes; see
 # network_test.cmake.
+file(REMOVE_RECURSE ${WORK}/cd)
 file(MAKE_DIRECTORY ${WORK}/cd)
 configure_file(${SCRIPT} ${WORK}/cd/test.sh COPYONLY)
-configure_file(${PROGRAM} ${WORK}/cd/hello COPYONLY)
+file(COPY ${PROGRAM} DESTINATION ${WORK}/cd)
 execute_process(
     COMMAND xorriso -as mkisofs -quiet -R -o ${WORK}/test.iso ${WORK}/cd
     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
@@ -37,6 +39,8 @@ string(REPLACE "\r" "" text "${text}")
 if(NOT text MATCHES "TEST BEGIN")
     message(FATAL_ERROR "The test script did not run. Does the image have the test hook?")
 endif()
-if(NOT text MATCHES "hello from musl, argc=3 argv=/test/hello one two TERM=[^\n]*\nexit status 7\nTEST END")
-    message(FATAL_ERROR "The program did not run as expected:\n${text}")
+file(READ ${EXPECT} expect)
+string(FIND "${text}" "${expect}" pos)
+if(pos EQUAL -1)
+    message(FATAL_ERROR "The program did not run as expected. Wanted:\n${expect}\nGot:\n${text}")
 endif()
