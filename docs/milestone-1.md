@@ -7,7 +7,7 @@ The repository head is newer than the 0.6.7 release in two paths. The kernel sta
 Two optional tests boot the release. They need files that are not in the repository:
 
 - `cd_boot_test` exists when `SYLLABLE_CD` is the path of `SyllableDesktop-0.6.7.i586.iso`. It makes a copy of the CD with `init` also at `/system/programs/init` and checks the boot up to the installer.
-- `disk_boot_test` also needs `SYLLABLE_DISK`, the path of a disk image with an installed system. It checks the boot from our `afs` up to the log-in window.
+- `disk_boot_test` exists when `SYLLABLE_DISK` is the path of a disk image with an installed system. It checks the boot from our `afs` up to the log-in window.
 
 The disk image is made once, by hand: a 2 GB raw image with one partition of type `2a`; boot the released CD with it in QEMU and run the installer (answer `n` to partitioning, choose partition `a`, install GRUB with `m`, then leave to the shell). In that shell, before `reboot`:
 
@@ -35,6 +35,8 @@ Serial log: boot with `-append "debug_port=1 debug_baudrate=115200 debug_plainte
 
 Behaviour changes so far, each a bug fix approved by the owner: `get_system_info` returns 0 to in-kernel callers; `%ld` prints negative values; `SecToClock()` uses integer arithmetic and no longer returns a time one second late; afs compares float and double keys as integers, so equal infinities are equal and NaN keys have a fixed position; the pci driver reports telephony devices as `DEVICE_UNKNOWN` instead of an undefined value.
 
+Not yet confirmed by the owner, from group 2 of milestone 1b: the acpi driver read a one-byte PCI register into a `u8` through a function that takes a `u32` pointer, and the variable is now a `u32`; `tulip_interrupt()` returns 0 where it returned no value; an rtl8139 error message lost a `%4.4x` that had no argument.
+
 Approved 2026-12-06: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. The lookup is fixed, and the 2010 change is not reverted. One visible effect: the desktop calls `unlink("/home/root/Desktop/")` at log-in, which now fails with `EISDIR` and a kernel log line from afs; the released kernel fails that call without the line.
 
 Also approved 2026-12-06: `handle_signals()` accepts `NULL` from a kernel thread (the swap daemon), which before read a register frame that did not exist.
@@ -59,11 +61,22 @@ Each step must work before the next one starts.
 
 Starts when step 7 works. Until a driver is rebuilt, the image uses the released binary. The tree has about 100 driver and file system directories under `system/sys/kernel`; five are done.
 
-Method, one driver per commit: add a `CMakeLists.txt` with `add_kernel_module`, fix the build errors properly, add the driver to `REBUILT_DRIVERS` in the top `CMakeLists.txt`, and run the two release boot tests. Those tests pass every listed driver as a boot module, and the kernel then uses it in place of the released file of the same path, so the images need no change. `--no-undefined` checks every driver's kernel symbols at link time. A driver counts as tested only when QEMU emulates its hardware and the boot log shows it working; the others are marked "builds, untested".
+Method, one driver per commit: add a `CMakeLists.txt` with `add_kernel_module`, fix the build errors properly, add the driver to `REBUILT_DRIVERS` in the top `CMakeLists.txt` (file systems and bus managers only, see below), and run the two release boot tests. Those tests pass every listed driver as a boot module, and the kernel then uses it in place of the released file of the same path, so the images need no change. `--no-undefined` checks every driver's kernel symbols at link time. A driver counts as tested only when QEMU emulates its hardware and the boot log shows it working; the others are marked "builds, untested".
 
 A boot module under `dev/` is initialised early and unloaded again if nothing uses it, which the released system never does to these drivers. That found a fault in `random`: its `device_uninit()` deleted the wrong device node.
 
 **Progress, 2026-12-06.** Group 1 is done. In both boot tests: `fs/iso9660`, `fs/ramfs`, `fs/tmpfs`, `ps2`, `misc/serial`, `misc/random`, `misc/devices`, `disk/bios`, `graphics/vmware`. Builds, untested, because the release does not install them (`ps2` replaced both): `keyboard` (`keybd`) and `misc/ps2aux`.
+
+Group 2 builds, except `fs/fatfs`. In both boot tests as boot modules: `bus/acpi`, `bus/usb`, `bus/scsi`, `fs/ext2`. The released `acpi` is no longer used.
+
+The driver of a hardware device cannot be tested as a boot module. The kernel stops a boot module under `dev/` and starts it again when it finds the file on the disk, unless it is a bus manager. The USB controller drivers do not clean up when stopped, and the second start ends in page faults. The released system has the same code, but it never loads these drivers as boot modules.
+
+These drivers were tested once by hand instead. They were copied onto a copy of the disk image from the released CD's shell, and that image was booted with the hardware added to QEMU. The serial log matched the log of the released drivers line for line, apart from addresses and timing: `cpu/acpi`, `hcd/usb_uhci`, `usb_ohci`, `usb_ehci`, `input/usb_hid`, `disk/usb`, `net/rtl8139`, `ne2000`, `pcnet32`, `eepro100`, `tulip`, `sound/es1370`, `audio/hda`. This shows that each driver finds and starts its device. No network traffic, sound or USB disk access was tested. Builds, untested: `input/usb_mouse` (not in the release), and `fs/ext2` beyond loading, because no ext2 volume was mounted.
+
+Open for the owner:
+
+- `fs/fatfs` has three C++ files (`textencoding/`), compiled as C++ by the old Makefile. They contain no C++ features.
+- How the hardware drivers are tested in a repeatable way.
 
 Order:
 
