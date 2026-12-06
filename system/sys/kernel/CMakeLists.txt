@@ -145,6 +145,7 @@ add_subdirectory(drivers/net/skge)
 add_subdirectory(drivers/net/tg3)
 add_subdirectory(drivers/net/via)
 add_subdirectory(drivers/sound/emu10k1/src)
+add_subdirectory(drivers/sound/es1371)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
