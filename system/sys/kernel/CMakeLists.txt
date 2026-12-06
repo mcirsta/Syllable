@@ -91,6 +91,7 @@ add_subdirectory(fs/tmpfs)
 add_subdirectory(drivers/ps2)
 add_subdirectory(drivers/misc/serial)
 add_subdirectory(drivers/misc/random)
+add_subdirectory(drivers/misc/devices)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
