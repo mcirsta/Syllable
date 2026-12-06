@@ -151,6 +151,7 @@ add_subdirectory(drivers/sound/maestro)
 add_subdirectory(drivers/sound/sbpro)
 add_subdirectory(drivers/sound/trident)
 add_subdirectory(drivers/sound/via686a)
+add_subdirectory(drivers/sound/vt82xx)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
