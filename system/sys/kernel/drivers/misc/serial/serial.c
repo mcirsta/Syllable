@@ -5,6 +5,9 @@
 
 #include <kernel/string.h>
 #include <kernel/device.h>
+#include <kernel/kdebug.h>
+#include <kernel/isa_io.h>
+#include <kernel/areas.h>
 #include <kernel/semaphore.h>
 #include <kernel/spinlock.h>
 #include <kernel/irq.h>
