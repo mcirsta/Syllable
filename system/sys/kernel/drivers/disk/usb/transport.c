@@ -47,6 +47,8 @@
 
 #include <kernel/types.h>
 #include <posix/errno.h>
+#include <kernel/kdebug.h>
+#include <kernel/time.h>
 #include "transport.h"
 #include "protocol.h"
 #include "usb_disk.h"

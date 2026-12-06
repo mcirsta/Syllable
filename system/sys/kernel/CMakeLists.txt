@@ -104,6 +104,7 @@ add_subdirectory(drivers/hcd/usb_ohci)
 add_subdirectory(drivers/hcd/usb_ehci)
 add_subdirectory(drivers/input/usb_hid)
 add_subdirectory(drivers/input/usb_mouse)
+add_subdirectory(drivers/disk/usb)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.

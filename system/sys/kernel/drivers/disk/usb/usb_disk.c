@@ -1,5 +1,6 @@
 
 #include <kernel/device.h>
+#include <kernel/kdebug.h>
 #include "usb_disk.h"
 #include "transport.h"
 #include "protocol.h"
