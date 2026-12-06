@@ -20,6 +20,8 @@
 
 #include <kernel/malloc.h>
 #include <kernel/string.h>
+#include <kernel/kdebug.h>
+#include <kernel/stdlib.h>
 #include <kernel/socket.h>
 #include <kernel/semaphore.h>
 #include <kernel/filesystem.h>
