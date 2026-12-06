@@ -132,6 +132,7 @@ pci_clone_list[] = {
 static int pci_irq_line = 0;
 static int g_nISAIRQ = 0;
 static int g_nHandle;
+static bool g_bIsaDevice = false;	/* g_nHandle is from register_device() */
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -1661,6 +1662,7 @@ int ne_probe( int nDeviceID, NE2Dev_s* psDev )
     for ( i = 0 ; netcard_portlist[i] != 0 ; ++i ) {
 	if ( ne_probe1( psDev, netcard_portlist[i] ) == 0 ) {
 		g_nHandle = register_device( "", "isa" );
+		g_bIsaDevice = true;
     	claim_device( nDeviceID, g_nHandle, "NE2000 ISA", DEVICE_NET );
 	    return( 0 );
 	}
@@ -1951,6 +1953,27 @@ DeviceOperations_s g_sDevOps = {
     NULL	// dop_rem_select_req
 };
 
+/* Frees a device structure that init_n2k() allocated. The device is stopped. */
+static void free_n2k( NE2Dev_s* psDev )
+{
+    BufferList_s* apsLists[] = { &psDev->n2_sRxIrqQueue, &psDev->n2_sRxQueue,
+				 &psDev->n2_sRxFreeBuffers, &psDev->n2_sTxPending };
+    int i;
+
+    for ( i = 0 ; i < 4 ; ++i ) {
+	while ( apsLists[i]->psHead != NULL ) {
+	    NEPacketBuf_s* psBuf = apsLists[i]->psHead;
+
+	    rem_buffer( apsLists[i], psBuf );
+	    kfree( psBuf );
+	}
+    }
+    delete_semaphore( psDev->n2_hRxSemIrq );
+    delete_semaphore( psDev->n2_hRxSem );
+    delete_semaphore( psDev->n2_hTxSem );
+    kfree( psDev );
+}
+
 status_t device_init( int nDeviceID )
 {
     int nError;
@@ -1987,8 +2010,10 @@ status_t device_init( int nDeviceID )
     psDev->n2_hTxSem    = create_semaphore( "ne2_tx", 0, 0 );
 
     if ( ne_probe( nDeviceID, psDev ) != 0 ) {
+	free_n2k( psDev );
 	return( -ENOENT );
     }
+    set_device_data( g_nHandle, psDev );
 
     psDev->ne_nInodeHandle = create_device_node( nDeviceID, g_nHandle, "net/eth/8390-0", &g_sDevOps, psDev );
     nError = 0;
@@ -1998,6 +2023,20 @@ status_t device_init( int nDeviceID )
     }
   
     return( nError );
+}
+
+/* The kernel calls this for the claimed card before device_uninit(). The
+   card is stopped then, so the interrupt is already released. */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+    if ( pPrivateData != NULL ) {
+	free_n2k( pPrivateData );
+    }
+    release_device( nDeviceHandle );
+    if ( g_bIsaDevice ) {
+	unregister_device( nDeviceHandle );
+	g_bIsaDevice = false;
+    }
 }
 
 status_t device_uninit( int nDeviceID )
