@@ -4,7 +4,54 @@
 # partition.
 # QEMU runs with -snapshot, so the image is not changed.
 #
+# With HARDWARE set, QEMU also gets the USB, network and sound hardware that
+# we have drivers for. The kernel starts each of these drivers twice (see
+# REBUILT_DRIVERS), so this also checks that they can be stopped. With a
+# working network card the boot script does not finish within five minutes,
+# with the released drivers too, so the end of the script is checked only
+# without HARDWARE.
+#
 # docs/milestone-1.md describes how the image is made.
+set(lines "Mount boot FS: /dev/disk/ata/hda/0 afs"
+          "AFS filesystem successfully mounted"
+          "Starting init..."
+          "Appserver Alive"
+          "Directory '/system/fonts/' scanned 92 fonts found"
+          "IMPS2 mouse detected."
+          "Registrar running")
+set(hardware "")
+if(HARDWARE)
+    set(stick ${LOG}.stick.img)
+    if(NOT EXISTS ${stick})
+        execute_process(COMMAND truncate -s 8M ${stick})
+    endif()
+    set(hardware
+        -usb -device usb-ehci,id=ehci -device pci-ohci,id=ohci
+        -device usb-mouse,bus=usb-bus.0
+        -drive if=none,id=stick,file=${stick},format=raw
+        -device usb-storage,bus=ehci.0,drive=stick
+        -nic user,model=rtl8139 -nic user,model=ne2k_pci
+        -nic user,model=pcnet -nic user,model=i82559er -nic user,model=tulip
+        -audiodev none,id=audio -device ES1370,audiodev=audio
+        -device intel-hda -device hda-duplex,audiodev=audio)
+    list(APPEND lines
+        "ACPI: Register driver ACPI Processor Driver"
+        "USB UHCI at I/O"
+        "OHCI: USB OHCI at membase"
+        "EHCI: USB 2.0 enabled"
+        "USB: Device claimed by USB hid driver"
+        "USB: Device claimed by USB disk driver"
+        "Create node: net/eth/rtl8139-0"
+        "NE2000 found at"
+        "pcnet32: PCnet/PCI II 79C970A"
+        "EtherExpress Pro100 82559ER"
+        "Create node: net/eth/tulip-0"
+        "found es1370 at io"
+        "Codec mask 1")
+else()
+    list(APPEND lines "boot shell finished")
+endif()
+
 file(REMOVE ${LOG})
 execute_process(
     COMMAND qemu-system-i386 -kernel ${KERNEL}
@@ -12,21 +59,15 @@ execute_process(
             -append "root=/dev/disk/ata/hda/0 debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
             -display none -vga std -serial file:${LOG} -no-reboot -m 512
+            ${hardware}
     TIMEOUT ${SECONDS})
 file(READ ${LOG} text)
-foreach(line "Mount boot FS: /dev/disk/ata/hda/0 afs"
-             "AFS filesystem successfully mounted"
-             "Starting init..."
-             "Appserver Alive"
-             "Directory '/system/fonts/' scanned 92 fonts found"
-             "IMPS2 mouse detected."
-             "Registrar running"
-             "boot shell finished")
+foreach(line IN LISTS lines)
     string(FIND "${text}" "${line}" pos)
     if(pos EQUAL -1)
         message(FATAL_ERROR "'${line}' is missing from the boot log:\n${text}")
     endif()
 endforeach()
-if(text MATCHES "[Pp]anic|Assertion failure|Could not find symbol|Unknown relocation|Invalid pagefault|Killed by signal|Failed to load boot shell|open_library_file\\(\\) failed")
+if(text MATCHES "[Pp]anic|Assertion failure|Could not find symbol|Unknown relocation|Invalid pagefault|already claimed|Killed by signal|Failed to load boot shell|open_library_file\\(\\) failed")
     message(FATAL_ERROR "The boot log reports a failure:\n${text}")
 endif()

@@ -133,15 +133,20 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # under /system/drivers. The two tests below load them as boot modules. The
 # kernel then uses them in place of the released files of the same path.
 #
-# Not for the driver of a hardware device. The kernel stops a boot module
-# under dev/ and starts it again when it finds the file on the disk, unless
-# it is a bus manager. The USB controller drivers do not survive that.
+# The kernel stops a boot module under dev/ and starts it again when it finds
+# the file on the disk, unless it is a bus manager. A driver in this list
+# must therefore release everything when it is stopped.
 set(REBUILT_DRIVERS
     acpi:dev/bus/acpi pci:dev/bus/pci ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
     afs:fs/afs iso9660:fs/iso9660 ramfs:fs/ramfs tmpfs:fs/tmpfs
     ps2:dev/ps2 serial:dev/misc/serial random:dev/random
     devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware
-    usb:dev/bus/usb scsi:dev/bus/scsi ext2:fs/ext2 fatfs:fs/fatfs)
+    usb:dev/bus/usb scsi:dev/bus/scsi ext2:fs/ext2 fatfs:fs/fatfs
+    acpi_cpu:dev/acpi_cpu usb_uhci:dev/hcd/usb_uhci usb_ohci:dev/hcd/usb_ohci
+    usb_ehci:dev/hcd/usb_ehci usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
+    rtl8139:dev/net/eth/rtl8139 8390:dev/net/eth/8390
+    pcnet32:dev/net/eth/pcnet32 eepro100:dev/net/eth/eepro100
+    tulip:dev/net/eth/tulip es1370:dev/audio/es1370 hda:dev/audio/hda)
 set(RELEASE_MODULES "")
 foreach(driver ${REBUILT_DRIVERS})
     string(REPLACE ":" ";" driver ${driver})
@@ -177,5 +182,15 @@ if(SYLLABLE_DISK)
         -DDISK=${SYLLABLE_DISK}
         -DLOG=${CMAKE_CURRENT_BINARY_DIR}/disk_boot_test.log
         -DSECONDS=150
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/disk_boot_test.cmake)
+    # The same boot with the USB, network and sound hardware that we have
+    # drivers for.
+    add_test(NAME disk_hardware_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DDISK=${SYLLABLE_DISK}
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/disk_hardware_test.log
+        -DHARDWARE=ON
+        -DSECONDS=170
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/disk_boot_test.cmake)
 endif()
