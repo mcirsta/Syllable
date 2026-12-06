@@ -6,10 +6,10 @@
 #
 # With HARDWARE set, QEMU also gets the USB, network and sound hardware that
 # we have drivers for. The kernel starts each of these drivers twice (see
-# REBUILT_DRIVERS), so this also checks that they can be stopped. With a
-# working network card the boot script does not finish within five minutes,
-# with the released drivers too, so the end of the script is checked only
-# without HARDWARE.
+# REBUILT_DRIVERS), so this also checks that they can be stopped. The image
+# was installed without these network cards, so the boot script stops at a
+# "network configuration has changed" dialog; the end of the script is
+# checked only without HARDWARE.
 #
 # docs/milestone-1.md describes how the image is made.
 set(lines "Mount boot FS: /dev/disk/ata/hda/0 afs"

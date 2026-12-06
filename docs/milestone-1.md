@@ -75,7 +75,7 @@ A third optional test, `disk_hardware_test`, boots the disk image with the USB, 
 
 Before these changes, the same drivers were also copied onto a copy of the disk image and booted from there; the serial log matched the log of the released drivers line for line, apart from addresses and timing.
 
-Not explained yet: with a working network card in QEMU, the boot script does not reach its last line within five minutes. The released drivers do the same, so `disk_hardware_test` does not check that line. The tulip card also logs "Tx hung" with both builds.
+With a network card that the image was not installed with, the boot script does not reach its last line, so `disk_hardware_test` does not check that line. The script runs `/Applications/Preferences/Network --detect`, which opens a "configuration has changed" dialog and waits for a click; DHCP starts only after it. A packet capture showed that the card sends nothing. Networking is therefore not tested yet, with our drivers or the released ones. Not explained: the tulip card logs "Tx hung" with both builds.
 
 Order:
 
