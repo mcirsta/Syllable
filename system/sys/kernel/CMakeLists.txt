@@ -154,7 +154,9 @@ set(REBUILT_DRIVERS
     usb_ehci:dev/hcd/usb_ehci usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
     rtl8139:dev/net/eth/rtl8139 8390:dev/net/eth/8390
     pcnet32:dev/net/eth/pcnet32 eepro100:dev/net/eth/eepro100
-    tulip:dev/net/eth/tulip es1370:dev/audio/es1370 hda:dev/audio/hda)
+    tulip:dev/net/eth/tulip es1370:dev/audio/es1370 hda:dev/audio/hda
+    apm:dev/apm battery:dev/battery tun:dev/net/tun lp:dev/printer/lp
+    usb_printer:dev/printer/usb_printer ntfs:fs/ntfs)
 set(RELEASE_MODULES "")
 foreach(driver ${REBUILT_DRIVERS})
     string(REPLACE ":" ";" driver ${driver})
