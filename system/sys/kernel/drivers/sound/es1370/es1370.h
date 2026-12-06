@@ -174,6 +174,7 @@ struct es1370_state {
 	/* hardware resources */
 	unsigned long io; /* long for SPARC */
 	unsigned int irq;
+	int irq_handle;
 
 	/* mixer registers; there is no HW readback */
 	struct {

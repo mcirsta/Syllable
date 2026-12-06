@@ -2,6 +2,27 @@
 
 static void *es1370_driver_data;
 
+/* Frees the state that es1370_init() allocated. */
+static void es1370_free(struct es1370_state *s)
+{
+	delete_semaphore( s->open_sem );
+	delete_semaphore( s->sem );
+	delete_semaphore( s->dma_dac1.wait );
+	delete_semaphore( s->dma_dac2.wait );
+	delete_semaphore( s->dma_adc.wait );
+	kfree(s);
+}
+
+/* Switches the chip off and releases what es1370_init() set up. */
+static void es1370_remove(struct es1370_state *s)
+{
+	outl(CTRL_SERR_DIS | (1 << CTRL_SH_WTSRSEL), s->io+ES1370_REG_CONTROL); /* switch everything off */
+	outl(0, s->io+ES1370_REG_SERIAL_CONTROL);
+	release_irq( s->irq, s->irq_handle );
+	es1370_free( s );
+	es1370_driver_data = NULL;
+}
+
 int es1370_init(PCI_Info_s *pcidev)
 {
 	struct es1370_state *s;
@@ -25,10 +46,12 @@ int es1370_init(PCI_Info_s *pcidev)
         s->dma_dac2.wait = create_semaphore("es1370_dac2_sem", 1, 0);
         s->dma_adc.wait = create_semaphore("es1370_adc_sem", 1, 0);
 		
-        if (request_irq (s->dev->u.h0.nInterruptLine, es1370_interrupt, NULL, SA_SHIRQ, "es1370", s)<0) {
+        s->irq_handle = request_irq (s->dev->u.h0.nInterruptLine, es1370_interrupt, NULL, SA_SHIRQ, "es1370", s);
+        if (s->irq_handle<0) {
 		printk ("unable to obtain IRQ %d, aborting\n",
 			s->dev->u.h0.nInterruptLine);
 		printk ("EXIT, returning -EBUSY\n");
+		es1370_free( s );
 		return -EBUSY;
 	}
    
@@ -109,9 +132,11 @@ status_t device_init( int nDeviceID )
 		if ( (pci.nVendorID == PCI_VENDOR_ID_ENSONIQ && pci.nDeviceID == PCI_DEVICE_ID_ENSONIQ_ES1370) ) {
 			if(es1370_init(&pci) == 0) {
 				if( claim_device( nDeviceID, pci.nHandle, "Ensoniq ES1370", DEVICE_AUDIO ) == 0 ) {
+					set_device_data( pci.nHandle, es1370_driver_data );
 					found = true;
 					break;
 				}
+				es1370_remove( es1370_driver_data );
 			}
         }
 	}
@@ -136,18 +161,16 @@ status_t device_init( int nDeviceID )
 	return (0);
 }
 
+/* The kernel calls this for the claimed card before device_uninit(). */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+	if( pPrivateData != NULL )
+		es1370_remove( pPrivateData );
+	release_device( nDeviceHandle );
+}
+
 int device_uninit( int nDeviceID )
 {
-        struct es1370_state *s = (struct es1370_state *)es1370_driver_data;
-
-	printk( "es1370 uninit\n" );
-	delete_semaphore( s->open_sem );
-        delete_semaphore( s->sem );
-        delete_semaphore( s->dma_dac1.wait );
-        delete_semaphore( s->dma_dac2.wait );
-        delete_semaphore( s->dma_adc.wait );
-	kfree(s);
-	printk( "es1370 clean up completed\n" );
 	return 0;
 }
 
