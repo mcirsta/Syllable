@@ -44,12 +44,16 @@ DeviceOperations_s random_ops =
 	NULL		/* write */
 };
 
+static int random_node = -1;
+
 status_t device_init( int device_id )
 {
-	return( create_device_node( device_id, -1, "random", &random_ops, NULL ) );
+	random_node = create_device_node( device_id, -1, "random", &random_ops, NULL );
+
+	return( ( random_node < 0 ) ? random_node : 0 );
 }
 
 status_t device_uninit( int device_id )
 {
-	return( delete_device_node( device_id ) );
+	return( delete_device_node( random_node ) );
 }
