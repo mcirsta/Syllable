@@ -1,3 +1,4 @@
+#include <kernel/kdebug.h>
 #include <posix/errno.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
