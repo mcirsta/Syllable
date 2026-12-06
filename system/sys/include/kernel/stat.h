@@ -65,6 +65,8 @@
 
 #include <posix/types.h>
 
+struct stat;
+
 int fstat(int _fildes, struct stat *_buf);
 int stat(const char *_path, struct stat *_buf);
 int lstat( const char* pzPath, struct stat* psStat );
