@@ -135,6 +135,9 @@
 #include <kernel/device.h>
 #include <kernel/irq.h>
 #include <kernel/bitops.h>
+#include <kernel/isa_io.h>
+#include <kernel/signal.h>
+#include <kernel/time.h>
 #include <macros.h>
 
 #define LP_STATS
@@ -188,11 +191,6 @@ struct lp_struct
 
 static struct lp_struct lp_table[LP_NO];
 
-static unsigned int lp_count = 0;
-static struct class *lp_class;
-
-static int g_nIRQHandle;
-
 /* Bits used to manage claiming the parport device */
 #define LP_PREEMPT_REQUEST 1
 #define LP_PARPORT_CLAIMED 2
@@ -210,8 +208,6 @@ static char *stringClaimed[3] = { "lpDevClaimed0", "lpDevClaimed0", "lpDevClaime
 
 unsigned char writeControl( struct pardevice *p, unsigned char val )
 {
-	unsigned char mask = ( PARPORT_CONTROL_STROBE | PARPORT_CONTROL_AUTOFD | PARPORT_CONTROL_INIT | PARPORT_CONTROL_SELECT );
-
 	unsigned char ctr = p->ctr;
 	unsigned long base = p->base;
 
@@ -391,7 +387,6 @@ size_t parport_write( int minor, const void *buffer, size_t len )
 		unsigned long expire = jiffies + lp_table[minor].dev->timeout;
 		long wait = ( HZ + 99 ) / 100;
 		unsigned char mask = ( PARPORT_STATUS_ERROR | PARPORT_STATUS_BUSY );
-		unsigned char val = ( PARPORT_STATUS_ERROR | PARPORT_STATUS_BUSY );
 
 		/* Wait until the peripheral's ready */
 		do
@@ -684,7 +679,7 @@ static int lp_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, b
 			LP_TIME( minor ) = ( long int )pArgs *HZ / 100;
 			break;
 		case LPCHAR:
-			LP_CHAR( minor ) = pArgs;
+			LP_CHAR( minor ) = ( unsigned long )pArgs;
 			break;
 		case LPABORT:
 			if( pArgs )
@@ -705,7 +700,7 @@ static int lp_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, b
 				LP_F( minor ) &= ~LP_CAREFUL;
 			break;
 		case LPWAIT:
-			LP_WAIT( minor ) = pArgs;
+			LP_WAIT( minor ) = ( unsigned long )pArgs;
 			break;
 		case LPSETIRQ:
 			return -EINVAL;
@@ -770,13 +765,9 @@ DeviceOperations_s g_pOperations = {
 
 /* --- initialisation code ------------------------------------- */
 
-static int parport_nr[LP_NO] = {[0 ... LP_NO - 1] = LP_PARPORT_UNSPEC };
-static char *parport[LP_NO] = { NULL, };
-static int reset = 0;
-
 static int lp_initFirst( void )
 {
-	int i, err = 0;
+	int i;
 
 	for( i = 0; i < LP_NO; i++ )
 	{
@@ -801,7 +792,7 @@ static int lp_initFirst( void )
 
 status_t device_init( int nDeviceID )
 {
-	int nError;
+	int nError = 0;
 	int nHandle;
 	int i, j;
 	char *stringPr[3] = { "printer/lp/0", "printer/lp/1", "printer/lp/2" };

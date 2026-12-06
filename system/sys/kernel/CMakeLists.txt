@@ -119,6 +119,7 @@ add_subdirectory(drivers/net/tun)
 add_subdirectory(drivers/disk/ram)
 add_subdirectory(drivers/misc/apm)
 add_subdirectory(drivers/misc/battery)
+add_subdirectory(drivers/misc/lp_printer)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
