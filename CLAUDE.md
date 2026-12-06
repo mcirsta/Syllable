@@ -21,6 +21,7 @@ string).
   - match the existing code style;
   - build only what is needed now;
   - agents for research and review, not bulk code.
+- **Open items.** Every gap, limit or untested path goes into [docs/open-items.md](docs/open-items.md) in the commit that leaves it. An item leaves the list only when it is fixed or when the owner decides it is not going to be fixed. Read the list at the start of each step.
 - **Parked:** the Slint bridge and `@syllable` style are an unbuilt draft kept outside this repository. Do not extend it until Syllable can run it.
 - **Tooling:**
   - only C and C++ for the OS;

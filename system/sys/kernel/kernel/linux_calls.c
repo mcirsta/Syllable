@@ -245,10 +245,15 @@ extern void _sys_linux_sigaltstack( void );
 pid_t sys_getppid( void );
 
 /**
- * getpid(). A process is known to wait4() and kill() by the id of its first
- * thread, which is the only thread until thread creation is here.
+ * getpid(): a process is known to wait4() and kill() by the id of its first
+ * thread, whichever thread asks.
  */
 static pid_t sys_linux_getpid( void )
+{
+	return ( CURRENT_PROC->pr_psFirstThread->tr_hThreadID );
+}
+
+static pid_t sys_gettid( void )
 {
 	return ( CURRENT_THREAD->tr_hThreadID );
 }
@@ -655,7 +660,7 @@ static const void *const g_apLinuxCalls[] = {
 	[192] = sys_mmap2,
 	[220] = sys_getdents64,
 	[221] = sys_fcntl64,
-	[224] = sys_linux_getpid,	/* gettid */
+	[224] = sys_gettid,
 	[238] = sys_tkill,
 	[243] = sys_set_thread_area,
 	[252] = sys_exit,		/* exit_group */

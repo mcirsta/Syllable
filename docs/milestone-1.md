@@ -34,7 +34,7 @@ Faults that the parallel runs and a reboot from a test script brought out, each 
 
 - the kernel freed the list of disabled devices when it saved its configuration at shutdown, but left the list in use; a driver loaded during shutdown then faulted in `load_device()` or `disable_device_on_bus()`;
 - the USB bus manager let a driver be deregistered, and its module unloaded, while the hub thread was inside the driver's probe function. This stopped the boot with all hardware when the timing shifted. The list of USB drivers now has a lock that is held during the probe. The same change ends the "invalid semaphore id" error in the log: the driver's lock was deleted before its last use;
-- `readv()` on a device whose driver has only `read()` failed, as `writev()` did (not tested yet);
+- `readv()` on a device whose driver has only `read()` failed, as `writev()` did (not tested, see open-items.md);
 - `sigsuspend()` put the old signal mask back before the signal was delivered, so a signal that the program had blocked, and waited for, stayed pending. A handler now runs with the mask given to `sigsuspend()` and returns to the old one;
 - `signal()`, the obsolete call, always failed: it handed kernel memory to a function that accepts only user memory. Setting an action is now one internal function, `do_sigaction()`;
 - the return from a signal handler took the segment registers and all processor flags from the frame, which the program can write. It now takes only the flags a program may change;
@@ -170,33 +170,9 @@ State on 2026-12-06: static programs linked against our unchanged musl run on Sy
 - **What is translated.** Error numbers are the same as Linux's. The `open` flags are not (`O_DIRECTORY`, `O_NOFOLLOW`, `O_DIRECT`, `O_CLOEXEC`), and neither are the file information and directory entry structures; `linux_calls.c` converts them. This goes away with the old interface, when the kernel's own values become Linux's.
 - **Loading** still goes through the section-based loader, which is enough for static programs. Loading by program headers comes with dynamic linking.
 
-Open, each with the step that closes it:
+What is missing, partial or untested is in [open-items.md](open-items.md), each item with the step that closes it or waiting for a decision.
 
-- **With the shell:** the calls it needs that are not in the table yet (directories, `chdir`, `getcwd`, `dup`, time, the terminal). The terminal `ioctl` numbers are unchecked: the serial driver refuses `TIOCGWINSZ`, so musl takes standard output for a file and buffers it. Other calls relative to a directory (`unlinkat`, `mkdirat`, `renameat` and so on) need a starting directory in the VFS functions behind them, as `stat_at()` has.
-- **Before threads and the dynamic loader:** memory areas cannot be split. `mmap2` gives only new memory with no file behind it at an address the kernel chooses, `munmap` takes only a whole mapping, and `mprotect` is not in the table. musl's allocator asks for a guard page with `MAP_FIXED` and carries on without it.
-- **With threads:**
-  - `clone` is missing, so `posix_spawn`, `system` and `popen` of musl do not work yet;
-  - a process is known by the id of its first thread, and `getpid` returns the id of the calling thread;
-  - signal actions and the alternate stack are per thread, where actions belong to the process;
-  - `set_tid_address` does not keep the address;
-  - `brk`, and `open` with `O_CLOEXEC`, are not safe between threads;
-  - the `%gs` descriptor is one per processor in a shared table, so the entry number that `set_thread_area` returns differs between processors. Schedule() reloads `%gs`, so a running thread is correct, but a fixed entry needs a descriptor table per processor. Tests run on one processor.
-- **With the end of the old interface:** the conversions in `linux_calls.c`, and the 16 KB thread data block that is still set up for new programs.
-
-Limits that stay until something needs more:
-
-- `siginfo_t` has the signal, its code, the sender of `kill`, the child and its status for `SIGCHLD`, and the address of a memory fault. Other faults have the code `SI_KERNEL`. It is kept per signal, not per time it was sent, for signals 1 to 32;
-- `fcntl64` has no `F_SETOWN`, `F_GETOWN` or signal commands: the kernel has no such thing;
-- `wait4` reports the times of the child and no other use of resources;
-- the number of blocks of a file comes from its size: no file system reports it.
-
-Not tested, because the test would end the shell that runs it or put a fault report in the log: `kill( -1 )`, and the default action for a fault whose signal the program blocks or ignores.
-
-To keep in mind:
-
-- each existing call that enters the new table must be checked against Linux's structure layouts, flag values, `ioctl` numbers and error numbers;
-- system call handlers are called with the saved user registers as their arguments, so a handler must not write to its arguments' stack slots: this is why the kernel is built with `-fno-optimize-sibling-calls`;
-- new programs get the signal frames of Linux for i386 (`add_linux_sig_frame()` in `kernel/psignals.c`) and return through the C library's restorer.
+New programs get the signal frames of Linux for i386 (`add_linux_sig_frame()` in `kernel/psignals.c`) and return through the C library's restorer. Each existing call that enters the new table must be checked against Linux's structure layouts, flag values, `ioctl` numbers and error numbers.
 
 Considered and not chosen: reviving the glibc port (a 2007 release; the add-on mechanism it uses is gone from current glibc), mlibc (easier to port, but partly C++, young, and unstable for out-of-tree ports), newlib and LLVM libc.
 
