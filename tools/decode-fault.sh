@@ -1,0 +1,37 @@
+#!/bin/sh
+# Prints the faults in a kernel log, with kernel addresses given as
+# function+offset (and source line, when the kernel was built with -g).
+#
+#   tools/decode-fault.sh [-b BUILD] LOG
+#
+# Looks for page faults, panics, failed assertions and unimplemented system
+# calls. Addresses inside the kernel image are looked up in BUILD's
+# kernel/kernel.so (default ~/build-kernel); addresses in drivers and in
+# programs are printed as they are.
+build=$HOME/build-kernel
+while getopts b: opt
+do
+	case $opt in
+	b) build=$OPTARG ;;
+	*) exit 2 ;;
+	esac
+done
+shift $((OPTIND - 1))
+[ $# -eq 1 ] || { sed -n '2,5p' "$0"; exit 2; }
+kernel=$build/kernel/kernel.so
+
+tr -d '\r' < "$1" | grep -a -n -E \
+	'[Pp]anic|Assertion failure|Invalid pagefault|NO AREA FOR ADDRESS|CS::EIP|^[^ ]* : [0-9]+ -> [0-9a-f]{8}|Killed by signal|Unimplemented system call|called with invalid' |
+while IFS= read -r line
+do
+	address=$(printf '%s\n' "$line" | sed -n -E 's/.*(CS::EIP = [0-9a-f]{4}::| -> )([0-9a-f]{8})$/\2/p')
+	if [ -n "$address" ] && [ "$address" != 00000000 ]
+	then
+		where=$(addr2line -f -e "$kernel" "0x$address" 2> /dev/null | tr '\n' ' ')
+		case $where in
+		"?? "*) ;;
+		*) line="$line   <$where>" ;;
+		esac
+	fi
+	printf '%s\n' "$line"
+done

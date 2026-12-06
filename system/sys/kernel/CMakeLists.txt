@@ -209,6 +209,8 @@ foreach(driver ${REBUILT_DRIVERS})
         "${CMAKE_BINARY_DIR}/modules/${name} /system/drivers/${path}")
 endforeach()
 list(JOIN RELEASE_MODULES "," RELEASE_MODULES)
+# for tools/guest-run.sh
+file(WRITE ${CMAKE_BINARY_DIR}/release_modules.txt "${RELEASE_MODULES}")
 
 # CD boot test: the released 0.6.7 installation CD with our kernel and the
 # drivers above. The CD image is not in the repository; the test exists when
