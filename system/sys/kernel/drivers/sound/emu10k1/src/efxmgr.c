@@ -29,6 +29,7 @@
  ********************************************************************** 
  */
 
+#include <kernel/stdlib.h>
 #include <kernel/atomic.h>
 #include <kernel/bitops.h>
 #include <kernel/string.h>
@@ -40,7 +41,7 @@ int emu10k1_find_control_gpr(struct patch_manager *mgr, const char *patch_name, 
 	struct dsp_patch *patch;
 	struct dsp_rpatch *rpatch;
 	char s[PATCH_NAME_SIZE + 4];
-	uint32 *gpr_used;
+	unsigned long *gpr_used;
 	int i;
 
 	DPD(2, "emu10k1_find_control_gpr(): %s %s\n", patch_name, gpr_name);

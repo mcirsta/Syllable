@@ -1,6 +1,7 @@
 #ifndef __EMU_WRAPPER_H
 #define __EMU_WRAPPER_H
 
+#include <kernel/kdebug.h>
 #include <kernel/malloc.h>
 //#include <kernel/string.h>
 //#include <kernel/stdlib.h>
