@@ -125,6 +125,7 @@ add_subdirectory(fs/nfs)
 add_subdirectory(fs/ntfs)
 add_subdirectory(drivers/audio/i8xx)
 add_subdirectory(drivers/audio/vt82xx)
+add_subdirectory(drivers/bus/agp)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
