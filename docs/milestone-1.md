@@ -59,7 +59,11 @@ Each step must work before the next one starts.
 
 Starts when step 7 works. Until a driver is rebuilt, the image uses the released binary. The tree has about 100 driver and file system directories under `system/sys/kernel`; five are done.
 
-Method, one driver per commit: add a `CMakeLists.txt` with `add_kernel_module`, fix the build errors properly, replace the released binary in the image, and boot. `--no-undefined` checks every driver's kernel symbols at link time. A driver counts as tested only when QEMU emulates its hardware and the boot log shows it working; the others are marked "builds, untested".
+Method, one driver per commit: add a `CMakeLists.txt` with `add_kernel_module`, fix the build errors properly, add the driver to `REBUILT_DRIVERS` in the top `CMakeLists.txt`, and run the two release boot tests. Those tests pass every listed driver as a boot module, and the kernel then uses it in place of the released file of the same path, so the images need no change. `--no-undefined` checks every driver's kernel symbols at link time. A driver counts as tested only when QEMU emulates its hardware and the boot log shows it working; the others are marked "builds, untested".
+
+A boot module under `dev/` is initialised early and unloaded again if nothing uses it, which the released system never does to these drivers. That found a fault in `random`: its `device_uninit()` deleted the wrong device node.
+
+**Progress, 2026-12-06.** Group 1 is done. In both boot tests: `fs/iso9660`, `fs/ramfs`, `fs/tmpfs`, `ps2`, `misc/serial`, `misc/random`, `misc/devices`, `disk/bios`, `graphics/vmware`. Builds, untested, because the release does not install them (`ps2` replaced both): `keyboard` (`keybd`) and `misc/ps2aux`.
 
 Order:
 
