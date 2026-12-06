@@ -458,6 +458,38 @@ static int parse_dynamic_section( ElfImage_s *psImage, Elf32_SectionHeader_s * p
  * SEE ALSO:
  ****************************************************************************/
 
+/**
+ * An executable linked for the Linux-shaped calls has its ELF header and
+ * program headers in its first loaded segment, and the C library reads them
+ * there. No section covers them, so the image is made to start at the
+ * address of that segment.
+ * \return true and the address, if the image has such a segment.
+ */
+static bool find_header_segment( ElfImage_s *psImage, uint32 *pnAddress )
+{
+	Elf32_PrgHeader_s sHeader;
+	int i;
+
+	if ( psImage->im_nType != ET_EXEC || psImage->im_nProgHdrEntrySize != sizeof( sHeader ) )
+	{
+		return ( false );
+	}
+	for ( i = 0; i < psImage->im_nProgHdrCount; ++i )
+	{
+		if ( read_image_data( psImage, &sHeader, psImage->im_nProgHdrOff + i * sizeof( sHeader ), sizeof( sHeader ) ) < 0 )
+		{
+			return ( false );
+		}
+		if ( sHeader.ph_nType == PT_LOAD && sHeader.ph_nOffset == 0
+		     && sHeader.ph_nFileSize >= psImage->im_nProgHdrOff + psImage->im_nProgHdrCount * sizeof( sHeader ) )
+		{
+			*pnAddress = sHeader.ph_nVirtualAddress;
+			return ( true );
+		}
+	}
+	return ( false );
+}
+
 static int parse_section_headers( ElfImage_s *psImage )
 {
 	Elf32_Symbol_s *psSymTab = NULL;
@@ -465,6 +497,7 @@ static int parse_section_headers( ElfImage_s *psImage )
 	int nDynamicSec = -1;
 	int nHashSec = -1;
 	uint32 nEndAddress = 0;
+	uint32 nHeaderAddress;
 	int nError = EOK;
 	int i;
 
@@ -510,6 +543,11 @@ static int parse_section_headers( ElfImage_s *psImage )
 	
 	psImage->im_nOffset -= psImage->im_nVirtualAddress & ~PAGE_MASK;
 	psImage->im_nVirtualAddress &= PAGE_MASK;
+	if ( find_header_segment( psImage, &nHeaderAddress ) && nHeaderAddress < psImage->im_nVirtualAddress && ( nHeaderAddress & ~PAGE_MASK ) == 0 )
+	{
+		psImage->im_nVirtualAddress = nHeaderAddress;
+		psImage->im_nOffset = 0;
+	}
 
 	psImage->im_nTextSize = nEndAddress - psImage->im_nVirtualAddress;
 
@@ -1102,6 +1140,12 @@ static status_t memmap_instance( ElfImageInst_s *psInst, int nMode )
 	}
 	nTextOffset -= nTextStart & ~PAGE_MASK;
 	nTextStart &= PAGE_MASK;
+	if ( psImage->im_nVirtualAddress < nTextStart )
+	{
+		/* The image starts with its headers: see find_header_segment() */
+		nTextStart = psImage->im_nVirtualAddress;
+		nTextOffset = psImage->im_nOffset;
+	}
 	nFileTextSize = nTextEnd - nTextStart + 1;
 	nMemTextSize = ( nTextEnd - nTextStart + 1 + PAGE_SIZE - 1 ) & PAGE_MASK;
 
