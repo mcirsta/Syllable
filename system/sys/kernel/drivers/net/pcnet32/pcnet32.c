@@ -717,6 +717,7 @@ int pcnet32_probe( int device_handle )
 
 	if ( dev != NULL )
 	  {
+	     set_device_data( sInfo.nHandle, dev );
 	  	
 	     cards_found++;
 	     dev = NULL;
@@ -1922,6 +1923,25 @@ static DeviceOperations_s g_sDevOps =
 status_t device_init( int nDeviceID )
 {
    return( pcnet32_probe( nDeviceID ) );
+}
+
+/* Frees what the probe allocated for one card. The kernel calls this for
+   every claimed card before device_uninit(). The card is closed then, so
+   the interrupt and the timer are already released. */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+   struct device *dev = pPrivateData;
+
+   if ( dev != NULL )
+     {
+	struct pcnet32_private *lp = dev->priv;
+
+	kfree( lp->origmem );
+	kfree( dev );
+	if ( pcnet32_dev == dev )
+	  pcnet32_dev = NULL;
+     }
+   release_device( nDeviceHandle );
 }
 
 status_t device_uninit( int nDeviceID )
