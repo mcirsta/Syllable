@@ -332,6 +332,7 @@ struct maestro_card {
 
 	/* memory for this card.. wavecache limited :(*/
 	void *dmapages;
+	void *dmaraw;	/* what kmalloc() returned for dmapages */
 	int dmaorder;
 
 	/* hardware resources */
@@ -1627,16 +1628,18 @@ static void set_base_registers(struct maestro_state *s,void *vaddr )
 static int allocate_buffers( struct maestro_state *s )
 {
 	void *rawbuf=NULL;
+	void *raw=NULL;
 	int order,i;
 	struct page *page, *pend;
 
 	/* alloc as big a chunk as we can */
 	for (order = (dsps_order + (16-PAGE_SHIFT) + 1); order >= (dsps_order + 2 + 1); order--)
 	{
-		uint32 addr = kmalloc((PAGE_SIZE<<order)+PAGE_SIZE, MEMF_KERNEL|MEMF_CLEAR);
-		rawbuf = PAGE_ALIGN(addr);
-		if( rawbuf )
+		raw = kmalloc((PAGE_SIZE<<order)+PAGE_SIZE, MEMF_KERNEL|MEMF_CLEAR);
+		if( raw ) {
+			rawbuf = (void *)PAGE_ALIGN((uint32)raw);
 			break;
+		}
 	}
 
 	if (!rawbuf)
@@ -1645,6 +1648,7 @@ static int allocate_buffers( struct maestro_state *s )
 	kerndbg( KERN_DEBUG, "maestro: allocated %ld (%d) bytes at %p\n",PAGE_SIZE<<order,order, rawbuf);
 
 	s->card->dmapages = rawbuf;
+	s->card->dmaraw = raw;
 	s->card->dmaorder = order;
 
 	for(i=0;i<NR_DSPS;i++) {
@@ -1677,8 +1681,9 @@ static void free_buffers( struct maestro_state *s )
 
 	kerndbg( KERN_DEBUG, "maestro: freeing %p\n",s->card->dmapages);
 
-	free_pages((unsigned long)s->card->dmapages,s->card->dmaorder);
+	kfree(s->card->dmaraw);
 	s->card->dmapages = NULL;
+	s->card->dmaraw = NULL;
 }
 
 static int drain_dac(struct maestro_state *s, int nonblock )
