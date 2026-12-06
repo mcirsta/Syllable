@@ -284,6 +284,17 @@ _C_SYM( SysCallEntry ):
 	pushl	%eax
 	ENTER_SYSCALL
 
+	pushl	EAX(%esp)
+	call	_C_SYM( get_linux_call )	/* NULL: the process uses the old calls */
+	addl	$4,%esp
+	testl	%eax,%eax
+	jz	old_sys
+
+	call	*%eax
+	movl	%eax,EAX(%esp)
+	jmp	ret_from_sys_call1
+
+old_sys:
 	movl	EAX(%esp),%eax;
 
 	movl	$-ENOSYS,EAX(%esp)

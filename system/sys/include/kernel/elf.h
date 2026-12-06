@@ -57,6 +57,17 @@ enum
 	ET_HIPROC = 0xffff
 };
 
+/* Auxiliary vector entries on the start-up stack */
+enum
+{
+	AT_NULL = 0,
+	AT_PHDR = 3,
+	AT_PHENT = 4,
+	AT_PHNUM = 5,
+	AT_PAGESZ = 6,
+	AT_ENTRY = 9
+};
+
 /* Machine architectures */
 enum
 {

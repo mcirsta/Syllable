@@ -527,6 +527,7 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
 	
 	psProc->pr_nUID = psParent->pr_nUID;
 	psProc->pr_nEUID = psParent->pr_nEUID;
+	psProc->pr_bLinuxCalls = psParent->pr_bLinuxCalls;
 	psProc->pr_nSUID = psParent->pr_nSUID;
 	psProc->pr_nFSUID = psParent->pr_nFSUID;
 	psProc->pr_nGID = psParent->pr_nGID;

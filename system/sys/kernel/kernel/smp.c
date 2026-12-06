@@ -858,7 +858,7 @@ void boot_ap_processors( void )
 		if( g_asProcessorDescs[i].pi_bIsPresent && g_asProcessorDescs[i].pi_bIsRunning )
 		{
 			g_asProcessorDescs[i].pi_nGS = alloc_gdt_desc( 0 );
-			set_gdt_desc_limit( g_asProcessorDescs[i].pi_nGS, TLD_SIZE );
+			set_gdt_desc_limit( g_asProcessorDescs[i].pi_nGS, 0xffffffff );	/* thread-local storage lies below the base */
 			set_gdt_desc_base( g_asProcessorDescs[i].pi_nGS, 0 );
 			set_gdt_desc_access( g_asProcessorDescs[i].pi_nGS, 0xf2 );
 			kerndbg( KERN_DEBUG, "CPU #%d got GS=%d\n", i, g_asProcessorDescs[i].pi_nGS );

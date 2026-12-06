@@ -218,6 +218,7 @@ struct _Process
 	uint32 pr_anTLDBitmap[TLD_SIZE / ( sizeof( int ) * 32 )];
 	bool pr_bUsedPriv;	/* The process has taken advantage of being root */
 	bool pr_bCanDump;
+	bool pr_bLinuxCalls;	/* The program uses the Linux-shaped system calls */
 
 	AIOContext_s *pr_psAioContext;
 };

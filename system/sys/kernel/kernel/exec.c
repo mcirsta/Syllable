@@ -176,6 +176,86 @@ static uint32 *init_stack( uint32 *pnStack, char **argv, char **envv )
 	return ( pnStack - 3 );
 }
 
+/** Copies the strings of a list to the user stack and stores their addresses. */
+static int copy_strings_to_stack( ArgCopy_s *psNode, uint32 **ppnVector, char **ppStrings )
+{
+	int i;
+
+	for ( ; psNode != NULL; psNode = psNode->psNext )
+	{
+		for ( i = 0; i < psNode->nCount; ++i )
+		{
+			if ( memcpy_to_user( *ppnVector, ppStrings, sizeof( char * ) ) < 0 )
+			{
+				return ( -EFAULT );
+			}
+			if ( memcpy_to_user( *ppStrings, psNode->apzArgs[i], psNode->anLengths[i] + 1 ) < 0 )
+			{
+				return ( -EFAULT );
+			}
+			*ppStrings += psNode->anLengths[i] + 1;
+			( *ppnVector )++;
+		}
+	}
+	return ( 0 );
+}
+
+/**
+ * Builds the start-up stack of a program that uses the Linux-shaped system
+ * calls: the argument count, the argument pointers, NULL, the environment
+ * pointers, NULL and the auxiliary vector, with the strings above them.
+ * Returns the stack pointer for the program, or NULL.
+ */
+static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCount, ArgCopy_s *psEnv, int nEnvCount, ElfImageInst_s *psInst )
+{
+	ElfImage_s *psImage = psInst->ii_psImage;
+	uint32 anAuxVec[] = {
+		AT_PHDR, psInst->ii_nTextAddress + psImage->im_nProgHdrOff - psImage->im_nOffset,
+		AT_PHENT, psImage->im_nProgHdrEntrySize,
+		AT_PHNUM, psImage->im_nProgHdrCount,
+		AT_PAGESZ, PAGE_SIZE,
+		AT_ENTRY, psInst->ii_nTextAddress + psImage->im_nEntry - psImage->im_nVirtualAddress,
+		AT_NULL, 0
+	};
+	uint32 nArgCountWord = nArgCount;
+	uint32 nNull = 0;
+	ArgCopy_s *psNode;
+	int nStringSize = 0;
+	char *pStrings;
+	uint32 *pnVector;
+	uint32 *pnEntry;
+
+	for ( psNode = psArgs; psNode != NULL; psNode = psNode->psNext )
+	{
+		nStringSize += psNode->nBufSize;
+	}
+	for ( psNode = psEnv; psNode != NULL; psNode = psNode->psNext )
+	{
+		nStringSize += psNode->nBufSize;
+	}
+	pStrings = ( char * )pnStack - ( ( nStringSize + 3 ) & ~3 );
+	pnVector = ( uint32 * )pStrings - ( 1 + nArgCount + 1 + nEnvCount + 1 ) - sizeof( anAuxVec ) / sizeof( uint32 );
+	pnEntry = pnVector;
+
+	if ( memcpy_to_user( pnVector++, &nArgCountWord, sizeof( uint32 ) ) < 0 )
+	{
+		return ( NULL );
+	}
+	if ( copy_strings_to_stack( psArgs, &pnVector, &pStrings ) < 0 || memcpy_to_user( pnVector++, &nNull, sizeof( uint32 ) ) < 0 )
+	{
+		return ( NULL );
+	}
+	if ( copy_strings_to_stack( psEnv, &pnVector, &pStrings ) < 0 || memcpy_to_user( pnVector++, &nNull, sizeof( uint32 ) ) < 0 )
+	{
+		return ( NULL );
+	}
+	if ( memcpy_to_user( pnVector, anAuxVec, sizeof( anAuxVec ) ) < 0 )
+	{
+		return ( NULL );
+	}
+	return ( pnEntry );
+}
+
 int sys_execve( SysCallRegs_s *psRegs )
 {
 	const char *a_pzPath = ( const char * )psRegs->ebx;
@@ -328,6 +408,8 @@ int sys_execve( SysCallRegs_s *psRegs )
 	}
 
 	psProc->pr_nHeapArea = -1;
+	/* No program built for the old system calls is of this type */
+	psProc->pr_bLinuxCalls = ( psImageInst->ii_psImage->im_nType == ET_EXEC );
 
 	for ( i = 0; i < psProc->pr_psIoContext->ic_nCount; ++i )
 	{
@@ -377,76 +459,90 @@ int sys_execve( SysCallRegs_s *psRegs )
 		int j = 0;
 		void *pNullPtr = NULL;
 
-		for ( psArgNode = psEnvCopy; psArgNode != NULL; psArgNode = psArgNode->psNext )
+		if ( psProc->pr_bLinuxCalls )
 		{
-			for ( i = 0; i < psArgNode->nCount; ++i )
+			plEntryStack = init_sysv_stack( plUserStack, psArgCopy, nArgCount, psEnvCopy, nEnvCount, psImageInst );
+			free_arg_copy( psEnvCopy );
+			free_arg_copy( psArgCopy );
+			if ( plEntryStack == NULL )
 			{
-				nError = memcpy_to_user( &apNewEnv[j], &pEnvStrings, sizeof( pEnvStrings ) );
-				if ( nError < 0 )
-				{
-					free_arg_copy( psEnvCopy );
-					free_arg_copy( psArgCopy );
-					goto error;
-				}
-				nError = memcpy_to_user( apNewEnv[j], psArgNode->apzArgs[i], psArgNode->anLengths[i] + 1 );
-				if ( nError < 0 )
-				{
-					free_arg_copy( psEnvCopy );
-					free_arg_copy( psArgCopy );
-					goto error;
-				}
-				pEnvStrings += psArgNode->anLengths[i] + 1;
-				j++;
+				nError = -EFAULT;
+				goto error;
 			}
 		}
-		memcpy_to_user( &apNewEnv[j], &pNullPtr, sizeof( pNullPtr ) );
-
-		free_arg_copy( psEnvCopy );
-
-#ifdef __PROFILE_EXEC
-		nTime7 = read_pentium_clock();
-#endif
-		plUserStack = ( uint32 * )( ( ( ( ( uint32 )apNewEnv ) + 3 ) & ~3 ) - 4 );
-
-		/* Copy arguments onto stack */
-
-		apNewArg = ( char ** )( ( ( int )plUserStack ) - ( ( nArgSize + 3 ) & ~3 ) );
-		pArgStrings = ( char * )&apNewArg[nArgCount + 1];
-
-		j = 0;
-		for ( psArgNode = psArgCopy; psArgNode != NULL; psArgNode = psArgNode->psNext )
+		else
 		{
-			for ( i = 0; i < psArgNode->nCount; ++i )
+			for ( psArgNode = psEnvCopy; psArgNode != NULL; psArgNode = psArgNode->psNext )
 			{
-				nError = memcpy_to_user( &apNewArg[j], &pArgStrings, sizeof( pArgStrings ) );
-				if ( nError < 0 )
+				for ( i = 0; i < psArgNode->nCount; ++i )
 				{
-					free_arg_copy( psArgCopy );
-					goto error;
+					nError = memcpy_to_user( &apNewEnv[j], &pEnvStrings, sizeof( pEnvStrings ) );
+					if ( nError < 0 )
+					{
+						free_arg_copy( psEnvCopy );
+						free_arg_copy( psArgCopy );
+						goto error;
+					}
+					nError = memcpy_to_user( apNewEnv[j], psArgNode->apzArgs[i], psArgNode->anLengths[i] + 1 );
+					if ( nError < 0 )
+					{
+						free_arg_copy( psEnvCopy );
+						free_arg_copy( psArgCopy );
+						goto error;
+					}
+					pEnvStrings += psArgNode->anLengths[i] + 1;
+					j++;
 				}
-				nError = memcpy_to_user( apNewArg[j], psArgNode->apzArgs[i], psArgNode->anLengths[i] + 1 );
-				if ( nError < 0 )
-				{
-					free_arg_copy( psArgCopy );
-					goto error;
-				}
-				pArgStrings += psArgNode->anLengths[i] + 1;
-				j++;
 			}
-		}
-		memcpy_to_user( &apNewArg[j], &pNullPtr, sizeof( pNullPtr ) );
-		free_arg_copy( psArgCopy );
+			memcpy_to_user( &apNewEnv[j], &pNullPtr, sizeof( pNullPtr ) );
+
+			free_arg_copy( psEnvCopy );
 
 #ifdef __PROFILE_EXEC
-		nTime8 = read_pentium_clock();
+			nTime7 = read_pentium_clock();
 #endif
-		plUserStack = ( uint32 * )( ( ( ( ( uint32 )apNewArg ) + 3 ) & ~3 ) - 4 );
+			plUserStack = ( uint32 * )( ( ( ( ( uint32 )apNewEnv ) + 3 ) & ~3 ) - 4 );
 
-		nEntry = 0;
+			/* Copy arguments onto stack */
 
-		plEntryStack = plUserStack;
+			apNewArg = ( char ** )( ( ( int )plUserStack ) - ( ( nArgSize + 3 ) & ~3 ) );
+			pArgStrings = ( char * )&apNewArg[nArgCount + 1];
 
-		plEntryStack = init_stack( plEntryStack, apNewArg, apNewEnv );
+			j = 0;
+			for ( psArgNode = psArgCopy; psArgNode != NULL; psArgNode = psArgNode->psNext )
+			{
+				for ( i = 0; i < psArgNode->nCount; ++i )
+				{
+					nError = memcpy_to_user( &apNewArg[j], &pArgStrings, sizeof( pArgStrings ) );
+					if ( nError < 0 )
+					{
+						free_arg_copy( psArgCopy );
+						goto error;
+					}
+					nError = memcpy_to_user( apNewArg[j], psArgNode->apzArgs[i], psArgNode->anLengths[i] + 1 );
+					if ( nError < 0 )
+					{
+						free_arg_copy( psArgCopy );
+						goto error;
+					}
+					pArgStrings += psArgNode->anLengths[i] + 1;
+					j++;
+				}
+			}
+			memcpy_to_user( &apNewArg[j], &pNullPtr, sizeof( pNullPtr ) );
+			free_arg_copy( psArgCopy );
+
+#ifdef __PROFILE_EXEC
+			nTime8 = read_pentium_clock();
+#endif
+			plUserStack = ( uint32 * )( ( ( ( ( uint32 )apNewArg ) + 3 ) & ~3 ) - 4 );
+
+			nEntry = 0;
+
+			plEntryStack = plUserStack;
+
+			plEntryStack = init_stack( plEntryStack, apNewArg, apNewEnv );
+		}
 
 		rename_thread( -1, zCommand );
 		rename_process( -1, zCommand );

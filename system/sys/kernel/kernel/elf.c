@@ -965,6 +965,10 @@ static int load_image( const char *pzImageName, const char *pzPath, int nFile, B
 
 	psImage->im_nSectionCount = sElfHdr.e_nSecHdrCount;
 	psImage->im_nEntry = sElfHdr.e_nEntry;
+	psImage->im_nType = sElfHdr.e_nType;
+	psImage->im_nProgHdrOff = sElfHdr.e_nProgHdrOff;
+	psImage->im_nProgHdrEntrySize = sElfHdr.e_nProgHdrEntrySize;
+	psImage->im_nProgHdrCount = sElfHdr.e_nProgHdrCount;
 
 	psImage->im_pasSections = kmalloc( sizeof( Elf32_SectionHeader_s ) * psImage->im_nSectionCount, MEMF_KERNEL | MEMF_OKTOFAIL );
 
