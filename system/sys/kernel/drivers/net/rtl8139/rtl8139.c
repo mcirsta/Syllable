@@ -1768,6 +1768,22 @@ status_t device_init( int nDeviceID )
 	return( rtl8139_probe( nDeviceID ) );
 }
 
+/* Frees what the probe allocated for one card. The kernel calls this for
+   every claimed card before device_uninit(). The card is closed then, so
+   the interrupt and the timer are already released. */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+	struct net_device *dev = pPrivateData;
+
+	if( dev != NULL ) {
+		struct rtl8129_private *np = dev->priv;
+
+		kfree( np->priv_addr );
+		kfree( dev );
+	}
+	release_device( nDeviceHandle );
+}
+
 status_t device_uninit( int nDeviceID )
 {
     return( 0 );
