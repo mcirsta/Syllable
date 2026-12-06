@@ -677,8 +677,7 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
 
 	if ( nErrorCode & PFE_USER )
 	{
-		CURRENT_THREAD->tr_nFaultAddress = nFaultAddr;
-		sys_kill( CURRENT_THREAD->tr_hThreadID, SIGSEGV );
+		force_signal( SIGSEGV, ( nErrorCode & PFE_PROTVIOL ) ? SEGV_ACCERR : SEGV_MAPERR, nFaultAddr );
 	}
 	else
 	{

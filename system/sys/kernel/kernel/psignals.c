@@ -36,6 +36,7 @@
 #include <inc/scheduler.h>
 #include <inc/ptrace.h>
 #include <inc/sysbase.h>
+#include <inc/areas.h>
 
 static const unsigned long _BLOCKABLE = ~( (1L << (SIGKILL - 1)) | (1L << (SIGSTOP - 1)) );
 
@@ -199,15 +200,92 @@ enum
 	SIG_RT_FRAME_MASK = 63,		/* mask (2 words) */
 	SIG_RT_FRAME_WORDS = 65,
 	LINUX_SA_RESTORER = 0x04000000,
-	LINUX_SS_DISABLE = 2
+	LINUX_SS_ONSTACK = 1,
+	LINUX_SS_DISABLE = 2,
+	LINUX_MINSIGSTKSZ = 2048
 };
+
+/** The stack that sigaltstack() set, as Linux passes it */
+struct linux_stack
+{
+	uint32 ss_sp;
+	int ss_flags;
+	uint32 ss_size;
+};
+
+static bool on_alt_stack( Thread_s *psThread, uint32 nStackPointer )
+{
+	return ( nStackPointer > psThread->tr_nAltStack && nStackPointer - psThread->tr_nAltStack <= psThread->tr_nAltStackSize );
+}
+
+/** Where the frame of a handler goes: below the stack pointer, or on the alternate stack. */
+static uint32 signal_stack( Thread_s *psThread, SysCallRegs_s *psRegs, SigAction_s *psHandler )
+{
+	if ( ( psHandler->sa_flags & SA_STACK ) && psThread->tr_nAltStackSize != 0 && on_alt_stack( psThread, psRegs->oldesp ) == false )
+	{
+		return ( psThread->tr_nAltStack + psThread->tr_nAltStackSize );
+	}
+	return ( psRegs->oldesp );
+}
+
+/** sigaltstack() of the Linux-shaped calls. */
+int sys_linux_sigaltstack( SysCallRegs_s *psRegs )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	const struct linux_stack *psUserNew = ( const struct linux_stack * )psRegs->ebx;
+	struct linux_stack *psUserOld = ( struct linux_stack * )psRegs->ecx;
+	bool bOnStack = on_alt_stack( psThread, psRegs->oldesp );
+	struct linux_stack sNew;
+	struct linux_stack sOld;
+
+	sOld.ss_sp = psThread->tr_nAltStack;
+	sOld.ss_size = psThread->tr_nAltStackSize;
+	sOld.ss_flags = ( sOld.ss_size == 0 ) ? LINUX_SS_DISABLE : ( bOnStack ? LINUX_SS_ONSTACK : 0 );
+
+	if ( psUserNew != NULL )
+	{
+		if ( memcpy_from_user( &sNew, psUserNew, sizeof( sNew ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		if ( bOnStack )
+		{
+			return ( -EPERM );
+		}
+		if ( sNew.ss_flags == LINUX_SS_DISABLE )
+		{
+			sNew.ss_sp = 0;
+			sNew.ss_size = 0;
+		}
+		else if ( sNew.ss_flags != 0 )
+		{
+			return ( -EINVAL );
+		}
+		else if ( sNew.ss_size < LINUX_MINSIGSTKSZ )
+		{
+			return ( -ENOMEM );
+		}
+	}
+	if ( psUserOld != NULL && memcpy_to_user( psUserOld, &sOld, sizeof( sOld ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	if ( psUserNew != NULL )
+	{
+		psThread->tr_nAltStack = sNew.ss_sp;
+		psThread->tr_nAltStackSize = sNew.ss_size;
+	}
+	return ( 0 );
+}
 
 /* The flags that a program may change itself */
 #define EFLG_USER	( EFLG_CARRY | EFLG_PARITY | EFLG_AUX_CARRY | EFLG_ZERO | EFLG_SIGN | EFLG_TRAP | EFLG_DF | EFLG_OF | EFLG_AC )
 
 static void add_linux_sig_frame( SysCallRegs_s *psRegs, SigAction_s *psHandler, int nSigNum, sigset_t sOldBlockMask )
 {
-	uint32 nStack = psRegs->oldesp;
+	Thread_s *psThread = CURRENT_THREAD;
+	uint32 nStackTop = signal_stack( psThread, psRegs, psHandler );
+	uint32 nStack = nStackTop;
 	uint32 *pFpuState;
 	uint32 *pFrame;
 	uint32 *pContext;
@@ -220,12 +298,12 @@ static void add_linux_sig_frame( SysCallRegs_s *psRegs, SigAction_s *psHandler, 
 	pFrame = ( uint32 * )nStack;
 
 	if ( ( psHandler->sa_flags & LINUX_SA_RESTORER ) == 0 || psHandler->sa_restorer == NULL
-	     || verify_mem_area( pFrame, psRegs->oldesp - nStack, true ) < 0 )
+	     || verify_mem_area( pFrame, nStackTop - nStack, true ) < 0 )
 	{
 		printk( "Signal %d: no room for the signal frame at %08x, or no restorer\n", nSigNum, nStack );
 		do_exit( SIGSEGV );
 	}
-	memset( pFrame, 0, psRegs->oldesp - nStack );
+	memset( pFrame, 0, nStackTop - nStack );
 
 	pFrame[0] = ( uint32 )psHandler->sa_restorer;
 	pFrame[1] = nSigNum;
@@ -233,12 +311,26 @@ static void add_linux_sig_frame( SysCallRegs_s *psRegs, SigAction_s *psHandler, 
 	{
 		pFrame[2] = ( uint32 )&pFrame[SIG_RT_FRAME_INFO];
 		pFrame[3] = ( uint32 )&pFrame[SIG_RT_FRAME_UCONTEXT];
-		pFrame[SIG_RT_FRAME_INFO] = nSigNum;	/* si_signo; si_errno and si_code are 0 */
-		if ( nSigNum == SIGSEGV || nSigNum == SIGBUS )
+		pFrame[SIG_RT_FRAME_INFO] = nSigNum;	/* si_signo; si_errno is 0 */
+		if ( nSigNum <= SIGINFO_COUNT )
 		{
-			pFrame[SIG_RT_FRAME_INFO + 3] = CURRENT_THREAD->tr_nFaultAddress;	/* si_addr */
+			SigInfo_s *psInfo = &psThread->tr_asSigInfo[nSigNum - 1];
+
+			pFrame[SIG_RT_FRAME_INFO + 2] = psInfo->si_nCode;
+			if ( nSigNum == SIGCHLD || psInfo->si_nCode == SI_USER )
+			{
+				pFrame[SIG_RT_FRAME_INFO + 3] = psInfo->si_hSender;	/* si_pid */
+				pFrame[SIG_RT_FRAME_INFO + 4] = psInfo->si_nUid;	/* si_uid */
+				pFrame[SIG_RT_FRAME_INFO + 5] = psInfo->si_nValue;	/* si_status */
+			}
+			else
+			{
+				pFrame[SIG_RT_FRAME_INFO + 3] = psInfo->si_nValue;	/* si_addr */
+			}
 		}
-		pFrame[SIG_RT_FRAME_UCONTEXT + 3] = LINUX_SS_DISABLE;	/* no alternate stack */
+		pFrame[SIG_RT_FRAME_UCONTEXT + 2] = psThread->tr_nAltStack;
+		pFrame[SIG_RT_FRAME_UCONTEXT + 3] = ( psThread->tr_nAltStackSize == 0 ) ? LINUX_SS_DISABLE : ( on_alt_stack( psThread, psRegs->oldesp ) ? LINUX_SS_ONSTACK : 0 );
+		pFrame[SIG_RT_FRAME_UCONTEXT + 4] = psThread->tr_nAltStackSize;
 		pFrame[SIG_RT_FRAME_MASK] = sOldBlockMask.__val[0];
 		pFrame[SIG_RT_FRAME_MASK + 1] = sOldBlockMask.__val[1];
 		pContext = &pFrame[SIG_RT_FRAME_CONTEXT];
@@ -269,7 +361,7 @@ static void add_linux_sig_frame( SysCallRegs_s *psRegs, SigAction_s *psHandler, 
 	pContext[18] = psRegs->oldss;
 	pContext[19] = ( save_i387( ( struct _fpstate * )pFpuState ) != 0 ) ? ( uint32 )pFpuState : 0;
 	pContext[20] = sOldBlockMask.__val[0];
-	pContext[21] = CURRENT_THREAD->tr_nCR2;
+	pContext[21] = psThread->tr_nCR2;
 
 	psRegs->oldesp = nStack;
 	psRegs->eip = ( uint32 )psHandler->sa_handler;
@@ -398,7 +490,7 @@ int sys_sig_return( SysCallRegs_s *psRegs )
 
 void AddSigHandlerFrame( Thread_s *psThread, SysCallRegs_s * psRegs, SigAction_s * psHandler, int nSigNum, sigset_t sOldBlockMask )
 {
-	uint32 *pStack = ( uint32 * )psRegs->oldesp;
+	uint32 *pStack = ( uint32 * )signal_stack( psThread, psRegs, psHandler );
 	uint32 *pCode;
 	uint32 *pFpuState;
 	uint32 *pSigInfo;	// pointer to siginfo_t on stack
@@ -989,6 +1081,46 @@ unsigned int sys_alarm( const unsigned int nSeconds )
  * SEE ALSO:
  ****************************************************************************/
 
+/**
+ * Records what a handler with SA_SIGINFO is told about nSigNum. Call it
+ * after send_signal(), with the scheduler locked.
+ */
+void set_signal_info( Thread_s *psThread, int nSigNum, int nCode, pid_t hSender, uid_t nUid, uint32 nValue )
+{
+	if ( nSigNum >= 1 && nSigNum <= SIGINFO_COUNT )
+	{
+		SigInfo_s *psInfo = &psThread->tr_asSigInfo[nSigNum - 1];
+
+		psInfo->si_nCode = nCode;
+		psInfo->si_hSender = hSender;
+		psInfo->si_nUid = nUid;
+		psInfo->si_nValue = nValue;
+	}
+}
+
+/**
+ * Sends the calling thread the signal for a fault that it caused. The
+ * thread cannot go on, so a signal that it blocks or ignores gets the
+ * default action.
+ */
+void force_signal( int nSigNum, int nCode, uint32 nValue )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	SigAction_s *psHandler = &psThread->tr_apsSigHandlers[nSigNum - 1];
+	int nFlg = cli();
+
+	sched_lock();
+	if ( psHandler->sa_handler == SIG_IGN || sigismember( &psThread->tr_sSigBlock, nSigNum ) )
+	{
+		psHandler->sa_handler = SIG_DFL;
+		sigdelset( &psThread->tr_sSigBlock, nSigNum );
+	}
+	send_signal( psThread, nSigNum, true );
+	set_signal_info( psThread, nSigNum, nCode, 0, 0, nValue );
+	sched_unlock();
+	put_cpu_flags( nFlg );
+}
+
 int send_signal( Thread_s *psThread, int nSigNum, bool bBypassChecks )
 {
 	Process_s *psProc = CURRENT_PROC;
@@ -1022,6 +1154,14 @@ int send_signal( Thread_s *psThread, int nSigNum, bool bBypassChecks )
 	if ( 1 != psThread->tr_hThreadID )
 	{
 		sigaddset( &psThread->tr_sSigPend, nSigNum );
+		if ( bBypassChecks )
+		{
+			set_signal_info( psThread, nSigNum, SI_KERNEL, 0, 0, 0 );
+		}
+		else
+		{
+			set_signal_info( psThread, nSigNum, SI_USER, CURRENT_THREAD->tr_hThreadID, psProc->pr_nUID, 0 );
+		}
 
 		if ( nSigNum == SIGCONT || nSigNum == SIGKILL )
 		{
@@ -1158,6 +1298,35 @@ int sys_kill( const thread_id hThread, const int nSigNum )
 		}
 		sched_unlock();
 		put_cpu_flags( nFlg );
+	}
+	else if ( hThread == -1 )
+	{
+		/* Every process but init, the kernel's and the caller's own */
+		Process_s *psProc = CURRENT_PROC;
+		thread_id hOther = 0;
+		Thread_s *psOther;
+		bool bFound = false;
+		bool bSent = false;
+		int nFlg = cli();
+
+		sched_lock();
+		FOR_EACH_THREAD( hOther, psOther )
+		{
+			Process_s *psDest = psOther->tr_psProcess;
+
+			if ( hOther == 1 || psDest == psProc || psDest->tc_psMemSeg == g_psKernelSeg || psDest->pr_psFirstThread != psOther )
+			{
+				continue;
+			}
+			bFound = true;
+			if ( send_signal( psOther, nSigNum, false ) == 0 )
+			{
+				bSent = true;
+			}
+		}
+		sched_unlock();
+		put_cpu_flags( nFlg );
+		nError = bSent ? 0 : ( bFound ? -EPERM : -ESRCH );
 	}
 	else
 	{

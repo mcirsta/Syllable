@@ -39,6 +39,11 @@ Faults that the parallel runs and a reboot from a test script brought out, each 
 - `signal()`, the obsolete call, always failed: it handed kernel memory to a function that accepts only user memory. Setting an action is now one internal function, `do_sigaction()`;
 - the return from a signal handler took the segment registers and all processor flags from the frame, which the program can write. It now takes only the flags a program may change;
 - a memory fault that the program handles itself no longer writes the fault report to the kernel log;
+- `execve()` reset every signal to its default action and emptied the signal mask. Ignored signals now stay ignored, and the mask and pending signals are kept, as POSIX has it (`nohup` depends on the first);
+- `suspend()` looked for a pending signal before it locked the scheduler, so a signal sent in between woke a thread that was not yet waiting, which then slept on;
+- a fault whose signal the program blocked or ignored returned to the faulting instruction, for ever. The signal now gets its default action (`force_signal()`);
+- `kill( -1 )` signalled process group 1. It now reaches every process but init, the kernel's and the caller's own;
+- a based open on a descriptor that is not open returned `EMFILE`; it is `EBADF` now;
 - the printer driver kept the node of every port in the first port's slot (not testable in QEMU as set up).
 
 `ctest` always runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
@@ -156,27 +161,42 @@ Rebuilding the userland is milestone 2. The C library is musl (owner's decision,
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
 
-State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault and a child ended by a signal).
+State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
 
 - **Building musl** on the build host: in an empty directory, `~/musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 --prefix=$HOME/musl-i386 --disable-shared`, then `make` and `make install`. Give the kernel build `-DMUSL_PREFIX=$HOME/musl-i386` to get these tests. A new one is `kernel/tests/NAME.c`, `NAME_test.sh` (runs in the guest), `NAME_test.expect` (the output wanted) and `add_musl_test(NAME)` in `CMakeLists.txt`.
 - **Load address.** User programs live at 0x80000000 and above. A program linked at a fixed address needs `-Wl,-Ttext-segment=0x80000000`.
 - **Which calls a program gets** is decided in `sys_execve()` from the ELF type: `ET_EXEC` gets the Linux-shaped calls (`kernel/linux_calls.c`). Released programs are all `ET_DYN`. Static position-independent programs are also `ET_DYN`, so we do not build those while the old calls exist.
-- **Calls so far:** `fork`, `read`, `write`, `open`, `close`, `unlink`, `execve`, `getpid`, `pipe`, `brk`, `ioctl`, `dup2`, `getppid`, `munmap`, `wait4`, `kill`, `tkill`, `gettid`, `sigreturn`, `rt_sigreturn`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `_llseek`, `readv`, `writev`, `mmap2`, `getdents64`, `fcntl64`, `set_thread_area`, `exit_group`, `set_tid_address`, `statx`. A call that is missing is named in the kernel log, and so is a case of a call that is not implemented.
+- **Calls so far:** `fork`, `read`, `write`, `open`, `close`, `unlink`, `execve`, `getpid`, `pipe`, `brk`, `ioctl`, `dup2`, `getppid`, `munmap`, `wait4`, `kill`, `tkill`, `gettid`, `sigreturn`, `rt_sigreturn`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `_llseek`, `readv`, `writev`, `mmap2`, `getdents64`, `fcntl64`, `set_thread_area`, `exit_group`, `set_tid_address`, `sigaltstack`, `openat`, `statx`. A call that is missing is named in the kernel log, and so is a case of a call that is not implemented.
 - **What is translated.** Error numbers are the same as Linux's. The `open` flags are not (`O_DIRECTORY`, `O_NOFOLLOW`, `O_DIRECT`, `O_CLOEXEC`), and neither are the file information and directory entry structures; `linux_calls.c` converts them. This goes away with the old interface, when the kernel's own values become Linux's.
 - **Loading** still goes through the section-based loader, which is enough for static programs. Loading by program headers comes with dynamic linking.
 
-Known gaps, to close as the work reaches them:
+Open, each with the step that closes it:
+
+- **With the shell:** the calls it needs that are not in the table yet (directories, `chdir`, `getcwd`, `dup`, time, the terminal). The terminal `ioctl` numbers are unchecked: the serial driver refuses `TIOCGWINSZ`, so musl takes standard output for a file and buffers it. Other calls relative to a directory (`unlinkat`, `mkdirat`, `renameat` and so on) need a starting directory in the VFS functions behind them, as `stat_at()` has.
+- **Before threads and the dynamic loader:** memory areas cannot be split. `mmap2` gives only new memory with no file behind it at an address the kernel chooses, `munmap` takes only a whole mapping, and `mprotect` is not in the table. musl's allocator asks for a guard page with `MAP_FIXED` and carries on without it.
+- **With threads:**
+  - `clone` is missing, so `posix_spawn`, `system` and `popen` of musl do not work yet;
+  - a process is known by the id of its first thread, and `getpid` returns the id of the calling thread;
+  - signal actions and the alternate stack are per thread, where actions belong to the process;
+  - `set_tid_address` does not keep the address;
+  - `brk`, and `open` with `O_CLOEXEC`, are not safe between threads;
+  - the `%gs` descriptor is one per processor in a shared table, so the entry number that `set_thread_area` returns differs between processors. Schedule() reloads `%gs`, so a running thread is correct, but a fixed entry needs a descriptor table per processor. Tests run on one processor.
+- **With the end of the old interface:** the conversions in `linux_calls.c`, and the 16 KB thread data block that is still set up for new programs.
+
+Limits that stay until something needs more:
+
+- `siginfo_t` has the signal, its code, the sender of `kill`, the child and its status for `SIGCHLD`, and the address of a memory fault. Other faults have the code `SI_KERNEL`. It is kept per signal, not per time it was sent, for signals 1 to 32;
+- `fcntl64` has no `F_SETOWN`, `F_GETOWN` or signal commands: the kernel has no such thing;
+- `wait4` reports the times of the child and no other use of resources;
+- the number of blocks of a file comes from its size: no file system reports it.
+
+Not tested, because the test would end the shell that runs it or put a fault report in the log: `kill( -1 )`, and the default action for a fault whose signal the program blocks or ignores.
+
+To keep in mind:
 
 - each existing call that enters the new table must be checked against Linux's structure layouts, flag values, `ioctl` numbers and error numbers;
-- signals: new programs get the signal frames of Linux for i386 (`add_linux_sig_frame()` in `kernel/psignals.c`) and return through the C library's restorer. Not yet: an alternate signal stack, `siginfo_t` beyond the signal number and the fault address, `kill( -1 )` for all processes. Signal actions are per thread, not per process, which matters once there are threads;
 - system call handlers are called with the saved user registers as their arguments, so a handler must not write to its arguments' stack slots: this is why the kernel is built with `-fno-optimize-sibling-calls`;
-- the `%gs` descriptor is one per processor in a shared table, so the entry number that `set_thread_area` returns differs between processors. Schedule() reloads `%gs`, so a running thread is correct, but a fixed entry needs a descriptor table per processor. Tests run on one processor;
-- memory areas cannot be split: `mmap2` gives only new memory with no file behind it at an address the kernel chooses, `munmap` takes only a whole mapping, and `mprotect` is not in the table. musl's allocator asks for a guard page with `MAP_FIXED` and carries on without it. Threads and the dynamic loader need mapping at a fixed address, mapped files and changes to a part of a mapping;
-- `fcntl64` has only `F_DUPFD`, `F_GETFD` and `F_SETFD`; `statx` takes only a path, absolute or relative to the current directory; `brk` is not safe between threads;
-- a process is known by the id of its first thread, as in the old interface, and `getpid` returns the id of the calling thread: right while a program has one thread;
-- `clone` is missing, so `posix_spawn`, `system` and `popen` of musl do not work yet (they come with threads);
-- `set_tid_address` does not keep the address yet (needed with thread creation);
-- the 16 KB thread data block of the old interface is still set up for new programs.
+- new programs get the signal frames of Linux for i386 (`add_linux_sig_frame()` in `kernel/psignals.c`) and return through the C library's restorer.
 
 Considered and not chosen: reviving the glibc port (a 2007 release; the add-on mechanism it uses is gone from current glibc), mlibc (easier to port, but partly C++, young, and unstable for out-of-tree ports), newlib and LLVM libc.
 

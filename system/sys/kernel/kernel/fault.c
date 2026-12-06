@@ -217,7 +217,7 @@ void handle_general_protection( SysCallRegs_s * psRegs, int nErrorCode )
 	printk( "Areas :\n" );
 	list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	send_signal( psThread, SIGSEGV, true );
+	force_signal( SIGSEGV, SI_KERNEL, 0 );
 
 //	do_exit( 12 << 8 );
 }
@@ -246,7 +246,7 @@ void handle_divide_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //  printk( "Areas :\n" );
 //  list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	send_signal( psThread, SIGFPE, true );
+	force_signal( SIGFPE, SI_KERNEL, 0 );
 
 //	do_exit( 12 << 8 );
 }
@@ -269,7 +269,7 @@ void handle_fpu_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //  printk( "Areas :\n" );
 //  list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	send_signal( psThread, SIGFPE, true );
+	force_signal( SIGFPE, SI_KERNEL, 0 );
 
 //	do_exit( 12 << 8 );
 }
@@ -331,7 +331,7 @@ void handle_sse_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //  printk( "Areas :\n" );
 //  list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	send_signal( psThread, SIGFPE, true );
+	force_signal( SIGFPE, SI_KERNEL, 0 );
 
 //	do_exit( 12 << 8 );
 }
@@ -354,7 +354,7 @@ void handle_illegal_inst_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //	printk( "Areas :\n" );
 //	list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	send_signal( psThread, SIGILL, true );
+	force_signal( SIGILL, SI_KERNEL, 0 );
 
 //	do_exit( 12 << 8 );
 }
@@ -405,7 +405,7 @@ void handle_debug_exception( SysCallRegs_s *psRegs, int nType )
 	else
 	{
 		printk( "caught unexpected debug exception %d!\n", nType );
-		send_signal( psThread, SIGSEGV, true );
+		force_signal( SIGSEGV, SI_KERNEL, 0 );
 	}
 }
 
@@ -455,7 +455,7 @@ void ExceptionHand( SysCallRegs_s * psRegs, int nException, int nErrorCode )
 
 	if ( CURRENT_THREAD != NULL )
 	{
-		send_signal( CURRENT_THREAD, SIGSEGV, true );
+		force_signal( SIGSEGV, SI_KERNEL, 0 );
 //		do_exit( 1 );
 	}
 	else

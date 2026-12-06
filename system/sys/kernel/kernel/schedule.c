@@ -996,10 +996,12 @@ status_t suspend( void )
 	int nError;
 	int nFlg;
 
+	/* The test and the change of state are one step: a signal that is
+	 * sent in between would wake a thread that is not yet waiting. */
+	nFlg = cli();
+	sched_lock();
 	if ( is_signal_pending() == false )
 	{
-		nFlg = cli();
-		sched_lock();
 		psMyThread->tr_nState = TS_WAIT;
 		sched_unlock();
 		put_cpu_flags( nFlg );
@@ -1009,6 +1011,8 @@ status_t suspend( void )
 	}
 	else
 	{
+		sched_unlock();
+		put_cpu_flags( nFlg );
 		nError = -EINTR;
 	}
 
@@ -1076,6 +1080,7 @@ status_t stop_thread( bool bNotifyParent )
 		if ( psParentThread != NULL )
 		{
 			send_signal( psParentThread, SIGCHLD, true );
+			set_signal_info( psParentThread, SIGCHLD, CLD_STOPPED, psThread->tr_hThreadID, psThread->tr_psProcess->pr_nUID, psThread->tr_nExitCode & 0x7f );
 		}
 	}
 

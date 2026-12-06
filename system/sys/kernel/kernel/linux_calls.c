@@ -241,6 +241,7 @@ extern void _sys_Fork( void );
 extern void _sys_execve( void );
 extern void _sys_linux_sigreturn( void );
 extern void _sys_linux_rt_sigreturn( void );
+extern void _sys_linux_sigaltstack( void );
 pid_t sys_getppid( void );
 
 /**
@@ -650,6 +651,7 @@ static const void *const g_apLinuxCalls[] = {
 	[175] = sys_rt_sigprocmask,
 	[176] = sys_rt_sigpending,
 	[179] = sys_rt_sigsuspend,
+	[186] = _sys_linux_sigaltstack,
 	[192] = sys_mmap2,
 	[220] = sys_getdents64,
 	[221] = sys_fcntl64,

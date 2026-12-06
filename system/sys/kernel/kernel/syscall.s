@@ -623,6 +623,8 @@ SYSCALL_WITH_REGS( _sys_sig_return, sys_sig_return )
 	.global	_sys_linux_rt_sigreturn
 SYSCALL_WITH_REGS( _sys_linux_sigreturn, sys_linux_sigreturn )
 SYSCALL_WITH_REGS( _sys_linux_rt_sigreturn, sys_linux_rt_sigreturn )
+	.global	_sys_linux_sigaltstack
+SYSCALL_WITH_REGS( _sys_linux_sigaltstack, sys_linux_sigaltstack )
 SYSCALL_WITH_REGS( _sys_call_v86, sys_call_v86 )
 
 SysCallTable:

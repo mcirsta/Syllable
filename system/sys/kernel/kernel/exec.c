@@ -446,10 +446,20 @@ int sys_execve( SysCallRegs_s *psRegs )
 	memcpy_to_user( psThread->tr_pThreadData + TLD_BASE, &psThread->tr_pThreadData, sizeof( psThread->tr_pThreadData ) );
 	memset( psProc->pr_anTLDBitmap, 0, sizeof( psProc->pr_anTLDBitmap ) );
 
-	/* Reset signal handlers */
-	memset( psThread->tr_apsSigHandlers, 0, sizeof( SigAction_s ) * _NSIG );
-	sigemptyset( &psThread->tr_sSigPend );
-	sigemptyset( &psThread->tr_sSigBlock );
+	/* Signals with a handler go back to the default action. Ignored
+	 * signals stay ignored, and the mask and pending signals are kept. */
+	for ( i = 0; i < _NSIG; ++i )
+	{
+		bool bIgnored = ( psThread->tr_apsSigHandlers[i].sa_handler == SIG_IGN );
+
+		memset( &psThread->tr_apsSigHandlers[i], 0, sizeof( SigAction_s ) );
+		if ( bIgnored )
+		{
+			psThread->tr_apsSigHandlers[i].sa_handler = SIG_IGN;
+		}
+	}
+	psThread->tr_nAltStack = 0;
+	psThread->tr_nAltStackSize = 0;
 
 	{
 		char **apNewEnv = ( char ** )( ( ( int )plUserStack ) - ( ( nEnvSize + 3 ) & ~3 ) );

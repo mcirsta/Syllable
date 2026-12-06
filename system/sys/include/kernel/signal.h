@@ -130,6 +130,30 @@ int sys_sigaction( int nSig, const struct libc_sigaction *__restrict psAct,
 		   struct libc_sigaction *__restrict psOldAct );
 int sys_sigpending( libc_sigset_t *pSet );
 int do_sigsuspend( sigset_t sMask );
+
+/* What a handler with SA_SIGINFO is told about a signal. Kept for the
+ * signals 1 to SIGINFO_COUNT, for the last time each was sent. */
+#define SIGINFO_COUNT	32
+
+typedef struct
+{
+	int	si_nCode;	/* SI_USER, SI_KERNEL, or a code of the signal */
+	pid_t	si_hSender;	/* SI_USER: the sender; SIGCHLD: the child */
+	uid_t	si_nUid;	/* the user of that process */
+	uint32	si_nValue;	/* SIGCHLD: exit status or signal; faults: the address */
+} SigInfo_s;
+
+/* si_code, with the values of Linux */
+#define SI_USER		0
+#define SI_KERNEL	0x80
+#define SEGV_MAPERR	1	/* nothing is mapped at the address */
+#define SEGV_ACCERR	2	/* the access is not allowed */
+#define CLD_EXITED	1
+#define CLD_KILLED	2
+#define CLD_DUMPED	3
+#define CLD_STOPPED	5
+
+void force_signal( int nSigNum, int nCode, uint32 nValue );
 int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAct );
 int sys_sigprocmask( int nHow, const libc_sigset_t *__restrict pSet,
 		     libc_sigset_t *__restrict pOldSet );

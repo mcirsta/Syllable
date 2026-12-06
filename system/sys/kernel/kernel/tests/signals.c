@@ -1,7 +1,8 @@
 /*
  * The fourth program for the Linux-shaped system calls, run by signals_test:
  * handlers with and without SA_SIGINFO, the signal mask, sigsuspend, a memory
- * fault that is caught, and a child that a signal ends.
+ * fault that is caught, an alternate stack, a child that a signal ends, and
+ * what a program started with execve inherits.
  */
 #include <errno.h>
 #include <setjmp.h>
@@ -11,13 +12,21 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+extern char **environ;
+
 static volatile sig_atomic_t g_nSignal;
 static volatile sig_atomic_t g_nCount;
 static volatile sig_atomic_t g_nInfoSignal;
+static volatile sig_atomic_t g_nInfoCode;
+static volatile sig_atomic_t g_nInfoSender;
+static volatile sig_atomic_t g_nInfoStatus;
 static volatile sig_atomic_t g_bContext;
 static volatile sig_atomic_t g_nChildSignals;
+static volatile sig_atomic_t g_bOnStack;
+static volatile sig_atomic_t g_nStackFlags;
 static void *volatile g_pFaultAddress = ( void * )-1;
 static sigjmp_buf g_sJump;
+static char g_anStack[16384];
 
 static void handler( int nSignal )
 {
@@ -29,32 +38,69 @@ static void info_handler( int nSignal, siginfo_t *psInfo, void *pContext )
 {
 	g_nSignal = nSignal;
 	g_nInfoSignal = psInfo->si_signo;
+	g_nInfoCode = psInfo->si_code;
+	g_nInfoSender = psInfo->si_pid;
 	g_bContext = ( pContext != NULL );
 }
 
 static void fault_handler( int nSignal, siginfo_t *psInfo, void *pContext )
 {
 	g_nSignal = nSignal;
+	g_nInfoCode = psInfo->si_code;
 	g_pFaultAddress = psInfo->si_addr;
 	siglongjmp( g_sJump, 1 );
 }
 
-static void child_handler( int nSignal )
+static void stack_handler( int nSignal )
 {
-	++g_nChildSignals;
+	char nLocal;
+	stack_t sStack;
+
+	g_bOnStack = ( &nLocal >= g_anStack && &nLocal < g_anStack + sizeof( g_anStack ) );
+	sigaltstack( NULL, &sStack );
+	g_nStackFlags = sStack.ss_flags;
 }
 
-int main( void )
+static void child_handler( int nSignal, siginfo_t *psInfo, void *pContext )
+{
+	++g_nChildSignals;
+	g_nInfoCode = psInfo->si_code;
+	g_nInfoSender = psInfo->si_pid;
+	g_nInfoStatus = psInfo->si_status;
+}
+
+/* Started with execve by the parent, which ignored SIGUSR1, had a handler for SIGUSR2 and blocked SIGTERM. */
+static int inherited( void )
+{
+	struct sigaction sAction;
+	sigset_t sSet;
+	int bIgnored;
+
+	sigaction( SIGUSR1, NULL, &sAction );
+	bIgnored = ( sAction.sa_handler == SIG_IGN );
+	sigaction( SIGUSR2, NULL, &sAction );
+	sigprocmask( SIG_BLOCK, NULL, &sSet );
+	printf( "execve: ignored %d default %d blocked %d\n", bIgnored, sAction.sa_handler == SIG_DFL, sigismember( &sSet, SIGTERM ) );
+	return 0;
+}
+
+int main( int argc, char **argv )
 {
 	struct sigaction sAction;
 	sigset_t sSet;
 	sigset_t sEmpty;
 	sigset_t sPending;
+	stack_t sStack;
 	volatile int *pnNowhere = NULL;	/* address 0 belongs to the kernel */
+	char *apzInherited[] = { argv[0], "inherited", NULL };
 	int nStatus = 0;
 	int nResult;
 	pid_t hChild;
 
+	if ( argc > 1 )
+	{
+		return inherited();
+	}
 	sigemptyset( &sEmpty );
 
 	/* a plain handler */
@@ -70,7 +116,7 @@ int main( void )
 	sAction.sa_flags = SA_SIGINFO;
 	sigaction( SIGUSR2, &sAction, NULL );
 	kill( getpid(), SIGUSR2 );
-	printf( "info: signal %d info %d context %d\n", ( int )g_nSignal, ( int )g_nInfoSignal, ( int )g_bContext );
+	printf( "info: signal %d info %d context %d code %d from us %d\n", ( int )g_nSignal, ( int )g_nInfoSignal, ( int )g_bContext, ( int )g_nInfoCode, g_nInfoSender == getpid() );
 
 	/* a blocked signal waits, and sigsuspend lets it in */
 	sigemptyset( &sSet );
@@ -96,13 +142,26 @@ int main( void )
 	}
 	else
 	{
-		printf( "fault: signal %d address %lx\n", ( int )g_nSignal, ( unsigned long )g_pFaultAddress );
+		printf( "fault: signal %d address %lx code %d\n", ( int )g_nSignal, ( unsigned long )g_pFaultAddress, ( int )g_nInfoCode );
 	}
+
+	/* a handler on an alternate stack */
+	sStack.ss_sp = g_anStack;
+	sStack.ss_size = sizeof( g_anStack );
+	sStack.ss_flags = 0;
+	nResult = sigaltstack( &sStack, NULL );
+	memset( &sAction, 0, sizeof( sAction ) );
+	sAction.sa_handler = stack_handler;
+	sAction.sa_flags = SA_ONSTACK;
+	sigaction( SIGUSR1, &sAction, NULL );
+	raise( SIGUSR1 );
+	sigaltstack( NULL, &sStack );
+	printf( "stack: %d on it %d flags %d then %d\n", nResult, ( int )g_bOnStack, ( int )g_nStackFlags, sStack.ss_flags );
 
 	/* a child that a signal ends; SIGCHLD arrives while the parent waits */
 	memset( &sAction, 0, sizeof( sAction ) );
-	sAction.sa_handler = child_handler;
-	sAction.sa_flags = SA_RESTART;
+	sAction.sa_sigaction = child_handler;
+	sAction.sa_flags = SA_RESTART | SA_SIGINFO;
 	sigaction( SIGCHLD, &sAction, NULL );
 	fflush( stdout );
 	hChild = fork();
@@ -119,6 +178,22 @@ int main( void )
 		printf( "waitpid failed: %s\n", strerror( errno ) );
 		return 1;
 	}
-	printf( "killed: signaled %d signal %d child signals %d\n", WIFSIGNALED( nStatus ), WTERMSIG( nStatus ), ( int )g_nChildSignals );
+	printf( "killed: signaled %d signal %d child signals %d code %d status %d from child %d\n", WIFSIGNALED( nStatus ), WTERMSIG( nStatus ),
+		( int )g_nChildSignals, ( int )g_nInfoCode, ( int )g_nInfoStatus, g_nInfoSender == hChild );
+	signal( SIGCHLD, SIG_DFL );
+
+	/* what execve keeps */
+	signal( SIGUSR1, SIG_IGN );
+	sigemptyset( &sSet );
+	sigaddset( &sSet, SIGTERM );
+	sigprocmask( SIG_BLOCK, &sSet, NULL );
+	fflush( stdout );
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		execve( argv[0], apzInherited, environ );
+		_exit( 99 );
+	}
+	waitpid( hChild, &nStatus, 0 );
 	return 0;
 }

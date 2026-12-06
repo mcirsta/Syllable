@@ -255,7 +255,15 @@ int do_exit( int nErrorCode )
 /*			printk( "Send SIGCHLD to init\n" ); */
 	}
 
-	send_signal( psParentThread, SIGCHLD, true );	
+	send_signal( psParentThread, SIGCHLD, true );
+	if ( ( nErrorCode & 0x7f ) == 0 )
+	{
+		set_signal_info( psParentThread, SIGCHLD, CLD_EXITED, psThread->tr_hThreadID, psProc->pr_nUID, ( nErrorCode >> 8 ) & 0xff );
+	}
+	else
+	{
+		set_signal_info( psParentThread, SIGCHLD, ( nErrorCode & 0x80 ) ? CLD_DUMPED : CLD_KILLED, psThread->tr_hThreadID, psProc->pr_nUID, nErrorCode & 0x7f );
+	}
 	psThread->tr_nState = TS_ZOMBIE;
 	wake_up_queue( false, psThread->tr_psTermWaitList, nErrorCode, true );
 
@@ -505,6 +513,8 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
 	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
 	psNewThread->tr_pThreadData = psParentThread->tr_pThreadData;
 	psNewThread->tr_nUStackSize = psParentThread->tr_nUStackSize;
+	psNewThread->tr_nAltStack = psParentThread->tr_nAltStack;
+	psNewThread->tr_nAltStackSize = psParentThread->tr_nAltStackSize;
 
 	if ( psParentThread->tr_nStackArea != -1 )
 	{

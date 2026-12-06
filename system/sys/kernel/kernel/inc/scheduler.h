@@ -154,7 +154,9 @@ struct _Thread
 	sigset_t tr_sSigPend;
 	sigset_t tr_sSigBlock;
 	sigset_t tr_sSigSaved;		/* the mask from before sigsuspend() */
-	uint32 tr_nFaultAddress;	/* of the last memory fault that raised SIGSEGV */
+	SigInfo_s tr_asSigInfo[SIGINFO_COUNT];
+	uint32 tr_nAltStack;		/* sigaltstack(): the lowest address, */
+	uint32 tr_nAltStackSize;	/* and the size; 0 if there is none */
 	bool tr_bRestoreSigMask;	/* tr_sSigSaved is to be restored */
 
 	SigAction_s tr_apsSigHandlers[_NSIG];
@@ -305,5 +307,7 @@ void DoSchedule( SysCallRegs_s* psRegs );
 #ifdef __cplusplus
 }
 #endif
+
+void set_signal_info( Thread_s *psThread, int nSigNum, int nCode, pid_t hSender, uid_t nUid, uint32 nValue );
 
 #endif /* __F_SCHEDULER_H__ */
