@@ -458,7 +458,8 @@ thread_id create_idle_thread( const char *Name )
 
 thread_id sys_Fork( SysCallRegs_s *psRegs )
 {
-	const char *const pzName = ( const char * )psRegs->ebx;
+	/* fork() of the Linux-shaped calls has no arguments */
+	const char *const pzName = CURRENT_PROC->pr_bLinuxCalls ? NULL : ( const char * )psRegs->ebx;
 	Thread_s *psParentThread;
 	Thread_s *psNewThread;
 	Process_s *psProc;

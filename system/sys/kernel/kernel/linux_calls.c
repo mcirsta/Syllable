@@ -35,6 +35,8 @@
 #include <kernel/malloc.h>
 #include <kernel/stat.h>
 #include <kernel/mman.h>
+#include <kernel/schedule.h>
+#include <kernel/signal.h>
 #include <posix/errno.h>
 #include <posix/uio.h>
 #include <posix/fcntl.h>
@@ -212,6 +214,34 @@ static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
 		sys_fcntl( nFile, F_SETFD, FD_CLOEXEC );
 	}
 	return ( nFile );
+}
+
+/*
+ * fork() and execve() need the saved registers of the caller: these are the
+ * entries of syscall.s that pass them on. sys_execve() takes the path, the
+ * arguments and the environment from the same registers as Linux.
+ */
+extern void _sys_Fork( void );
+extern void _sys_execve( void );
+pid_t sys_getppid( void );
+
+/**
+ * getpid(). A process is known to wait4() and kill() by the id of its first
+ * thread, which is the only thread until thread creation is here.
+ */
+static pid_t sys_linux_getpid( void )
+{
+	return ( CURRENT_THREAD->tr_hThreadID );
+}
+
+/** rt_sigprocmask(): the kernel's signal set is that of Linux, 64 signals. */
+static int sys_rt_sigprocmask( int nHow, const libc_sigset_t *pSet, libc_sigset_t *pOldSet, size_t nSetSize )
+{
+	if ( nSetSize != sizeof( sigset_t ) )
+	{
+		return ( -EINVAL );
+	}
+	return ( sys_sigprocmask( nHow, pSet, pOldSet ) );
 }
 
 /**
@@ -439,17 +469,25 @@ static int linux_nosys( void )
 }
 
 static const void *const g_apLinuxCalls[] = {
+	[2] = _sys_Fork,
 	[3] = sys_read,
 	[4] = sys_write,
 	[5] = sys_linux_open,
 	[6] = sys_close,
 	[10] = sys_unlink,
+	[11] = _sys_execve,
+	[20] = sys_linux_getpid,
+	[42] = sys_pipe,
 	[45] = sys_brk,
 	[54] = sys_ioctl,
+	[63] = sys_dup2,
+	[64] = sys_getppid,
 	[91] = sys_linux_munmap,
+	[114] = sys_wait4,
 	[140] = sys_llseek,
 	[145] = sys_readv,
 	[146] = sys_writev,
+	[175] = sys_rt_sigprocmask,
 	[192] = sys_mmap2,
 	[220] = sys_getdents64,
 	[221] = sys_fcntl64,

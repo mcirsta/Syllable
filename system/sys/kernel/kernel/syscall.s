@@ -614,6 +614,8 @@ _sys_nosys:
 	ret
 
 SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
+	.global	_sys_execve	/* also in the table of linux_calls.c */
+	.global	_sys_Fork
 SYSCALL_WITH_REGS( _sys_execve, sys_execve )
 SYSCALL_WITH_REGS( _sys_Fork, sys_Fork )
 SYSCALL_WITH_REGS( _sys_sig_return, sys_sig_return )
