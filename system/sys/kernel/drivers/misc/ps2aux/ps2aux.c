@@ -32,6 +32,8 @@
 #include <kernel/spinlock.h>
 #include <kernel/smp.h>
 #include <kernel/irq.h>
+#include <kernel/kdebug.h>
+#include <kernel/time.h>
 #include <kernel/isa_io.h>
 #include <syllable/v86.h>
 
