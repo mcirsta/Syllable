@@ -439,6 +439,18 @@ static int load_device( Device_s *psDevice )
 		}
 		if ( psDevice->d_nDriverImage >= 0 )
 		{
+			/* A driver that was loaded before the root file system was
+			   mounted came from the boot loader, which read it from this
+			   path. It is kept, and the file is remembered. */
+			if ( psDevice->d_nImgDeviceNum == -1 )
+			{
+				psDevice->d_nImgDeviceNum = sStat.st_dev;
+				psDevice->d_nImgInode = sStat.st_ino;
+				psDevice->d_nMTime = sStat.st_mtime;
+				nError = 0;
+				goto error1;
+			}
+
 			/* Do not reload the driver if it has not been changed */
 			if ( psDevice->d_nImgDeviceNum == sStat.st_dev && psDevice->d_nImgInode == sStat.st_ino && psDevice->d_nMTime == sStat.st_mtime )
 			{
