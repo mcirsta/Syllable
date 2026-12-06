@@ -33,15 +33,15 @@ set(log ${WORK}/kernel.log)
 set(out ${WORK}/test.out)
 file(REMOVE ${log} ${out})
 execute_process(
-    COMMAND qemu-system-i386 -kernel ${KERNEL}
+    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS}
+            qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true"
             -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
             -drive file=${WORK}/test.iso,media=cdrom,if=ide,index=1
             -display none -vga std -serial file:${out} -serial file:${log}
             -no-reboot -m 512
-            ${hardware}
-    TIMEOUT ${SECONDS})
+            ${hardware})
 file(READ ${log} text)
 if(text MATCHES "[Pp]anic|Assertion failure|Invalid pagefault|already claimed|Killed by signal")
     message(FATAL_ERROR "The kernel log reports a failure:\n${text}")

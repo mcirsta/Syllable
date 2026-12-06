@@ -20,6 +20,7 @@ set(lines "Mount boot FS: /dev/disk/ata/hda/0 afs"
           "IMPS2 mouse detected."
           "Registrar running")
 set(hardware "")
+set(last "")
 if(HARDWARE)
     set(stick ${LOG}.stick.img)
     if(NOT EXISTS ${stick})
@@ -50,17 +51,19 @@ if(HARDWARE)
         "Codec mask 1")
 else()
     list(APPEND lines "boot shell finished")
+    # the last line of the boot: the test ends when it shows
+    set(last "boot shell finished")
 endif()
 
 file(REMOVE ${LOG})
 execute_process(
-    COMMAND qemu-system-i386 -kernel ${KERNEL}
+    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} "${last}" ${SECONDS}
+            qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
             -display none -vga std -serial file:${LOG} -no-reboot -m 512
-            ${hardware}
-    TIMEOUT ${SECONDS})
+            ${hardware})
 file(READ ${LOG} text)
 foreach(line IN LISTS lines)
     string(FIND "${text}" "${line}" pos)

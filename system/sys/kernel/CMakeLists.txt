@@ -257,4 +257,7 @@ if(SYLLABLE_DISK)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/network_test
         -DSECONDS=240
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.cmake)
+    # With other tests running beside it (ctest -j), the boot with all the
+    # hardware stops in the scan for disks.
+    set_tests_properties(disk_hardware_test PROPERTIES RUN_SERIAL TRUE)
 endif()
