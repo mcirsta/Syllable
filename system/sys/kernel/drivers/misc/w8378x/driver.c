@@ -1,4 +1,6 @@
 //-----------------------------------------------------------------------------
+#include <kernel/isa_io.h>
+#include <kernel/kdebug.h>
 #include <kernel/device.h>
 #include <posix/errno.h>
 
