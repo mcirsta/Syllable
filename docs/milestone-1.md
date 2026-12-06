@@ -1,6 +1,6 @@
 # Milestone 1: rebuild the original kernel with modern tools
 
-**Status:** 2026-12-06. Steps 1 to 7 work with GCC 16 (clang not yet). Our `kernel.so` with our `pci`, `ata`, `ata_pci` and `afs` boots an installed 0.6.7 in QEMU, and a log-in reaches the desktop. It also boots the released CD to the installer's terminal. The other drivers and the userland are the released binaries. Still open for "done": the same boot as a CI job, and our `eth_if` in place of the released one. The build starts at `system/sys/kernel/CMakeLists.txt`.
+**Status:** 2026-12-06. Steps 1 to 7 work with GCC 16 (clang not yet). Our `kernel.so` with our `pci`, `ata`, `ata_pci` and `afs` boots an installed 0.6.7 in QEMU, and a log-in reaches the desktop. It also boots the released CD to the installer's terminal. Every driver and file system except `fs/bfs` now builds with CMake (milestone 1b, below); the userland is the released binaries. Our `eth_if` is loaded in place of the released one in the release tests; `network_test` pings through it. A run with another module under its path left the system without Ethernet interfaces, which shows that the kernel takes the boot module and not the file on the disk. Still open for "done": the same boot as a CI job. The build starts at `system/sys/kernel/CMakeLists.txt`.
 
 The repository head is newer than the 0.6.7 release in two paths. The kernel starts `/boot/system/programs/init` (release: `/boot/system/bin/init`), and its library path has `/system/index/framework/libraries/` (release: `/system/indexes/lib/`). We keep the head source and adapt the test images (owner's decision, 2026-12-06).
 
@@ -29,7 +29,7 @@ Drivers need no custom compiler. The old Syllable GCC option `-kernel` meant `-D
 
 `kernel.so` is linked with `-z noseparate-code`. Without it the linker adds a segment with a load address below 1 MB, and QEMU's loader then overwrites the BIOS ROM, which breaks real-mode BIOS calls.
 
-The kernel and drivers are built with `-mgeneral-regs-only`, which the original build did not have: kernel code does not use the FPU. Code that used floating point is rewritten with integers (`timecalc.c`, the afs key comparison). Not yet built, and containing `float` or `double`: `drivers/misc/cpia`, `drivers/net/3c59x`, `fs/bfs`, `fs/ntfs`.
+The kernel and drivers are built with `-mgeneral-regs-only`, which the original build did not have: kernel code does not use the FPU. Code that used floating point is rewritten with integers (`timecalc.c`, the afs key comparison). Only `fs/bfs`, which is not built, still contains `float` and `double`.
 
 Serial log: boot with `-append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"`; the kernel's default debug port is COM2.
 

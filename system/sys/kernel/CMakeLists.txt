@@ -199,7 +199,7 @@ set(REBUILT_DRIVERS
     pcnet32:dev/net/eth/pcnet32 eepro100:dev/net/eth/eepro100
     tulip:dev/net/eth/tulip es1370:dev/audio/es1370 hda:dev/audio/hda
     apm:dev/apm battery:dev/battery tun:dev/net/tun lp:dev/printer/lp
-    usb_printer:dev/printer/usb_printer ntfs:fs/ntfs)
+    usb_printer:dev/printer/usb_printer ntfs:fs/ntfs eth_if:net/if/eth_if)
 set(RELEASE_MODULES "")
 foreach(driver ${REBUILT_DRIVERS})
     string(REPLACE ":" ";" driver ${driver})
