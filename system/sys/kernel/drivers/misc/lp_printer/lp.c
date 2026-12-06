@@ -821,7 +821,7 @@ status_t device_init( int nDeviceID )
 		{
 			nHandle = register_device( "", "system" );
 			claim_device( nDeviceID, nHandle, stringPr1[j], DEVICE_PORT );
-			lp_table[0].pp_nDevNode = create_device_node( nDeviceID, nHandle, stringPr[j], &g_pOperations, &lp_table[i] );
+			lp_table[i].pp_nDevNode = create_device_node( nDeviceID, nHandle, stringPr[j], &g_pOperations, &lp_table[i] );
 			if( lp_table[i].pp_nDevNode < 0 )
 			{
 				nError = lp_table[i].pp_nDevNode;
