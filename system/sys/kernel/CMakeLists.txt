@@ -140,6 +140,7 @@ add_subdirectory(drivers/net/dl2k)
 add_subdirectory(drivers/net/dp83815)
 add_subdirectory(drivers/net/nvidia)
 add_subdirectory(drivers/net/rtl8169)
+add_subdirectory(drivers/net/sis)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
