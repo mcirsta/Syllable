@@ -94,6 +94,7 @@ add_subdirectory(drivers/misc/random)
 add_subdirectory(drivers/misc/devices)
 add_subdirectory(drivers/disk/bios)
 add_subdirectory(drivers/graphics/vmware)
+add_subdirectory(drivers/keyboard)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.

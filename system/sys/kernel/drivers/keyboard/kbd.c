@@ -28,6 +28,8 @@
 #include <kernel/malloc.h>
 #include <kernel/device.h>
 #include <kernel/irq.h>
+#include <kernel/kdebug.h>
+#include <kernel/threads.h>
 #include <kernel/smp.h>
 
 #include <macros.h>
