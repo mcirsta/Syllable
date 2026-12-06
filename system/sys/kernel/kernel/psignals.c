@@ -764,6 +764,12 @@ int handle_signals( SysCallRegs_s *psRegs )
 						printk( "Halted by signal %d\n", nSigNum );
 						psThread->tr_nExitCode = nSigNum;
 						stop_thread( ( psThread->tr_apsSigHandlers[SIGCHLD - 1].sa_flags & SA_NOCLDSTOP ) == 0 );
+						/* Continued. Signals have come while the thread was stopped,
+						 * so look at all of them again.
+						 */
+						nSigMask = ( psThread->tr_sSigPend.__val[0] & ( ~psThread->tr_sSigBlock.__val[0] ) ) |
+							( ( uint64_t )( psThread->tr_sSigPend.__val[1] & ( ~psThread->tr_sSigBlock.__val[1] ) ) << 32 );
+						i = -1;
 						continue;
 
 					case SIGQUIT:
@@ -1154,6 +1160,20 @@ int send_signal( Thread_s *psThread, int nSigNum, bool bBypassChecks )
 	if ( 1 != psThread->tr_hThreadID )
 	{
 		sigaddset( &psThread->tr_sSigPend, nSigNum );
+		/* A signal to continue takes back the stop signals that still wait,
+		 * and a stop signal a waiting signal to continue.
+		 */
+		if ( nSigNum == SIGCONT )
+		{
+			sigdelset( &psThread->tr_sSigPend, SIGSTOP );
+			sigdelset( &psThread->tr_sSigPend, SIGTSTP );
+			sigdelset( &psThread->tr_sSigPend, SIGTTIN );
+			sigdelset( &psThread->tr_sSigPend, SIGTTOU );
+		}
+		else if ( nSigNum == SIGSTOP || nSigNum == SIGTSTP || nSigNum == SIGTTIN || nSigNum == SIGTTOU )
+		{
+			sigdelset( &psThread->tr_sSigPend, SIGCONT );
+		}
 		if ( bBypassChecks )
 		{
 			set_signal_info( psThread, nSigNum, SI_KERNEL, 0, 0, 0 );
