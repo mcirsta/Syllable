@@ -13,11 +13,10 @@ Numbers are never reused.
 
 ## With the shell on the serial console
 
-- **1. Calls bash did not ask for yet.** In the table now: ids, process groups, directories, `getcwd`, time, `uname`, `pause`, sleep, limits. Still missing: `select` and `poll` (`read -t`), `utimensat`, `link` (the kernel has no hard links call), `lchown`, `getrandom`, `times`, `alarm`, `setitimer`, `dup3`, `pipe2`.
+- **1. Calls bash did not ask for yet.** In the table now: ids, process groups, directories, `getcwd`, time, `uname`, `pause`, sleep, limits. Still missing: `utimensat`, `link` (the kernel has no hard links call), `lchown`, `getrandom`, `times`, `alarm`, `setitimer`, `dup3`, `pipe2`.
 - **3. Calls relative to a directory.** `openat` and `statx` are done. `faccessat2` takes only the current directory. `unlinkat`, `mkdirat`, `renameat`, `readlinkat`, `faccessat`, `fchmodat`, `fchownat`, `linkat`, `symlinkat` and `utimensat` need a starting directory in the VFS functions behind them, as `stat_at()` has.
 
 - **41. bash on the serial port is started by the test hook.** `serial_test` starts it with `console` (`kernel/tests/console.c`) from the changed `init.sh` of the released image. A start-up script of our own, and a place in the tree for `console`, come with an image of our own.
-- **42. `select` and `poll` are missing for new programs** (part of item 1), so bash cannot wait for the terminal with a time limit, and the full bash with line editing has not been tried on the serial port.
 
 ## Before threads and the dynamic loader
 
@@ -83,6 +82,8 @@ Each of these works for what we have run. None has a step yet: fix it, give it a
 - **50. The tests no longer stop and start a driver.** The kernel used to load every unused boot module a second time from the disk, which ran `device_release()` and `device_uninit()` of each; `disk_hardware_test` checked that this left no fault. With boot modules kept, nothing runs those functions, in the nine drivers that got them in milestone 1 or in the serial driver, whose stop now also ends a thread.
 - **51. Only the boot modules are ours in the tests.** A driver that is not in the list of boot modules is still loaded from the disk, which holds the released one.
 - **52. The terminal program of the release (`aterm`) crashes when `HOME` is not set.** Seen when it was started from the test hook. Nothing to fix until we build it.
+- **53. What `select` and `poll` do not do** (`linux_calls.c`, on the select requests of the file systems). `POLLHUP` and `POLLERR` never come: a pipe whose other end was closed, or a terminal that hung up, is not reported by `poll`, and a file system has no way to say it. `select` does not write back the time that was left, as Linux does. `poll` takes at most 1024 files. No `epoll`. `poll_test` covers pipes and a pseudo terminal, not sockets or the serial port.
+- **54. The line-editing bash is not what the tests run.** The default build is the trimmed one. With `-DSYLLABLE_BASH_FULL=ON` `serial_test` also tries line editing and history on the serial port, and passes; nothing runs that build regularly.
 
 ## Decided: not fixed
 

@@ -161,7 +161,7 @@ Rebuilding the userland is milestone 2. The C library is musl (owner's decision,
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
 
-State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `serial_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
+State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `poll_test`; `serial_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
 
 - **Building musl** on the build host: in an empty directory, `~/musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 --prefix=$HOME/musl-i386 --disable-shared`, then `make` and `make install`. Give the kernel build `-DMUSL_PREFIX=$HOME/musl-i386` to get these tests. A new one is `kernel/tests/NAME.c`, `NAME_test.sh` (runs in the guest), `NAME_test.expect` (the output wanted) and `add_musl_test(NAME)` in `CMakeLists.txt`.
 - **Load address.** User programs live at 0x80000000 and above. A program linked at a fixed address needs `-Wl,-Ttext-segment=0x80000000`.
@@ -206,3 +206,9 @@ The trimmed one is 511,520 bytes smaller, 32%. Both pass `bash_test`. Process su
 - **Boot modules are kept.** The kernel loaded every unused boot module a second time from the disk at the first look into `/dev`. In the tests that boot the installed disk this replaced our drivers by the released ones: `misc/serial`, `ps2`, `random`, `devices`, `disk/bios`, `net/tun`, `acpi_cpu`, `apm`, `input/usb_hid`, `disk/usb`, and in `network_test` the five network card drivers. The kernel now remembers the file and keeps what is loaded; all tests pass with our drivers. A driver whose file changes later is still loaded again.
 
 What is left is in [open-items.md](open-items.md), items 41 to 52.
+
+**`select` and `poll` (2026-12-06).** New programs have `select`, `pselect6`, `poll` and `ppoll` (Linux numbers 142, 168, 308, 309, and 413 and 414 with 64-bit time). They share one wait with the `select` of the old interface (`wait_for_select_requests()` in `vfs/vfs.c`). A wait that a signal ends is not started again, as on Linux. `poll_test` runs them on a pipe and a pseudo terminal, with time limits and with a signal mask. The full bash now edits lines on the serial port: `serial_test` in a build with `-DSYLLABLE_BASH_FULL=ON` moves in the line and recalls the line before.
+
+- **Bug fixed on the way:** the old `select` with a count above 1024 wrote past its arrays on the kernel stack; the count is now limited.
+
+What is left: items 53 and 54.
