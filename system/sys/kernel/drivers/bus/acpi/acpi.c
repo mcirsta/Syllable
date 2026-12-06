@@ -32,8 +32,11 @@
 #include <kernel/list.h>
 #include <kernel/acpi.h>
 #include <kernel/kdebug.h>
+#include <kernel/args.h>
 
 #include <macros.h>
+
+#include "sleep/sleep.h"
 
 int acpi_disabled = 0;
 int acpi_strict = 0;
@@ -145,8 +148,6 @@ void acpi_print_power_states()
 	}
 	kerndbg( KERN_INFO, "ACPI: %ssupported\n", zBuffer );
 }
-
-extern void acpi_gpe_sleep_prepare(int state );
 
 void acpi_poweroff()
 {

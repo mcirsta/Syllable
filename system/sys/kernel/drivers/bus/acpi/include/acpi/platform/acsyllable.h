@@ -51,6 +51,7 @@
 #define NOT_USED_BY_LINUX
 
 #include <kernel/malloc.h>
+#include <kernel/kdebug.h>
 #include <kernel/stdlib.h>
 #include <kernel/types.h>
 #include <kernel/ctype.h>

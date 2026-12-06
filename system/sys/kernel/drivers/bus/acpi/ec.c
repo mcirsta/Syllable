@@ -32,6 +32,7 @@
 #include <kernel/udelay.h>
 #include <kernel/acpi.h>
 #include <kernel/time.h>
+#include <kernel/semaphore.h>
 #include <kernel/isa_io.h>
 #include <posix/errno.h>
 #include <macros.h>

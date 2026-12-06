@@ -27,6 +27,7 @@
 
 #include <kernel/malloc.h>
 #include <kernel/semaphore.h>
+#include <kernel/time.h>
 #include <kernel/kdebug.h>
 #include <kernel/irq.h>
 #include <kernel/isa_io.h>
@@ -462,7 +463,7 @@ acpi_os_derive_pci_id_2 (
 	acpi_status		status;
 	unsigned long		temp;
 	acpi_object_type	type;
-	u8			tu8;
+	u32			value = 0;
 	
 
 	acpi_get_parent(chandle, &handle);
@@ -482,19 +483,19 @@ acpi_os_derive_pci_id_2 (
 				pci_id->bus = *bus_number;
 
 			/* any nicer way to get bus number of bridge ? */
-			status = acpi_os_read_pci_configuration(pci_id, 0x0e, &tu8, 8);
+			status = acpi_os_read_pci_configuration(pci_id, 0x0e, &value, 8);
 			if (ACPI_SUCCESS(status) &&
-			    ((tu8 & 0x7f) == 1 || (tu8 & 0x7f) == 2)) {
-				status = acpi_os_read_pci_configuration(pci_id, 0x18, &tu8, 8);
+			    ((value & 0x7f) == 1 || (value & 0x7f) == 2)) {
+				status = acpi_os_read_pci_configuration(pci_id, 0x18, &value, 8);
 				if (!ACPI_SUCCESS(status)) {
 					/* Certainly broken...  FIX ME */
 					return;
 				}
 				*is_bridge = 1;
-				pci_id->bus = tu8;
-				status = acpi_os_read_pci_configuration(pci_id, 0x19, &tu8, 8);
+				pci_id->bus = value;
+				status = acpi_os_read_pci_configuration(pci_id, 0x19, &value, 8);
 				if (ACPI_SUCCESS(status)) {
-					*bus_number = tu8;
+					*bus_number = value;
 				}
 			} else
 				*is_bridge = 0;

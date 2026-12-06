@@ -39,6 +39,7 @@
 #include <kernel/acpi.h>
 #include <posix/errno.h>
 #include <posix/unistd.h>
+#include <syllable/power.h>
 #include <acpi/processor.h>
 #include <macros.h>
 
