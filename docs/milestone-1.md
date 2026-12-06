@@ -80,6 +80,15 @@ With a network card that the image was not installed with, the boot script does 
 **Test hook (owner's decision, 2026-12-06).** To run commands in the guest without the dialog or the mouse, the disk image's `/system/init.sh` is changed once: in place of its two network lines it mounts a CD in the second ATA drive (`/dev/disk/ata/cdb/raw`) on `/test` and, if that holds a `test.sh`, runs it with the output sent to `/dev/misc/com/1`; otherwise it does what it did before. The original is kept on the image as `/system/init.sh.orig`. The hook retries the open of the port, because the appserver opens it for a moment to look for a serial mouse and the driver allows one open at a time. The change is made from the shell of the release CD (press `q` in the installer, mount the partition with `mount -t afs`). A test that uses the hook boots with `debug_port=2`, because the kernel log on the first serial port would keep IRQ 4 from the serial driver; the kernel log then goes to the second port.
 A fourth optional test, `network_test`, uses the hook: `kernel/tests/network_test.sh` gives each of the five cards in turn a fixed address and pings QEMU's gateway. It uses fixed addresses because the released `dhcpc` can run only once (it binds port 68). With our drivers, `rtl8139`, `ne2000`, `pcnet32` and `eepro100` get replies. `tulip` gets none and logs "Tx hung", with the released driver too, so the test does not check it; not explained, and possibly a fault of QEMU's tulip model. Sound output, USB disk access and ext2 or FAT mounts can be tested the same way and are not yet.
 
+Group 3 builds except `fs/bfs`, which is C++ and compares `float` and `double` keys; how to build it is an open decision. In all the boot tests as boot modules, which shows that they load, start and stop, and nothing more: `misc/apm`, `misc/battery`, `net/tun`, `misc/lp_printer`, `misc/usb_printer`, `fs/ntfs`. Builds, untested, because the release does not install them: `disk/ram`, `fs/nfs`. `fs/nfs` no longer needs its own `memcpy` and `strcpy` (`gcc34_memcpy.c`, not built). Left as warnings: about 35 pointer signedness warnings in `fs/ntfs`.
+
+Faults found by group 3, each fixed:
+
+- `misc/battery` and `cpu/acpi`, when the machine has no such device, failed their start but stayed registered with the ACPI bus, which then held a pointer into an unloaded driver. With no battery in QEMU, the next driver to leave the bus caused a page fault. Both now leave the bus before they fail.
+- `misc/lp_printer` (`device_init`) and `misc/usb_printer` (`ioctl`) returned an uninitialised value on success; both now return 0.
+
+Noted, not changed: `lp_printer` stores the device node of the second port in the entry of the first (`lp_table[0]`).
+
 Order:
 
 1. **What the QEMU boot loads.** Read the list from the step 7 boot log. Expected: `fs/iso9660`, `fs/ramfs`, `fs/tmpfs`, `keyboard`, `ps2`, `misc/ps2aux`, `misc/serial`, `misc/random`, `misc/devices`, `disk/bios`, `graphics/vmware`.
