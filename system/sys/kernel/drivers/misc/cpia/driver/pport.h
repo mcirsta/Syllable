@@ -24,7 +24,15 @@
 	990808 : JH : Fixed all the types, to match the ones Be use.
 */
 
-#include <atheos/kernel.h>
+#include <kernel/types.h>
+#include <kernel/kdebug.h>
+#include <kernel/malloc.h>
+#include <kernel/string.h>
+#include <kernel/stdlib.h>
+#include <kernel/device.h>
+#include <kernel/irq.h>
+#include <kernel/areas.h>
+#include <kernel/isa_io.h>
 
 /****************************************************************************/
 /*																			*/

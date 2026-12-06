@@ -1,11 +1,21 @@
 // Copyright 1999 Jesper Hansen. Free for use under the Gnu Public License
 //-----------------------------------------------------------------------------
+#include <kernel/signal.h>
+#include <kernel/time.h>
 #include <posix/errno.h>
 //-------------------------------------
 #include <macros.h>
-#include <atheos/kernel.h>
-#include <atheos/atomic.h>
-#include <atheos/time.h>
+#include <kernel/types.h>
+#include <kernel/kdebug.h>
+#include <kernel/malloc.h>
+#include <kernel/string.h>
+#include <kernel/stdlib.h>
+#include <kernel/device.h>
+#include <kernel/irq.h>
+#include <kernel/areas.h>
+#include <kernel/isa_io.h>
+#include <kernel/atomic.h>
+#include <kernel/time.h>
 #include <posix/signal.h>
 //-------------------------------------
 #include "cpia.h"
@@ -24,7 +34,7 @@ typedef struct
     int		dmachannel;	
     int		interrupt;	
 
-    int		inuse;
+    atomic_t	inuse;
 
     PPORT	pport;
 } cpiappc2;
@@ -34,7 +44,7 @@ typedef struct
 static status_t cpia_open( void  *node, uint32 flags, void **cookie );
 static status_t cpia_close( void *node, void *cookie );
 
-static status_t cpia_control( void *node, void *cookie, uint32 msg, void *buf, size_t len );
+static status_t cpia_control( void *node, void *cookie, uint32 msg, void *buf, bool from_kernel );
 
 static int cpia_read( void *node, void *cookie, off_t pos, void *buf, size_t len );
 
@@ -57,6 +67,7 @@ static DeviceOperations_s cpia_devices =
 status_t device_init( int device_id )
 {
     status_t status;
+    int handle;
 
     cpiappc2 *cam = kmalloc( sizeof(cpiappc2), MEMF_KERNEL );
     cam->ioport = 0x378;
@@ -64,13 +75,15 @@ status_t device_init( int device_id )
 //    cam->dmachannel = -1;
     cam->interrupt = 7;
 //    cam->interrupt = -1;
-    cam->inuse = 0;
+    atomic_set( &cam->inuse, 0 );
 
     status = OpenCam( cam );
     if( status >= 0 )
     {
 	CloseCam( cam );
-	status = create_device_node( device_id, "video/cpia/0", &cpia_devices, cam );
+	handle = register_device( "", "isa" );
+	claim_device( device_id, handle, "CPiA camera", DEVICE_VIDEO );
+	status = create_device_node( device_id, handle, "video/cpia/0", &cpia_devices, cam );
 	if( status < 0 )
 	    kfree( cam );
     }
@@ -101,8 +114,8 @@ static status_t cpia_open( void  *node, uint32 flags, void **cookie )
 
     FUNC(( "cpia:open()\n" ));
 	
-    inuse = atomic_add( &cam->inuse, 1 );
-    if( inuse )
+    inuse = atomic_inc_and_read( &cam->inuse );
+    if( inuse != 1 )
     {
 	WARNING(( "cpia:open(): aready open\n" ));
 	atomic_add( &cam->inuse, -1 );
@@ -113,7 +126,7 @@ static status_t cpia_open( void  *node, uint32 flags, void **cookie )
     if( status < 0 )
     {
 	ERROR(( "cpia:open(): could not find hardware!!?!\n" ));
-	cam->inuse = 0;
+	atomic_set( &cam->inuse, 0 );
 	return -1;
     }
 
@@ -127,17 +140,17 @@ static status_t cpia_close( void *node, void *cookie )
     FUNC(( "cpia:close()\n" ));
 
     CloseCam( cam );
-    cam->inuse = 0;
+    atomic_set( &cam->inuse, 0 );
 
     return 0;
 }
 
-static status_t cpia_control( void *node, void *cookie, uint32 msg, void *buf, size_t len )
+static status_t cpia_control( void *node, void *cookie, uint32 msg, void *buf, bool from_kernel )
 {
     status_t status;
     cpiappc2 *cam = (cpiappc2*)node;
 
-    TOUCH(len);
+    TOUCH(from_kernel);
 	
     FUNC(( "cpia:control()\n" ));
 

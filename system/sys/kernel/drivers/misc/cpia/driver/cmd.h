@@ -237,7 +237,7 @@ typedef union {
 	} SetBaudRate;
 	struct {
 		/* SET_ECP_TIMING */
- 		uint8 SlowTiming;	/* set to TRUE to enable slow ECP timing		*/
+ 		uint8 SlowTiming;	/* set to true to enable slow ECP timing		*/
 	} SetECPTiming;
 	struct { 
 		/* READ_IDATA */
@@ -297,7 +297,7 @@ typedef union {
 		/* SET_SENSOR_FPS */
 		uint8 SensorClkDivisor;	/* legal range 0 -> 2	 					*/
 		uint8 SensorBaseRate;	/* 1 = 30fps, 0 = 25 fps 					*/
-		uint8 PhaseOverride;		/* if TRUE then apply NewPhase 				*/
+		uint8 PhaseOverride;		/* if true then apply NewPhase 				*/
 		uint8 NewPhase;
 	} SetSensorFPS;
  	struct {

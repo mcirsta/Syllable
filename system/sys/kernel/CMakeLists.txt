@@ -132,6 +132,7 @@ add_subdirectory(drivers/hcd/agp_gart/nvidia)
 add_subdirectory(drivers/hcd/agp_gart/sis)
 add_subdirectory(drivers/hcd/agp_gart/via)
 add_subdirectory(drivers/hcd/usb_uhci_old)
+add_subdirectory(drivers/misc/cpia/driver)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.

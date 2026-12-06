@@ -12,6 +12,7 @@
 //#include <drivers/KernelExport.h>
 
 //#include "vvl_defs.h"
+#include <kernel/time.h>
 #include "pport.h"
 #include "packet.h"
 #include "cmd.h"
@@ -32,13 +33,13 @@ bool CLINK_Init( void )
 
 	for( i = 0; i < MAX_LPT_PORTS; i++ ) {
 		memset( &gPort[ i ], 0, sizeof( PPORT ) );
-		gPortInitialised[ i ] = FALSE;
+		gPortInitialised[ i ] = false;
 	}
 	
 	gCurrPort = NULL;
 
 	INFO(( "CLINK_Init: out(ok)\n" ));
-	return( TRUE );
+	return( true );
 }
 #endif
 
@@ -49,7 +50,7 @@ void CLINK_Fini( void ) {
 	for( i = 0; i < MAX_LPT_PORTS; i++ )
 		if ( gPortInitialised[ i ] ) {
 			ClosePPort( &gPort[ i ] );
-			gPortInitialised[ i ] = FALSE;
+			gPortInitialised[ i ] = false;
 		}
 	gCurrPort = NULL;
 
@@ -67,13 +68,13 @@ bool CLINK_DetectPort( uint16 IOPort, uint16 *BaseAddr, uint8 *PortType )
 		*BaseAddr = 0;
 		*PortType = 0;
 	dprintf( "CLINK_DetectPort:out\n" );
-		return( FALSE );
+		return( false );
 	}
 	*BaseAddr = gPort[PortNumber].BaseAddr;
 	*PortType = gPort[PortNumber].PortType;
 
 	INFO(( "CLINK_DetectPort:out(ok)\n" ));
-	return( TRUE );
+	return( true );
 }
 #endif
 
@@ -83,35 +84,35 @@ bool CLINK_SelectPort( uint8 PortNumber )
 	/* will initialise port the first time its selected */
 	INFO(( "CLINK_SelectPort: in\n" ));
 
-	if ( gPortInitialised[ PortNumber ] == FALSE ) {
+	if ( gPortInitialised[ PortNumber ] == false ) {
 	 	if ( !DetectPortType( PortNumber, &gPort[PortNumber] ) ) {
 	        dprintf("CLINK_SelectPort: LPT%d: not found\n", PortNumber );
 			INFO(( "CLINK_SelectPort: out(err)\n" ));
-			return( FALSE );
+			return( false );
 		}
 		if ( !InitialisePPort( &gPort[PortNumber] ) ) {
 	        dprintf("CLINK_SelectPort: unable to initialise LPT%d\n", PortNumber );
 			INFO(( "CLINK_SelectPort: out(err)\n" ));
-			return( FALSE );
+			return( false );
 		}
 	}
 
-	gPortInitialised[ PortNumber ] = TRUE;
+	gPortInitialised[ PortNumber ] = true;
 	gCurrPort = &gPort[ PortNumber ];
 
 	INFO(( "CLINK_SelectPort: out(ok)\n" ));
-	return( TRUE );
+	return( true );
 }
 #endif
 
 #if 0
 bool CLINK_GetSelectedPort( uint8 *PortNumber ) {
 
-	if ( gCurrPort == NULL ) return( FALSE );
+	if ( gCurrPort == NULL ) return( false );
 
 	*PortNumber = gCurrPort->PortNumber;
 
-	return( TRUE );
+	return( true );
 }
 #endif
 
@@ -125,7 +126,7 @@ bool CLINK_SendWakeup( PPORT *Port ) {
 					VPP_MANUAL_CMD,
 					VPP_TERMINATOR };
 	SendVPP( Port, 8, &VPP[0] );
-	return( TRUE );
+	return( true );
 }
 
 
@@ -140,13 +141,13 @@ bool CLINK_Get1284DeviceID( PPORT *Port, char *DeviceID, uint16 MaxLength )
  	if ( !Get1284DeviceID( Port, nibble_string ) )
 	{
 		INFO(( "cpia:CLINK_Get1284DeviceID(): out(err)\n" ));
-		return( FALSE );
+		return( false );
 	}
 
    	strncpy( DeviceID, nibble_string, MaxLength );
 
 	INFO(( "cpia:CLINK_Get1284DeviceID(): out(ok)\n" ));
-	return( TRUE );
+	return( true );
 }
 
 
@@ -160,13 +161,13 @@ bool CLINK_ForceWatchdogReset( PPORT *Port )
 	if ( !SetTransferMode( Port, (REQUEST_DEVICE_ID | NIBBLE_TRANSFER) ) )
 	{
 		INFO(( "cpia:CLINK_ForceWatchdogReset(): out(err)\n" ));
-		 return( FALSE );
+		 return( false );
 	}
 
 	if ( !NibbleReadBuffer( Port, (uint8*)buff, 4 ) ) 
 	{
 		INFO(( "cpia:CLINK_ForceWatchdogReset(): out(err)\n" ));
-		return( FALSE );
+		return( false );
 	}
 
 	/* now wait long enough to guarantee the CPIA Watchdog Timer will 	*/
@@ -176,19 +177,19 @@ bool CLINK_ForceWatchdogReset( PPORT *Port )
 	EndTransferMode( Port );
 
 	INFO(( "cpia:CLINK_ForceWatchdogReset(): out(ok)\n" ));
-	return( TRUE );
+	return( true );
 }
  
 bool CLINK_GetPortInfo( PPORT *Port, uint16 *PortAddr, uint8 *PortType, uint16 *Timeout_mS ) {
 	
-	if ( !GetTimeout( Port, Timeout_mS ) ) return( FALSE );
+	if ( !GetTimeout( Port, Timeout_mS ) ) return( false );
 
 	*PortAddr = Port->BaseAddr;
 	*PortType = Port->PortType;
 
 //	dprintf("GetPortInfo: Whileout = %lu\n", gCurrPort->Whileout );
 
-	return( TRUE );
+	return( true );
 }
 
 bool CLINK_SetPortInfo( PPORT *Port, uint8 PortType, uint16 Timeout_mS )
@@ -198,12 +199,12 @@ bool CLINK_SetPortInfo( PPORT *Port, uint8 PortType, uint16 Timeout_mS )
 	if ( !SetTimeout( Port, Timeout_mS ) )
 	{
 		INFO(( "cpia:CLINK_SetPortInfo(): out(err)\n" ));
-		return( FALSE );
+		return( false );
 	}
 	Port->PortType = PortType;
 
 	INFO(( "cpia:CLINK_SetPortInfo(): out(ok)\n" ));
-	return( TRUE );
+	return( true );
 }
 
 int Get1284DeviceID( PPORT *Port, char *DestString )
@@ -218,7 +219,7 @@ int Get1284DeviceID( PPORT *Port, char *DestString )
 	if ( !SetTransferMode( Port, (REQUEST_DEVICE_ID | NIBBLE_TRANSFER) ) )
 	{
 		INFO(( "cpia:Get1284DeviceID(): out(err)\n" ));
-		return( FALSE );
+		return( false );
 	}
 
 	if ( !NibbleReadBuffer( Port, (uint8*)length, 2 ) ) {
@@ -226,7 +227,7 @@ int Get1284DeviceID( PPORT *Port, char *DestString )
 		EndTransferMode( Port );
 		DestString[0] = '\0';
 		INFO(( "cpia:Get1284DeviceID(): out(err)\n" ));
-		return( FALSE );
+		return( false );
 	}
 
 	tmp = length[0]*256 + length[1];
@@ -235,7 +236,7 @@ int Get1284DeviceID( PPORT *Port, char *DestString )
 	{
 		EndTransferMode( Port );
 		INFO(( "cpia:Get1284DeviceID(): out(err)\n" ));
-		return( FALSE );
+		return( false );
 	}
 	tmp = tmp - 2;			/* reduce count to remove length BYTE s */
 	if ( tmp >= MAX_1284_DEVICE_ID ) tmp = MAX_1284_DEVICE_ID - 1;
@@ -245,14 +246,14 @@ int Get1284DeviceID( PPORT *Port, char *DestString )
 		DestString[0] = '\0';
 		EndTransferMode( Port );
 		INFO(( "cpia:Get1284DeviceID(): out(err)\n" ));
-		return( FALSE );
+		return( false );
 	}
 	DestString[ tmp ] = '\0';
 	
-	if ( !EndTransferMode( Port ) ) return( FALSE );
+	if ( !EndTransferMode( Port ) ) return( false );
 
 	INFO(( "cpia:Get1284DeviceID(): out(ok)\n" ));
- 	return( TRUE );
+ 	return( true );
 }
 
 bool CLINK_TransferMsg( PPORT *Port, uint8  Module, uint8  Proc, uint8 *CmdData,
@@ -385,10 +386,10 @@ bool CLINK_TransferMsg( PPORT *Port, uint8  Module, uint8  Proc, uint8 *CmdData,
 		}
 	}
 	
-	return( TRUE );
+	return( true );
 
 TransferError:
-	return( FALSE );
+	return( false );
 }
 
 
@@ -421,7 +422,7 @@ bool CLINK_UploadStreamData( PPORT *Port, bool EndOnFF, uint32 DataBytes, uint8 
 		}
 		else {
 			if ( (StreamChunkSize < 256) || (StreamChunkSize > DataBytes) 
-			|| ( (DataBytes % StreamChunkSize) != 0 ) ) return( FALSE );
+			|| ( (DataBytes % StreamChunkSize) != 0 ) ) return( false );
 			
 			for( curr = 0; curr < DataBytes; curr += StreamChunkSize ) {			
 				if ( Port->PortType & ECP_PORT_TYPE ) {
@@ -487,8 +488,8 @@ bool CLINK_UploadStreamData( PPORT *Port, bool EndOnFF, uint32 DataBytes, uint8 
 		}
 	}
 
-	return( TRUE );
+	return( true );
 
 UploadError:
-	return( FALSE );
+	return( false );
 }

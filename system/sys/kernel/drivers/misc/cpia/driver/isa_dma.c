@@ -1,4 +1,4 @@
-#include <atheos/isa_io.h>
+#include <kernel/isa_io.h>
 
 #include "isa_dma.h"
 

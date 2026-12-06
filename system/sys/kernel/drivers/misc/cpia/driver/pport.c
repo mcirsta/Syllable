@@ -16,10 +16,10 @@
 	              Changed DetectPortType() to accept an io address, instead of lpt port number.
 */
 
-#include <atheos/threads.h>
-#include <atheos/irq.h>
-#include <atheos/semaphore.h>
-#include <atheos/time.h>
+#include <kernel/threads.h>
+#include <kernel/irq.h>
+#include <kernel/semaphore.h>
+#include <kernel/time.h>
 #include "driver.h"
 #include "pport.h"
 #include "isa_dma.h"
@@ -93,7 +93,7 @@ int DetectPortType( uint16 IOAddr, int DMAChannel, int Interrupt, PPORT *Port )
     Port->PortType 		= TestPortType( Port->BaseAddr );
 
     FUNC(( "DetectPortType: out(ok)\n" ));
-    return( TRUE );
+    return( true );
 }
 
 int HandleInterrupt( int interrupt, void *data, SysCallRegs_s *regs )
@@ -116,7 +116,7 @@ int InitialisePPort( PPORT *Port )
 {
 //    long status;
     uint16 Base;
-    double diff;
+    bigtime_t diff;
     bigtime_t start, stop;
 
     Base = Port->BaseAddr;
@@ -221,7 +221,7 @@ WhileoutError:
 
       /* timeout value is the number of port reads done in WHILE_OUTTIME seconds */
 
-    return( TRUE );
+    return( true );
 
 InitialiseError:
     Port->ErrorCheckPPort.Code =  INITIALISEPPORT;
@@ -233,7 +233,7 @@ InitialiseError:
 	Port->DMAChannelLocked = false;
     }
     
-    return( FALSE );
+    return( false );
 }
 
 
@@ -288,7 +288,7 @@ int SendVPP( PPORT *Port, uint8 Bytes, uint8 *Buffer ) {
 	}
     }
 
-    return( TRUE );
+    return( true );
 }
 
 
@@ -299,7 +299,7 @@ int GetTimeout( PPORT *Port, uint16 *Timeout_mS ) {
 
     *Timeout_mS = Port->Timeout_mS;
 
-    return( TRUE );
+    return( true );
 }
 
 
@@ -319,7 +319,7 @@ int SetTimeout(  PPORT *Port, uint16 Timeout_mS ) {
     Port->Timeout_mS = Timeout_mS;
     Port->Whileout = tmp;
 
-    return( TRUE );
+    return( true );
 }
 
 
@@ -357,13 +357,13 @@ int SetTransferMode( PPORT *Port, uint8 NewMode )
     }
 //	restore_interrupts( cpustatus );
     FUNC(( "SetTransferMode: out(ok)\n" ));
-    return( TRUE );
+    return( true );
 
 ModeNotChanged:
 //	restore_interrupts( cpustatus );
     Port->ErrorCheckPPort.Code = SETTRANSFERMODE;
     WARNING(( "SetTransferMode: out(err)\n" ));
-    return( FALSE );
+    return( false );
 }
 
 /*-----------------------------------------------------------------*/
@@ -380,7 +380,7 @@ int EndTransferMode( PPORT *Port )
     if ( Port->TransferMode == COMPAT_TRANSFER )
     {
 	FUNC(( "EndTransferMode: out(ok)\n" ));
-	return( TRUE );
+	return( true );
     }
 
     switch( Port->TransferMode )
@@ -402,20 +402,20 @@ int EndTransferMode( PPORT *Port )
     }
 //	restore_interrupts( cpustatus );
     FUNC(( "EndTransferMode: out(ok)\n" ));
-    return( TRUE );
+    return( true );
 
 ModeNotChanged:
 //	restore_interrupts( cpustatus );
     Port->ErrorCheckPPort.Code = ENDTRANSFERMODE;
     WARNING(( "EndTransferMode: out(err:ModeNotChanged)\n" ));
-    return( FALSE );
+    return( false );
 
 DoImmediateTermination:
     Immediate1284Termination( Port );
 //	restore_interrupts( cpustatus );
     Port->ErrorCheckPPort.Code = ENDTRANSFERMODE;
     WARNING(( "EndTransferMode: out(err:DoImmediateTermination)\n" ));
-    return( FALSE );
+    return( false );
 }
 
 
@@ -450,11 +450,11 @@ int SetUploadMode( PPORT *Port, uint8 UploadMode, uint8 ModeFlags )
     }
 
     Port->TransferMode = UploadMode;
-    return( TRUE );
+    return( true );
 
 ModeNotChanged:
     Port->ErrorCheckPPort.Code = SETUPLOADMODE;
-    return( FALSE );
+    return( false );
 }
 
 
@@ -463,7 +463,7 @@ ModeNotChanged:
 /* EndUploadMode													  */
 /*-----------------------------------------------------------------*/
 int EndUploadMode( PPORT *Port ) {
-    if ( Port->TransferMode == COMPAT_TRANSFER ) return( TRUE );
+    if ( Port->TransferMode == COMPAT_TRANSFER ) return( true );
 
     switch( (Port->TransferMode & ~RLE_DATA_FLAG) ) {
 
@@ -482,16 +482,16 @@ int EndUploadMode( PPORT *Port ) {
 	default:
 	    goto ModeNotChanged;
     }
-    return( TRUE );
+    return( true );
 
 ModeNotChanged:
     Port->ErrorCheckPPort.Code = ENDUPLOADMODE;
-    return( FALSE );
+    return( false );
 
 DoImmediateTermination:
     Immediate1284Termination( Port );
     Port->ErrorCheckPPort.Code = ENDUPLOADMODE;
-    return( FALSE );
+    return( false );
 }
 
 /*-----------------------------------------------------------------*/
@@ -534,7 +534,7 @@ int Attempt1284Negotiation( PPORT *Port ) {
       /* replace correct WHILE_OUT counts */
     Port->Whileout = tmp_whileout;
       //	OutputDebugStr( "T" );
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     SetCOMPATMode( Port );
@@ -542,7 +542,7 @@ WhileoutError:
       /* replace correct WHILE_OUT counts */
     Port->Whileout = tmp_whileout;
 //	OutputDebugStr( "F" );
-    return( FALSE );
+    return( false );
 }
 
 /*--------------------------------------------------------------------------*/
@@ -557,12 +557,12 @@ int Forward2Reverse( PPORT *Port ) {
     WHILE_OUT( GetStatusBit( Port, nAckReverse ) );
 
     Port->Direction = REVERSE_DIR;
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     SetControlBit( Port, nReverseRequest );
     ClearControlBit( Port, DirBit );		/* drive data bits */
-    return( FALSE );
+    return( false );
 }
 
 
@@ -579,13 +579,13 @@ int Reverse2Forward( PPORT *Port )
 
     Port->Direction = FORWARD_DIR;
     FUNC(( "Reverse2Forward: out(ok)\n" ));
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     ClearControlBit( Port, nReverseRequest );
     SetControlBit( Port, DirBit );		/* tri-state data bits */
     WARNING(( "Reverse2Forward: out(err)\n" ));
-    return( FALSE );
+    return( false );
 }
 
 
@@ -604,7 +604,7 @@ int ECPWriteBuffer( PPORT *Port, uint8 *Data, uint32 Bytes ) {
 	 || (Port->Direction != FORWARD_DIR) ) {
 		
 	Port->ErrorCheckPPort.Code =  ECPWRITEBUFFER;
-	return( FALSE );	
+	return( false );	
     }
 
     EmptyFIFO( Port );
@@ -634,13 +634,13 @@ int ECPWriteBuffer( PPORT *Port, uint8 *Data, uint32 Bytes ) {
     WHILE_OUT( !(GetECRBit( Port, ECR_empty )) ); 	
     SetECRMode( Port, ECP_PS2_MODE );				
 
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     SetECRMode( Port, ECP_PS2_MODE );				
     EmptyFIFO( Port );
     Port->ErrorCheckPPort.Code =  ECPWRITEBUFFER;
-    return( FALSE );
+    return( false );
 }
 
 /*--------------------------------------------------------------------------*/
@@ -660,7 +660,7 @@ int ECPReadBuffer( PPORT *Port, uint8 *Data, uint32 Bytes )
 	|| (Port->Direction != REVERSE_DIR) ) 
     {
 	Port->ErrorCheckPPort.Code =  ECPWRITEBUFFER;
-	return( FALSE );	
+	return( false );	
     }
 
     ptr = Data;
@@ -806,13 +806,13 @@ FinishManual:
 	
       //	kprintf( ">>>>OK\n" );
 	
-    return( TRUE );
+    return( true );
 	
 WhileoutError:
     SetECRMode( Port, ECP_PS2_MODE );				
     EmptyFIFO( Port );
     Port->ErrorCheckPPort.Code =  ECPREADBUFFER;
-    return( FALSE );
+    return( false );
 }
 
 
@@ -826,7 +826,7 @@ int SimECPWriteBuffer( PPORT *Port, uint8 *Data, uint32 Bytes ) {
     if ( (Port->TransferMode != ECP_TRANSFER)
 	 || (Port->Direction != FORWARD_DIR) ) {
 	Port->ErrorCheckPPort.Code =  SIMECPWRITEBUFFER;
-	return( FALSE );	
+	return( false );	
     }
 
     SetControlBit( Port, HostAck );	  	/* this is a data transfer	*/
@@ -842,12 +842,12 @@ int SimECPWriteBuffer( PPORT *Port, uint8 *Data, uint32 Bytes ) {
 	WHILE_OUT( GetStatusBit( Port, PeriphAck ) );  	
     }
 
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     SetControlBit( Port, HostClk );
     Port->ErrorCheckPPort.Code =  SIMECPWRITEBUFFER;
-    return( FALSE );
+    return( false );
 }
 
 /*--------------------------------------------------------------------------*/
@@ -864,7 +864,7 @@ int SimECPReadBuffer( PPORT *Port, uint8 *Data, uint32 Bytes )
 	 || ((Port->TransferMode != ECP_TRANSFER) && (Port->TransferMode != ECP_UPLOAD))
 	 || (Port->Direction != REVERSE_DIR) ) {
 	Port->ErrorCheckPPort.Code =  SIMECPREADBUFFER;
-	return( FALSE );	
+	return( false );	
     }
 
     ptr = Data;
@@ -884,12 +884,12 @@ int SimECPReadBuffer( PPORT *Port, uint8 *Data, uint32 Bytes )
 
 //	kprintf( ">>>>OK\n" );
 		 
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     ClearControlBit( Port, HostAck );
     Port->ErrorCheckPPort.Code =  SIMECPREADBUFFER;
-    return( FALSE );
+    return( false );
 }
 
 #define UPPER_NIBBLE	0xF0
@@ -925,7 +925,7 @@ int NibbleReadBuffer( PPORT *Port, uint8 *Data, uint32 Bytes )
 
 //	kprintf( "NibbleReadBuffer: %d\n", Bytes );
 
-    if ( Port->TransferMode != NIBBLE_TRANSFER ) return( FALSE );
+    if ( Port->TransferMode != NIBBLE_TRANSFER ) return( false );
 
 //	cpustatus = disable_interrupts();
 
@@ -963,7 +963,7 @@ int NibbleReadBuffer( PPORT *Port, uint8 *Data, uint32 Bytes )
 
 //	restore_interrupts( cpustatus );
     FUNC(( "NibbleReadBuffer: out(ok)\n" ));
-    return( TRUE );
+    return( true );
 
 WhileoutError:
 
@@ -971,7 +971,7 @@ WhileoutError:
 //	restore_interrupts( cpustatus );
     Port->ErrorCheckPPort.Code =  NIBBLEREADBUFFER;
     WARNING(( "NibbleReadBuffer: out(err)\n" ));
-    return( FALSE );
+    return( false );
 }
 
 
@@ -994,7 +994,7 @@ int ECPUpload( PPORT *Port, uint8 *Data, uint32 Bytes ) {
     if ( (!(Port->PortType & ECP_PORT_TYPE) ) 
 	 || (Port->TransferMode != ECP_UPLOAD) ) {
 	Port->ErrorCheckPPort.Code =  ECPUPLOAD;
-	return( FALSE );
+	return( false );
     }
 
     return( ECPReadBuffer( Port, Data, Bytes ) );
@@ -1007,12 +1007,12 @@ int ECPUpload( PPORT *Port, uint8 *Data, uint32 Bytes ) {
 int NibbleUpload( PPORT *Port, uint8 *Data, uint32 Bytes ) {
     int rtn;
     
-    rtn = FALSE;
+    rtn = false;
 
-    if ( Port->TransferMode != NIBBLE_UPLOAD ) return( FALSE );
+    if ( Port->TransferMode != NIBBLE_UPLOAD ) return( false );
 
     rtn = LPT_NibbleUpload( Port, Data, Bytes );
-    if( rtn == FALSE )
+    if( rtn == false )
     {
 	Port->ErrorCheckPPort.Code =  NIBBLEUPLOAD;
     }
@@ -1097,15 +1097,15 @@ int Negotiate2SetupPhase( PPORT *Port, uint8 ExtensibilityByte, uint8 LinkMode )
     }
       /* negotiation phase complete */
 
-    return( TRUE );	
+    return( true );	
 
 WhileoutError:
     SetCOMPATMode( Port );
-    return( FALSE );
+    return( false );
 
 ModeNotSupported:
     SetCOMPATMode( Port );
-    return( FALSE );
+    return( false );
 }
 
 
@@ -1139,12 +1139,12 @@ int Valid1284Termination( PPORT *Port )
     SetCOMPATMode( Port );
 
     FUNC(( "Valid1284Termination: out(ok)\n" ));
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     Immediate1284Termination( Port );
     WARNING(( "Valid1284Termination: out(err)\n" ));
-    return( FALSE );
+    return( false );
 }
 
 
@@ -1193,11 +1193,11 @@ int  ECPSetupPhase( PPORT *Port ) {
 
     Port->TransferMode = ECP_TRANSFER;
     Port->Direction = FORWARD_DIR;
-    return( TRUE );
+    return( true );
 
 WhileoutError:
     SetCOMPATMode( Port );
-    return( FALSE );
+    return( false );
 }
 
  
@@ -1206,11 +1206,11 @@ WhileoutError:
 /*	AttemptForward2Reverse	  												*/
 /*--------------------------------------------------------------------------*/
 int AttemptForward2Reverse( PPORT *Port ) {
-    static int WaitingForReverseAck = FALSE;
+    static int WaitingForReverseAck = false;
 
     if ( Port->Direction != FORWARD_DIR ) {
-	WaitingForReverseAck = FALSE;
-	return( FALSE );
+	WaitingForReverseAck = false;
+	return( false );
     }
 	
     if ( !WaitingForReverseAck ) {
@@ -1223,16 +1223,16 @@ int AttemptForward2Reverse( PPORT *Port ) {
 	ClearControlBit( Port, nReverseRequest );
 	ClearControlBit( Port, nReverseRequest );
 
-	WaitingForReverseAck = TRUE;	
+	WaitingForReverseAck = true;	
     }
 
     if ( !GetStatusBit( Port, nAckReverse ) ) { 	/* peripheral has acknowledged */
 	Port->Direction = REVERSE_DIR;
-	WaitingForReverseAck = FALSE;
-	return( TRUE );
+	WaitingForReverseAck = false;
+	return( true );
     }	
     else {
-	return( FALSE );							/* peripheral has not acknowledged */
+	return( false );							/* peripheral has not acknowledged */
     }
 }
 
@@ -1255,7 +1255,7 @@ int  NibbleSetupPhase( PPORT *Port ) {
     Port->TransferMode = NIBBLE_TRANSFER;
     Port->Direction = REVERSE_DIR;
 
-    return( TRUE );
+    return( true );
 }
 
 
@@ -1296,12 +1296,12 @@ int TestGenericECP( uint16 BaseAddr ) {
       /* OK it seems to be an ECP port */
     _outp( BaseAddr + ECP_ECR, old_ecr ); /* restore old ECR */
 
-    return( TRUE );
+    return( true );
 
 	
 Fail_ECP_Test:
     _outp( BaseAddr + ECP_ECR, old_ecr ); /* restore old ECR */
-    return( FALSE );		 
+    return( false );		 
 }
 
  
@@ -1416,7 +1416,7 @@ int LPT_NibbleUpload( PPORT *Port, uint8 *Data, uint32 Bytes )
     uint8 tmp_lo, tmp_hi;
 	
     if( Port->TransferMode != NIBBLE_UPLOAD )
-	return( FALSE );
+	return( false );
 	
     ptr = Data;
     for( i = 0; i < Bytes; i++ )
@@ -1429,11 +1429,11 @@ int LPT_NibbleUpload( PPORT *Port, uint8 *Data, uint32 Bytes )
 	WHILE_OUT( !(tmp_hi = READSTATUS( Port->StatusAddr )) & PtrClk );
 	*ptr++ = (uint8)(tmp_lo | (UnscrambleUpload( tmp_hi )<<4) );
     }
-    return( TRUE );              
+    return( true );              
 	
 WhileoutError:
     WRITECTRL( Port->ControlAddr, HOSTBUSY_HI );
-    return( FALSE );              
+    return( false );              
 }
 
 

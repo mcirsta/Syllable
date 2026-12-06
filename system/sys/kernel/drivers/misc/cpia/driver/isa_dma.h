@@ -1,4 +1,4 @@
-#include <atheos/types.h>
+#include <kernel/types.h>
 #include <posix/errno.h>
 
 #define ISADMA_MODE_VERIFY	0x00

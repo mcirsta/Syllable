@@ -3,9 +3,9 @@
 #define DAMN_CPIADEVICEDRIVER_CPIA_H
 //-----------------------------------------------------------------------------
 //-------------------------------------
-#include <atheos/filesystem.h>
-#include <atheos/types.h>
-#include <atheos/device.h>
+#include <kernel/filesystem.h>
+#include <kernel/types.h>
+#include <kernel/device.h>
 //-------------------------------------
 #include "cmd.h"
 //-----------------------------------------------------------------------------
