@@ -921,6 +921,30 @@ static int dfs_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, co
 	{
 		nError = psNode->fn_psOps->writev( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
 	}
+	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->write != NULL )
+	{
+		/* The driver has no writev: write the buffers one by one */
+		size_t i;
+
+		for ( i = 0; i < nCount; ++i )
+		{
+			int nCurSize = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos + nError, psVector[i].iov_base, psVector[i].iov_len );
+
+			if ( nCurSize < 0 )
+			{
+				if ( nError == 0 )
+				{
+					nError = nCurSize;
+				}
+				break;
+			}
+			nError += nCurSize;
+			if ( nCurSize != psVector[i].iov_len )
+			{
+				break;
+			}
+		}
+	}
 	else
 	{
 		nError = -ENOSYS;
