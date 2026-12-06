@@ -7,9 +7,6 @@
 # start-up script runs test.sh from a CD in the second ATA drive and sends
 # the output to the first serial port. The kernel log is therefore on the
 # second serial port here.
-#
-# The tulip card is present but not checked: in QEMU it gets no reply, with
-# the released driver too.
 file(MAKE_DIRECTORY ${WORK}/cd)
 configure_file(${SCRIPT} ${WORK}/cd/test.sh COPYONLY)
 execute_process(
@@ -55,8 +52,8 @@ endif()
 if(NOT text MATCHES "TEST END")
     message(FATAL_ERROR "The test script did not finish:\n${text}")
 endif()
-# rtl8139, ne2000, pcnet32 and eepro100, by the addresses given above
-foreach(number 2 3 4 5)
+# rtl8139, ne2000, pcnet32, eepro100 and tulip, by the addresses given above
+foreach(number 2 3 4 5 6)
     if(NOT text MATCHES "Hardware Address: 52:54:00:00:00:0${number}[^\n]*\nPING[^\n]*\n64 bytes from 10.0.2.2")
         message(FATAL_ERROR "No ping reply through card ${number}:\n${text}")
     endif()

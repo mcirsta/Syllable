@@ -395,7 +395,9 @@ enum pci_flags_bit {
   PCI_USES_IO=1, PCI_USES_MEM=2, PCI_USES_MASTER=4,
   PCI_ADDR0=0x10<<0, PCI_ADDR1=0x10<<1, PCI_ADDR2=0x10<<2, PCI_ADDR3=0x10<<3,
 };
-#define PCI_ADDR0_IO (PCI_USES_IO|PCI_ADDR0)
+/* Every chip here reads and writes its descriptors itself: the BIOS
+   does not always enable bus mastering. */
+#define PCI_ADDR0_IO (PCI_USES_IO|PCI_USES_MASTER|PCI_ADDR0)
 
 struct pci_id_info {
   const char *name;
