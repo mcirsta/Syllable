@@ -1,0 +1,25 @@
+TEST BEGIN
+select
+  empty pipe: 0
+  pipe with a byte: 1
+  both ends: 2, read 1, write 1
+  time limit: 0, waited yes
+  a file that is not open: -1 Bad file descriptor
+poll
+  empty pipe: 1, read 0, write 4
+  pipe with a byte: 3, read 1, write 4, not open 20
+  time limit: 0, waited yes
+  no files: 0, waited yes
+waiting for another process
+  poll: 1, read 1, waited yes
+with a signal mask
+  pselect: -1 Interrupted system call, signal 10, blocked again 1
+  ppoll: -1 Interrupted system call, signal 10, blocked again 1
+  ppoll time limit: 0, waited yes
+  pselect time limit: 0, waited yes
+pseudo terminal
+  nothing typed: 0
+  half a line: 0, its echo: 1
+  a line: 1
+  poll: 2, slave 5, master 5
+exit status 0

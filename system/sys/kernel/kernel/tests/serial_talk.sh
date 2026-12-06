@@ -6,7 +6,8 @@
 #
 # QEMU's first serial port is put on a pair of pipes in WORK, the second
 # (the kernel log) goes to WORK/kernel.log. What the guest wrote is kept in
-# WORK/test.out. Exit status 0 if every answer came.
+# WORK/test.out. Exit status 0 if every answer came. With BASH_EDITING set
+# in the environment, line editing is tried too.
 work=$1
 shift
 out=$work/test.out
@@ -91,6 +92,16 @@ expect "jobs2"
 # a job in the background
 say 'sleep 1 & wait; echo background$((2+2))\n'
 expect "background4"
+
+# line editing, which only the full bash has: to the start of the line,
+# and the line before this one again
+if [ -n "$BASH_EDITING" ]
+then
+	say 'cho edit$((2+2))\001e\n'
+	expect "edit4"
+	say '\020\n'
+	expect "edit4"
+fi
 
 # end of file ends the shell
 say '\004'

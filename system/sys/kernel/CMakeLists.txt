@@ -299,6 +299,7 @@ if(SYLLABLE_DISK)
         add_musl_test(processes)
         add_musl_test(signals)
         add_musl_test(pty)
+        add_musl_test(poll)
     endif()
 
     # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
@@ -360,6 +361,7 @@ if(SYLLABLE_DISK)
             -DDISK=${SYLLABLE_DISK}
             -DBASH=${bash_dir}/bash
             -DCONSOLE=${console}
+            -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/serial_test
             -P ${tests}/serial_test.cmake)
     endif()

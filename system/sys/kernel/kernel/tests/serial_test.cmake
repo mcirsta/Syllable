@@ -18,7 +18,8 @@ endif()
 set(log ${WORK}/kernel.log)
 file(REMOVE ${log})
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/serial_talk.sh ${WORK}
+    COMMAND ${CMAKE_COMMAND} -E env BASH_EDITING=${EDITING}
+            sh ${CMAKE_CURRENT_LIST_DIR}/serial_talk.sh ${WORK}
             qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true"
