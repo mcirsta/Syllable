@@ -64,6 +64,10 @@ unsigned char scsi_get_command_size( int nOpcode );
 status_t scsi_request_sense( SCSI_device_s* psDevice, SCSI_sense_s *psSense );
 status_t scsi_check_sense( SCSI_device_s* psDevice, SCSI_sense_s *psSense, bool bQuiet );
 status_t scsi_test_ready( SCSI_device_s* psDevice );
+status_t scsi_unit_not_ready( SCSI_device_s * psDevice, SCSI_sense_s * psSense );
+status_t scsi_start( SCSI_device_s * psDevice );
+status_t scsi_eject( SCSI_device_s * psDevice );
+int scsi_get_next_id( void );
 status_t scsi_read_capacity( SCSI_device_s* psDevice, unsigned long* pnCapacity );
 
 int scsi_generic_read( void *pNode, void *pCookie, off_t nPos, void *pBuf, size_t nLen );

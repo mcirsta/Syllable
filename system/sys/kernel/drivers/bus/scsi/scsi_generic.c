@@ -28,6 +28,7 @@
 #include <kernel/scsi.h>
 #include <kernel/bootmodules.h>
 #include <kernel/udelay.h>
+#include <kernel/time.h>
 #include <kernel/kdebug.h>
 #include <syllable/cdrom.h>
 #include <posix/errno.h>

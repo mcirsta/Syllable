@@ -28,6 +28,7 @@
 #include <kernel/device.h>
 #include <kernel/scsi.h>
 #include <kernel/bootmodules.h>
+#include <kernel/args.h>
 #include <kernel/kdebug.h>
 #include <posix/errno.h>
 #include <macros.h>
@@ -108,7 +109,7 @@ static void scsi_print_inquiry( unsigned char *data )
 	printk( "SCSI: ANSI SCSI revision: %02x\n", data[2] & 0x07 );
 }
 
-int scsi_get_next_id()
+int scsi_get_next_id( void )
 {
 	int i;
 
