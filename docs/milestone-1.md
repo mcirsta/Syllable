@@ -35,7 +35,7 @@ Serial log: boot with `-append "debug_port=1 debug_baudrate=115200 debug_plainte
 
 Behaviour changes so far, each a bug fix approved by the owner: `get_system_info` returns 0 to in-kernel callers; `%ld` prints negative values; `SecToClock()` uses integer arithmetic and no longer returns a time one second late; afs compares float and double keys as integers, so equal infinities are equal and NaN keys have a fixed position; the pci driver reports telephony devices as `DEVICE_UNKNOWN` instead of an undefined value.
 
-Not yet confirmed by the owner, from group 2 of milestone 1b: the acpi driver read a one-byte PCI register into a `u8` through a function that takes a `u32` pointer, and the variable is now a `u32`; `tulip_interrupt()` returns 0 where it returned no value; an rtl8139 error message lost a `%4.4x` that had no argument.
+Not yet confirmed by the owner, from group 2 of milestone 1b: the acpi driver read a one-byte PCI register into a `u8` through a function that takes a `u32` pointer, and the variable is now a `u32`; `tulip_interrupt()` returns 0 where it returned no value; an rtl8139 error message lost a `%4.4x` that had no argument; `speedo_close()` in eepro100 released interrupt handle 0 and now releases the card's own handle; the OHCI probe no longer claims a controller that failed to start.
 
 Approved 2026-12-06: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. The lookup is fixed, and the 2010 change is not reverted. One visible effect: the desktop calls `unlink("/home/root/Desktop/")` at log-in, which now fails with `EISDIR` and a kernel log line from afs; the released kernel fails that call without the line.
 
@@ -61,7 +61,7 @@ Each step must work before the next one starts.
 
 Starts when step 7 works. Until a driver is rebuilt, the image uses the released binary. The tree has about 100 driver and file system directories under `system/sys/kernel`; five are done.
 
-Method, one driver per commit: add a `CMakeLists.txt` with `add_kernel_module`, fix the build errors properly, add the driver to `REBUILT_DRIVERS` in the top `CMakeLists.txt` (file systems and bus managers only, see below), and run the two release boot tests. Those tests pass every listed driver as a boot module, and the kernel then uses it in place of the released file of the same path, so the images need no change. `--no-undefined` checks every driver's kernel symbols at link time. A driver counts as tested only when QEMU emulates its hardware and the boot log shows it working; the others are marked "builds, untested".
+Method, one driver per commit: add a `CMakeLists.txt` with `add_kernel_module`, fix the build errors properly, add the driver to `REBUILT_DRIVERS` in the top `CMakeLists.txt`, and run the two release boot tests. Those tests pass every listed driver as a boot module, and the kernel then uses it in place of the released file of the same path, so the images need no change. `--no-undefined` checks every driver's kernel symbols at link time. A driver counts as tested only when QEMU emulates its hardware and the boot log shows it working; the others are marked "builds, untested".
 
 A boot module under `dev/` is initialised early and unloaded again if nothing uses it, which the released system never does to these drivers. That found a fault in `random`: its `device_uninit()` deleted the wrong device node.
 
@@ -69,11 +69,13 @@ A boot module under `dev/` is initialised early and unloaded again if nothing us
 
 Group 2 builds. In both boot tests as boot modules: `bus/acpi`, `bus/usb`, `bus/scsi`, `fs/ext2`, `fs/fatfs`. The released `acpi` is no longer used. The three C++ files of `fs/fatfs` (`textencoding/`) are now C files (owner's decision, 2026-12-06); they used no C++ features beyond default arguments.
 
-The driver of a hardware device cannot be tested as a boot module. The kernel stops a boot module under `dev/` and starts it again when it finds the file on the disk, unless it is a bus manager. The USB controller drivers do not clean up when stopped, and the second start ends in page faults. The released system has the same code, but it never loads these drivers as boot modules.
+The kernel stops a boot module under `dev/` and starts it again when it finds the file on the disk, unless it is a bus manager. The kernel calls the driver's `device_release()` for each claimed device, then `device_uninit()`. Nine group 2 drivers had no `device_release()`, or an incomplete stop, and the USB controller drivers ended the second start in page faults. Each now releases what it took (owner's decision, 2026-12-06): `hcd/usb_uhci`, `usb_ohci`, `usb_ehci`, `net/rtl8139`, `ne2000`, `pcnet32`, `eepro100`, `tulip`, `sound/es1370`. The released kernel stops a driver the same way when its file on the disk changes.
 
-These drivers were tested once by hand instead. They were copied onto a copy of the disk image from the released CD's shell, and that image was booted with the hardware added to QEMU. The serial log matched the log of the released drivers line for line, apart from addresses and timing: `cpu/acpi`, `hcd/usb_uhci`, `usb_ohci`, `usb_ehci`, `input/usb_hid`, `disk/usb`, `net/rtl8139`, `ne2000`, `pcnet32`, `eepro100`, `tulip`, `sound/es1370`, `audio/hda`. This shows that each driver finds and starts its device. No network traffic, sound or USB disk access was tested. Builds, untested: `input/usb_mouse` (not in the release), and `fs/ext2` and `fs/fatfs` beyond loading, because no volume of either was mounted.
+A third optional test, `disk_hardware_test`, boots the disk image with the USB, network and sound hardware added to QEMU and all group 2 drivers as boot modules. It checks that each driver finds its device, and that the stop and second start leave no fault. In it: `cpu/acpi`, `hcd/usb_uhci`, `usb_ohci`, `usb_ehci`, `input/usb_hid`, `disk/usb`, `net/rtl8139`, `ne2000`, `pcnet32`, `eepro100`, `tulip`, `sound/es1370`, `audio/hda`. No network traffic, sound or USB disk access is tested. Builds, untested: `input/usb_mouse` (not in the release), and `fs/ext2` and `fs/fatfs` beyond loading, because no volume of either was mounted.
 
-Open for the owner: how the hardware drivers are tested in a repeatable way.
+Before these changes, the same drivers were also copied onto a copy of the disk image and booted from there; the serial log matched the log of the released drivers line for line, apart from addresses and timing.
+
+Not explained yet: with a working network card in QEMU, the boot script does not reach its last line within five minutes. The released drivers do the same, so `disk_hardware_test` does not check that line. The tulip card also logs "Tx hung" with both builds.
 
 Order:
 
