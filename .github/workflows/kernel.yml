@@ -1,0 +1,30 @@
+# Builds the kernel and all its drivers and runs the tests that need no
+# released Syllable image: the kernel library tests and the QEMU boot test.
+# Arch Linux, as on the build host (docs/milestone-1.md).
+name: kernel
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-boot:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install the tools
+        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S system/sys/kernel -B build -G Ninja
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Keep the boot log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-log
+          path: build/boot_test.log
+          if-no-files-found: ignore
