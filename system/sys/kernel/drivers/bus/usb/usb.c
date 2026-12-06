@@ -56,6 +56,10 @@ bool g_bUSBBusMap[64]; /* bitmap of all buses */
 USB_bus_driver_s* g_psUSBBus[64];
 USB_driver_s* g_psFirstUSBDriver; /* Head of the list of all registered drivers */
 SpinLock_s g_hUSBLock;
+/* Held while the list of drivers is changed, and while the drivers in it are
+   asked about a device: a driver is not removed, and its module not unloaded,
+   while one of its functions runs. */
+sem_id g_hUSBDriverList;
 
 #define USB_LOCK spinlock( &g_hUSBLock )
 #define USB_UNLOCK spinunlock( &g_hUSBLock );
@@ -65,6 +69,34 @@ SpinLock_s g_hUSBLock;
 #define rmb()	mb()
 
 status_t usb_find_driver( USB_device_s* psDevice );
+
+static void usb_link_driver( USB_driver_s* psDriver )
+{
+	LOCK( g_hUSBDriverList );
+	psDriver->psNext = g_psFirstUSBDriver;
+	g_psFirstUSBDriver = psDriver;
+	UNLOCK( g_hUSBDriverList );
+}
+
+/* Returns false if the driver is not in the list */
+static bool usb_unlink_driver( USB_driver_s* psDriver )
+{
+	USB_driver_s** ppsDriver;
+	bool bFound = false;
+
+	LOCK( g_hUSBDriverList );
+	for( ppsDriver = &g_psFirstUSBDriver; *ppsDriver != NULL; ppsDriver = &( *ppsDriver )->psNext )
+	{
+		if( *ppsDriver == psDriver )
+		{
+			*ppsDriver = psDriver->psNext;
+			bFound = true;
+			break;
+		}
+	}
+	UNLOCK( g_hUSBDriverList );
+	return( bFound );
+}
 
 
 /** 
@@ -86,11 +118,10 @@ status_t usb_register_driver( USB_driver_s* psDriver )
 	/* Create semaphore */
 	psDriver->hLock = create_semaphore( "usb_driver_lock", 1, 0 );
 	/* Move driver at the first position */
-	psDriver->psNext = g_psFirstUSBDriver;
-	g_psFirstUSBDriver = psDriver;
+	usb_link_driver( psDriver );
 	
 	
-	kerndbg( KERN_INFO, "USB: %s driver added\n", g_psFirstUSBDriver->zName );
+	kerndbg( KERN_INFO, "USB: %s driver added\n", psDriver->zName );
 	
 	for( i = 0; i < 64; i++ )
 	{
@@ -104,8 +135,9 @@ status_t usb_register_driver( USB_driver_s* psDriver )
 		return( 0 );
 	}
 	/* No new driver for any device found -> driver is unnecessary */
-	kerndbg( KERN_INFO, "USB: %s driver unnecessary\n", g_psFirstUSBDriver->zName );
-	g_psFirstUSBDriver = psDriver->psNext;
+	kerndbg( KERN_INFO, "USB: %s driver unnecessary\n", psDriver->zName );
+	usb_unlink_driver( psDriver );
+	delete_semaphore( psDriver->hLock );
 	USB_UNLOCK;
 	return( -1 );
 }
@@ -128,12 +160,10 @@ void usb_register_driver_force( USB_driver_s* psDriver )
 	/* Create semaphore */
 	psDriver->hLock = create_semaphore( "usb_driver_lock", 1, 0 );
 	/* Move driver at the first position */
-	
-	psDriver->psNext = g_psFirstUSBDriver;
-	g_psFirstUSBDriver = psDriver;
+	usb_link_driver( psDriver );
 	
 	
-	kerndbg( KERN_INFO, "USB: %s driver registered\n", g_psFirstUSBDriver->zName );
+	kerndbg( KERN_INFO, "USB: %s driver registered\n", psDriver->zName );
 	
 	
 	for( i = 0; i < 64; i++ )
@@ -197,31 +227,20 @@ void usb_remove_driver( USB_driver_s* psDriver, USB_device_s* psDev )
 void usb_deregister_driver( USB_driver_s* psDriver )
 {
 	uint32 i;
-	/* Remove driver from the list */
-	USB_driver_s* psPrevDriver = NULL;
-	USB_driver_s* psNextDriver = g_psFirstUSBDriver;
+
 	USB_LOCK;
-	while( psNextDriver != NULL )
+	/* Remove driver from the list. This waits for a call into the driver to end */
+	if( usb_unlink_driver( psDriver ) )
 	{
-		if( psNextDriver == psDriver )
+		for( i = 0; i < 64; i++ )
 		{
-			/* Remove it */
-			delete_semaphore( psNextDriver->hLock );
-			if( psPrevDriver )
-				psPrevDriver->psNext = psNextDriver->psNext;
-			else
-				g_psFirstUSBDriver = psNextDriver->psNext;
-			for( i = 0; i < 64; i++ )
-			{
-				if( g_bUSBBusMap[i] )
-					usb_remove_driver( psDriver, g_psUSBBus[i]->psRootHUB ); 
-			}
-			kerndbg( KERN_INFO, "USB: %s driver deregistered\n", psDriver->zName );
-			USB_UNLOCK;
-			return;
+			if( g_bUSBBusMap[i] )
+				usb_remove_driver( psDriver, g_psUSBBus[i]->psRootHUB ); 
 		}
-		psPrevDriver = psNextDriver;
-		psNextDriver = psNextDriver->psNext;
+		delete_semaphore( psDriver->hLock );
+		kerndbg( KERN_INFO, "USB: %s driver deregistered\n", psDriver->zName );
+		USB_UNLOCK;
+		return;
 	}
 	USB_UNLOCK;
 	kerndbg( KERN_WARNING, "USB: Could not deregister not registered %s driver\n", psDriver->zName );
@@ -355,6 +374,7 @@ status_t usb_find_interface_driver( USB_device_s* psDev, int nIFNum )
 	}
 	
 	/* Go through all registered driver */
+	LOCK( g_hUSBDriverList );
 	psDriver = g_psFirstUSBDriver;
 	
 	while( psDriver != NULL )
@@ -365,14 +385,16 @@ status_t usb_find_interface_driver( USB_device_s* psDev, int nIFNum )
 		
 		psIF = psDev->psActConfig->psInterface + nIFNum;
 		if( bSuccess ) {
-			UNLOCK( psDev->hLock );
 			psIF->psDriver = psDriver;
 			psIF->pPrivate = pPrivate;
+			UNLOCK( g_hUSBDriverList );
+			UNLOCK( psDev->hLock );
 			kerndbg( KERN_INFO, "USB: Device claimed by %s driver\n", psDriver->zName );
 			return( 0 );
 		}
 		psDriver = psDriver->psNext;
 	}
+	UNLOCK( g_hUSBDriverList );
 	UNLOCK( psDev->hLock );
 	kerndbg( KERN_INFO, "USB: No driver found\n");
 	return( -1 );
@@ -1882,6 +1904,7 @@ status_t device_init( int nDeviceID )
 	g_psFirstUSBDriver = NULL;
 	
 	spinlock_init( &g_hUSBLock, "usb_lock" );
+	g_hUSBDriverList = create_semaphore( "usb_driver_list", 1, 0 );
 	
 	kerndbg( KERN_INFO, "USB: Busmanager initialized\n" );
 	
