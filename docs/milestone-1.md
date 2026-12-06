@@ -23,7 +23,17 @@ The log-in is user "Privileged" with password `root`.
 
 Code that reached the saved registers or a further argument through the address of a function argument is rewritten, because GCC 16 drops such accesses. The system call entry code in `syscall.s` now passes a pointer to the register frame, and the `open()` family uses `va_arg`. A process started inside the kernel with `Fork()` runs a function of its own, because it has a new stack without the caller's local variables.
 
-Run the tests with `ctest -j8`: they can run side by side, and a QEMU test ends when the last line it waits for shows (`kernel/tests/run_qemu.sh`). All eight take about 4.5 minutes, against 13.5 one after another with fixed times. `disk_hardware_test` runs alone, because with other tests beside it its boot stops in the scan for disks; that is a fault of ours still to be fixed, as are two kernel faults seen when the system is rebooted while it is still starting.
+Run the tests with `ctest -j8`: they can run side by side, and a QEMU test ends when the last line it waits for shows (`kernel/tests/run_qemu.sh`). All eight take about 3 minutes, against 13.5 one after another with fixed times.
+
+Debugging tools, in `tools/`:
+
+- `guest-run.sh SCRIPT [FILE...]` runs a shell script inside Syllable in QEMU, with the kernel and drivers of the build tree, and prints its output. `-g` waits for gdb.
+- `decode-fault.sh LOG` prints the faults in a kernel log, with kernel addresses as function names. An address that it cannot name lies in a driver: the list of areas in the fault report shows which (`ro_<driver>`), and an address in no area is in a driver that was unloaded.
+
+Faults that the parallel runs and a reboot from a test script brought out, each fixed:
+
+- the kernel freed the list of disabled devices when it saved its configuration at shutdown, but left the list in use; a driver loaded during shutdown then faulted in `load_device()` or `disable_device_on_bus()`;
+- the USB bus manager let a driver be deregistered, and its module unloaded, while the hub thread was inside the driver's probe function. This stopped the boot with all hardware when the timing shifted. The list of USB drivers now has a lock that is held during the probe.
 
 `ctest` always runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
 
