@@ -260,4 +260,30 @@ if(SYLLABLE_DISK)
     # With other tests running beside it (ctest -j), the boot with all the
     # hardware stops in the scan for disks.
     set_tests_properties(disk_hardware_test PROPERTIES RUN_SERIAL TRUE)
+    # A static program linked against our musl (github.com/mcirsta/musl,
+    # installed under MUSL_PREFIX) runs in the same image, on the Linux-shaped
+    # system calls. User programs live at 0x80000000 and above.
+    set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
+    if(MUSL_PREFIX)
+        set(hello ${CMAKE_CURRENT_BINARY_DIR}/hello_test/hello)
+        add_custom_command(OUTPUT ${hello}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_test
+            COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -static -no-pie -nostdlib -nostdinc
+                    -isystem ${MUSL_PREFIX}/include -Wl,-Ttext-segment=0x80000000
+                    -o ${hello} ${MUSL_PREFIX}/lib/crt1.o ${MUSL_PREFIX}/lib/crti.o
+                    ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/hello.c
+                    -L${MUSL_PREFIX}/lib -lc -lgcc ${MUSL_PREFIX}/lib/crtn.o
+            DEPENDS kernel/tests/hello.c ${MUSL_PREFIX}/lib/libc.a
+            VERBATIM)
+        add_custom_target(hello ALL DEPENDS ${hello})
+        add_test(NAME hello_test COMMAND ${CMAKE_COMMAND}
+            -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+            "-DMODULES=${RELEASE_MODULES}"
+            -DDISK=${SYLLABLE_DISK}
+            -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/hello_test.sh
+            -DPROGRAM=${hello}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/hello_test
+            -DSECONDS=150
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/hello_test.cmake)
+    endif()
 endif()
