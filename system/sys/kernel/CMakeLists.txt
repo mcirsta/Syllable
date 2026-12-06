@@ -108,29 +108,46 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
 
-# CD boot test: the released 0.6.7 installation CD with our kernel and boot
-# drivers. The CD image is not in the repository; the test exists when
+# The drivers we build that the released system also has, with their paths
+# under /system/drivers. The two tests below load them as boot modules. The
+# kernel then uses them in place of the released files of the same path.
+set(REBUILT_DRIVERS
+    pci:dev/bus/pci ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
+    afs:fs/afs iso9660:fs/iso9660 ramfs:fs/ramfs tmpfs:fs/tmpfs
+    ps2:dev/ps2 serial:dev/misc/serial random:dev/random
+    devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware)
+set(RELEASE_MODULES "")
+foreach(driver ${REBUILT_DRIVERS})
+    string(REPLACE ":" ";" driver ${driver})
+    list(GET driver 0 name)
+    list(GET driver 1 path)
+    string(APPEND RELEASE_MODULES
+        ",${CMAKE_BINARY_DIR}/modules/${name} /system/drivers/${path}")
+endforeach()
+
+# CD boot test: the released 0.6.7 installation CD with our kernel and the
+# drivers above. The CD image is not in the repository; the test exists when
 # SYLLABLE_CD is its path. It needs xorriso.
 set(SYLLABLE_CD "" CACHE FILEPATH "SyllableDesktop-0.6.7.i586.iso, for cd_boot_test")
 if(SYLLABLE_CD)
     add_test(NAME cd_boot_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        -DMODULES_DIR=${CMAKE_BINARY_DIR}/modules
+        "-DMODULES=${RELEASE_MODULES}"
         -DCD=${SYLLABLE_CD}
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cd_boot_test
         -DSECONDS=90
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/cd_boot_test.cmake)
 endif()
 
-# Disk boot test: a disk image with an installed 0.6.7, mounted by our afs
-# driver. The image is not in the repository; the test exists when
+# Disk boot test: a disk image with an installed 0.6.7, with our kernel and
+# the drivers above. The image is not in the repository; the test exists when
 # SYLLABLE_DISK is its path. It uses the acpi driver that cd_boot_test takes
 # from the CD, so it runs after that test.
 set(SYLLABLE_DISK "" CACHE FILEPATH "Disk image with an installed Syllable 0.6.7, for disk_boot_test")
 if(SYLLABLE_CD AND SYLLABLE_DISK)
     add_test(NAME disk_boot_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        -DMODULES_DIR=${CMAKE_BINARY_DIR}/modules
+        "-DMODULES=${RELEASE_MODULES}"
         -DACPI=${CMAKE_CURRENT_BINARY_DIR}/cd_boot_test/acpi
         -DDISK=${SYLLABLE_DISK}
         -DLOG=${CMAKE_CURRENT_BINARY_DIR}/disk_boot_test.log

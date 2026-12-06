@@ -1,15 +1,12 @@
 # Boots a disk image (DISK) that holds an installed Syllable 0.6.7 in QEMU,
-# with our KERNEL and the boot modules in MODULES_DIR, and checks the serial
-# log up to the log-in window. Our afs driver mounts the boot partition. The
-# acpi driver comes from the released CD (ACPI), as we do not build it yet.
+# with our KERNEL and the drivers in MODULES as boot modules, and checks the
+# serial log up to the log-in window. Our afs driver mounts the boot
+# partition. The acpi driver comes from the released CD (ACPI), as we do not
+# build it yet.
 # QEMU runs with -snapshot, so the image is not changed.
 #
 # docs/milestone-1.md describes how the image is made.
-set(modules "${ACPI} /system/drivers/dev/bus/acpi")
-string(APPEND modules ",${MODULES_DIR}/pci /system/drivers/dev/bus/pci")
-string(APPEND modules ",${MODULES_DIR}/ata /system/drivers/dev/bus/ata")
-string(APPEND modules ",${MODULES_DIR}/ata_pci /system/drivers/dev/hcd/ata_pci")
-string(APPEND modules ",${MODULES_DIR}/afs /system/drivers/fs/afs")
+set(modules "${ACPI} /system/drivers/dev/bus/acpi${MODULES}")
 
 file(REMOVE ${LOG})
 execute_process(
