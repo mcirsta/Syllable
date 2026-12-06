@@ -113,6 +113,7 @@ add_subdirectory(drivers/net/eepro100)
 add_subdirectory(drivers/net/tulip)
 add_subdirectory(drivers/sound/es1370)
 add_subdirectory(drivers/audio/hda)
+add_subdirectory(fs/ext2)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.

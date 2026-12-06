@@ -21,6 +21,7 @@
 #include <kernel/string.h>
 #include <kernel/stdlib.h>
 #include <kernel/device.h>
+#include <kernel/kdebug.h>
 #include <kernel/time.h>
 #include <kernel/filesystem.h>
 #include <kernel/bcache.h>
