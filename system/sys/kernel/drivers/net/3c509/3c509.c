@@ -33,6 +33,7 @@
  *
  */
     
+#include <kernel/kdebug.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/irq.h>
