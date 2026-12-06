@@ -65,6 +65,7 @@
  */
  
  
+#include <kernel/time.h>
 #include <posix/errno.h>
 #include <posix/ioctls.h>
 #include <posix/fcntl.h>
