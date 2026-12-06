@@ -37,7 +37,7 @@ add_library(kernel_objs OBJECT
     lib/ct_flags.c lib/ct_upper.c lib/ct_lower.c lib/vsprintf.c lib/string.c
     lib/strstr.c lib/qsort.c lib/gcc34_memcpy.c lib/strlcpy.c lib/strlcat.c
     vfs/vfs.c vfs/inode.c vfs/nodemonitor.c vfs/attributes.c vfs/flock.c
-    vfs/root.c vfs/dev.c vfs/fifo.c vfs/pty.c vfs/aio.c
+    vfs/root.c vfs/dev.c vfs/fifo.c vfs/pty.c vfs/aio.c tty.c
     net/core.c net/interface.c net/route.c net/ip.c net/udp.c net/tcp.c
     net/tcp_input.c net/tcp_output.c net/socket.c net/packets.c net/raw.c
     nls/nls_conv.c nls/nls_iso8859-1.c nls/nls_iso8859-2.c nls/nls_iso8859-3.c

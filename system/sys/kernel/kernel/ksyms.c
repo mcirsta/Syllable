@@ -19,6 +19,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <kernel/tty.h>
 #include <kernel/threads.h>
 #include <kernel/smp.h>
 #include <kernel/image.h>
@@ -338,6 +339,19 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 
 	KSYMBOL( notify_node_monitors ),
 	
+	// Terminals:
+	KSYMBOL( tty_create ),
+	KSYMBOL( tty_delete ),
+	KSYMBOL( tty_open ),
+	KSYMBOL( tty_hangup ),
+	KSYMBOL( tty_read ),
+	KSYMBOL( tty_write ),
+	KSYMBOL( tty_ioctl ),
+	KSYMBOL( tty_add_read_select ),
+	KSYMBOL( tty_rem_read_select ),
+	KSYMBOL( tty_input ),
+	KSYMBOL( tty_output_stopped ),
+
 	// Device node functions:
 	KSYMBOL( create_device_node ),
 	KSYMBOL( delete_device_node ),

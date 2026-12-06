@@ -1,6 +1,6 @@
 TEST BEGIN
 terminal: 1 1, foreground group ours: 1
-size: 80 rows, 25 columns
+size: 25 rows, 80 columns
 output
   terminal: "hello\r\n"
   terminal: "a\x09b\rc\r\n"

@@ -34,6 +34,7 @@
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
 #include <kernel/kdebug.h>
+#include <kernel/tty.h>
 #include <posix/errno.h>
 #include <posix/ioctls.h>
 #include <macros.h>
@@ -49,7 +50,6 @@ typedef struct SuperInfo SuperInfo_s;
 
 static void pty_notify_read_select( FileNode_s *psNode );
 static void pty_notify_write_select( FileNode_s *psNode );
-static sem_id g_hCTTYMutex = -1;
 
 enum
 {
@@ -58,38 +58,18 @@ enum
 	PTY_MASTER
 };
 
-enum
-{
-	FLAG_XOFF  = 1,		// XON/XOFF mode and stop key (^S) was pressed
-	FLAG_LNEXT = 2		// lnext key (^V) pressed; next char is literal
-};
-
 static const size_t PTY_BUFFER_SIZE = 1024;
-#define NUM_SAVED_TABS	16	// saved cursor position before pressing TAB
-static const size_t TAB_SIZE = 8;
 
 #define	 IS_MASTER( node )	(NULL != (node)->fn_psParent && PTY_MASTER == (node)->fn_psParent->fn_nInodeNum )
 #define	 IS_SLAVE( node )	(NULL != (node)->fn_psParent && PTY_SLAVE == (node)->fn_psParent->fn_nInodeNum )
 
-#define INlToCr		( psTermios->c_iflag & INLCR )
-#define IIgnoreCr	( psTermios->c_iflag & IGNCR )
-#define ICrToNl		( psTermios->c_iflag & ICRNL )
-#define IUcToLc		( psTermios->c_iflag & IUCLC )
-#define Echo		( psTermios->c_lflag & ECHO )
-#define EchoCtl		( psTermios->c_lflag & ECHOCTL )
-#define EchoNl		( psTermios->c_lflag & ECHONL )
-#define ICanon		( psTermios->c_lflag & ICANON )
-#define ISignals	( psTermios->c_lflag & ISIG )
-#define IXonXoff	( psTermios->c_iflag & IXON )
-
-typedef struct
-{
-	struct termios sTermios;
-	struct winsize sWinSize;
-	int nSessionID;
-	pid_t hPGroupID;
-	uint32 nCtrlStatus;
-} TermInfo_s;
+/*
+ * A pseudo terminal is two files: the slave in /dev/pty/slv, which programs
+ * use as their terminal, and the master in /dev/pty/mst, which the terminal
+ * emulator holds. The terminal itself is a Tty_s (kernel/tty.h) that both
+ * nodes point to. What is written to the master is its input. Its output
+ * goes into the buffer of the master node, to be read from the master.
+ */
 
 struct FileNode
 {
@@ -108,15 +88,10 @@ struct FileNode
 	time_t fn_nMTime;
 	time_t fn_nATime;
 	int fn_nSize;
-	int fn_nNewLineCount;
-	int fn_nCsrPos;
-	int fn_nFlags;
-	uint8_t fn_nCsrPosBeforeTab[NUM_SAVED_TABS];
 
 	int fn_nOpenCount;
 
 	sem_id fn_hMutex;
-	sem_id fn_hWriteMutex;
 
 	sem_id fn_hReadQueue;
 	sem_id fn_hWriteQueue;
@@ -124,12 +99,12 @@ struct FileNode
 	SelectRequest_s *fn_psFirstReadSelReq;
 	SelectRequest_s *fn_psFirstWriteSelReq;
 
-	char *fn_pzBuffer;
+	char *fn_pzBuffer;		// master: output of the terminal
 
 	uint fn_nReadPos;
 	uint fn_nWritePos;
 
-	TermInfo_s *fn_psTermInfo;
+	Tty_s *fn_psTty;
 	char fn_zName[PTY_MAX_NAME_LEN];
 	bool fn_bPacketMode;
 	bool fn_bReleased;	// true when write_inode() has been called.
@@ -175,15 +150,10 @@ static FileNode_s *pty_create_node( FileNode_s *psParent, const char *pzName, in
 	{
 		goto error1;
 	}
-	psNode->fn_hWriteMutex = create_semaphore( "pty_write_mutex", 1, SEM_RECURSIVE );
-	if ( psNode->fn_hWriteMutex < 0 )
-	{
-		goto error2;
-	}
 	psNode->fn_hReadQueue = create_semaphore( "pty_read_queue", 0, 0 );
 	if ( psNode->fn_hReadQueue < 0 )
 	{
-		goto error3;
+		goto error2;
 	}
 	psNode->fn_hWriteQueue = create_semaphore( "pty_write_queue", 0, 0 );
 	if ( psNode->fn_hWriteQueue < 0 )
@@ -205,8 +175,6 @@ static FileNode_s *pty_create_node( FileNode_s *psParent, const char *pzName, in
 	return ( psNode );
       error4:
 	delete_semaphore( psNode->fn_hReadQueue );
-      error3:
-	delete_semaphore( psNode->fn_hWriteMutex );
       error2:
 	delete_semaphore( psNode->fn_hMutex );
       error1:
@@ -241,7 +209,6 @@ static void pty_delete_node( FileNode_s *psNode )
 		}
 	}
 	delete_semaphore( psNode->fn_hMutex );
-	delete_semaphore( psNode->fn_hWriteMutex );
 	delete_semaphore( psNode->fn_hReadQueue );
 	delete_semaphore( psNode->fn_hWriteQueue );
 
@@ -274,7 +241,6 @@ static int pty_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 		psRootNode->fn_psNextSibling = NULL;
 		psRootNode->fn_psParent = NULL;
 		psRootNode->fn_hMutex = create_semaphore( "pty_root", 1, SEM_RECURSIVE );
-		psRootNode->fn_hWriteMutex = create_semaphore( "pty_root_write", 1, SEM_RECURSIVE );
 
 		psVolume->nDevNum = nDevNum;
 
@@ -371,31 +337,14 @@ static int pty_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
  * SEE ALSO:
  ****************************************************************************/
 
-static int pty_can_read( FileNode_s *psNode )
+static int pty_can_read( FileNode_s *psMaster )
 {
-	bool bNeedNewLine = false;
-	bool bXonXoff = false;
-
-	if ( psNode->fn_psParent == NULL || psNode->fn_psTermInfo == NULL )
-	{
-		return ( -EINVAL );
-	}
-
-	if ( NULL == psNode->fn_psPartner || 0 == psNode->fn_psPartner->fn_nOpenCount )
+	if ( NULL == psMaster->fn_psPartner || 0 == psMaster->fn_psPartner->fn_nOpenCount )
 	{
 		return ( -EIO );
 	}
 
-	if ( IS_SLAVE( psNode ) && psNode->fn_psTermInfo->sTermios.c_lflag & ICANON )
-	{
-		bNeedNewLine = true;
-	}
-	if ( IS_MASTER( psNode ) && psNode->fn_psTermInfo->sTermios.c_iflag & IXON )
-	{
-		bXonXoff = true;
-	}
-
-	if ( 0 == psNode->fn_nSize || ( bNeedNewLine && 0 == psNode->fn_nNewLineCount ) || ( bXonXoff && ( psNode->fn_nFlags & FLAG_XOFF ) ) )
+	if ( 0 == psMaster->fn_nSize || tty_output_stopped( psMaster->fn_psTty ) )
 	{
 		return ( 0 );
 	}
@@ -412,14 +361,14 @@ static int pty_can_read( FileNode_s *psNode )
  * SEE ALSO:
  ****************************************************************************/
 
-static int pty_can_write( FileNode_s *psNode, size_t nSize )
+static int pty_can_write( FileNode_s *psMaster, size_t nSize )
 {
-	if ( NULL == psNode->fn_psPartner || 0 == psNode->fn_psPartner->fn_nOpenCount )
+	if ( 0 == psMaster->fn_nOpenCount )
 	{
 		return ( -EIO );
 	}
 
-	if ( nSize > ( PTY_BUFFER_SIZE - psNode->fn_nSize ) )
+	if ( nSize > ( PTY_BUFFER_SIZE - psMaster->fn_nSize ) )
 	{
 		return ( 0 );
 	}
@@ -432,42 +381,24 @@ static int pty_can_write( FileNode_s *psNode, size_t nSize )
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	Reads the output of the terminal from the buffer of the master.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
 static int pty_do_read( FileNode_s *psNode, char *pzBuf, size_t nLen, int nFlags )
 {
-	bool bNeedNewLine = false;
-	bool bXonXoff = false;
 	int i;
 	int nError;
 
-	if ( psNode->fn_psPartner == NULL || psNode->fn_psTermInfo == NULL )
-	{
-		return ( -EINVAL );
-	}
 	if ( 0 == nLen )
 	{
 		return ( 0 );
 	}
 
-	if ( NULL == psNode->fn_pzBuffer )
-	{
-		return ( -EINVAL );
-	}
-
 	LOCK( psNode->fn_hMutex );
 
-	if ( IS_SLAVE( psNode ) && psNode->fn_psTermInfo->sTermios.c_lflag & ICANON )
-	{
-		bNeedNewLine = true;
-	}
-	if ( IS_MASTER( psNode ) && psNode->fn_psTermInfo->sTermios.c_iflag & IXON )
-	{
-		bXonXoff = true;
-	}
-	while ( 0 == psNode->fn_nSize || ( bNeedNewLine && 0 == psNode->fn_nNewLineCount ) || ( bXonXoff && ( psNode->fn_nFlags & FLAG_XOFF ) ) )
+	while ( 0 == psNode->fn_nSize || tty_output_stopped( psNode->fn_psTty ) )
 	{
 		if ( NULL == psNode->fn_psPartner || 0 == psNode->fn_psPartner->fn_nOpenCount )
 		{
@@ -498,21 +429,6 @@ static int pty_do_read( FileNode_s *psNode, char *pzBuf, size_t nLen, int nFlags
 	nError = min( nLen, psNode->fn_nSize );
 	for ( i = 0; i < nError; ++i )
 	{
-		struct termios *psTermios = &psNode->fn_psTermInfo->sTermios;
-
-		if ( bNeedNewLine && psNode->fn_pzBuffer[psNode->fn_nReadPos] ==
-		     psTermios->c_cc[ VEOF ] )
-		{
-			psNode->fn_nNewLineCount--;
-			psNode->fn_nSize--;
-			psNode->fn_nReadPos = ( psNode->fn_nReadPos + 1 ) & ( PTY_BUFFER_SIZE - 1 );
-			nError = i;
-			break;
-		}
-		if ( psNode->fn_pzBuffer[psNode->fn_nReadPos] == '\n' )
-		{
-			psNode->fn_nNewLineCount--;
-		}
 		pzBuf[i] = psNode->fn_pzBuffer[psNode->fn_nReadPos];
 		psNode->fn_nReadPos = ( psNode->fn_nReadPos + 1 ) & ( PTY_BUFFER_SIZE - 1 );
 	}
@@ -541,47 +457,32 @@ static int pty_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void
 {
 	PtyFileCookie_s *psCookie = pCookie;
 	FileNode_s *psNode = pNode;
-	int nError;
 
-	if ( NULL == psNode->fn_psParent )
+	if ( NULL == psNode->fn_psTty )
 	{
 		return ( -EINVAL );
 	}
-	nError = pty_do_read( psNode, pBuf, nLen, psCookie->nFlags );
-	return ( nError );
+	if ( IS_SLAVE( psNode ) )
+	{
+		return ( tty_read( psNode->fn_psTty, pBuf, nLen, psCookie->nFlags ) );
+	}
+	return ( pty_do_read( psNode, pBuf, nLen, psCookie->nFlags ) );
 }
 
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	Takes the output of the terminal into the buffer of the master.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
-static int pty_do_write( FileNode_s *psNode, const char *pzBuf, size_t nLen, int nFlags )
+static int pty_output( void *pData, const char *pzBuf, size_t nLen, int nFlags )
 {
+	FileNode_s *psNode = pData;
 	int nBytesWritten = 0;
 	int nBytesToWrite = nLen;
-	bool bNeedNewLine = false;
 	int nError;
-
-	if ( psNode->fn_psParent == NULL )
-	{
-		return ( -EINVAL );
-	}
-
-	if ( IS_SLAVE( psNode ) )
-	{
-		if ( NULL == psNode->fn_psTermInfo )
-		{
-			panic( "pty_do_write() PTY slave node has no terminfo struct!\n" );
-			return ( -EINVAL );
-		}
-		if ( psNode->fn_psTermInfo->sTermios.c_lflag & ICANON )
-		{
-			bNeedNewLine = true;
-		}
-	}
 
 	LOCK( psNode->fn_hMutex );
 	while ( nBytesToWrite > 0 )
@@ -590,15 +491,11 @@ static int pty_do_write( FileNode_s *psNode, const char *pzBuf, size_t nLen, int
 
 		while ( psNode->fn_nSize == PTY_BUFFER_SIZE )
 		{
-			// check for closed partner before blocking
-			if ( NULL == psNode->fn_psPartner || 0 == psNode->fn_nOpenCount )
+			// return an error when writing to closed master
+			if ( 0 == psNode->fn_nOpenCount )
 			{
-				// return an error when writing to closed master
-				if ( IS_MASTER( psNode ) )
-				{
-					nError = -EIO;
-					goto error;
-				}
+				nError = -EIO;
+				goto error;
 			}
 			if ( nFlags & O_NONBLOCK )
 			{
@@ -613,15 +510,11 @@ static int pty_do_write( FileNode_s *psNode, const char *pzBuf, size_t nLen, int
 			}
 		}
 
-		// check for closed partner before writing
-		if ( NULL == psNode->fn_psPartner || 0 == psNode->fn_nOpenCount )
+		// return an error when writing to closed master
+		if ( 0 == psNode->fn_nOpenCount )
 		{
-			// return an error when writing to closed master
-			if ( IS_MASTER( psNode ) )
-			{
-				nError = -EIO;
-				goto error;
-			}
+			nError = -EIO;
+			goto error;
 		}
 
 		nCurLen = PTY_BUFFER_SIZE - psNode->fn_nSize;
@@ -632,28 +525,14 @@ static int pty_do_write( FileNode_s *psNode, const char *pzBuf, size_t nLen, int
 		psNode->fn_nSize += nCurLen;
 		nBytesToWrite -= nCurLen;
 
-		struct termios *psTermios = &psNode->fn_psTermInfo->sTermios;
 		while ( nCurLen > 0 )
 		{
-			// EOF acts like newline for purposes of waking up
-			if ( pzBuf[nBytesWritten] == '\n' ||
-			     ( ICanon && pzBuf[nBytesWritten] == psTermios->c_cc[ VEOF ] ) )
-			{
-				psNode->fn_nNewLineCount++;
-			}
 			psNode->fn_pzBuffer[psNode->fn_nWritePos++] = pzBuf[nBytesWritten++];
 			psNode->fn_nWritePos &= ( PTY_BUFFER_SIZE - 1 );
 			nCurLen--;
 		}
-		if ( false == bNeedNewLine || psNode->fn_nNewLineCount > 0 )
-		{
-			wakeup_sem( psNode->fn_hReadQueue, false );
-			pty_notify_read_select( psNode );
-		}
-		else
-		{
-			break;
-		}
+		wakeup_sem( psNode->fn_hReadQueue, false );
+		pty_notify_read_select( psNode );
 	}
 	UNLOCK( psNode->fn_hMutex );
 	return ( nBytesWritten );
@@ -665,421 +544,24 @@ static int pty_do_write( FileNode_s *psNode, const char *pzBuf, size_t nLen, int
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	The start key was pressed: the master can be read again.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
-static int pty_write_to_master( FileNode_s *psMaster, FileNode_s *psSlave, const char *pzBuf, size_t nLen, int nFlags, bool bEchoMode )
+static void pty_start( void *pData )
 {
-	struct termios *psTermios = &psMaster->fn_psTermInfo->sTermios;
-	bool bNlToCrNl = false;
-	bool bCrToNl = false;
-	bool bNoCrAtCol0 = false;	/* Dont output CR at col 0      */
-	bool bNoCr = false;		/* Dont output CR       */
-	int nBytesWritten = 0;
-	int nError;
-	int i;
+	FileNode_s *psNode = pData;
 
-	if ( psTermios->c_oflag & OPOST )
-	{
-		if ( psTermios->c_oflag & ONLCR )
-		{
-			bNlToCrNl = true;
-		}
-		if ( psTermios->c_oflag & OCRNL )
-		{
-			bCrToNl = true;
-		}
-		if ( psTermios->c_oflag & ONOCR )
-		{
-			bNoCrAtCol0 = true;
-		}
-		if ( psTermios->c_oflag & ONLRET )
-		{
-			bNoCr = true;
-		}
-	}
-	for ( i = 0; i < nLen; ++i )
-	{
-		switch ( pzBuf[i] )
-		{
-		case '\n':
-			if ( bNlToCrNl )
-			{
-				nError = pty_do_write( psMaster, "\r\n", 2, nFlags );
-				if ( nError > 0 )
-				{
-					nError = 1;
-				}
-			}
-			else
-			{
-				nError = pty_do_write( psMaster, "\n", 1, nFlags );
-			}
-			psMaster->fn_nCsrPos = 0;
-			break;
-		case '\r':
-			nError = 1;
-			if ( bNoCr == false /* && !( bNoCrAtCol0 && 0 == psMaster->fn_nCsrPos ) */ )
-			{
-				nError = pty_do_write( psMaster, ( bCrToNl ) ? "\n" : "\r", 1, nFlags );
-				psMaster->fn_nCsrPos = 0;
-			}
-			break;
-		case 0x08:	/* BACKSPACE */
-			if ( bEchoMode && ( psTermios->c_lflag & ICANON ) )
-			{
-				nError = pty_do_write( psMaster, "\x08 \x08", 3, nFlags );
-				if ( nError > 0 )
-				{
-					nError = 1;
-				}
-			}
-			else
-			{
-				nError = pty_do_write( psMaster, &pzBuf[i], 1, nFlags );
-			}
-			if ( psMaster->fn_nCsrPos > 0 )
-			{
-				psMaster->fn_nCsrPos--;
-			}
-			break;
-		case 0x09:	/* TAB */
-			nError = pty_do_write( psMaster, &pzBuf[i], 1, nFlags );
-			int nSavedIndex = ( psMaster->fn_nCsrPos / TAB_SIZE );
-			if ( nSavedIndex < NUM_SAVED_TABS )
-			{
-				psMaster->fn_nCsrPosBeforeTab[ nSavedIndex ] = psMaster->fn_nCsrPos;
-			}
-			psMaster->fn_nCsrPos = ( psMaster->fn_nCsrPos + TAB_SIZE ) & ~( TAB_SIZE - 1 );
-			break;
-		default:
-			nError = pty_do_write( psMaster, &pzBuf[i], 1, nFlags );
-			if ( pzBuf[i] >= ' ' && pzBuf[i] != '\x7f' )
-			{
-				psMaster->fn_nCsrPos++;
-			}
-			break;
-		}
-		kassertw( nError <= 1 );
-		if ( nError < 1 )
-		{
-			if ( nBytesWritten > 0 )
-			{
-				return ( nBytesWritten );
-			}
-			else
-			{
-				return ( nError );
-			}
-		}
-		else
-		{
-			nBytesWritten++;
-		}
-	}
-	return ( nBytesWritten );
+	wakeup_sem( psNode->fn_hReadQueue, false );
+	pty_notify_read_select( psNode );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static void pty_erase_one_char( FileNode_s *psMaster, FileNode_s *psSlave, char nChar, int nNewPos )
-{
-	int nNumErased = 0;
-	struct termios *psTermios = &psMaster->fn_psTermInfo->sTermios;
-
-	psSlave->fn_nSize--;
-	psSlave->fn_nWritePos = nNewPos;
-
-	if ( nChar == '\t' )
-	{
-		int nSavedIndex = ( psMaster->fn_nCsrPos / TAB_SIZE ) - 1;
-		if ( nSavedIndex >= 0 && nSavedIndex < NUM_SAVED_TABS )
-		{
-			nNumErased = psMaster->fn_nCsrPos -
-				psMaster->fn_nCsrPosBeforeTab[ nSavedIndex ];
-			kassertw( nNumErased > 0 );
-			kassertw( nNumErased <= TAB_SIZE );
-			if ( nNumErased < 0 || nNumErased > TAB_SIZE )
-				nNumErased = 0;
-		}
-	}
-	else if ( nChar < ' ' || nChar == '\x7f' )
-	{
-		if ( EchoCtl )
-			nNumErased = 2;
-	}
-	else
-	{
-		nNumErased = 1;
-	}
-	if ( Echo && nNumErased )
-	{
-		for ( ; nNumErased; --nNumErased )
-			pty_write_to_master( psMaster, psSlave, "\x08", 1, O_NONBLOCK, true );
-	}
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static void pty_echo_one_char( FileNode_s *psMaster, FileNode_s *psSlave, char nChar )
-{
-	struct termios *psTermios = &psMaster->fn_psTermInfo->sTermios;
-
-	if ( Echo && !( IXonXoff && psSlave->fn_nFlags & FLAG_XOFF ) )
-	{
-		if ( nChar == '\r' && ICrToNl )
-		{
-			nChar = '\n';
-		}
-		if ( EchoCtl && ( nChar < ' ' || nChar == '\x7f' ) && nChar != '\n' && nChar != '\t' )
-		{
-			char buf[2];
-			buf[0] = '^';
-			buf[1] = ( nChar == '\x7f' ) ? '?' : ( nChar + '@' );
-			pty_write_to_master( psMaster, psSlave, buf, 2, O_NONBLOCK, true );
-		}
-		else
-		{
-			pty_write_to_master( psMaster, psSlave, &nChar, 1, O_NONBLOCK, true );
-		}
-	}
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static int pty_write_to_slave( FileNode_s *psMaster, FileNode_s *psSlave, const char *pzBuf, size_t nLen, int nFlags )
-{
-	struct termios *psTermios = &psMaster->fn_psTermInfo->sTermios;
-	int nBytesWritten = 0;
-	int nError;
-	int i;
-
-	for ( i = 0; i < nLen; ++i )
-	{
-		char nChar = ( IUcToLc ) ? tolower( pzBuf[i] ) : pzBuf[i];
-		if ( nChar == '\n' )
-		{
-			nError = pty_do_write( psSlave, ( INlToCr ) ? "\r" : "\n", 1, nFlags );
-			if ( Echo || EchoNl )
-			{
-				pty_write_to_master( psMaster, psSlave, "\n", 1, O_NONBLOCK, true );
-			}
-			goto noecho;
-		}
-		else if ( nChar == '\r' )
-		{
-			if ( !IIgnoreCr )
-			{
-				nError = pty_do_write( psSlave, ( ICrToNl ) ? "\n" : "\r", 1, nFlags );
-			}
-			else
-			{
-				nError = 1;
-			}
-			goto echo;
-		}
-		else if ( psSlave->fn_nFlags & FLAG_LNEXT )
-		{
-			psSlave->fn_nFlags &= ~FLAG_LNEXT;
-			goto write_and_echo;
-		}
-		else if ( nChar == '\0' )
-		{
-			goto write_and_echo;
-		}
-		else if ( ISignals && nChar == psTermios->c_cc[ VINTR ] )
-		{
-			if ( psSlave->fn_psTermInfo->hPGroupID != -1 )
-			{
-				//printk( "send SIGINT to %x\n", psSlave->fn_psTermInfo->hPGroupID );
-				sys_kill( -psSlave->fn_psTermInfo->hPGroupID, SIGINT );
-			}
-			nError = 1;
-			goto noecho;
-		}
-		else if ( ISignals && nChar == psTermios->c_cc[ VQUIT ] )
-		{
-			if ( psSlave->fn_psTermInfo->hPGroupID != -1 )
-			{
-				//printk( "send SIGQUIT to %x\n", psSlave->fn_psTermInfo->hPGroupID );
-				sys_kill( -psSlave->fn_psTermInfo->hPGroupID, SIGQUIT );
-			}
-			nError = 1;
-			goto noecho;
-		}
-		else if ( ICanon && nChar == psTermios->c_cc[ VERASE ] )
-		{
-			int nNewPos;
-			char nChar;
-
-			LOCK( psSlave->fn_hMutex );
-			nNewPos = ( psSlave->fn_nWritePos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-			nChar = psSlave->fn_pzBuffer[nNewPos];
-			if ( psSlave->fn_nSize > 0 && nChar != '\n' )
-			{
-				pty_erase_one_char( psMaster, psSlave, nChar, nNewPos );
-			}
-			nError = 1;
-			wakeup_sem( psSlave->fn_hWriteQueue, false );
-			pty_notify_write_select( psSlave );
-			UNLOCK( psSlave->fn_hMutex );
-			goto noecho;
-		}
-		else if ( ICanon && nChar == psTermios->c_cc[ VKILL ] )
-		{
-			int nNewPos;
-			char nChar;
-
-			LOCK( psSlave->fn_hMutex );
-			nNewPos = ( psSlave->fn_nWritePos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-			nChar = psSlave->fn_pzBuffer[nNewPos];
-			while ( psSlave->fn_nSize > 0 && nChar != '\n' )
-			{
-				pty_erase_one_char( psMaster, psSlave, nChar, nNewPos );
-				nNewPos = ( nNewPos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-				nChar = psSlave->fn_pzBuffer[nNewPos];
-			}
-			nError = 1;
-			wakeup_sem( psSlave->fn_hWriteQueue, false );
-			pty_notify_write_select( psSlave );
-			UNLOCK( psSlave->fn_hMutex );
-			goto noecho;
-		}
-		else if ( ICanon && nChar == psTermios->c_cc[ VEOF ] )
-		{
-			nError = pty_do_write( psSlave, &nChar, 1, nFlags );
-			goto noecho;
-		}
-		else if ( IXonXoff && nChar == psTermios->c_cc[ VSTART ] )
-		{
-			psMaster->fn_nFlags &= ~FLAG_XOFF;
-			wakeup_sem( psMaster->fn_hReadQueue, false );
-			pty_notify_read_select( psMaster );
-			nError = 1;
-			goto noecho;
-		}
-		else if ( IXonXoff && nChar == psTermios->c_cc[ VSTOP ] )
-		{
-			psMaster->fn_nFlags |= FLAG_XOFF;
-			nError = 1;
-			goto noecho;
-		}
-		else if ( ISignals && nChar == psTermios->c_cc[ VSUSP ] )
-		{
-			if ( psSlave->fn_psTermInfo->hPGroupID != -1 )
-			{
-				//printk( "send SIGSTOP to %x\n", psSlave->fn_psTermInfo->hPGroupID );
-				sys_kill( -psSlave->fn_psTermInfo->hPGroupID, SIGSTOP );
-			}
-			nError = 1;
-			goto noecho;
-		}
-		else if ( ICanon && nChar == psTermios->c_cc[ VREPRINT ] )
-		{
-			// first echo the redraw character
-			pty_echo_one_char( psMaster, psSlave, nChar );
-			// then print a newline
-			pty_echo_one_char( psMaster, psSlave, '\n' );
-			// now find the position to start printing from
-			LOCK( psSlave->fn_hMutex );
-			int nPos = ( psSlave->fn_nWritePos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-			int nSize = psSlave->fn_nSize;
-			while ( nSize > 0 && psSlave->fn_pzBuffer[nPos] != '\n' )
-			{
-				nPos = ( nPos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-				nSize--;
-			}
-			// skip forward to first character on the line
-			nPos = ( nPos + 1 ) & ( PTY_BUFFER_SIZE - 1 );
-			// finally, echo each character in the buffer
-			while ( nPos != psSlave->fn_nWritePos )
-			{
-				pty_echo_one_char( psMaster, psSlave, psSlave->fn_pzBuffer[nPos] );
-				nPos = ( nPos + 1 ) & ( PTY_BUFFER_SIZE - 1 );
-			}
-			nError = 1;
-			UNLOCK( psSlave->fn_hMutex );
-			goto noecho;
-		}
-		else if ( ICanon && nChar == psTermios->c_cc[ VWERASE ] )
-		{
-			int nNewPos;
-			char nChar;
-
-			LOCK( psSlave->fn_hMutex );
-			nNewPos = ( psSlave->fn_nWritePos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-			nChar = psSlave->fn_pzBuffer[nNewPos];
-			// first delete any whitespace after the word
-			while ( psSlave->fn_nSize > 0 && ( nChar == ' ' || nChar == '\t' ) )
-			{
-				pty_erase_one_char( psMaster, psSlave, nChar, nNewPos );
-				nNewPos = ( nNewPos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-				nChar = psSlave->fn_pzBuffer[nNewPos];
-			}
-			// now delete the word
-			while ( psSlave->fn_nSize > 0 && nChar != '\n' && nChar != ' ' && nChar != '\t' )
-			{
-				pty_erase_one_char( psMaster, psSlave, nChar, nNewPos );
-				nNewPos = ( nNewPos + PTY_BUFFER_SIZE - 1 ) & ( PTY_BUFFER_SIZE - 1 );
-				nChar = psSlave->fn_pzBuffer[nNewPos];
-			}
-			nError = 1;
-			wakeup_sem( psSlave->fn_hWriteQueue, false );
-			pty_notify_write_select( psSlave );
-			UNLOCK( psSlave->fn_hMutex );
-			goto noecho;
-		}
-		else if ( ICanon && nChar == psTermios->c_cc[ VLNEXT ] )
-		{
-			psSlave->fn_nFlags |= FLAG_LNEXT;
-			pty_write_to_master( psMaster, psSlave, "^\x08", 2, O_NONBLOCK, false );
-			nError = 1;
-			goto noecho;
-		}
-
-	write_and_echo:
-		nError = pty_do_write( psSlave, &nChar, 1, nFlags );
-
-	echo:
-		pty_echo_one_char( psMaster, psSlave, nChar );
-
-	noecho:
-
-		kassertw( nError <= 1 );
-		if ( nError < 1 )
-		{
-			if ( nBytesWritten > 0 )
-			{
-				return ( nBytesWritten );
-			}
-			else
-			{
-				return ( nError );
-			}
-		}
-		else
-		{
-			nBytesWritten++;
-		}
-	}
-	return ( nBytesWritten );
-}
+static const TtyOperations_s g_sTtyOperations = {
+	pty_output,
+	pty_start,
+	NULL			/* to_set_termios */
+};
 
 /*****************************************************************************
  * NAME:
@@ -1092,36 +574,16 @@ static int pty_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 {
 	PtyFileCookie_s *psCookie = pCookie;
 	FileNode_s *psNode = pNode;
-	int nBytesWritten = 0;
-	int nError;
 
-	if ( NULL == psNode )
+	if ( NULL == psNode || NULL == psNode->fn_psTty )
 	{
 		return ( -EINVAL );
 	}
-
-	nError = lock_semaphore( psNode->fn_hWriteMutex, 0, INFINITE_TIMEOUT );
-
-	if ( nError < 0 )
+	if ( IS_SLAVE( psNode ) )
 	{
-		printk( "pty_write() failed to lock node for writing Err = %d\n", nError );
-		return ( nError );
+		return ( tty_write( psNode->fn_psTty, pBuf, nLen, psCookie->nFlags ) );
 	}
-
-	switch ( psNode->fn_psParent->fn_nInodeNum )
-	{
-	case PTY_SLAVE:
-		nBytesWritten = pty_write_to_master( psNode->fn_psPartner, psNode, pBuf, nLen, psCookie->nFlags, false );
-		break;
-	case PTY_MASTER:
-		nBytesWritten = pty_write_to_slave( psNode, psNode->fn_psPartner, pBuf, nLen, psCookie->nFlags );
-		break;
-	default:
-		nBytesWritten = -EINVAL;
-		break;
-	}
-	unlock_semaphore( psNode->fn_hWriteMutex );
-	return ( nBytesWritten );
+	return ( tty_input( psNode->fn_psTty, pBuf, nLen, psCookie->nFlags ) );
 }
 
 /*****************************************************************************
@@ -1244,27 +706,12 @@ static int pty_open( void *pVolData, void *pNode, int nMode, void **ppCookie )
 	{
 		return ( 0 );
 	}
-	if ( NULL == psNode->fn_psTermInfo )
+	if ( NULL == psNode->fn_psTty )
 	{
-		panic( "pty_open() PTY slave node has no terminfo struct!\n" );
+		panic( "pty_open() PTY slave node has no terminal!\n" );
 		return ( -EINVAL );
 	}
-	LOCK( psNode->fn_hMutex );
-	if ( psNode->fn_psTermInfo->nSessionID == -1 )
-	{
-		Process_s *psProc = CURRENT_PROC;
-
-		LOCK( g_hCTTYMutex );
-		if ( ( nMode & O_NOCTTY ) == 0 && psProc->pr_bIsGroupLeader && psProc->pr_psIoContext->ic_psCtrlTTY == NULL )
-		{
-			psProc->pr_psIoContext->ic_psCtrlTTY = get_inode( psVolume->nDevNum, psNode->fn_nInodeNum, false );
-			psProc->pr_nOldTTYPgrp = 0;
-			psNode->fn_psTermInfo->nSessionID = psProc->pr_nSession;
-			psNode->fn_psTermInfo->hPGroupID = psProc->pr_hPGroupID;
-		}
-		UNLOCK( g_hCTTYMutex );
-	}
-	UNLOCK( psNode->fn_hMutex );
+	tty_open( psNode->fn_psTty, psVolume->nDevNum, psNode->fn_nInodeNum, nMode );
 	return ( 0 );
 }
 
@@ -1279,22 +726,31 @@ static int pty_close( void *pVolData, void *pNode, void *pCookie )
 {
 	FileNode_s *psNode = pNode;
 	PtyFileCookie_s *psCookie = pCookie;
+	bool bLastClose;
 
 	kassertw( NULL != psCookie );
 
 	LOCK( psNode->fn_hMutex );
 	psNode->fn_nOpenCount--;
-	if ( 0 == psNode->fn_nOpenCount )
+	bLastClose = ( 0 == psNode->fn_nOpenCount );
+	if ( bLastClose && IS_SLAVE( psNode ) )
 	{
-		if ( psNode->fn_psPartner != NULL )
-		{
-			wakeup_sem( psNode->fn_psPartner->fn_hReadQueue, true );
-			wakeup_sem( psNode->fn_psPartner->fn_hWriteQueue, true );
-			pty_notify_read_select( psNode->fn_psPartner );
-			pty_notify_write_select( psNode->fn_psPartner );
-		}
+		// who reads the master learns that no program is left
+		wakeup_sem( psNode->fn_psPartner->fn_hReadQueue, true );
+		pty_notify_read_select( psNode->fn_psPartner );
+	}
+	if ( bLastClose && IS_MASTER( psNode ) )
+	{
+		// who writes to the terminal learns that it is gone
+		wakeup_sem( psNode->fn_hWriteQueue, true );
+		pty_notify_write_select( psNode );
 	}
 	UNLOCK( psNode->fn_hMutex );
+
+	if ( bLastClose && IS_MASTER( psNode ) )
+	{
+		tty_hangup( psNode->fn_psTty );
+	}
 
 	if ( NULL != psCookie )
 	{
@@ -1377,9 +833,8 @@ static int pty_write_inode( void *pVolume, void *pNode )
 
 		if ( psPartner->fn_bReleased )
 		{
-			kfree( psNode->fn_pzBuffer );
-			kfree( psPartner->fn_pzBuffer );
-			kfree( psNode->fn_psTermInfo );
+			kfree( ( IS_MASTER( psNode ) ) ? psNode->fn_pzBuffer : psPartner->fn_pzBuffer );
+			tty_delete( psNode->fn_psTty );
 
 			pty_delete_node( psNode );
 			pty_delete_node( psPartner );
@@ -1457,58 +912,24 @@ static int pty_create( void *pVolume, void *pParentNode, const char *pzName, int
 		goto error3;
 	}
 
-	psSlaveNode->fn_pzBuffer = kmalloc( PTY_BUFFER_SIZE, MEMF_KERNEL | MEMF_LOCKED );
+	psMasterNode->fn_psTty = tty_create( &g_sTtyOperations, psMasterNode );
+	psSlaveNode->fn_psTty = psMasterNode->fn_psTty;
 
-	if ( psSlaveNode->fn_pzBuffer == NULL )
+	if ( psMasterNode->fn_psTty == NULL )
 	{
 		nError = -ENOMEM;
 		goto error4;
-	}
-
-	psMasterNode->fn_psTermInfo = kmalloc( sizeof( TermInfo_s ), MEMF_KERNEL | MEMF_CLEAR );
-	psSlaveNode->fn_psTermInfo = psMasterNode->fn_psTermInfo;
-
-	if ( psMasterNode->fn_psTermInfo == NULL )
-	{
-		nError = -ENOMEM;
-		goto error5;
 	}
 
 	psMasterNode->fn_psPartner = psSlaveNode;
 	psSlaveNode->fn_psPartner = psMasterNode;
 	psMasterNode->fn_nOpenCount = 1;
 
-	psMasterNode->fn_psTermInfo->sTermios.c_iflag = BRKINT | IGNPAR | ISTRIP | ICRNL | IXON;
-	psMasterNode->fn_psTermInfo->sTermios.c_oflag = OPOST | ONLCR;
-	psMasterNode->fn_psTermInfo->sTermios.c_cflag = CREAD | HUPCL | CLOCAL;
-	psMasterNode->fn_psTermInfo->sTermios.c_lflag = ISIG | ICANON | ECHO | ECHOE | ECHOK | IEXTEN | ECHOCTL | ECHOKE;
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VINTR] = '\x03';	// ^C
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VQUIT] = '\x1c';	// ^\. 
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VERASE] = '\x08';	// ^H
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VKILL] = '\x15';	// ^U
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VEOF] = '\x04';	// ^D
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VSTART] = '\x11';	// ^Q
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VSTOP] = '\x13';	// ^S
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VSUSP] = '\x1a';	// ^Z
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VREPRINT] = '\x12';	// ^R
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VWERASE] = '\x17';	// ^W
-	psMasterNode->fn_psTermInfo->sTermios.c_cc[VLNEXT] = '\x16';	// ^V
-
-	psMasterNode->fn_psTermInfo->sWinSize.ws_row = 80;
-	psMasterNode->fn_psTermInfo->sWinSize.ws_col = 25;
-	psMasterNode->fn_psTermInfo->sWinSize.ws_xpixel = 80 * 8;
-	psMasterNode->fn_psTermInfo->sWinSize.ws_ypixel = 25 * 8;
-
-	psMasterNode->fn_psTermInfo->hPGroupID = -1;
-	psMasterNode->fn_psTermInfo->nSessionID = -1;
-
 	UNLOCK( psParentNode->fn_hMutex );
 
 	*pnInodeNum = psMasterNode->fn_nInodeNum;
 	*ppCookie = psCookie;
 	return ( 0 );
-      error5:
-	kfree( psSlaveNode->fn_pzBuffer );
       error4:
 	kfree( psMasterNode->fn_pzBuffer );
       error3:
@@ -1524,148 +945,6 @@ static int pty_create( void *pVolume, void *pParentNode, const char *pzName, int
 /*****************************************************************************
  * NAME:
  * DESC:
- *	This function is typically called only by the session leader, when
- *	it wants to disassociate itself from its controlling tty.
- *
- *	It performs the following functions:
- *		(1)  Sends a SIGHUP and SIGCONT to the foreground process group
- *		(2)  Clears the tty from being controlling the session
- *		(3)  Clears the controlling tty for all processes in the
- * 		     session group.
- *
- *	The argument bOnExit is set to true if called when a process is
- *	exiting; it is false if called by the ioctl TIOCNOTTY.
- *
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void disassociate_ctty( bool bOnExit )
-{
-	Process_s *psProc = CURRENT_PROC;
-	Thread_s *psTmp;
-	thread_id hTmp;
-	FileNode_s *psNode;
-	dev_t nDevID;
-	int nTTYPgrp = -1;
-	int nSession = psProc->pr_nSession;
-	int nFlg;
-
-	LOCK( g_hCTTYMutex );
-	if ( psProc->pr_psIoContext->ic_psCtrlTTY == NULL )
-	{
-		UNLOCK( g_hCTTYMutex );
-		if ( psProc->pr_nOldTTYPgrp != 0 )
-		{
-//      printk( "disassociate_ctty() send signals to old pgroup\n" );
-			sys_killpg( psProc->pr_nOldTTYPgrp, SIGHUP );
-			sys_killpg( psProc->pr_nOldTTYPgrp, SIGCONT );
-		}
-		return;
-	}
-//  printk( "disassociate_ctty from tty %08x\n", psProc->pr_nCtrlTTY );
-
-	nDevID = psProc->pr_psIoContext->ic_psCtrlTTY->i_psVolume->v_nDevNum;
-	if ( get_vnode( nDevID, psProc->pr_psIoContext->ic_psCtrlTTY->i_nInode, ( void ** )&psNode ) < 0 )
-	{
-		UNLOCK( g_hCTTYMutex );
-		printk( "Error: disassociate_ctty() failed to get inode\n" );
-		return;
-	}
-	nTTYPgrp = psNode->fn_psTermInfo->hPGroupID;
-
-	if ( nTTYPgrp > 0 )
-	{
-//    printk( "disassociate_ctty() send signals to current pgroup\n" );
-		sys_killpg( nTTYPgrp, SIGHUP );
-		if ( bOnExit == false )
-		{
-			sys_killpg( nTTYPgrp, SIGCONT );
-		}
-	}
-
-	psProc->pr_nOldTTYPgrp = 0;
-	psNode->fn_psTermInfo->nSessionID = 0;
-	psNode->fn_psTermInfo->hPGroupID = -1;
-
-	nFlg = cli();
-	sched_lock();
-	hTmp = get_next_thread( 0 );
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	while ( hTmp != -1 )
-	{
-		Inode_s *psPTY = NULL;
-
-		nFlg = cli();
-		sched_lock();
-		psTmp = get_thread_by_handle( hTmp );
-		hTmp = get_next_thread( hTmp );
-		if ( psTmp != NULL && psTmp->tr_psProcess->pr_nSession == nSession && psTmp->tr_psProcess->pr_psIoContext != NULL )
-		{
-			psPTY = psTmp->tr_psProcess->pr_psIoContext->ic_psCtrlTTY;
-			psTmp->tr_psProcess->pr_psIoContext->ic_psCtrlTTY = NULL;
-		}
-		sched_unlock();
-		put_cpu_flags( nFlg );
-
-		if ( psPTY != NULL )
-		{
-			UNLOCK( g_hCTTYMutex );
-			put_inode( psPTY );
-			LOCK( g_hCTTYMutex );
-		}
-	}
-	UNLOCK( g_hCTTYMutex );
-
-	put_vnode( nDevID, psNode->fn_nInodeNum );
-}
-
-void clear_ctty( void )
-{
-	Process_s *psThisProc = CURRENT_PROC;
-
-	LOCK( g_hCTTYMutex );
-
-	if ( psThisProc->pr_psIoContext->ic_psCtrlTTY != NULL )
-	{
-		put_inode( psThisProc->pr_psIoContext->ic_psCtrlTTY );
-		psThisProc->pr_psIoContext->ic_psCtrlTTY = NULL;
-	}
-	UNLOCK( g_hCTTYMutex );
-}
-
-void clone_ctty( IoContext_s * psDst, IoContext_s * psSrc )
-{
-	if( g_hCTTYMutex >= 0 )
-		LOCK( g_hCTTYMutex );
-	psDst->ic_psCtrlTTY = psSrc->ic_psCtrlTTY;
-	if ( psDst->ic_psCtrlTTY != NULL )
-	{
-		atomic_inc( &psDst->ic_psCtrlTTY->i_nCount );
-	}
-	if( g_hCTTYMutex >= 0 )
-		UNLOCK( g_hCTTYMutex );
-}
-
-Inode_s *get_ctty( void )
-{
-	Process_s *psThisProc = CURRENT_PROC;
-	Inode_s *psInode;
-
-	LOCK( g_hCTTYMutex );
-	psInode = psThisProc->pr_psIoContext->ic_psCtrlTTY;
-	if ( psInode != NULL )
-	{
-		atomic_inc( &psInode->i_nCount );
-	}
-	UNLOCK( g_hCTTYMutex );
-	return ( psInode );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
@@ -1676,257 +955,80 @@ static int pty_ioctl( void *pVolData, void *pNode, void *pCookie, int nCmd, void
 	PtyFileCookie_s *psCookie = pCookie;
 	int nError = 0;
 
-	LOCK( psNode->fn_hMutex );
-
-	if ( NULL == psNode->fn_psTermInfo )
+	if ( NULL == psNode->fn_psTty )
 	{
-		UNLOCK( psNode->fn_hMutex );
 		return ( -EINVAL );
 	}
 
-	switch ( nCmd )
+	if ( nCmd == FIONBIO )
 	{
-	case TCSETS:
-	case TCSETSW:
-	case TCSETSF:
-	case TCSETA:
-	case TCSETAW:
-	case TCSETAF:
+		int nArg;
+
+		if ( bFromKernel )
 		{
-			if ( bFromKernel )
+			nArg = *( ( int * )pBuf );
+		}
+		else
+		{
+			nError = memcpy_from_user( &nArg, pBuf, sizeof( nArg ) );
+		}
+		if ( nError >= 0 )
+		{
+			if ( nArg == false )
 			{
-				psNode->fn_psTermInfo->sTermios = *( ( struct termios * )pBuf );
+				psCookie->nFlags &= ~O_NONBLOCK;
 			}
 			else
 			{
-				struct termios sTermios;
-
-				nError = memcpy_from_user( &sTermios, pBuf, sizeof( sTermios ) );
-				if ( nError >= 0 )
-				{
-					psNode->fn_psTermInfo->sTermios = sTermios;
-				}
+				psCookie->nFlags |= O_NONBLOCK;
 			}
-			break;
 		}
-	case TCGETS:
-	case TCGETA:
+		return ( nError );
+	}
+	if ( nCmd == TIOCPKT )
+	{
+		int nArg;
+
+		if ( IS_MASTER( psNode ) == false )
 		{
-			struct termios *psTermios = pBuf;
-
-			if ( bFromKernel )
-			{
-				*psTermios = psNode->fn_psTermInfo->sTermios;
-			}
-			else
-			{
-				nError = memcpy_to_user( psTermios, &psNode->fn_psTermInfo->sTermios, sizeof( psNode->fn_psTermInfo->sTermios ) );
-			}
-			break;
+			return ( -ENOTTY );
 		}
 
-	case TIOCSWINSZ:
+		if ( bFromKernel )
 		{
-
-			if ( bFromKernel )
-			{
-				psNode->fn_psTermInfo->sWinSize = *( ( struct winsize * )pBuf );
-			}
-			else
-			{
-				struct winsize sSize;
-
-				nError = memcpy_from_user( &sSize, pBuf, sizeof( psNode->fn_psTermInfo->sWinSize ) );
-				if ( nError >= 0 )
-				{
-					psNode->fn_psTermInfo->sWinSize = sSize;
-				}
-			}
-			if ( nError >= 0 && IS_MASTER( psNode ) && -1 != psNode->fn_psTermInfo->hPGroupID )
-			{
-				sys_kill( -psNode->fn_psTermInfo->hPGroupID, SIGWINCH );
-			}
-			break;
+			nArg = *( ( int * )pBuf );
 		}
-	case TIOCGWINSZ:
+		else
 		{
-			struct winsize *psSize = pBuf;
-
-			if ( bFromKernel )
-			{
-				*psSize = psNode->fn_psTermInfo->sWinSize;
-			}
-			else
-			{
-				nError = memcpy_to_user( psSize, &psNode->fn_psTermInfo->sWinSize, sizeof( psNode->fn_psTermInfo->sWinSize ) );
-			}
-			break;
+			nError = memcpy_from_user( &nArg, pBuf, sizeof( nArg ) );
 		}
-	case TIOCSPGRP:	// Set foreground process group
+		if ( nError >= 0 )
 		{
-			Process_s *psProc = CURRENT_PROC;
-			pid_t hPGroup;
-
-			if ( bFromKernel )
-			{
-				hPGroup = *( ( pid_t * )pBuf );
-			}
-			else
-			{
-				nError = memcpy_from_user( &hPGroup, pBuf, sizeof( hPGroup ) );
-			}
-			if ( nError >= 0 )
-			{
-				LOCK( g_hCTTYMutex );
-
-				// FIXME: Check that it's the master side
-				if ( psProc->pr_psIoContext->ic_psCtrlTTY == NULL || psProc->pr_psIoContext->ic_psCtrlTTY->i_nInode != psNode->fn_nInodeNum || psProc->pr_nSession != psNode->fn_psTermInfo->nSessionID )
-				{
-					printk( "pty_ioctl() rejecting TIOCSPGRP. ctrl-tty = %p, proc-session = %d, pty-session = %d\n", psProc->pr_psIoContext->ic_psCtrlTTY, psProc->pr_nSession, psNode->fn_psTermInfo->nSessionID );
-					nError = -ENOTTY;
-				}
-				UNLOCK( g_hCTTYMutex );
-				if ( nError >= 0 )
-				{
-					psNode->fn_psTermInfo->hPGroupID = hPGroup;
-				}
-			}
-			break;
+			psNode->fn_bPacketMode = ( nArg != false );
 		}
-	case TIOCGPGRP:	// Get foreground process group
+		return ( nError );
+	}
+	if ( nCmd == FIONREAD && IS_MASTER( psNode ) )
+	{
+		int nSize = psNode->fn_nSize;
+
+		if ( bFromKernel )
 		{
-			Process_s *psProc = CURRENT_PROC;
-
-			LOCK( g_hCTTYMutex );
-			if ( psProc->pr_psIoContext->ic_psCtrlTTY == NULL || psProc->pr_psIoContext->ic_psCtrlTTY->i_nInode != psNode->fn_nInodeNum )
-			{
-				nError = -ENOTTY;
-			}
-			UNLOCK( g_hCTTYMutex );
-			if ( nError >= 0 )
-			{
-				if ( bFromKernel )
-				{
-					*( ( pid_t * )pBuf ) = psNode->fn_psTermInfo->hPGroupID;
-				}
-				else
-				{
-					nError = memcpy_to_user( pBuf, &psNode->fn_psTermInfo->hPGroupID, sizeof( psNode->fn_psTermInfo->hPGroupID ) );
-				}
-			}
-			break;
+			*( ( int * )pBuf ) = nSize;
 		}
-	case TIOCNOTTY:
+		else
 		{
-			Process_s *psProc = CURRENT_PROC;
-
-			LOCK( g_hCTTYMutex );
-
-			if ( psProc->pr_psIoContext->ic_psCtrlTTY == NULL || psProc->pr_psIoContext->ic_psCtrlTTY->i_nInode != psNode->fn_nInodeNum )
-			{
-				nError = -ENOTTY;
-			}
-			if ( nError >= 0 )
-			{
-				if ( psProc->pr_bIsGroupLeader )
-				{
-					disassociate_ctty( false );
-				}
-				put_inode( psProc->pr_psIoContext->ic_psCtrlTTY );
-				psProc->pr_psIoContext->ic_psCtrlTTY = NULL;
-			}
-			UNLOCK( g_hCTTYMutex );
-			break;
+			nError = memcpy_to_user( pBuf, &nSize, sizeof( nSize ) );
 		}
-	case FIONBIO:
-		{
-			int nArg;
+		return ( nError );
+	}
 
-			if ( bFromKernel )
-			{
-				nArg = *( ( int * )pBuf );
-			}
-			else
-			{
-				nError = memcpy_from_user( &nArg, pBuf, sizeof( nArg ) );
-			}
-			if ( nError >= 0 )
-			{
-				if ( nArg == false )
-				{
-					psCookie->nFlags &= ~O_NONBLOCK;
-				}
-				else
-				{
-					psCookie->nFlags |= O_NONBLOCK;
-				}
-			}
-			break;
-		}
-	case FIONREAD:
-		{
-			int nSize;
-
-			if ( PTY_SLAVE == psNode->fn_psParent->fn_nInodeNum && ( psNode->fn_psTermInfo->sTermios.c_lflag & ICANON ) )
-			{
-				nSize = ( psNode->fn_nNewLineCount > 0 ) ? psNode->fn_nSize : 0;
-			}
-			else
-			{
-				nSize = psNode->fn_nSize;
-			}
-			if ( bFromKernel )
-			{
-				*( ( int * )pBuf ) = nSize;
-			}
-			else
-			{
-				nError = memcpy_to_user( pBuf, &nSize, sizeof( nSize ) );
-			}
-			break;
-		}
-	case TIOCPKT:
-		{
-			int nArg;
-
-			if ( IS_MASTER( psNode ) == false )
-			{
-				nError = -ENOTTY;
-				break;
-			}
-
-			if ( bFromKernel )
-			{
-				nArg = *( ( int * )pBuf );
-			}
-			else
-			{
-				nError = memcpy_from_user( &nArg, pBuf, sizeof( nArg ) );
-			}
-			if ( nError >= 0 )
-			{
-				if ( nArg == false )
-				{
-					psNode->fn_bPacketMode = false;
-				}
-				else
-				{
-					if ( psNode->fn_bPacketMode == false )
-					{
-						psNode->fn_bPacketMode = true;
-						psNode->fn_psTermInfo->nCtrlStatus = 0;
-					}
-				}
-			}
-			break;
-		}
-	default:
+	nError = tty_ioctl( psNode->fn_psTty, nCmd, pBuf, bFromKernel );
+	if ( nError == -ENOIOCTLCMD )
+	{
 		printk( "pty_ioctl() Unknown command %d\n", nCmd );
 		nError = -EINVAL;
-		break;
-
 	}
-	UNLOCK( psNode->fn_hMutex );
 	return ( nError );
 }
 
@@ -2012,6 +1114,10 @@ static void pty_notify_write_select( FileNode_s *psNode )
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	Reading the slave waits for input of the terminal, and writing to
+ *	the master for space in its input queue; both are the terminal's.
+ *	Reading the master waits for output in the master's buffer, and
+ *	writing to the slave for space in that buffer.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
@@ -2019,27 +1125,45 @@ static void pty_notify_write_select( FileNode_s *psNode )
 static int pty_add_select_req( void *pVolume, void *pNode, void *pCookie, SelectRequest_s *psReq )
 {
 	FileNode_s *psNode = pNode;
+	FileNode_s *psMaster = ( IS_SLAVE( psNode ) ) ? psNode->fn_psPartner : psNode;
 
-	LOCK( psNode->fn_hMutex );
+	if ( NULL == psNode->fn_psTty )
+	{
+		return ( 0 );
+	}
 
 	switch ( psReq->sr_nMode )
 	{
 	case SELECT_READ:
-		psReq->sr_psNext = psNode->fn_psFirstReadSelReq;
-		psNode->fn_psFirstReadSelReq = psReq;
-		if ( pty_can_read( psNode ) != 0 )
+		if ( IS_SLAVE( psNode ) )
 		{
-			pty_notify_read_select( psNode );
+			tty_add_read_select( psNode->fn_psTty, psReq );
+			break;
 		}
+		LOCK( psMaster->fn_hMutex );
+		psReq->sr_psNext = psMaster->fn_psFirstReadSelReq;
+		psMaster->fn_psFirstReadSelReq = psReq;
+		if ( pty_can_read( psMaster ) != 0 )
+		{
+			pty_notify_read_select( psMaster );
+		}
+		UNLOCK( psMaster->fn_hMutex );
 		break;
 
 	case SELECT_WRITE:
-		psReq->sr_psNext = psNode->fn_psFirstWriteSelReq;
-		psNode->fn_psFirstWriteSelReq = psReq;
-		if ( pty_can_write( psNode, 1 ) != 0 )
+		if ( IS_MASTER( psNode ) )
 		{
-			pty_notify_write_select( psNode );
+			tty_add_space_select( psNode->fn_psTty, psReq );
+			break;
 		}
+		LOCK( psMaster->fn_hMutex );
+		psReq->sr_psNext = psMaster->fn_psFirstWriteSelReq;
+		psMaster->fn_psFirstWriteSelReq = psReq;
+		if ( pty_can_write( psMaster, 1 ) != 0 )
+		{
+			pty_notify_write_select( psMaster );
+		}
+		UNLOCK( psMaster->fn_hMutex );
 		break;
 
 	case SELECT_EXCEPT:
@@ -2049,7 +1173,6 @@ static int pty_add_select_req( void *pVolume, void *pNode, void *pCookie, Select
 		kerndbg( KERN_DEBUG, "pty_add_select_req(): unknown mode %d\n", psReq->sr_nMode );
 		break;
 	}
-	UNLOCK( psNode->fn_hMutex );
 
 	return ( 0 );
 }
@@ -2064,18 +1187,32 @@ static int pty_add_select_req( void *pVolume, void *pNode, void *pCookie, Select
 static int pty_rem_select_req( void *pVolume, void *pNode, void *pCookie, SelectRequest_s *psReq )
 {
 	FileNode_s *psNode = pNode;
+	FileNode_s *psMaster = ( IS_SLAVE( psNode ) ) ? psNode->fn_psPartner : psNode;
 	SelectRequest_s **ppsTmp = NULL;
 
-	LOCK( psNode->fn_hMutex );
+	if ( NULL == psNode->fn_psTty )
+	{
+		return ( 0 );
+	}
 
 	switch ( psReq->sr_nMode )
 	{
 	case SELECT_READ:
-		ppsTmp = &psNode->fn_psFirstReadSelReq;
+		if ( IS_SLAVE( psNode ) )
+		{
+			tty_rem_read_select( psNode->fn_psTty, psReq );
+			return ( 0 );
+		}
+		ppsTmp = &psMaster->fn_psFirstReadSelReq;
 		break;
 
 	case SELECT_WRITE:
-		ppsTmp = &psNode->fn_psFirstWriteSelReq;
+		if ( IS_MASTER( psNode ) )
+		{
+			tty_rem_space_select( psNode->fn_psTty, psReq );
+			return ( 0 );
+		}
+		ppsTmp = &psMaster->fn_psFirstWriteSelReq;
 		break;
 
 	case SELECT_EXCEPT:
@@ -2088,6 +1225,7 @@ static int pty_rem_select_req( void *pVolume, void *pNode, void *pCookie, Select
 
 	if ( NULL != ppsTmp )
 	{
+		LOCK( psMaster->fn_hMutex );
 		for ( ; NULL != *ppsTmp; ppsTmp = &( ( *ppsTmp )->sr_psNext ) )
 		{
 			if ( *ppsTmp == psReq )
@@ -2096,9 +1234,8 @@ static int pty_rem_select_req( void *pVolume, void *pNode, void *pCookie, Select
 				break;
 			}
 		}
+		UNLOCK( psMaster->fn_hMutex );
 	}
-
-	UNLOCK( psNode->fn_hMutex );
 
 	return ( 0 );
 }
@@ -2180,6 +1317,6 @@ static FSOperations_s g_sOperations = {
 
 void init_pty( void )
 {
-	g_hCTTYMutex = create_semaphore( "ctty_mutex", 1, SEM_RECURSIVE );
+	init_tty();
 	register_file_system( "_pty_device_", &g_sOperations, FSDRIVER_API_VERSION );
 }

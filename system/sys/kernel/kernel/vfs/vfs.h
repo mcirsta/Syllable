@@ -273,6 +273,7 @@ void nwatch_exit( IoContext_s * psCtx );
 Inode_s *create_fifo_inode( Inode_s *psHostInode );
 int open_inode( bool bKernel, Inode_s *psInode, int nType, int nMode );
 
+void init_tty( void );
 void disassociate_ctty( bool bOnExit );
 void clear_ctty( void );
 void clone_ctty( IoContext_s * psDst, IoContext_s * psSrc );
