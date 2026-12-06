@@ -10,6 +10,8 @@
 #include <kernel/spinlock.h>
 #include <kernel/ctype.h>
 #include <kernel/device.h>
+#include <kernel/kdebug.h>
+#include <kernel/schedule.h>
 #include <kernel/signal.h>
 #include <kernel/net.h>
 
