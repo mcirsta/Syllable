@@ -1,15 +1,23 @@
 #ifndef __USB_UHCI_H
 #define __USB_UHCI_H
 
-#include <atheos/types.h>
-#include <atheos/kernel.h>
-#include <atheos/usb.h>
-#include <atheos/timer.h>
-#include <atheos/time.h>
-#include <atheos/pci.h>
-#include <atheos/threads.h>
-#include <atheos/spinlock.h>
-#include <atheos/list.h>
+#include <kernel/types.h>
+#include <kernel/types.h>
+#include <kernel/kdebug.h>
+#include <kernel/malloc.h>
+#include <kernel/string.h>
+#include <kernel/stdlib.h>
+#include <kernel/device.h>
+#include <kernel/irq.h>
+#include <kernel/areas.h>
+#include <kernel/isa_io.h>
+#include <kernel/usb.h>
+#include <kernel/timer.h>
+#include <kernel/time.h>
+#include <kernel/pci.h>
+#include <kernel/threads.h>
+#include <kernel/spinlock.h>
+#include <kernel/list.h>
 
 /*
  * Universal Host Controller Interface data structures and defines

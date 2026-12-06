@@ -26,8 +26,9 @@
  *  - working around the horridness of the rest
  */
 
-#include <atheos/udelay.h>
-#include <atheos/isa_io.h>
+#include <kernel/signal.h>
+#include <kernel/udelay.h>
+#include <kernel/isa_io.h>
 #include <posix/errno.h>
 #include <posix/ioctls.h>
 #include <posix/fcntl.h>
