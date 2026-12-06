@@ -35,6 +35,10 @@ Faults that the parallel runs and a reboot from a test script brought out, each 
 - the kernel freed the list of disabled devices when it saved its configuration at shutdown, but left the list in use; a driver loaded during shutdown then faulted in `load_device()` or `disable_device_on_bus()`;
 - the USB bus manager let a driver be deregistered, and its module unloaded, while the hub thread was inside the driver's probe function. This stopped the boot with all hardware when the timing shifted. The list of USB drivers now has a lock that is held during the probe. The same change ends the "invalid semaphore id" error in the log: the driver's lock was deleted before its last use;
 - `readv()` on a device whose driver has only `read()` failed, as `writev()` did (not tested yet);
+- `sigsuspend()` put the old signal mask back before the signal was delivered, so a signal that the program had blocked, and waited for, stayed pending. A handler now runs with the mask given to `sigsuspend()` and returns to the old one;
+- `signal()`, the obsolete call, always failed: it handed kernel memory to a function that accepts only user memory. Setting an action is now one internal function, `do_sigaction()`;
+- the return from a signal handler took the segment registers and all processor flags from the frame, which the program can write. It now takes only the flags a program may change;
+- a memory fault that the program handles itself no longer writes the fault report to the kernel log;
 - the printer driver kept the node of every port in the first port's slot (not testable in QEMU as set up).
 
 `ctest` always runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
@@ -152,19 +156,20 @@ Rebuilding the userland is milestone 2. The C library is musl (owner's decision,
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
 
-State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system).
+State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault and a child ended by a signal).
 
 - **Building musl** on the build host: in an empty directory, `~/musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 --prefix=$HOME/musl-i386 --disable-shared`, then `make` and `make install`. Give the kernel build `-DMUSL_PREFIX=$HOME/musl-i386` to get these tests. A new one is `kernel/tests/NAME.c`, `NAME_test.sh` (runs in the guest), `NAME_test.expect` (the output wanted) and `add_musl_test(NAME)` in `CMakeLists.txt`.
 - **Load address.** User programs live at 0x80000000 and above. A program linked at a fixed address needs `-Wl,-Ttext-segment=0x80000000`.
 - **Which calls a program gets** is decided in `sys_execve()` from the ELF type: `ET_EXEC` gets the Linux-shaped calls (`kernel/linux_calls.c`). Released programs are all `ET_DYN`. Static position-independent programs are also `ET_DYN`, so we do not build those while the old calls exist.
-- **Calls so far:** `fork`, `read`, `write`, `open`, `close`, `unlink`, `execve`, `getpid`, `pipe`, `brk`, `ioctl`, `dup2`, `getppid`, `munmap`, `wait4`, `rt_sigprocmask`, `_llseek`, `readv`, `writev`, `mmap2`, `getdents64`, `fcntl64`, `set_thread_area`, `exit_group`, `set_tid_address`, `statx`. A call that is missing is named in the kernel log, and so is a case of a call that is not implemented.
+- **Calls so far:** `fork`, `read`, `write`, `open`, `close`, `unlink`, `execve`, `getpid`, `pipe`, `brk`, `ioctl`, `dup2`, `getppid`, `munmap`, `wait4`, `kill`, `tkill`, `gettid`, `sigreturn`, `rt_sigreturn`, `rt_sigaction`, `rt_sigprocmask`, `rt_sigpending`, `rt_sigsuspend`, `_llseek`, `readv`, `writev`, `mmap2`, `getdents64`, `fcntl64`, `set_thread_area`, `exit_group`, `set_tid_address`, `statx`. A call that is missing is named in the kernel log, and so is a case of a call that is not implemented.
 - **What is translated.** Error numbers are the same as Linux's. The `open` flags are not (`O_DIRECTORY`, `O_NOFOLLOW`, `O_DIRECT`, `O_CLOEXEC`), and neither are the file information and directory entry structures; `linux_calls.c` converts them. This goes away with the old interface, when the kernel's own values become Linux's.
 - **Loading** still goes through the section-based loader, which is enough for static programs. Loading by program headers comes with dynamic linking.
 
 Known gaps, to close as the work reaches them:
 
 - each existing call that enters the new table must be checked against Linux's structure layouts, flag values, `ioctl` numbers and error numbers;
-- signals for the new programs (the return trampoline and restart code use the old call numbers);
+- signals: new programs get the signal frames of Linux for i386 (`add_linux_sig_frame()` in `kernel/psignals.c`) and return through the C library's restorer. Not yet: an alternate signal stack, `siginfo_t` beyond the signal number and the fault address, `kill( -1 )` for all processes. Signal actions are per thread, not per process, which matters once there are threads;
+- system call handlers are called with the saved user registers as their arguments, so a handler must not write to its arguments' stack slots: this is why the kernel is built with `-fno-optimize-sibling-calls`;
 - the `%gs` descriptor is one per processor in a shared table, so the entry number that `set_thread_area` returns differs between processors. Schedule() reloads `%gs`, so a running thread is correct, but a fixed entry needs a descriptor table per processor. Tests run on one processor;
 - memory areas cannot be split: `mmap2` gives only new memory with no file behind it at an address the kernel chooses, `munmap` takes only a whole mapping, and `mprotect` is not in the table. musl's allocator asks for a guard page with `MAP_FIXED` and carries on without it. Threads and the dynamic loader need mapping at a fixed address, mapped files and changes to a part of a mapping;
 - `fcntl64` has only `F_DUPFD`, `F_GETFD` and `F_SETFD`; `statx` takes only a path, absolute or relative to the current directory; `brk` is not safe between threads;
