@@ -1392,7 +1392,7 @@ int based_open( int nRootFD, const char *pzPath, int nFlags, ... )
 
 	if ( psFile == NULL )
 	{
-		return ( -EMFILE );
+		return ( -EBADF );
 	}
 	if ( psFile->f_nType != FDT_DIR )
 	{
@@ -1427,7 +1427,7 @@ int sys_based_open( int nRootFD, const char *a_pzPath, int nFlags, ... )
 
 	if ( psFile == NULL )
 	{
-		return ( -EMFILE );
+		return ( -EBADF );
 	}
 	if ( psFile->f_nType != FDT_DIR )
 	{
@@ -3697,6 +3697,53 @@ int lstat( const char *pzPath, struct stat *psStat )
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
+
+/**
+ * File information for a user program, into kernel memory: for pzPath, which
+ * is relative to the directory open as nDir, or to the current directory if
+ * nDir is negative; or for the file open as nDir if pzPath is NULL.
+ */
+int stat_at( int nDir, const char *pzPath, bool bFollowSymlink, struct stat *psStat )
+{
+	File_s *psFile = NULL;
+	Inode_s *psInode;
+	int nError;
+
+	if ( nDir >= 0 )
+	{
+		psFile = get_fd( false, nDir );
+		if ( psFile == NULL )
+		{
+			return ( -EBADF );
+		}
+	}
+	if ( pzPath == NULL )
+	{
+		nError = ( psFile != NULL ) ? cfs_rstat( psFile->f_psInode, psStat, false ) : -EBADF;
+	}
+	else if ( psFile != NULL && pzPath[0] != '/' && psFile->f_nType != FDT_DIR )
+	{
+		nError = -ENOTDIR;
+	}
+	else
+	{
+		nError = get_named_inode( ( psFile != NULL ) ? psFile->f_psInode : NULL, pzPath, &psInode, true, bFollowSymlink );
+		if ( nError >= 0 )
+		{
+			nError = cfs_rstat( psInode, psStat, false );
+			put_inode( psInode );
+		}
+	}
+	if ( psFile != NULL )
+	{
+		put_fd( psFile );
+	}
+	if ( nError >= 0 && g_bFixMode )
+	{
+		psStat->st_mode |= 0777;
+	}
+	return ( nError );
+}
 
 int do_fstat( bool bKernel, int nFile, struct stat *psStat )
 {

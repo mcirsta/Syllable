@@ -82,6 +82,10 @@ enum
 	LINUX_MAP_FIXED = 0x10,
 	LINUX_MAP_ANONYMOUS = 0x20,
 
+	LINUX_F_GETLK64 = 12,
+	LINUX_F_SETLK64 = 13,
+	LINUX_F_SETLKW64 = 14,
+	LINUX_F_DUPFD_CLOEXEC = 1030,
 	LINUX_AT_FDCWD = -100,
 	LINUX_AT_SYMLINK_NOFOLLOW = 0x100,
 	LINUX_AT_EMPTY_PATH = 0x1000,
@@ -182,7 +186,7 @@ static int sys_set_tid_address( int *pnTid )
  * open(): the flags are translated, large files need no flag, and
  * O_CLOEXEC sets the close-on-exec flag of the new file.
  */
-static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
+static int sys_linux_openat( int nDir, const char *pzPath, int nLinuxFlags, int nPerms )
 {
 	int nFlags = nLinuxFlags & LINUX_O_SAME;
 	int nFile;
@@ -208,12 +212,24 @@ static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
 	{
 		nFlags |= O_NOTRAVERSE;
 	}
-	nFile = sys_open( pzPath, nFlags, nPerms );
+	if ( nDir == LINUX_AT_FDCWD )
+	{
+		nFile = sys_open( pzPath, nFlags, nPerms );
+	}
+	else
+	{
+		nFile = sys_based_open( nDir, pzPath, nFlags, nPerms );
+	}
 	if ( nFile >= 0 && ( nLinuxFlags & LINUX_O_CLOEXEC ) )
 	{
 		sys_fcntl( nFile, F_SETFD, FD_CLOEXEC );
 	}
 	return ( nFile );
+}
+
+static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
+{
+	return ( sys_linux_openat( LINUX_AT_FDCWD, pzPath, nLinuxFlags, nPerms ) );
 }
 
 /*
@@ -328,18 +344,64 @@ static int sys_rt_sigprocmask( int nHow, const libc_sigset_t *pSet, libc_sigset_
 }
 
 /**
- * fcntl64(), for the commands whose numbers and arguments are those of the
- * native call: F_DUPFD, F_GETFD and F_SETFD. Not yet: the file status flags
- * and locks, which need translation.
+ * fcntl64(). The commands up to F_SETFL have the numbers of the native call.
+ * The lock commands are those for 64-bit offsets, whose structure is the
+ * native struct flock. Not here: F_SETOWN, F_GETOWN and the signal commands,
+ * which the kernel does not have.
  */
 static int sys_fcntl64( int nFile, int nCmd, int nArg )
 {
-	if ( nCmd != F_DUPFD && nCmd != F_GETFD && nCmd != F_SETFD )
+	int nResult;
+
+	switch ( nCmd )
 	{
+	case F_DUPFD:
+	case F_GETFD:
+	case F_SETFD:
+	case F_SETFL:		/* O_APPEND and O_NONBLOCK, which have the values of Linux */
+		return ( sys_fcntl( nFile, nCmd, nArg ) );
+	case F_GETFL:
+		nResult = sys_fcntl( nFile, F_GETFL, 0 );
+		if ( nResult >= 0 )
+		{
+			int nFlags = nResult;
+
+			nResult = ( nFlags & ( O_ACCMODE | O_APPEND | O_NONBLOCK | O_ASYNC ) ) | LINUX_O_LARGEFILE;
+			if ( nFlags & O_SYNC )
+			{
+				nResult |= LINUX_O_SYNC;
+			}
+			if ( nFlags & O_DIRECT )
+			{
+				nResult |= LINUX_O_DIRECT;
+			}
+			if ( nFlags & O_DIRECTORY )
+			{
+				nResult |= LINUX_O_DIRECTORY;
+			}
+			if ( nFlags & O_NOTRAVERSE )
+			{
+				nResult |= LINUX_O_NOFOLLOW;
+			}
+		}
+		return ( nResult );
+	case LINUX_F_DUPFD_CLOEXEC:
+		nResult = sys_fcntl( nFile, F_DUPFD, nArg );
+		if ( nResult >= 0 )
+		{
+			sys_fcntl( nResult, F_SETFD, FD_CLOEXEC );
+		}
+		return ( nResult );
+	case LINUX_F_GETLK64:
+		return ( sys_fcntl( nFile, F_GETLK, nArg ) );
+	case LINUX_F_SETLK64:
+		return ( sys_fcntl( nFile, F_SETLK, nArg ) );
+	case LINUX_F_SETLKW64:
+		return ( sys_fcntl( nFile, F_SETLKW, nArg ) );
+	default:
 		printk( "fcntl64(): command %d is not implemented\n", nCmd );
 		return ( -EINVAL );
 	}
-	return ( sys_fcntl( nFile, nCmd, nArg ) );
 }
 
 /** _llseek(): the same call as the native one with the arguments in another order. */
@@ -349,9 +411,9 @@ static int sys_llseek( int nFile, uint32 nOffHigh, uint32 nOffLow, off_t *pnNewP
 }
 
 /**
- * statx(), for a path that is absolute or relative to the current
- * directory. Not yet: a path relative to another directory, and the file of
- * a descriptor (AT_EMPTY_PATH).
+ * statx(): for a path, which may be relative to an open directory, or for
+ * an open file (an empty path with AT_EMPTY_PATH). No file system reports
+ * the blocks that a file takes, so that number comes from its size.
  */
 static int sys_statx( int nDir, const char *a_pzPath, int nFlags, uint32 nMask, struct linux_statx *psUserStat )
 {
@@ -365,19 +427,30 @@ static int sys_statx( int nDir, const char *a_pzPath, int nFlags, uint32 nMask, 
 	{
 		return ( nError );
 	}
-	if ( ( nFlags & LINUX_AT_EMPTY_PATH ) || ( nDir != LINUX_AT_FDCWD && pzPath[0] != '/' ) )
+	if ( nDir == LINUX_AT_FDCWD )
 	{
-		printk( "statx(): directory %d, flags %x are not implemented\n", nDir, nFlags );
-		kfree( pzPath );
-		return ( -ENOSYS );
+		nDir = -1;
 	}
-	if ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW )
+	else if ( nDir < 0 )
 	{
-		nError = lstat( pzPath, &sStat );
+		kfree( pzPath );
+		return ( -EBADF );
+	}
+	if ( pzPath[0] != '\0' )
+	{
+		nError = stat_at( nDir, pzPath, ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW ) == 0, &sStat );
+	}
+	else if ( ( nFlags & LINUX_AT_EMPTY_PATH ) == 0 )
+	{
+		nError = -ENOENT;
+	}
+	else if ( nDir < 0 )
+	{
+		nError = stat_at( -1, ".", true, &sStat );
 	}
 	else
 	{
-		nError = stat( pzPath, &sStat );
+		nError = stat_at( nDir, NULL, true, &sStat );
 	}
 	kfree( pzPath );
 	if ( nError < 0 )
@@ -393,7 +466,7 @@ static int sys_statx( int nDir, const char *a_pzPath, int nFlags, uint32 nMask, 
 	sResult.stx_mode = sStat.st_mode;
 	sResult.stx_ino = sStat.st_ino;
 	sResult.stx_size = sStat.st_size;
-	sResult.stx_blocks = sStat.st_blocks;
+	sResult.stx_blocks = ( sStat.st_size + 511 ) / 512;
 	sResult.stx_atime.tv_sec = sStat.st_atim.tv_sec;
 	sResult.stx_atime.tv_nsec = sStat.st_atim.tv_nsec;
 	sResult.stx_ctime.tv_sec = sStat.st_ctim.tv_sec;
@@ -585,6 +658,7 @@ static const void *const g_apLinuxCalls[] = {
 	[243] = sys_set_thread_area,
 	[252] = sys_exit,		/* exit_group */
 	[258] = sys_set_tid_address,
+	[295] = sys_linux_openat,
 	[383] = sys_statx,
 };
 

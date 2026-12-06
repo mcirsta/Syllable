@@ -5,6 +5,13 @@ missing: -1 No such file or directory
 stat: size 10 mode 640 regular 1
 seek: 789
 unlink: No such file or directory
+fstat: size 5 blocks 1
+flags: read-write 1 append 0 then 1
+copy: 10 close-on-exec 1 and 0
+lock: 0 unlock: 0
+relative: size 5
+not a directory: -1 Not a directory
+device: 0
 directory: . .. files test.sh
 done
 exit status 0

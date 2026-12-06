@@ -26,6 +26,9 @@ int main( int argc, char **argv )
 	struct stat sStat;
 	struct dirent *psEntry;
 	FILE *hFile;
+	struct flock sLock;
+	int nDir;
+	int nCopy;
 	DIR *hDir;
 	int nFile;
 	int nCount = 0;
@@ -85,6 +88,54 @@ int main( int argc, char **argv )
 		return 1;
 	}
 	printf( "unlink: %s\n", strerror( errno ) );
+
+	/* an open file: information, flags, a copy of the descriptor, a lock */
+	nFile = open( "/tmp/files_test", O_RDWR | O_CREAT | O_TRUNC, 0600 );
+	if ( nFile < 0 || write( nFile, "abcde", 5 ) != 5 || fstat( nFile, &sStat ) != 0 )
+	{
+		printf( "fstat failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	printf( "fstat: size %ld blocks %ld\n", ( long )sStat.st_size, ( long )sStat.st_blocks );
+	i = fcntl( nFile, F_GETFL );
+	fcntl( nFile, F_SETFL, i | O_APPEND );
+	printf( "flags: read-write %d append %d then %d\n", ( i & O_ACCMODE ) == O_RDWR, ( i & O_APPEND ) != 0, ( fcntl( nFile, F_GETFL ) & O_APPEND ) != 0 );
+	nCopy = fcntl( nFile, F_DUPFD_CLOEXEC, 10 );
+	printf( "copy: %d close-on-exec %d and %d\n", nCopy, fcntl( nCopy, F_GETFD ), fcntl( nFile, F_GETFD ) );
+	close( nCopy );
+	memset( &sLock, 0, sizeof( sLock ) );
+	sLock.l_type = F_WRLCK;
+	sLock.l_whence = SEEK_SET;
+	sLock.l_len = 5;
+	i = fcntl( nFile, F_SETLK, &sLock );
+	sLock.l_type = F_UNLCK;
+	printf( "lock: %d unlock: %d\n", i, fcntl( nFile, F_SETLK, &sLock ) );
+	close( nFile );
+
+	/* a file relative to an open directory */
+	nDir = open( "/tmp", O_RDONLY | O_DIRECTORY );
+	nFile = openat( nDir, "files_test", O_RDONLY );
+	if ( nDir < 0 || nFile < 0 || fstatat( nDir, "files_test", &sStat, 0 ) != 0 )
+	{
+		printf( "openat or fstatat failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	printf( "relative: size %ld\n", ( long )sStat.st_size );
+	i = fstatat( nFile, "files_test", &sStat, 0 );
+	printf( "not a directory: %d %s\n", i, strerror( errno ) );
+	close( nFile );
+	close( nDir );
+	unlink( "/tmp/files_test" );
+
+	/* a device */
+	hFile = fopen( "/dev/zero", "r" );
+	if ( hFile == NULL || fread( zLine, 1, 4, hFile ) != 4 )
+	{
+		printf( "device failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	fclose( hFile );
+	printf( "device: %d\n", zLine[0] + zLine[3] );
 
 	/* list a directory */
 	hDir = opendir( "/test" );

@@ -17,6 +17,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <kernel/string.h>
 #include <kernel/time.h>
 #include <kernel/spinlock.h>
 #include <kernel/resource.h>
@@ -1367,6 +1368,23 @@ pid_t sys_wait4( const pid_t hPid, int *const pnStatLoc, const int nOptions, str
 
 					sched_unlock();
 					put_cpu_flags( nOldFlg );
+
+					if ( psRUsage != NULL )
+					{
+						/* The times of the child; nothing else is counted */
+						struct rusage sUsage;
+						int64 nUserTime = psChild->tr_nCPUTime - psChild->tr_nSysTime;
+
+						memset( &sUsage, 0, sizeof( sUsage ) );
+						sUsage.ru_utime.tv_sec = nUserTime / 1000000;
+						sUsage.ru_utime.tv_usec = nUserTime % 1000000;
+						sUsage.ru_stime.tv_sec = psChild->tr_nSysTime / 1000000;
+						sUsage.ru_stime.tv_usec = psChild->tr_nSysTime % 1000000;
+						if ( memcpy_to_user( psRUsage, &sUsage, sizeof( sUsage ) ) < 0 )
+						{
+							return ( -EFAULT );
+						}
+					}
 
 					if ( pnStatLoc != NULL )
 					{

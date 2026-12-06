@@ -247,6 +247,8 @@ Inode_s *get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount );
 void put_inode( Inode_s *psInode );
 
 
+int sys_based_open( int nRootFD, const char *a_pzPath, int nFlags, ... );
+int stat_at( int nDir, const char *pzPath, bool bFollowSymlink, struct stat *psStat );
 int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode, bool bFollowMount, bool bFollowSymlink );
 
 status_t get_dirname( Inode_s *psInode, char *pzPath, size_t nBufSize );
