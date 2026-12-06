@@ -979,9 +979,9 @@ static struct net_device *speedo_found1(PCI_Info_s *pdev, long ioaddr,
 	if (dev->priv == NULL) {
 		void *mem = kmalloc(sizeof(*sp), MEMF_KERNEL);
 		dev->priv = sp = mem;		/* Cache align here if kmalloc does not. */
-		sp->priv_addr = mem;
 	}
 	memset(sp, 0, sizeof(*sp));
+	sp->priv_addr = sp;
 	sp->next_module = root_speedo_dev;
 	root_speedo_dev = dev;
 
@@ -1020,6 +1020,7 @@ static struct net_device *speedo_found1(PCI_Info_s *pdev, long ioaddr,
 	/* Create AtheOS device node */
 	sprintf( node_path, "net/eth/eepro100-%d", card_idx );
 	dev->node_handle = create_device_node( device_handle, pdev->nHandle, node_path, &g_sDevOps, dev );
+	set_device_data( pdev->nHandle, dev );
 
 	return dev;
 }
@@ -2063,7 +2064,7 @@ speedo_close(struct net_device *dev)
 	/* Shutting down the chip nicely fails to disable flow control. So.. */
 	outl(PortPartialReset, ioaddr + SCBPort);
 
-	release_irq(dev->irq, 0);
+	release_irq(dev->irq, dev->irq_handle);
 
 	/* Print a few items for debugging. */
 	//if (speedo_debug > 3)
@@ -2245,6 +2246,24 @@ int device_init( int nDeviceID )
 		return -ENODEV;
 	}
 	return cards_found;
+}
+
+/* Frees what the probe allocated for one card. The kernel calls this for
+   every claimed card before device_uninit(). The card is closed then, so
+   the interrupt and the timer are already released. */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+	struct device *dev = pPrivateData;
+
+	if( dev != NULL ) {
+		struct speedo_private *sp = dev->priv;
+
+		/* speedo_found1() creates this timer, and open and close create it again */
+		delete_timer( sp->timer );
+		kfree( sp->priv_addr );
+		kfree( dev );
+	}
+	release_device( nDeviceHandle );
 }
 
 int device_uninit( int device_handle )
