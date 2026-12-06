@@ -165,6 +165,7 @@ add_subdirectory(drivers/graphics/s3_virge)
 add_subdirectory(drivers/graphics/savage)
 add_subdirectory(drivers/graphics/sis3xx)
 add_subdirectory(drivers/graphics/tdfx)
+add_subdirectory(drivers/graphics/trident)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
