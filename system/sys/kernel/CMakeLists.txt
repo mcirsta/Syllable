@@ -148,6 +148,7 @@ add_subdirectory(drivers/sound/emu10k1/src)
 add_subdirectory(drivers/sound/es1371)
 add_subdirectory(drivers/sound/i810)
 add_subdirectory(drivers/sound/maestro)
+add_subdirectory(drivers/sound/sbpro)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.

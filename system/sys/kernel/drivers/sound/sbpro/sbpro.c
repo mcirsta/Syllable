@@ -24,6 +24,8 @@
  *		08/07/02      Initalise correctly	Kristian Van Der Vliet
  */
                  
+#include <kernel/isa_io.h>
+#include <kernel/kdebug.h>
 #include <posix/errno.h>
 #include <posix/ioctls.h>
 #include <posix/fcntl.h>
