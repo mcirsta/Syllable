@@ -24,6 +24,7 @@
 #include <kernel/types.h>
 #include <kernel/time.h>
 #include <kernel/filesystem.h>
+#include <kernel/kdebug.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/semaphore.h>
