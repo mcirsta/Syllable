@@ -25,6 +25,7 @@
 #include <kernel/malloc.h>
 #include <kernel/net.h>
 #include <kernel/kdebug.h>
+#include <kernel/string.h>
 #include <posix/errno.h>
 #include <macros.h>
 
