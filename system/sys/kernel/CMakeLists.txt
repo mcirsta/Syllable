@@ -128,6 +128,7 @@ add_subdirectory(drivers/audio/vt82xx)
 add_subdirectory(drivers/bus/agp)
 add_subdirectory(drivers/disk/ata)
 add_subdirectory(drivers/hcd/agp_gart/ali)
+add_subdirectory(drivers/hcd/agp_gart/nvidia)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
