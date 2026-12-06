@@ -85,6 +85,7 @@ add_subdirectory(drivers/bus/pci)
 add_subdirectory(drivers/bus/ata)
 add_subdirectory(drivers/hcd/ata_pci)
 add_subdirectory(fs/afs)
+add_subdirectory(fs/iso9660)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.

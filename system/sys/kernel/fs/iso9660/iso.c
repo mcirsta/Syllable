@@ -19,6 +19,7 @@
 
 #include <kernel/bcache.h>
 #include <kernel/device.h>
+#include <kernel/ioctl.h>
 #include <kernel/kdebug.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
