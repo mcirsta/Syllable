@@ -535,9 +535,6 @@ tun_set_if_flags( TunInterface_s *psTun, uint32 nFlags ) {
 
 static void tun_if_notify( void* pInterface )
 {
-  TunInterface_s *psTun = (TunInterface_s *)pInterface;
-  NetInterface_s *psKernIf = psTun->ti_psBaseInterface;
-
   printk( "tun_if_notify()\n" );
 }
 

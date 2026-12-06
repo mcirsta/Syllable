@@ -115,6 +115,7 @@ add_subdirectory(drivers/sound/es1370)
 add_subdirectory(drivers/audio/hda)
 add_subdirectory(fs/ext2)
 add_subdirectory(fs/fatfs)
+add_subdirectory(drivers/net/tun)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
