@@ -457,6 +457,8 @@ status_t device_init( int nDeviceID )
     
 	nError = g_psBus->register_driver(&acpi_processor_driver);
 	if( nError <= 0 ) {
+		/* No processor: the bus must not keep a driver that is about to be unloaded */
+		g_psBus->unregister_driver(&acpi_processor_driver);
 		disable_device_on_bus( nDeviceID, ACPI_BUS_NAME );
 		return( -1 );
 	}
