@@ -26,6 +26,7 @@
 #include <kernel/types.h>
 #include <kernel/time.h>
 #include <kernel/filesystem.h>
+#include <kernel/kdebug.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/semaphore.h>
@@ -1492,7 +1493,7 @@ static int tfs_rename( void *pVolume, void *pOldDir, const char *pzOldName, int 
  * \return 0 on success, negative error code on failure
  * \sa
  ****************************************************************************/
-static int tfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, void *pArgs, int nArgLen, void **ppVolData, ino_t *pnRootIno )
+static int tfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, const void *pArgs, int nArgLen, void **ppVolData, ino_t *pnRootIno )
 {
 	TmpFSVolume_s *psVolume = kmalloc( sizeof( TmpFSVolume_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	TmpFSInode_s *psRootNode, *psIndexDir;
