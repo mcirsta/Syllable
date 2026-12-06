@@ -1461,7 +1461,7 @@ static void rtl_error(struct net_device *dev, int status, int link_changed)
 		//uint32 pci_cmd_status;
 		//pci_read_config_dword(tp->pci_dev, PCI_COMMAND, pci_cmd_status);
 
-		printk(KERN_ERR "%s: PCI Bus error %4.4x.\n", dev->name);
+		printk(KERN_ERR "%s: PCI Bus error.\n", dev->name);
 	}
 }
 
