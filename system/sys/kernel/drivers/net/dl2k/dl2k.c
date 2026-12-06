@@ -12,6 +12,7 @@
  * (at your option) any later version.
  *
  */
+#include <kernel/time.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/stdlib.h>
