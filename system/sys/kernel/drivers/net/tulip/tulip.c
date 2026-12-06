@@ -2829,12 +2829,12 @@ static int tulip_interrupt(int irq, void *dev_instance, SysCallRegs_s *regs)
            "processor %d.\n",
            dev->name, 0);
     dev->interrupt = 0;
-    return;
+    return 0;
   }
 #else
   if (dev->interrupt) {
     printk(KERN_ERR "%s: Re-entering the interrupt handler.\n", dev->name);
-    return;
+    return 0;
   }
   dev->interrupt = 1;
 #endif
