@@ -117,6 +117,7 @@ add_subdirectory(fs/ext2)
 add_subdirectory(fs/fatfs)
 add_subdirectory(drivers/net/tun)
 add_subdirectory(drivers/disk/ram)
+add_subdirectory(drivers/misc/apm)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
