@@ -4933,187 +4933,51 @@ int ioctl( int nFile, int nCmd, void *pBuffer )
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	Waits until one of the requests is ready, a signal comes or the
+ *	time is over. Each request has its file, descriptor and mode;
+ *	sr_bReady then tells which are ready. Returns 0 or an error.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, struct kernel_timeval *psTimeOut )
+int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_t nTimeOut )
 {
-	int nRealCnt = 0;
-	int nReadyCount = 0;
-	SelectRequest_s *pasRequests;
-	int nError = 0;
 	sem_id hSyncSema;
-	fd_set sReadSet;
-	fd_set sWriteSet;
-	fd_set sExceptSet;
-	int nSetSize = ( nMaxCnt + 7 ) / 8;
-	struct kernel_timeval sTimeOut;
-	bigtime_t nTimeOut;
+	int nError = 0;
 	int i;
-	int j;
-
-	if ( nMaxCnt < 0 )
-	{
-		return ( -EINVAL );
-	}
-	if ( psTimeOut != NULL )
-	{
-		nError = memcpy_from_user( &sTimeOut, psTimeOut, sizeof( sTimeOut ) );
-		if ( nError < 0 )
-		{
-			return ( nError );
-		}
-	}
-	if ( psReadSet != NULL )
-	{
-		nError = memcpy_from_user( &sReadSet, psReadSet, nSetSize );
-		if ( nError < 0 )
-		{
-			return ( nError );
-		}
-	}
-	if ( psWriteSet != NULL )
-	{
-		nError = memcpy_from_user( &sWriteSet, psWriteSet, nSetSize );
-		if ( nError < 0 )
-		{
-			return ( nError );
-		}
-	}
-	if ( psExceptSet != NULL )
-	{
-		nError = memcpy_from_user( &sExceptSet, psExceptSet, nSetSize );
-		if ( nError < 0 )
-		{
-			return ( nError );
-		}
-	}
 
 	hSyncSema = create_semaphore( "select_sync", 0, 0 );
 
 	if ( hSyncSema < 0 )
 	{
-		printk( "Error: sys_select() failed to create semaphore : %d\n", hSyncSema );
+		printk( "Error: wait_for_select_requests() failed to create semaphore : %d\n", hSyncSema );
 		return ( hSyncSema );
 	}
 
-	if ( NULL != psTimeOut )
-	{
-		nTimeOut = ( bigtime_t )sTimeOut.tv_sec * 1000000LL + ( bigtime_t )sTimeOut.tv_usec;
-	}
-	else
-	{
-		nTimeOut = INFINITE_TIMEOUT;
-	}
-
-	pasRequests = kmalloc( sizeof( SelectRequest_s ) * nMaxCnt * 3, MEMF_KERNEL | MEMF_CLEAR );
-
-	if ( NULL == pasRequests )
-	{
-		nError = -ENOMEM;
-		goto error1;
-	}
-
-	j = 0;
-
-      /*** Build list of requests	***/
-
-//  printk( "select(): count descriptors (max=%d)\n", nMaxCnt );
-	for ( i = 0; i < nMaxCnt; ++i )
-	{
-		if ( NULL != psReadSet )
-		{
-			if ( FD_ISSET( i, &sReadSet ) )
-			{
-				pasRequests[j].sr_nFileDesc = i;
-				pasRequests[j].sr_hSema = hSyncSema;
-				pasRequests[j].sr_pFile = get_fd( false, i );
-				pasRequests[j].sr_nMode = SELECT_READ;
-
-				if ( pasRequests[j].sr_pFile == NULL )
-				{
-					nError = -EBADF;
-					goto error2;
-				}
-				j++;
-				nRealCnt++;
-			}
-		}
-		if ( NULL != psWriteSet && FD_ISSET( i, &sWriteSet ) )
-		{
-			pasRequests[j].sr_nFileDesc = i;
-			pasRequests[j].sr_hSema = hSyncSema;
-			pasRequests[j].sr_pFile = get_fd( false, i );;
-			pasRequests[j].sr_nMode = SELECT_WRITE;
-
-			if ( pasRequests[j].sr_pFile == NULL )
-			{
-				nError = -EBADF;
-				goto error2;
-			}
-			nRealCnt++;
-			j++;
-		}
-		if ( NULL != psExceptSet && FD_ISSET( i, &sExceptSet ) )
-		{
-			pasRequests[j].sr_nFileDesc = i;
-			pasRequests[j].sr_hSema = hSyncSema;
-			pasRequests[j].sr_pFile = get_fd( false, i );;
-			pasRequests[j].sr_nMode = SELECT_EXCEPT;
-
-			if ( pasRequests[j].sr_pFile == NULL )
-			{
-				nError = -EBADF;
-				goto error2;
-			}
-			nRealCnt++;
-			j++;
-		}
-	}
-
-//  printk( "select(): found %d descriptors\n", nRealCnt );
-
       /*** Send all request's	***/
-	for ( i = 0; i < nRealCnt; ++i )
+	for ( i = 0; i < nCount; ++i )
 	{
 		kassertw( NULL != pasRequests[i].sr_pFile );
 
+		pasRequests[i].sr_hSema = hSyncSema;
 		nError = cfs_add_select_request( ( ( File_s * )pasRequests[i].sr_pFile ), &pasRequests[i] );
 
 		if ( nError < 0 )
 		{
-			for ( i = 0; i < nRealCnt; ++i )
+			for ( i = 0; i < nCount; ++i )
 			{
 				if ( pasRequests[i].sr_bSendt )
 				{
 					cfs_rem_select_request( ( ( File_s * )pasRequests[i].sr_pFile ), &pasRequests[i] );
 				}
 			}
-			break;
+			printk( "Error: select(): failed to send descriptors %d\n", nError );
+			goto error;
 		}
-		else
-		{
-			pasRequests[i].sr_bSendt = true;
-		}
+		pasRequests[i].sr_bSendt = true;
 	}
-
-
-	if ( nError < 0 )
-	{
-		printk( "Error: select(): failed to send descriptors %d\n", nError );
-		goto error2;
-	}
-
-//  printk( "select(): wait for selectors to become ready\n" );
-
 
     /*** Wait for one, or more of the request's to be satisfied	***/
-	if ( nRealCnt <= 0 && psTimeOut == NULL )
-	{
-		kerndbg( KERN_WARNING, "sys_select(): Got request for 0 of %d descriptors with " "infinite timeout (read=%p)\n", nMaxCnt, psReadSet );
-	}
-
 	nError = lock_semaphore( hSyncSema, 0, nTimeOut );
 
 	if ( nError == -EWOULDBLOCK || nError == -ETIME )
@@ -5121,99 +4985,163 @@ int sys_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psEx
 		nError = 0;
 	}
 
-	if ( nError >= 0 )
+	for ( i = 0; i < nCount; ++i )
 	{
-		if ( NULL != psReadSet )
+		cfs_rem_select_request( ( ( File_s * )pasRequests[i].sr_pFile ), &pasRequests[i] );
+	}
+      error:
+	delete_semaphore( hSyncSema );
+	return ( nError );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	select() with the time to wait in microseconds. The sets are in
+ *	user memory. No more than FD_SETSIZE descriptors are looked at.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, bigtime_t nTimeOut )
+{
+	fd_set *apsUserSets[3] = { psReadSet, psWriteSet, psExceptSet };
+	static const int anModes[3] = { SELECT_READ, SELECT_WRITE, SELECT_EXCEPT };
+	fd_set asSets[3];
+	SelectRequest_s *pasRequests;
+	int nRealCnt = 0;
+	int nReadyCount = 0;
+	int nSetSize;
+	int nError = 0;
+	int i;
+	int j;
+
+	if ( nMaxCnt < 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( nMaxCnt > FD_SETSIZE )
+	{
+		nMaxCnt = FD_SETSIZE;
+	}
+	nSetSize = ( nMaxCnt + 7 ) / 8;
+
+	for ( j = 0; j < 3; ++j )
+	{
+		if ( apsUserSets[j] != NULL )
 		{
-			memset( &sReadSet, 0, nSetSize );
-		}
-		if ( NULL != psWriteSet )
-		{
-			memset( &sWriteSet, 0, nSetSize );
-		}
-		if ( NULL != psExceptSet )
-		{
-			memset( &sExceptSet, 0, nSetSize );
+			nError = memcpy_from_user( &asSets[j], apsUserSets[j], nSetSize );
+			if ( nError < 0 )
+			{
+				return ( nError );
+			}
+			for ( i = 0; i < nMaxCnt; ++i )
+			{
+				if ( FD_ISSET( i, &asSets[j] ) )
+				{
+					nRealCnt++;
+				}
+			}
 		}
 	}
-//  printk( "select(): count ready descriptors\n" );
 
+	if ( nRealCnt <= 0 && nTimeOut == INFINITE_TIMEOUT )
+	{
+		kerndbg( KERN_WARNING, "do_select(): Got request for 0 of %d descriptors with " "infinite timeout (read=%p)\n", nMaxCnt, psReadSet );
+	}
+
+	pasRequests = kmalloc( sizeof( SelectRequest_s ) * ( nRealCnt + 1 ), MEMF_KERNEL | MEMF_CLEAR );
+
+	if ( NULL == pasRequests )
+	{
+		return ( -ENOMEM );
+	}
+
+      /*** Build list of requests	***/
+	nRealCnt = 0;
+	for ( i = 0; i < nMaxCnt; ++i )
+	{
+		for ( j = 0; j < 3; ++j )
+		{
+			if ( apsUserSets[j] != NULL && FD_ISSET( i, &asSets[j] ) )
+			{
+				pasRequests[nRealCnt].sr_nFileDesc = i;
+				pasRequests[nRealCnt].sr_nMode = anModes[j];
+				pasRequests[nRealCnt].sr_pFile = get_fd( false, i );
+
+				if ( pasRequests[nRealCnt].sr_pFile == NULL )
+				{
+					nError = -EBADF;
+					goto error;
+				}
+				nRealCnt++;
+			}
+		}
+	}
+
+	nError = wait_for_select_requests( pasRequests, nRealCnt, nTimeOut );
+	if ( nError < 0 )
+	{
+		goto error;
+	}
+
+	for ( j = 0; j < 3; ++j )
+	{
+		memset( &asSets[j], 0, nSetSize );
+	}
 	for ( i = 0; i < nRealCnt; ++i )
 	{
-//    printk( "Remove selector %d from fs %d\n", i,
-//            pasRequests[i].sr_psFile->f_psInode->i_psVolume->v_nDevNum );
-		cfs_rem_select_request( ( ( File_s * )pasRequests[i].sr_pFile ), &pasRequests[i] );
-//    printk( "Check if desc is ready %d\n", pasRequests[i].sr_bReady );
-		if ( pasRequests[i].sr_bReady && nError >= 0 )
+		if ( pasRequests[i].sr_bReady )
 		{
-			switch ( pasRequests[i].sr_nMode )
-			{
-			case SELECT_READ:
-				if ( NULL != psReadSet )
-				{
-					FD_SET( pasRequests[i].sr_nFileDesc, &sReadSet );
-				}
-				break;
-			case SELECT_WRITE:
-				if ( NULL != psWriteSet )
-				{
-					FD_SET( pasRequests[i].sr_nFileDesc, &sWriteSet );
-				}
-				break;
-			case SELECT_EXCEPT:
-				if ( NULL != psExceptSet )
-				{
-					FD_SET( pasRequests[i].sr_nFileDesc, &sExceptSet );
-				}
-				break;
-			}
+			FD_SET( pasRequests[i].sr_nFileDesc, &asSets[pasRequests[i].sr_nMode - SELECT_READ] );
 			nReadyCount++;
 		}
 	}
-//  printk( "select(): found %d ready descriptors (%d)\n",
-//          nReadyCount, nError );
-
-	if ( nError >= 0 /*nReadyCount > 0 */  )
+	for ( j = 0; j < 3; ++j )
 	{
-		if ( psReadSet != NULL )
+		if ( apsUserSets[j] != NULL )
 		{
-			nError = memcpy_to_user( psReadSet, &sReadSet, nSetSize );
+			nError = memcpy_to_user( apsUserSets[j], &asSets[j], nSetSize );
 			if ( nError < 0 )
 			{
-				goto error2;
+				goto error;
 			}
 		}
-		if ( psWriteSet != NULL )
-		{
-			nError = memcpy_to_user( psWriteSet, &sWriteSet, nSetSize );
-			if ( nError < 0 )
-			{
-				goto error2;
-			}
-		}
-		if ( psExceptSet != NULL )
-		{
-			nError = memcpy_to_user( psExceptSet, &sExceptSet, nSetSize );
-			if ( nError < 0 )
-			{
-				goto error2;
-			}
-		}
-		nError = nReadyCount;
 	}
+	nError = nReadyCount;
 
-      error2:
+      error:
 	for ( i = 0; i < nRealCnt; ++i )
 	{
-		if( NULL != pasRequests[i].sr_pFile )
-			put_fd( ( File_s * )pasRequests[i].sr_pFile );
+		put_fd( ( File_s * )pasRequests[i].sr_pFile );
 	}
-
 	kfree( pasRequests );
-      error1:
-	delete_semaphore( hSyncSema );
-//  printk( "select(): release file descriptors, return %d\n", nError );
 	return ( nError );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+int sys_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, struct kernel_timeval *psTimeOut )
+{
+	struct kernel_timeval sTimeOut;
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( psTimeOut != NULL )
+	{
+		int nError = memcpy_from_user( &sTimeOut, psTimeOut, sizeof( sTimeOut ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = ( bigtime_t )sTimeOut.tv_sec * 1000000LL + ( bigtime_t )sTimeOut.tv_usec;
+	}
+	return ( do_select( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut ) );
 }
 
 /*****************************************************************************

@@ -1015,6 +1015,320 @@ static int sys_linux_socket( int nFamily, int nType, int nProtocol )
 	return ( -EAFNOSUPPORT );
 }
 
+/* select and poll. The time to wait is given in four ways; all become
+ * microseconds. The old interface's select() is do_select() too.
+ */
+struct linux_pollfd
+{
+	int fd;
+	short events;
+	short revents;
+};
+
+enum
+{
+	LINUX_POLLIN = 0x001,
+	LINUX_POLLPRI = 0x002,
+	LINUX_POLLOUT = 0x004,
+	LINUX_POLLNVAL = 0x020,
+	LINUX_POLLRDNORM = 0x040,
+	LINUX_POLLWRNORM = 0x100
+};
+
+/* The signal mask of pselect6 and ppoll, which comes as a pointer and a
+ * size. Returns 1 when a mask was set, 0 when none was given.
+ */
+static int linux_set_wait_sigmask( const sigset_t *psMask, size_t nSize )
+{
+	sigset_t sMask;
+	int nError;
+
+	if ( psMask == NULL )
+	{
+		return ( 0 );
+	}
+	if ( nSize != sizeof( sMask ) )
+	{
+		return ( -EINVAL );
+	}
+	nError = memcpy_from_user( &sMask, psMask, sizeof( sMask ) );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	set_wait_sigmask( sMask );
+	return ( 1 );
+}
+
+static int linux_pselect( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, bigtime_t nTimeOut, const void *pSigArg )
+{
+	struct
+	{
+		const sigset_t *psMask;
+		size_t nSize;
+	} sSigArg = { NULL, 0 };
+	int nMasked;
+	int nError;
+
+	if ( pSigArg != NULL )
+	{
+		nError = memcpy_from_user( &sSigArg, pSigArg, sizeof( sSigArg ) );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+	}
+	nMasked = linux_set_wait_sigmask( sSigArg.psMask, sSigArg.nSize );
+	if ( nMasked < 0 )
+	{
+		return ( nMasked );
+	}
+	nError = do_select( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut );
+	if ( nMasked )
+	{
+		restore_wait_sigmask( nError == -EINTR );
+	}
+	return ( ( nError == -EINTR ) ? -ERESTARTNOHAND : nError );
+}
+
+static int sys_linux_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, const long *pnTime )
+{
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( pnTime != NULL )
+	{
+		long anTime[2];
+		int nError = memcpy_from_user( anTime, pnTime, sizeof( anTime ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = ( bigtime_t )anTime[0] * 1000000LL + anTime[1];
+	}
+	return ( linux_pselect( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut, NULL ) );
+}
+
+static int sys_linux_pselect6( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, const long *pnTime, const void *pSigArg )
+{
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( pnTime != NULL )
+	{
+		long anTime[2];
+		int nError = memcpy_from_user( anTime, pnTime, sizeof( anTime ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = ( bigtime_t )anTime[0] * 1000000LL + anTime[1] / 1000;
+	}
+	return ( linux_pselect( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut, pSigArg ) );
+}
+
+static int sys_linux_pselect6_time64( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, const int64 *pnTime, const void *pSigArg )
+{
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( pnTime != NULL )
+	{
+		int64 anTime[2];
+		int nError = memcpy_from_user( anTime, pnTime, sizeof( anTime ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = anTime[0] * 1000000LL + anTime[1] / 1000;
+	}
+	return ( linux_pselect( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut, pSigArg ) );
+}
+
+/* poll() on the select requests of the file systems, which know reading,
+ * writing and "exceptions" (POLLPRI here). They cannot tell a hang-up or an
+ * error, so POLLHUP and POLLERR never come.
+ */
+static int linux_poll( struct linux_pollfd *pasUserFds, unsigned int nCount, bigtime_t nTimeOut )
+{
+	static const struct
+	{
+		short nEvents;
+		int nMode;
+	} asKinds[3] = {
+		{ LINUX_POLLIN | LINUX_POLLRDNORM, SELECT_READ },
+		{ LINUX_POLLOUT | LINUX_POLLWRNORM, SELECT_WRITE },
+		{ LINUX_POLLPRI, SELECT_EXCEPT }
+	};
+	struct linux_pollfd *pasFds;
+	SelectRequest_s *pasRequests;
+	int nRequests = 0;
+	int nReady = 0;
+	int nError;
+	int i;
+	int j;
+	int k;
+
+	if ( nCount > FD_SETSIZE )
+	{
+		return ( -EINVAL );
+	}
+	pasFds = kmalloc( sizeof( *pasFds ) * ( nCount + 1 ), MEMF_KERNEL );
+	pasRequests = kmalloc( sizeof( *pasRequests ) * ( nCount * 3 + 1 ), MEMF_KERNEL | MEMF_CLEAR );
+	if ( pasFds == NULL || pasRequests == NULL )
+	{
+		nError = -ENOMEM;
+		goto error;
+	}
+	if ( nCount > 0 )
+	{
+		nError = memcpy_from_user( pasFds, pasUserFds, sizeof( *pasFds ) * nCount );
+		if ( nError < 0 )
+		{
+			goto error;
+		}
+	}
+
+	for ( i = 0; i < nCount; ++i )
+	{
+		File_s *psFile;
+
+		pasFds[i].revents = 0;
+		if ( pasFds[i].fd < 0 )
+		{
+			continue;
+		}
+		psFile = get_fd( false, pasFds[i].fd );
+		if ( psFile == NULL )
+		{
+			pasFds[i].revents = LINUX_POLLNVAL;
+			nTimeOut = 0;	/* an answer is there already */
+			continue;
+		}
+		for ( j = 0; j < 3; ++j )
+		{
+			if ( pasFds[i].events & asKinds[j].nEvents )
+			{
+				pasRequests[nRequests].sr_nFileDesc = pasFds[i].fd;
+				pasRequests[nRequests].sr_nMode = asKinds[j].nMode;
+				pasRequests[nRequests].sr_pFile = get_fd( false, pasFds[i].fd );
+				if ( pasRequests[nRequests].sr_pFile != NULL )
+				{
+					nRequests++;
+				}
+			}
+		}
+		put_fd( psFile );
+	}
+
+	nError = wait_for_select_requests( pasRequests, nRequests, nTimeOut );
+
+	/* the requests are in the order in which they were made above */
+	k = 0;
+	for ( i = 0; i < nCount; ++i )
+	{
+		for ( j = 0; j < 3 && k < nRequests; ++j )
+		{
+			if ( pasFds[i].fd >= 0 && pasFds[i].revents != LINUX_POLLNVAL && ( pasFds[i].events & asKinds[j].nEvents ) )
+			{
+				if ( pasRequests[k].sr_nFileDesc != pasFds[i].fd || pasRequests[k].sr_nMode != asKinds[j].nMode )
+				{
+					continue;	/* its file was closed between the two get_fd() */
+				}
+				if ( pasRequests[k].sr_bReady )
+				{
+					pasFds[i].revents |= pasFds[i].events & asKinds[j].nEvents;
+				}
+				k++;
+			}
+		}
+		if ( pasFds[i].revents != 0 )
+		{
+			nReady++;
+		}
+	}
+	for ( k = 0; k < nRequests; ++k )
+	{
+		put_fd( ( File_s * )pasRequests[k].sr_pFile );
+	}
+	if ( nError >= 0 && nCount > 0 )
+	{
+		nError = memcpy_to_user( pasUserFds, pasFds, sizeof( *pasFds ) * nCount );
+		if ( nError >= 0 )
+		{
+			nError = nReady;
+		}
+	}
+      error:
+	if ( pasFds != NULL )
+	{
+		kfree( pasFds );
+	}
+	if ( pasRequests != NULL )
+	{
+		kfree( pasRequests );
+	}
+	return ( nError );
+}
+
+static int linux_ppoll( struct linux_pollfd *pasFds, unsigned int nCount, bigtime_t nTimeOut, const sigset_t *psMask, size_t nSize )
+{
+	int nMasked = linux_set_wait_sigmask( psMask, nSize );
+	int nError;
+
+	if ( nMasked < 0 )
+	{
+		return ( nMasked );
+	}
+	nError = linux_poll( pasFds, nCount, nTimeOut );
+	if ( nMasked )
+	{
+		restore_wait_sigmask( nError == -EINTR );
+	}
+	return ( ( nError == -EINTR ) ? -ERESTARTNOHAND : nError );
+}
+
+static int sys_linux_poll( struct linux_pollfd *pasFds, unsigned int nCount, int nMilliSeconds )
+{
+	return ( linux_ppoll( pasFds, nCount, ( nMilliSeconds < 0 ) ? INFINITE_TIMEOUT : ( bigtime_t )nMilliSeconds * 1000LL, NULL, 0 ) );
+}
+
+static int sys_linux_ppoll( struct linux_pollfd *pasFds, unsigned int nCount, const long *pnTime, const sigset_t *psMask, size_t nSize )
+{
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( pnTime != NULL )
+	{
+		long anTime[2];
+		int nError = memcpy_from_user( anTime, pnTime, sizeof( anTime ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = ( bigtime_t )anTime[0] * 1000000LL + anTime[1] / 1000;
+	}
+	return ( linux_ppoll( pasFds, nCount, nTimeOut, psMask, nSize ) );
+}
+
+static int sys_linux_ppoll_time64( struct linux_pollfd *pasFds, unsigned int nCount, const int64 *pnTime, const sigset_t *psMask, size_t nSize )
+{
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( pnTime != NULL )
+	{
+		int64 anTime[2];
+		int nError = memcpy_from_user( anTime, pnTime, sizeof( anTime ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = anTime[0] * 1000000LL + anTime[1] / 1000;
+	}
+	return ( linux_ppoll( pasFds, nCount, nTimeOut, psMask, nSize ) );
+}
+
 /**
  * faccessat2(), for a path that is absolute or relative to the current
  * directory. access() of the kernel checks with the effective ids, with or
@@ -1034,6 +1348,7 @@ static int linux_nosys( void )
 {
 	return ( -ENOSYS );
 }
+
 
 static const void *const g_apLinuxCalls[] = {
 	[2] = _sys_Fork,
@@ -1075,9 +1390,11 @@ static const void *const g_apLinuxCalls[] = {
 	[132] = sys_getpgid,
 	[133] = sys_fchdir,
 	[140] = sys_llseek,
+	[142] = sys_linux_select,
 	[145] = sys_readv,
 	[146] = sys_writev,
 	[147] = sys_getsid,
+	[168] = sys_linux_poll,
 	[173] = _sys_linux_rt_sigreturn,
 	[174] = sys_rt_sigaction,
 	[175] = sys_rt_sigprocmask,
@@ -1112,12 +1429,16 @@ static const void *const g_apLinuxCalls[] = {
 	[252] = sys_exit,		/* exit_group */
 	[258] = sys_set_tid_address,
 	[295] = sys_linux_openat,
+	[308] = sys_linux_pselect6,
+	[309] = sys_linux_ppoll,
 	[340] = sys_prlimit64,
 	[359] = sys_linux_socket,
 	[383] = sys_statx,
 	[403] = sys_clock_gettime64,
 	[406] = sys_clock_getres64,
 	[407] = sys_clock_nanosleep64,
+	[413] = sys_linux_pselect6_time64,
+	[414] = sys_linux_ppoll_time64,
 	[439] = sys_faccessat2,
 };
 

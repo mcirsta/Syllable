@@ -27,6 +27,7 @@
 #include <kernel/threads.h>
 #include <kernel/dirent.h>
 #include <kernel/fcntl.h>
+#include <posix/select.h>
 #include <kernel/stat.h>
 #include <kernel/uio.h>
 
@@ -223,6 +224,8 @@ void free_fd( File_s *psFile );
 
 int new_fd( bool bKernel, int nNewFile, int nBase, File_s *psFile, bool bCloseOnExec );
 File_s *get_fd( bool bKernel, int nFile );
+int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_t nTimeOut );
+int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, bigtime_t nTimeOut );
 int put_fd( File_s *psFile );
 
 int sys_open( const char *pzName, int nFlags, ... );

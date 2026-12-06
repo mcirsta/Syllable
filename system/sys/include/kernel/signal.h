@@ -130,6 +130,8 @@ int sys_sigaction( int nSig, const struct libc_sigaction *__restrict psAct,
 		   struct libc_sigaction *__restrict psOldAct );
 int sys_sigpending( libc_sigset_t *pSet );
 int do_sigsuspend( sigset_t sMask );
+void set_wait_sigmask( sigset_t sMask );
+void restore_wait_sigmask( bool bInterrupted );
 
 /* What a handler with SA_SIGINFO is told about a signal. Kept for the
  * signals 1 to SIGINFO_COUNT, for the last time each was sent. */

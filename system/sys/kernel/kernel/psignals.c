@@ -1626,6 +1626,34 @@ int sys_sigprocmask( int nHow, const libc_sigset_t *__restrict pSet,
  * Waits for a signal with the mask sMask. A handler runs with that mask and
  * returns to the mask from before the call: handle_signals() sees to it.
  */
+/* For a call that waits with another signal mask (pselect, ppoll):
+ * set_wait_sigmask() before the wait, restore_wait_sigmask() after it. When
+ * a signal ended the wait, the old mask comes back only after its handler
+ * has been set up, which handle_signals() does.
+ */
+void set_wait_sigmask( sigset_t sMask )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+
+	psThread->tr_sSigSaved = psThread->tr_sSigBlock;
+	psThread->tr_sSigBlock.__val[0] = sMask.__val[0] & _BLOCKABLE;
+	psThread->tr_sSigBlock.__val[1] = sMask.__val[1];
+}
+
+void restore_wait_sigmask( bool bInterrupted )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+
+	if ( bInterrupted )
+	{
+		psThread->tr_bRestoreSigMask = true;
+	}
+	else
+	{
+		psThread->tr_sSigBlock = psThread->tr_sSigSaved;
+	}
+}
+
 int do_sigsuspend( sigset_t sMask )
 {
 	Thread_s *psThread = CURRENT_THREAD;
