@@ -153,6 +153,9 @@ struct _Thread
 
 	sigset_t tr_sSigPend;
 	sigset_t tr_sSigBlock;
+	sigset_t tr_sSigSaved;		/* the mask from before sigsuspend() */
+	uint32 tr_nFaultAddress;	/* of the last memory fault that raised SIGSEGV */
+	bool tr_bRestoreSigMask;	/* tr_sSigSaved is to be restored */
 
 	SigAction_s tr_apsSigHandlers[_NSIG];
 

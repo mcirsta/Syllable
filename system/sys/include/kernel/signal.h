@@ -129,6 +129,8 @@ int sys_kill( pid_t nPid, int nSig );
 int sys_sigaction( int nSig, const struct libc_sigaction *__restrict psAct,
 		   struct libc_sigaction *__restrict psOldAct );
 int sys_sigpending( libc_sigset_t *pSet );
+int do_sigsuspend( sigset_t sMask );
+int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAct );
 int sys_sigprocmask( int nHow, const libc_sigset_t *__restrict pSet,
 		     libc_sigset_t *__restrict pOldSet );
 

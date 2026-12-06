@@ -654,21 +654,30 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
 		put_area( psArea );
 	}
 
-	printk( "Invalid pagefault at %08x (%s:%s:%s)\n", nFaultAddr, ( nErrorCode & PFE_PROTVIOL ) ? "PROTV" : "NOTP", ( nErrorCode & PFE_WRITE ) ? "WRITE" : "READ", ( nErrorCode & PFE_USER ) ? "USER" : "SUPER" );
+	/* A program that handles SIGSEGV itself gets no report */
+	if ( ( nErrorCode & PFE_USER ) == 0 || get_signal_mode( SIGSEGV ) != SIG_HANDLED )
+	{
+		printk( "Invalid pagefault at %08x (%s:%s:%s)\n", nFaultAddr, ( nErrorCode & PFE_PROTVIOL ) ? "PROTV" : "NOTP", ( nErrorCode & PFE_WRITE ) ? "WRITE" : "READ", ( nErrorCode & PFE_USER ) ? "USER" : "SUPER" );
 
-	UNLOCK( g_hAreaTableSema );
-	print_registers( psRegs );
-	printk( "\n" );
-	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
-	LOCK( g_hAreaTableSema );
+		UNLOCK( g_hAreaTableSema );
+		print_registers( psRegs );
+		printk( "\n" );
+		kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
+		LOCK( g_hAreaTableSema );
 
-	printk( "Areas :\n" );
-	list_areas( CURRENT_PROC->tc_psMemSeg );
+		printk( "Areas :\n" );
+		list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	UNLOCK( g_hAreaTableSema );
+		UNLOCK( g_hAreaTableSema );
+	}
+	else
+	{
+		UNLOCK( g_hAreaTableSema );
+	}
 
 	if ( nErrorCode & PFE_USER )
 	{
+		CURRENT_THREAD->tr_nFaultAddress = nFaultAddr;
 		sys_kill( CURRENT_THREAD->tr_hThreadID, SIGSEGV );
 	}
 	else

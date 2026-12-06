@@ -223,6 +223,8 @@ static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
  */
 extern void _sys_Fork( void );
 extern void _sys_execve( void );
+extern void _sys_linux_sigreturn( void );
+extern void _sys_linux_rt_sigreturn( void );
 pid_t sys_getppid( void );
 
 /**
@@ -232,6 +234,87 @@ pid_t sys_getppid( void );
 static pid_t sys_linux_getpid( void )
 {
 	return ( CURRENT_THREAD->tr_hThreadID );
+}
+
+/** struct sigaction as Linux passes it to rt_sigaction() */
+struct linux_sigaction
+{
+	sighandler_t sa_handler;
+	unsigned long sa_flags;
+	void ( *sa_restorer )( void );
+	sigset_t sa_mask;
+};
+
+/** rt_sigaction(): the flags have the values of Linux; the order of the fields differs. */
+static int sys_rt_sigaction( int nSigNum, const struct linux_sigaction *psAction, struct linux_sigaction *psOldAction, size_t nSetSize )
+{
+	struct linux_sigaction sLinux;
+	SigAction_s sNew;
+	SigAction_s sOld;
+	int nError;
+
+	if ( nSetSize != sizeof( sigset_t ) )
+	{
+		return ( -EINVAL );
+	}
+	if ( psAction != NULL )
+	{
+		if ( memcpy_from_user( &sLinux, psAction, sizeof( sLinux ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		sNew.sa_handler = sLinux.sa_handler;
+		sNew.sa_mask = sLinux.sa_mask;
+		sNew.sa_flags = sLinux.sa_flags;
+		sNew.sa_restorer = sLinux.sa_restorer;
+	}
+	nError = do_sigaction( nSigNum, ( psAction != NULL ) ? &sNew : NULL, &sOld );
+	if ( nError >= 0 && psOldAction != NULL )
+	{
+		sLinux.sa_handler = sOld.sa_handler;
+		sLinux.sa_mask = sOld.sa_mask;
+		sLinux.sa_flags = sOld.sa_flags;
+		sLinux.sa_restorer = sOld.sa_restorer;
+		if ( memcpy_to_user( psOldAction, &sLinux, sizeof( sLinux ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+	}
+	return ( nError );
+}
+
+static int sys_rt_sigpending( libc_sigset_t *pSet, size_t nSetSize )
+{
+	if ( nSetSize != sizeof( sigset_t ) )
+	{
+		return ( -EINVAL );
+	}
+	return ( sys_sigpending( pSet ) );
+}
+
+static int sys_rt_sigsuspend( const sigset_t *pMask, size_t nSetSize )
+{
+	sigset_t sMask;
+
+	if ( nSetSize != sizeof( sigset_t ) )
+	{
+		return ( -EINVAL );
+	}
+	if ( memcpy_from_user( &sMask, pMask, sizeof( sMask ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( do_sigsuspend( sMask ) );
+}
+
+/** tkill(): a signal for one thread. */
+static int sys_tkill( thread_id hThread, int nSigNum )
+{
+	if ( hThread <= 0 )
+	{
+		return ( -EINVAL );
+	}
+	return ( sys_kill( hThread, nSigNum ) );
 }
 
 /** rt_sigprocmask(): the kernel's signal set is that of Linux, 64 signals. */
@@ -477,6 +560,7 @@ static const void *const g_apLinuxCalls[] = {
 	[10] = sys_unlink,
 	[11] = _sys_execve,
 	[20] = sys_linux_getpid,
+	[37] = sys_kill,
 	[42] = sys_pipe,
 	[45] = sys_brk,
 	[54] = sys_ioctl,
@@ -484,13 +568,20 @@ static const void *const g_apLinuxCalls[] = {
 	[64] = sys_getppid,
 	[91] = sys_linux_munmap,
 	[114] = sys_wait4,
+	[119] = _sys_linux_sigreturn,
 	[140] = sys_llseek,
 	[145] = sys_readv,
 	[146] = sys_writev,
+	[173] = _sys_linux_rt_sigreturn,
+	[174] = sys_rt_sigaction,
 	[175] = sys_rt_sigprocmask,
+	[176] = sys_rt_sigpending,
+	[179] = sys_rt_sigsuspend,
 	[192] = sys_mmap2,
 	[220] = sys_getdents64,
 	[221] = sys_fcntl64,
+	[224] = sys_linux_getpid,	/* gettid */
+	[238] = sys_tkill,
 	[243] = sys_set_thread_area,
 	[252] = sys_exit,		/* exit_group */
 	[258] = sys_set_tid_address,

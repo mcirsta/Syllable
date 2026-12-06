@@ -619,6 +619,10 @@ SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
 SYSCALL_WITH_REGS( _sys_execve, sys_execve )
 SYSCALL_WITH_REGS( _sys_Fork, sys_Fork )
 SYSCALL_WITH_REGS( _sys_sig_return, sys_sig_return )
+	.global	_sys_linux_sigreturn
+	.global	_sys_linux_rt_sigreturn
+SYSCALL_WITH_REGS( _sys_linux_sigreturn, sys_linux_sigreturn )
+SYSCALL_WITH_REGS( _sys_linux_rt_sigreturn, sys_linux_rt_sigreturn )
 SYSCALL_WITH_REGS( _sys_call_v86, sys_call_v86 )
 
 SysCallTable:

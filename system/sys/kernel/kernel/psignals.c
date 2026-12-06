@@ -179,6 +179,168 @@ int get_signal_mode( int nSigNum )
 }
 
 /*
+ * Signal frames of the Linux-shaped calls. They are those of Linux for i386:
+ * the handler finds the return address, the signal number and, with
+ * SA_SIGINFO, pointers to a siginfo_t and a ucontext_t. The return address
+ * is the restorer of the C library, which calls sigreturn() or
+ * rt_sigreturn().
+ */
+enum
+{
+	SIG_CONTEXT_WORDS = 22,		/* struct sigcontext of Linux */
+	SIG_FPU_WORDS = 156,		/* FPUState_s */
+	SIG_INFO_WORDS = 32,		/* siginfo_t */
+	SIG_FRAME_CONTEXT = 2,		/* frame without SA_SIGINFO: return address, signal number, context, */
+	SIG_FRAME_MASK2 = 24,		/* second word of the mask */
+	SIG_FRAME_WORDS = 25,
+	SIG_RT_FRAME_INFO = 4,		/* with SA_SIGINFO: return address, signal number, two pointers, siginfo_t, */
+	SIG_RT_FRAME_UCONTEXT = 36,	/* ucontext_t: flags, link, stack (3 words), */
+	SIG_RT_FRAME_CONTEXT = 41,	/* context, */
+	SIG_RT_FRAME_MASK = 63,		/* mask (2 words) */
+	SIG_RT_FRAME_WORDS = 65,
+	LINUX_SA_RESTORER = 0x04000000,
+	LINUX_SS_DISABLE = 2
+};
+
+/* The flags that a program may change itself */
+#define EFLG_USER	( EFLG_CARRY | EFLG_PARITY | EFLG_AUX_CARRY | EFLG_ZERO | EFLG_SIGN | EFLG_TRAP | EFLG_DF | EFLG_OF | EFLG_AC )
+
+static void add_linux_sig_frame( SysCallRegs_s *psRegs, SigAction_s *psHandler, int nSigNum, sigset_t sOldBlockMask )
+{
+	uint32 nStack = psRegs->oldesp;
+	uint32 *pFpuState;
+	uint32 *pFrame;
+	uint32 *pContext;
+	bool bInfo = ( psHandler->sa_flags & SA_SIGINFO ) != 0;
+
+	nStack -= SIG_FPU_WORDS * 4;
+	pFpuState = ( uint32 * )nStack;
+	nStack -= ( bInfo ? SIG_RT_FRAME_WORDS : SIG_FRAME_WORDS ) * 4;
+	nStack = ( ( nStack + 4 ) & ~15 ) - 4;	/* the stack is aligned to 16 bytes where the handler is called */
+	pFrame = ( uint32 * )nStack;
+
+	if ( ( psHandler->sa_flags & LINUX_SA_RESTORER ) == 0 || psHandler->sa_restorer == NULL
+	     || verify_mem_area( pFrame, psRegs->oldesp - nStack, true ) < 0 )
+	{
+		printk( "Signal %d: no room for the signal frame at %08x, or no restorer\n", nSigNum, nStack );
+		do_exit( SIGSEGV );
+	}
+	memset( pFrame, 0, psRegs->oldesp - nStack );
+
+	pFrame[0] = ( uint32 )psHandler->sa_restorer;
+	pFrame[1] = nSigNum;
+	if ( bInfo )
+	{
+		pFrame[2] = ( uint32 )&pFrame[SIG_RT_FRAME_INFO];
+		pFrame[3] = ( uint32 )&pFrame[SIG_RT_FRAME_UCONTEXT];
+		pFrame[SIG_RT_FRAME_INFO] = nSigNum;	/* si_signo; si_errno and si_code are 0 */
+		if ( nSigNum == SIGSEGV || nSigNum == SIGBUS )
+		{
+			pFrame[SIG_RT_FRAME_INFO + 3] = CURRENT_THREAD->tr_nFaultAddress;	/* si_addr */
+		}
+		pFrame[SIG_RT_FRAME_UCONTEXT + 3] = LINUX_SS_DISABLE;	/* no alternate stack */
+		pFrame[SIG_RT_FRAME_MASK] = sOldBlockMask.__val[0];
+		pFrame[SIG_RT_FRAME_MASK + 1] = sOldBlockMask.__val[1];
+		pContext = &pFrame[SIG_RT_FRAME_CONTEXT];
+	}
+	else
+	{
+		pFrame[SIG_FRAME_MASK2] = sOldBlockMask.__val[1];
+		pContext = &pFrame[SIG_FRAME_CONTEXT];
+	}
+	pContext[0] = psRegs->gs;
+	pContext[1] = psRegs->fs;
+	pContext[2] = psRegs->es;
+	pContext[3] = psRegs->ds;
+	pContext[4] = psRegs->edi;
+	pContext[5] = psRegs->esi;
+	pContext[6] = psRegs->ebp;
+	pContext[7] = psRegs->oldesp;
+	pContext[8] = psRegs->ebx;
+	pContext[9] = psRegs->edx;
+	pContext[10] = psRegs->ecx;
+	pContext[11] = psRegs->eax;
+	pContext[12] = 0;		/* trap number */
+	pContext[13] = 0;		/* error code */
+	pContext[14] = psRegs->eip;
+	pContext[15] = psRegs->cs;
+	pContext[16] = psRegs->eflags;
+	pContext[17] = psRegs->oldesp;
+	pContext[18] = psRegs->oldss;
+	pContext[19] = ( save_i387( ( struct _fpstate * )pFpuState ) != 0 ) ? ( uint32 )pFpuState : 0;
+	pContext[20] = sOldBlockMask.__val[0];
+	pContext[21] = CURRENT_THREAD->tr_nCR2;
+
+	psRegs->oldesp = nStack;
+	psRegs->eip = ( uint32 )psHandler->sa_handler;
+	psRegs->eflags &= ~( EFLG_DF | EFLG_TRAP );
+}
+
+/*
+ * Returns from a handler to the context at pUserContext with the signal
+ * mask sMask. The segment registers and the flags that belong to the kernel
+ * are not taken from the frame, which the program can write.
+ */
+static int restore_linux_context( SysCallRegs_s *psRegs, const uint32 *pUserContext, sigset_t sMask )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	uint32 anContext[SIG_CONTEXT_WORDS];
+
+	if ( memcpy_from_user( anContext, pUserContext, sizeof( anContext ) ) < 0
+	     || ( anContext[19] != 0 && verify_mem_area( ( void * )anContext[19], SIG_FPU_WORDS * 4, false ) < 0 ) )
+	{
+		printk( "Return from a signal handler: bad frame at %p\n", pUserContext );
+		do_exit( SIGSEGV );
+	}
+	psThread->tr_sSigBlock.__val[0] = sMask.__val[0] & _BLOCKABLE;
+	psThread->tr_sSigBlock.__val[1] = sMask.__val[1];
+	psThread->tr_nCR2 = anContext[21];
+
+	psRegs->edi = anContext[4];
+	psRegs->esi = anContext[5];
+	psRegs->ebp = anContext[6];
+	psRegs->oldesp = anContext[7];
+	psRegs->ebx = anContext[8];
+	psRegs->edx = anContext[9];
+	psRegs->ecx = anContext[10];
+	psRegs->eip = anContext[14];
+	psRegs->eflags = ( psRegs->eflags & ~EFLG_USER ) | ( anContext[16] & EFLG_USER );
+	if ( anContext[19] != 0 )
+	{
+		restore_i387( ( struct _fpstate * )anContext[19] );
+	}
+	psRegs->orig_eax = -1;	/* Disable syscall checks */
+	return ( anContext[11] );
+}
+
+/** sigreturn(): called by the restorer after it removed the return address and the signal number. */
+int sys_linux_sigreturn( SysCallRegs_s *psRegs )
+{
+	uint32 *pFrame = ( uint32 * )( psRegs->oldesp - 8 );
+	sigset_t sMask;
+
+	if ( memcpy_from_user( &sMask.__val[0], &pFrame[SIG_FRAME_CONTEXT + 20], 4 ) < 0
+	     || memcpy_from_user( &sMask.__val[1], &pFrame[SIG_FRAME_MASK2], 4 ) < 0 )
+	{
+		do_exit( SIGSEGV );
+	}
+	return ( restore_linux_context( psRegs, &pFrame[SIG_FRAME_CONTEXT], sMask ) );
+}
+
+/** rt_sigreturn(): called by the restorer after it removed the return address. */
+int sys_linux_rt_sigreturn( SysCallRegs_s *psRegs )
+{
+	uint32 *pFrame = ( uint32 * )( psRegs->oldesp - 4 );
+	sigset_t sMask;
+
+	if ( memcpy_from_user( &sMask, &pFrame[SIG_RT_FRAME_MASK], sizeof( sMask ) ) < 0 )
+	{
+		do_exit( SIGSEGV );
+	}
+	return ( restore_linux_context( psRegs, &pFrame[SIG_RT_FRAME_CONTEXT], sMask ) );
+}
+
+/*
  * POSIX 3.3.1.3:
  *  "Setting a signal action to SIG_IGN for a signal that is pending
  *   shall cause the pending signal to be discarded, whether or not
@@ -205,12 +367,8 @@ int sys_sig_return( SysCallRegs_s *psRegs )
 	psThread->tr_sSigBlock.__val[1]	= sContext.oldmask2;
 	psThread->tr_nCR2 = sContext.cr2;
 
-	psRegs->ds = sContext.ds;
-	psRegs->es = sContext.es;
-	psRegs->fs = sContext.fs;
-	psRegs->gs = sContext.gs;
-	psRegs->oldss = sContext.ss;
-	psRegs->cs = sContext.cs;
+	/* The program can write the frame: the segment registers and the
+	 * flags that belong to the kernel are not taken from it. */
 	psRegs->eip = sContext.eip;
 	psRegs->ecx = sContext.ecx;
 	psRegs->edx = sContext.edx;
@@ -222,7 +380,7 @@ int sys_sig_return( SysCallRegs_s *psRegs )
 	if ( sContext.fpstate )
 		restore_i387( sContext.fpstate );
 
-	psRegs->eflags = sContext.eflags;
+	psRegs->eflags = ( psRegs->eflags & ~EFLG_USER ) | ( sContext.eflags & EFLG_USER );
 
 	psRegs->orig_eax = -1;	/* Disable syscall checks */
 
@@ -245,6 +403,12 @@ void AddSigHandlerFrame( Thread_s *psThread, SysCallRegs_s * psRegs, SigAction_s
 	uint32 *pFpuState;
 	uint32 *pSigInfo;	// pointer to siginfo_t on stack
 	uint32 *pStackTop;	// top of stack after parameters pushed
+
+	if ( psThread->tr_psProcess->pr_bLinuxCalls )
+	{
+		add_linux_sig_frame( psRegs, psHandler, nSigNum, sOldBlockMask );
+		return;
+	}
 
 	pStack -= (23 + 3 + 156);    // SigContext_s + trampoline + FPUState_s
 	pStackTop = pStack - 2;		// return trampoline and signal number
@@ -427,6 +591,7 @@ int handle_signals( SysCallRegs_s *psRegs )
 	Thread_s *psThread = CURRENT_THREAD;
 	Process_s *psProc = psThread->tr_psProcess;
 	sigset_t sOldBlockMask = psThread->tr_sSigBlock;
+	bool bRestoreMask = false;
 
 	if ( psRegs != NULL && ( psRegs->eflags & EFLG_VM ) )
 	{
@@ -442,6 +607,13 @@ int handle_signals( SysCallRegs_s *psRegs )
 		if( g_asProcessorDescs[i].pi_bIsRunning && g_asProcessorDescs[i].pi_psIdleThread->tr_hThreadID == psThread->tr_hThreadID )
 			return ( -EINVAL );	/* Dont do anything silly with the idle thread */
 	}
+	if ( psThread->tr_bRestoreSigMask )
+	{
+		/* After sigsuspend(): a handler returns to the mask from before the call */
+		sOldBlockMask = psThread->tr_sSigSaved;
+		psThread->tr_bRestoreSigMask = false;
+		bRestoreMask = true;
+	}
 	if ( is_signal_pending() )
 	{
 		// If the current thread is being ptraced, we might need to stop it.
@@ -449,8 +621,8 @@ int handle_signals( SysCallRegs_s *psRegs )
 			handle_signal_ptrace( psThread, psRegs );
 
 		// copy signal mask into a 64-bit variable
-		uint64_t nSigMask = ( psThread->tr_sSigPend.__val[0] & ( ~sOldBlockMask.__val[0] ) ) |
-			( ( uint64_t )( psThread->tr_sSigPend.__val[1] & ( ~sOldBlockMask.__val[1] ) ) << 32 );
+		uint64_t nSigMask = ( psThread->tr_sSigPend.__val[0] & ( ~psThread->tr_sSigBlock.__val[0] ) ) |
+			( ( uint64_t )( psThread->tr_sSigPend.__val[1] & ( ~psThread->tr_sSigBlock.__val[1] ) ) << 32 );
 		for ( int i = 0; i < _NSIG; ++i )
 		{
 			if ( nSigMask & 0x01 )
@@ -543,6 +715,11 @@ int handle_signals( SysCallRegs_s *psRegs )
 				nSigMask >>= 1;
 			}
 		}
+	}
+
+	if ( bRestoreMask )
+	{
+		psThread->tr_sSigBlock = sOldBlockMask;	/* no handler was called */
 	}
 
 	/* are we from a system call? */
@@ -998,10 +1175,12 @@ int sys_kill( const thread_id hThread, const int nSigNum )
 
 /*** OBSOLETE ***/
 
+int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAct );
+
 void ( *sys_signal( const int nSigNum, void ( *const pHandler ) ( int ) ) ) ( int )
 {
-	struct libc_sigaction sNew;
-	struct libc_sigaction sOld;
+	SigAction_s sNew;
+	SigAction_s sOld;
 	int nError;
 
 	memset( &sNew, 0, sizeof( sNew ) );
@@ -1009,7 +1188,7 @@ void ( *sys_signal( const int nSigNum, void ( *const pHandler ) ( int ) ) ) ( in
 	sNew.sa_handler = pHandler;
 	sNew.sa_flags = SA_ONESHOT | SA_NOMASK;
 
-	nError = sys_sigaction( nSigNum, &sNew, &sOld );
+	nError = do_sigaction( nSigNum, &sNew, &sOld );
 
 	if ( 0 == nError )
 	{
@@ -1028,12 +1207,14 @@ void ( *sys_signal( const int nSigNum, void ( *const pHandler ) ( int ) ) ) ( in
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_sigaction( int nSigNum, const struct libc_sigaction *__restrict psAction,
-		   struct libc_sigaction *__restrict psOldAct )
+/**
+ * Sets and returns the action for a signal. Both structures are in kernel
+ * memory; either may be NULL.
+ */
+int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAct )
 {
 	Thread_s *psThread = CURRENT_THREAD;
 	SigAction_s *psHandler;
-	struct libc_sigaction sNewHandler;
 
 	if ( nSigNum < 1 || nSigNum > _NSIG )
 	{
@@ -1049,31 +1230,12 @@ int sys_sigaction( int nSigNum, const struct libc_sigaction *__restrict psAction
 
 	if ( NULL != psOldAct )
 	{
-		struct libc_sigaction sOldAction;
-		memset( &sOldAction, 0, sizeof( sOldAction ) );
-		sOldAction.sa_handler = psHandler->sa_handler;
-		sOldAction.sa_mask.__val[0] = psHandler->sa_mask.__val[0];
-		sOldAction.sa_mask.__val[1] = psHandler->sa_mask.__val[1];
-		sOldAction.sa_flags = psHandler->sa_flags;
-		sOldAction.sa_restorer = psHandler->sa_restorer;
-
-		if ( memcpy_to_user( psOldAct, &sOldAction, sizeof( sOldAction) ) < 0 )
-		{
-			return ( -EFAULT );
-		}
+		*psOldAct = *psHandler;
 	}
 
 	if ( NULL != psAction )
 	{
-		if ( memcpy_from_user( &sNewHandler, psAction, sizeof( sNewHandler ) ) < 0 )
-		{
-			return ( -EFAULT );
-		}
-		psHandler->sa_handler = sNewHandler.sa_handler;
-		psHandler->sa_mask.__val[0] = sNewHandler.sa_mask.__val[0];
-		psHandler->sa_mask.__val[1] = sNewHandler.sa_mask.__val[1];
-		psHandler->sa_flags = sNewHandler.sa_flags;
-		psHandler->sa_restorer = sNewHandler.sa_restorer;
+		*psHandler = *psAction;
 
 		if ( SIG_IGN == psHandler->sa_handler )
 		{
@@ -1090,6 +1252,45 @@ int sys_sigaction( int nSigNum, const struct libc_sigaction *__restrict psAction
 		}
 	}
 	return ( 0 );
+}
+
+int sys_sigaction( int nSigNum, const struct libc_sigaction *__restrict psAction,
+		   struct libc_sigaction *__restrict psOldAct )
+{
+	struct libc_sigaction sUser;
+	SigAction_s sNew;
+	SigAction_s sOld;
+	int nError;
+
+	if ( NULL != psAction )
+	{
+		if ( memcpy_from_user( &sUser, psAction, sizeof( sUser ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		sNew.sa_handler = sUser.sa_handler;
+		sNew.sa_mask.__val[0] = sUser.sa_mask.__val[0];
+		sNew.sa_mask.__val[1] = sUser.sa_mask.__val[1];
+		sNew.sa_flags = sUser.sa_flags;
+		sNew.sa_restorer = sUser.sa_restorer;
+	}
+	nError = do_sigaction( nSigNum, ( NULL != psAction ) ? &sNew : NULL, &sOld );
+
+	if ( nError >= 0 && NULL != psOldAct )
+	{
+		memset( &sUser, 0, sizeof( sUser ) );
+		sUser.sa_handler = sOld.sa_handler;
+		sUser.sa_mask.__val[0] = sOld.sa_mask.__val[0];
+		sUser.sa_mask.__val[1] = sOld.sa_mask.__val[1];
+		sUser.sa_flags = sOld.sa_flags;
+		sUser.sa_restorer = sOld.sa_restorer;
+
+		if ( memcpy_to_user( psOldAct, &sUser, sizeof( sUser ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+	}
+	return ( nError );
 }
 
 /*****************************************************************************
@@ -1232,32 +1433,34 @@ int sys_sigprocmask( int nHow, const libc_sigset_t *__restrict pSet,
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_sigsuspend( unsigned long int nSetHigh, unsigned long int nSetMid,
-		    unsigned long int nSetLow )
+/**
+ * Waits for a signal with the mask sMask. A handler runs with that mask and
+ * returns to the mask from before the call: handle_signals() sees to it.
+ */
+int do_sigsuspend( sigset_t sMask )
 {
 	Thread_s *psThread = CURRENT_THREAD;
 
-	sigset_t old_set = psThread->tr_sSigBlock;
+	psThread->tr_sSigSaved = psThread->tr_sSigBlock;
+	psThread->tr_sSigBlock.__val[0] = sMask.__val[0] & _BLOCKABLE;
+	psThread->tr_sSigBlock.__val[1] = sMask.__val[1];
+	psThread->tr_bRestoreSigMask = true;
 
-/*
-    sigemptyset( &new_set );
-
-    if ( pSet != NULL ) {
-	if ( memcpy_from_user( &new_set, pSet, sizeof(new_set) ) < 0 ) {
-	    return( -EFAULT );
+	while ( is_signal_pending() == false )
+	{
+		suspend();
 	}
-    } else {
-	printk( "Warning: sys_sigsuspend() called with pSet == NULL\n" );
-    }
-    */
-	psThread->tr_sSigBlock.__val[0] = nSetLow & _BLOCKABLE;
-	psThread->tr_sSigBlock.__val[1] = nSetMid;
-	
-	suspend();
+	return ( -ERESTARTNOHAND );
+}
 
-	psThread->tr_sSigBlock = old_set;
+int sys_sigsuspend( unsigned long int nSetHigh, unsigned long int nSetMid,
+		    unsigned long int nSetLow )
+{
+	sigset_t sMask;
 
-	return ( 0 );
+	sMask.__val[0] = nSetLow;
+	sMask.__val[1] = nSetMid;
+	return ( do_sigsuspend( sMask ) );
 }
 
 /*****************************************************************************
