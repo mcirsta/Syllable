@@ -160,6 +160,7 @@ add_subdirectory(drivers/graphics/mga)
 add_subdirectory(drivers/graphics/nvidia)
 add_subdirectory(drivers/graphics/radeon)
 add_subdirectory(drivers/graphics/riva)
+add_subdirectory(drivers/graphics/s3_chrome)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
