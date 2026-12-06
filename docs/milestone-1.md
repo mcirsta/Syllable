@@ -130,7 +130,11 @@ Milestone 1 does not rebuild the userland (glibc, appserver, libsyllable, apps).
 Rebuilding the userland is milestone 2. The C library is musl (owner's decision, 2026-12-06):
 
 - our own fork of musl, started from upstream master and kept in sync with it: `github.com/mcirsta/musl`, checked out at `~/musl` in WSL beside `~/syllable`. Its `master` branch is upstream's (`upstream` remote, `git.musl-libc.org`; started at `7813e911`, after 1.2.6) and carries no changes of ours; the work is on the `syllable` branch, which is the default;
-- a Syllable backend in the fork, with the glibc 2.7 port in `system/apps/utils/Builder/packages/Syllable/glibc-2.7` as the map from POSIX calls to Syllable system calls;
+- one kernel interface (owner's decision, 2026-12-06): Linux's i386 system call numbers, calling convention and semantics for everything Linux has, so musl runs on it almost unchanged;
+- Syllable's own calls that Linux has no equivalent for (message ports, areas, file-system indexes and the like) are kernel calls in the same table, at numbers Linux does not use, with the semantics they have today;
+- the C functions for those calls live in the musl fork (`src/syllable/` and its headers), each one the bare system call. No wrapper library and no translation layer;
+- threads are created through musl (pthreads), and shared libraries are loaded by musl's loader, not the kernel. libsyllable and the appserver are changed to match;
+- the old native interface stays only while the tests need the released userland, and is removed once our own userland boots. The glibc 2.7 port in `system/apps/utils/Builder/packages/Syllable/glibc-2.7` is reference for how the old calls behave;
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
 
