@@ -114,6 +114,7 @@ add_subdirectory(drivers/net/tulip)
 add_subdirectory(drivers/sound/es1370)
 add_subdirectory(drivers/audio/hda)
 add_subdirectory(fs/ext2)
+add_subdirectory(fs/fatfs)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
@@ -140,7 +141,7 @@ set(REBUILT_DRIVERS
     afs:fs/afs iso9660:fs/iso9660 ramfs:fs/ramfs tmpfs:fs/tmpfs
     ps2:dev/ps2 serial:dev/misc/serial random:dev/random
     devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware
-    usb:dev/bus/usb scsi:dev/bus/scsi ext2:fs/ext2)
+    usb:dev/bus/usb scsi:dev/bus/scsi ext2:fs/ext2 fatfs:fs/fatfs)
 set(RELEASE_MODULES "")
 foreach(driver ${REBUILT_DRIVERS})
     string(REPLACE ":" ";" driver ${driver})

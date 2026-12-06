@@ -6,8 +6,8 @@
 #include <atheos/types.h>
 #include <UnicodeMappings.h>
 
-#include "mswin1251.cpp"
-#include "msdos866.cpp"
+#include "mswin1251.h"
+#include "msdos866.h"
 
 
 const uint16 mswintou[] = {

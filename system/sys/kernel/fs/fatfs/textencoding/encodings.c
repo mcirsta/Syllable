@@ -11,9 +11,10 @@
 
 //#include <malloc.h>
 //#include <stdio.h>
-#include <atheos/kernel.h>
-#include <atheos/string.h>
-#include <atheos/time.h>
+#include <kernel/kdebug.h>
+#include <kernel/stdlib.h>
+#include <kernel/string.h>
+#include <kernel/time.h>
 #include <posix/errno.h>
 
 #include "encodings.h"
@@ -21,9 +22,7 @@
 
 #include <macros.h>
 
-extern "C" {
 extern int debug_encodings;
-}
 
 #define B_OK 0
 #define strerror(a)		"strerror_not_implemented"
@@ -71,7 +70,7 @@ status_t unicode_to_utf8(const uchar *uni, uint32 unilen, uint8 *utf8,
 	DPRINTF(0, ("unicode_to_utf8\n"));
 
 	result = convert_to_utf8(B_UNICODE_CONVERSION, (char *)uni,
-			(int32 *)&unilen, (char *)utf8, (int32 *)&utf8len, &state);
+			(int32 *)&unilen, (char *)utf8, (int32 *)&utf8len, &state, '?');
 
 	if (unilen < origlen) {
 		printk("Name is too long (%x < %x)\n", unilen, origlen);
@@ -139,7 +138,7 @@ status_t utf8_to_unicode(const char *utf8, uchar *uni, uint32 unilen)
 	utf8len = origlen = strlen(utf8) + 1;
 
 	result = convert_from_utf8(B_UNICODE_CONVERSION, utf8,
-			(int32 *)&utf8len, (char *)uni, (int32 *)&unilen, &state);
+			(int32 *)&utf8len, (char *)uni, (int32 *)&unilen, &state, '?');
 
 	for (i=0;i<unilen;i+=2) {
 		uni[i] ^= uni[i+1];
@@ -349,7 +348,7 @@ generate_short_name_sjis(const uchar *utf8, const uchar *uni,
 	sjislen = unilen;
 
 	result = convert_from_utf8(B_SJIS_CONVERSION, (char *)utf8,
-			(int32 *)&utf8len, (char *)sjis, (int32 *)&sjislen, &state);
+			(int32 *)&utf8len, (char *)sjis, (int32 *)&sjislen, &state, '?');
 
 	if (result < 0) goto bi;
 
@@ -478,7 +477,7 @@ status_t msdos_to_utf8(uchar *msdos, uchar *utf8, uint32 utf8len, uint8 lcase)
 	state = 0;
 
 	return convert_to_utf8(B_MS_DOS_CONVERSION, (char *)normalized, &pos,
-			(char *)utf8, (int32 *)&utf8len, &state);
+			(char *)utf8, (int32 *)&utf8len, &state, '?');
 }
 
 #ifdef USER

@@ -9,9 +9,7 @@
 #include <atheos/types.h>
 #include <posix/errno.h>
 
-extern "C" {
 #include "../util.h"
-}
 //#include <UTF8.h>
 
 
@@ -74,21 +72,21 @@ extern "C" {
 
 
 // Return whether a unicode char is hankaku katakana
-inline bool
+static inline bool
 is_hankata(uint16 u)
 {
 	return ((u > 0xFF60) && (u < 0xFFA0));
 }
 
 // Count the number of bytes of a UTF-8 character
-inline int32
+static inline int32
 utf8_char_len(uchar c)
 {
 	return (((0xE5000000 >> ((c >> 3) & 0x1E)) & 3) + 1); 
 }
 
 // Shift-JIS, gotta love it
-inline bool
+static inline bool
 is_initial_sjis_byte(uchar c)
 {	
 	return ( ((c >= 0x81) && (c <= 0x9F)) || 
@@ -96,28 +94,28 @@ is_initial_sjis_byte(uchar c)
 }
 
 // SJIS han-kata
-inline bool
+static inline bool
 is_hankata_sjis_byte(uchar c)
 {
 	return ((c >= 0xA1) && (c <= 0xDF));
 }
 
 // EUC
-inline bool
+static inline bool
 is_initial_euc_set1_byte(uchar c)
 {
 	return ((c >= 0xA1) && (c <= 0xFE));
 }
 
 // More EUC
-inline bool
+static inline bool
 is_initial_euc_set2_byte(uchar c)
 {
 	return (c == 0x8E);
 }
 
 // Parsing for JIS escape sequences
-inline int32
+static inline int32
 skip_jis_escape(
 	char	theChar,
 	bool	*multibyte)
@@ -137,7 +135,7 @@ skip_jis_escape(
 } 
 
 // SJIS to Unicode conversion done with 3 mapping tables
-inline uint16
+static inline uint16
 sjis_to_u(uint16 s)
 {
 	if (/* (s >= 0x0000) && */ (s <= 0x00FF))
@@ -158,9 +156,9 @@ struct table_segment {
 };
 
 
-const int32		kInKanjiMode = 'kanj';
-const uint16	kHankataStart = 0xFF61;
-const uint16	kHankataToZenkataTable[] = {
+static const int32		kInKanjiMode = 'kanj';
+static const uint16	kHankataStart = 0xFF61;
+static const uint16	kHankataToZenkataTable[] = {
 0x3002, 0x300C, 0x300D, 0x3001, 0x30FB, 0x30F2, 0x30A1, 0x30A3,
 0x30A5, 0x30A7, 0x30A9, 0x30E3, 0x30E5, 0x30E7, 0x30C3, 0x30FC,
 0x30A2, 0x30A4, 0x30A6, 0x30A8, 0x30AA, 0x30AB, 0x30AD, 0x30AF,
@@ -572,7 +570,7 @@ utf8_to_sjis(
 		bool				foundChar = false;
 		bool				multibyte = false;
 		const uint16		*table = NULL;	
-		const table_segment	sjistables[] = { {sjis00tou, 0x0000},
+		const struct table_segment	sjistables[] = { {sjis00tou, 0x0000},
 											 {sjis81tou, 0x8100},
 											 {sjise0tou, 0xE000},
 											 {NULL, 0x0000} };
@@ -713,7 +711,7 @@ utf8_to_euc(
 		bool				foundChar = false;
 		bool				multibyte = false;
 		const uint16		*table = NULL;	
-		const table_segment	sjistables[] = { {sjis00tou, 0x0000},
+		const struct table_segment	sjistables[] = { {sjis00tou, 0x0000},
 											 {sjis81tou, 0x8100},
 											 {sjise0tou, 0xE000},
 											 {NULL, 0x0000} };
@@ -880,7 +878,7 @@ utf8_to_jis(
 		bool				foundChar = false;
 		bool				multibyte = false;
 		const uint16		*table = NULL;	
-		const table_segment	sjistables[] = { {sjis00tou, 0x0000},
+		const struct table_segment	sjistables[] = { {sjis00tou, 0x0000},
 											 {sjis81tou, 0x8100},
 											 {sjise0tou, 0xE000},
 											 {NULL, 0x0000} };

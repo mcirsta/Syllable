@@ -8,6 +8,7 @@
 
 #include <kernel/semaphore.h>
 #include <kernel/bcache.h>
+#include <kernel/kdebug.h>
 
 #define new_lock( id, name ) ( (((*(id))=create_semaphore( (name), 1, SEM_RECURSIVE )) < 0) ? -EINVAL : 0 )
 #define free_lock(lock) delete_semaphore( *(lock) )

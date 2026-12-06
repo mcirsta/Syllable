@@ -13,6 +13,7 @@ typedef long long dr9_off_t;
 
 #include <posix/errno.h>
 #include <posix/ioctl.h>
+#include <kernel/ioctl.h>
 
 #include <kernel/time.h>
 
