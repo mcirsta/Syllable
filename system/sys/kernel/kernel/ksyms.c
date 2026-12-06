@@ -355,6 +355,7 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	// Device node functions:
 	KSYMBOL( create_device_node ),
 	KSYMBOL( delete_device_node ),
+	KSYMBOL( set_device_node_tty ),
 	KSYMBOL( rename_device_node ),
 	
 	// Block cache functions:

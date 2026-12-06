@@ -258,9 +258,34 @@ void tty_delete( Tty_s *psTty )
 /*****************************************************************************
  * NAME:
  * DESC:
- *	The first open by the leader of a session that has no controlling
- *	terminal makes this its controlling terminal, unless O_NOCTTY is
- *	given.
+ *	Makes psTty the controlling terminal of the session of the calling
+ *	process, if the process leads a session that has none, and the
+ *	terminal has no session. Called with g_hCTTYMutex held.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static int tty_set_ctty( Tty_s *psTty )
+{
+	Process_s *psProc = CURRENT_PROC;
+
+	if ( psTty->t_nSessionID != -1 || psProc->pr_bIsGroupLeader == false || psProc->pr_psIoContext->ic_psCtrlTTY != NULL )
+	{
+		return ( -EPERM );
+	}
+	psProc->pr_psIoContext->ic_psCtrlTTY = get_inode( psTty->t_nDevNum, psTty->t_nInode, false );
+	psProc->pr_nOldTTYPgrp = 0;
+	psTty->t_nSessionID = psProc->pr_nSession;
+	psTty->t_hPGroupID = psProc->pr_hPGroupID;
+	return ( 0 );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	A program opened the file of the terminal. Without O_NOCTTY the
+ *	terminal becomes the controlling terminal of the session, where
+ *	tty_set_ctty() allows it.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
@@ -271,17 +296,9 @@ void tty_open( Tty_s *psTty, kdev_t nDevNum, ino_t nInode, int nMode )
 	LOCK( g_hCTTYMutex );
 	psTty->t_nDevNum = nDevNum;
 	psTty->t_nInode = nInode;
-	if ( psTty->t_nSessionID == -1 )
+	if ( ( nMode & O_NOCTTY ) == 0 )
 	{
-		Process_s *psProc = CURRENT_PROC;
-
-		if ( ( nMode & O_NOCTTY ) == 0 && psProc->pr_bIsGroupLeader && psProc->pr_psIoContext->ic_psCtrlTTY == NULL )
-		{
-			psProc->pr_psIoContext->ic_psCtrlTTY = get_inode( nDevNum, nInode, false );
-			psProc->pr_nOldTTYPgrp = 0;
-			psTty->t_nSessionID = psProc->pr_nSession;
-			psTty->t_hPGroupID = psProc->pr_hPGroupID;
-		}
+		tty_set_ctty( psTty );
 	}
 	UNLOCK( g_hCTTYMutex );
 	UNLOCK( psTty->t_hMutex );
@@ -303,6 +320,25 @@ void tty_hangup( Tty_s *psTty )
 	tty_notify_select( psTty->t_psFirstReadSelReq );
 	tty_notify_select( psTty->t_psFirstSpaceSelReq );
 	UNLOCK( psTty->t_hMutex );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	Throws away the input that no program has read yet. Called with
+ *	t_hMutex held.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void tty_flush_input( Tty_s *psTty )
+{
+	psTty->t_nReadPos = 0;
+	psTty->t_nWritePos = 0;
+	psTty->t_nSize = 0;
+	psTty->t_nNewLineCount = 0;
+	wakeup_sem( psTty->t_hSpaceQueue, false );
+	tty_notify_select( psTty->t_psFirstSpaceSelReq );
 }
 
 /*****************************************************************************
@@ -1031,7 +1067,7 @@ void disassociate_ctty( bool bOnExit )
 	}
 
 	psProc->pr_nOldTTYPgrp = 0;
-	psTty->t_nSessionID = 0;
+	psTty->t_nSessionID = -1;	// free for another session
 	psTty->t_hPGroupID = -1;
 
 	nFlg = cli();
@@ -1146,6 +1182,10 @@ int tty_ioctl( Tty_s *psTty, int nCmd, void *pBuf, bool bFromKernel )
 			if ( nError >= 0 )
 			{
 				psTty->t_sTermios = sTermios;
+				if ( nCmd == TCSETSF || nCmd == TCSETAF )
+				{
+					tty_flush_input( psTty );
+				}
 			}
 			break;
 		}
@@ -1165,6 +1205,20 @@ int tty_ioctl( Tty_s *psTty, int nCmd, void *pBuf, bool bFromKernel )
 			break;
 		}
 
+	case TCFLSH:	// The argument is the queue, not a pointer; output is not queued here
+		{
+			int nQueue = ( int )pBuf;
+
+			if ( nQueue == TCIFLUSH || nQueue == TCIOFLUSH )
+			{
+				tty_flush_input( psTty );
+			}
+			else if ( nQueue != TCOFLUSH )
+			{
+				nError = -EINVAL;
+			}
+			break;
+		}
 	case TIOCSWINSZ:
 		{
 			struct winsize sSize;
@@ -1201,6 +1255,18 @@ int tty_ioctl( Tty_s *psTty, int nCmd, void *pBuf, bool bFromKernel )
 			{
 				nError = memcpy_to_user( psSize, &psTty->t_sWinSize, sizeof( psTty->t_sWinSize ) );
 			}
+			break;
+		}
+	case TIOCSCTTY:	// Make this the controlling terminal of the session
+		{
+			Process_s *psProc = CURRENT_PROC;
+
+			LOCK( g_hCTTYMutex );
+			if ( tty_is_ctty( psTty, psProc->pr_psIoContext->ic_psCtrlTTY ) == false || psProc->pr_nSession != psTty->t_nSessionID )
+			{
+				nError = tty_set_ctty( psTty );
+			}
+			UNLOCK( g_hCTTYMutex );
 			break;
 		}
 	case TIOCSPGRP:	// Set foreground process group

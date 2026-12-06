@@ -136,6 +136,8 @@ status_t device_resume( int nDeviceID, int nDeviceHandle, void* pPrivateData );
 int create_device_node( int nDeviceID, int nDeviceHandle, const char* pzPath, const DeviceOperations_s* psOps, void* pCookie );
 int delete_device_node( int nHandle );
 int rename_device_node( int nHandle, const char* pzNewPath );
+struct Tty;
+int set_device_node_tty( int nHandle, struct Tty* psTty );
 
 /* Block devices */
 typedef struct

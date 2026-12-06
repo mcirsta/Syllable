@@ -20,7 +20,7 @@
 #define TCFLSH		0x540B
 #define TIOCEXCL	0x540C
 #define TIOCNXCL	0x540D
-//#define TIOCSCTTY	0x540E 	Beleive this means that the controlling pty is automagically assigned during open (KHS)
+#define TIOCSCTTY	0x540E
 #define TIOCGPGRP	0x540F
 #define TIOCSPGRP	0x5410
 #define TIOCOUTQ	0x5411

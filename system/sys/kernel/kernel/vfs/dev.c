@@ -17,6 +17,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <kernel/tty.h>
 #include <kernel/types.h>
 #include <kernel/time.h>
 #include <kernel/filesystem.h>
@@ -101,6 +102,7 @@ struct FileNode
 	int fn_nDeviceHandle;
 	const DeviceOperations_s *fn_psOps;
 	void *fn_pDevNode;
+	Tty_s *fn_psTty;		// for a device that is a terminal
 	Device_s *fn_psDevice;
 	int fn_nInodeNum;
 	int fn_nMode;
@@ -211,6 +213,7 @@ static void unload_device( Device_s *psDevice )
 			psNode->fn_psParent = NULL;
 			psNode->fn_nLinkCount--;
 			psNode->fn_psOps = NULL;
+			psNode->fn_psTty = NULL;
 
 			kassertw( 0 == psNode->fn_nLinkCount );
 
@@ -1129,6 +1132,11 @@ static int dfs_open( void *pVolume, void *pNode, int nMode, void **ppCookie )
 		{
 			atomic_inc( &psNode->fn_psDevice->d_nOpenCount );
 		}
+		if ( nError >= 0 && psNode->fn_psTty != NULL )
+		{
+			// A device becomes a controlling terminal only when asked to (TIOCSCTTY)
+			tty_open( psNode->fn_psTty, ( ( DevVolume_s * )pVolume )->nDevNum, psNode->fn_nInodeNum, nMode | O_NOCTTY );
+		}
 	}
 	return ( nError );
 }
@@ -1952,6 +1960,7 @@ int delete_device_node( int nHandle )
 	}
 	psNode->fn_nLinkCount--;
 	psNode->fn_psOps = NULL;
+	psNode->fn_psTty = NULL;
 
 	kassertw( 0 == psNode->fn_nLinkCount );
 
@@ -1966,6 +1975,33 @@ int delete_device_node( int nHandle )
 	}
 	UNLOCK( g_hMutex );
 	return ( nError );
+}
+
+/** Make a device node a terminal.
+ * \ingroup DriverAPI
+ * \par Description:
+ *	Tells the device file system that the node is a terminal
+ *	(kernel/tty.h), so that it can be the controlling terminal of a
+ *	session. The driver still passes read, write, ioctl and select
+ *	on to the terminal itself.
+ *
+ * \param nHandle
+ *	A device-node handle returned by a previous call to create_device_node()
+ * \param psTty
+ *	The terminal, from tty_create(). It must outlive the node.
+ * \return
+ *	0
+ * \sa create_device_node(), tty_create()
+ *****************************************************************************/
+
+int set_device_node_tty( int nHandle, Tty_s *psTty )
+{
+	FileNode_s *psNode = ( FileNode_s * )nHandle;
+
+	LOCK( g_hMutex );
+	psNode->fn_psTty = psTty;
+	UNLOCK( g_hMutex );
+	return ( 0 );
 }
 
 /** Rename and/or move a device node.
