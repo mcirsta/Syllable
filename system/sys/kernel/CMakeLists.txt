@@ -343,5 +343,24 @@ if(SYLLABLE_DISK)
         add_custom_target(bash ALL DEPENDS ${bash_dir}/bash)
         add_musl_program_test(bash ${bash_dir}/bash
             ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/bash_script.sh)
+
+        # bash on the first serial port, typed at through QEMU. console
+        # gives bash the port as its terminal.
+        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(console ${CMAKE_CURRENT_BINARY_DIR}/serial_test/console)
+        add_custom_command(OUTPUT ${console}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/serial_test
+            COMMAND ${MUSL_CC} -O2 -Wall -o ${console} ${tests}/console.c
+            DEPENDS ${tests}/console.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+            VERBATIM)
+        add_custom_target(console ALL DEPENDS ${console})
+        add_test(NAME serial_test COMMAND ${CMAKE_COMMAND}
+            -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+            "-DMODULES=${RELEASE_MODULES}"
+            -DDISK=${SYLLABLE_DISK}
+            -DBASH=${bash_dir}/bash
+            -DCONSOLE=${console}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/serial_test
+            -P ${tests}/serial_test.cmake)
     endif()
 endif()
