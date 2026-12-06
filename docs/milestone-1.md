@@ -1,12 +1,29 @@
 # Milestone 1: rebuild the original kernel with modern tools
 
-**Status:** 2026-12-06. Steps 1 to 6 are done (GCC 16; clang not yet). Step 7 is partly done: our `kernel.so` with our `pci`, `ata` and `ata_pci` boots the released 0.6.7 CD in QEMU to the installer's graphical terminal, the same point the released kernel reaches. The other drivers and the userland are the released binaries. Still open in step 7: install to a disk image to reach the desktop and use our `afs`, and make this boot a repeatable test. The build starts at `system/sys/kernel/CMakeLists.txt`.
+**Status:** 2026-12-06. Steps 1 to 7 work with GCC 16 (clang not yet). Our `kernel.so` with our `pci`, `ata`, `ata_pci` and `afs` boots an installed 0.6.7 in QEMU, and a log-in reaches the desktop. It also boots the released CD to the installer's terminal. The other drivers and the userland are the released binaries. Still open for "done": the same boot as a CI job, and our `eth_if` in place of the released one. The build starts at `system/sys/kernel/CMakeLists.txt`.
 
-The repository head is newer than the 0.6.7 release. The kernel starts `/boot/system/programs/init`, and the release has `/boot/system/bin/init`. We keep the head source and adapt the test image (owner's decision, 2026-12-06): the test CD is the released CD with `init` also at `/system/programs/init`.
+The repository head is newer than the 0.6.7 release in two paths. The kernel starts `/boot/system/programs/init` (release: `/boot/system/bin/init`), and its library path has `/system/index/framework/libraries/` (release: `/system/indexes/lib/`). We keep the head source and adapt the test images (owner's decision, 2026-12-06).
+
+Two optional tests boot the release. They need files that are not in the repository:
+
+- `cd_boot_test` exists when `SYLLABLE_CD` is the path of `SyllableDesktop-0.6.7.i586.iso`. It makes a copy of the CD with `init` also at `/system/programs/init` and checks the boot up to the installer.
+- `disk_boot_test` also needs `SYLLABLE_DISK`, the path of a disk image with an installed system. It checks the boot from our `afs` up to the log-in window.
+
+The disk image is made once, by hand: a 2 GB raw image with one partition of type `2a`; boot the released CD with it in QEMU and run the installer (answer `n` to partitioning, choose partition `a`, install GRUB with `m`, then leave to the shell). In that shell, before `reboot`:
+
+```
+mkdir /inst/system/programs
+cp /inst/system/bin/init /inst/system/programs/init
+mkdir /inst/system/index/framework
+ln -s ../lib /inst/system/index/framework/libraries
+sync
+```
+
+The log-in is user "Privileged" with password `root`.
 
 Code that reached the saved registers or a further argument through the address of a function argument is rewritten, because GCC 16 drops such accesses. The system call entry code in `syscall.s` now passes a pointer to the register frame, and the `open()` family uses `va_arg`. A process started inside the kernel with `Fork()` runs a function of its own, because it has a new stack without the caller's local variables.
 
-`ctest` runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
+`ctest` always runs three tests: a behaviour test for the kernel's `lib/` code and `timecalc.c` (`kernel/tests/lib_test.c`), a test for the afs float and double key comparison (`fs/afs/tests/keycmp_test.c`), and the QEMU boot test, which checks the serial log (`kernel/tests/boot_test.cmake`).
 
 Drivers need no custom compiler. The old Syllable GCC option `-kernel` meant `-D__KERNEL__ -shared -nostdlib -lkernel` plus the static libgcc. The CMake target `kernel_module` carries the same settings, with `--hash-style=sysv` because the kernel's loader reads `.hash` only, and `-Bsymbolic --no-undefined` as the old compiler passed them. Drivers are passed to QEMU as multiboot modules: `-initrd "file /system/drivers/..."`. The file's own path must not contain `/drivers/`.
 
@@ -18,7 +35,7 @@ Serial log: boot with `-append "debug_port=1 debug_baudrate=115200 debug_plainte
 
 Behaviour changes so far, each a bug fix approved by the owner: `get_system_info` returns 0 to in-kernel callers; `%ld` prints negative values; `SecToClock()` uses integer arithmetic and no longer returns a time one second late; afs compares float and double keys as integers, so equal infinities are equal and NaN keys have a fixed position; the pci driver reports telephony devices as `DEVICE_UNKNOWN` instead of an undefined value.
 
-Approved 2026-12-06: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. The lookup is fixed, and the 2010 change is not reverted.
+Approved 2026-12-06: a path that ends in a slash, such as `/system/fonts/`, opens again. A change from 2010 in the head made the lookup search for the last name inside itself; the released kernel does not have that fault. The lookup is fixed, and the 2010 change is not reverted. One visible effect: the desktop calls `unlink("/home/root/Desktop/")` at log-in, which now fails with `EISDIR` and a kernel log line from afs; the released kernel fails that call without the line.
 
 Also approved 2026-12-06: `handle_signals()` accepts `NULL` from a kernel thread (the swap daemon), which before read a register frame that did not exist.
 
