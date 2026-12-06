@@ -129,7 +129,7 @@ Milestone 1 does not rebuild the userland (glibc, appserver, libsyllable, apps).
 
 Rebuilding the userland is milestone 2. The C library is musl (owner's decision, 2026-12-06):
 
-- our own fork of musl, started from upstream master and kept in sync with it;
+- our own fork of musl, started from upstream master and kept in sync with it: `github.com/mcirsta/musl`, checked out at `~/musl` in WSL beside `~/syllable`. Its `master` branch is upstream's (`upstream` remote, `git.musl-libc.org`; started at `7813e911`, after 1.2.6) and carries no changes of ours; the work is on the `syllable` branch, which is the default;
 - a Syllable backend in the fork, with the glibc 2.7 port in `system/apps/utils/Builder/packages/Syllable/glibc-2.7` as the map from POSIX calls to Syllable system calls;
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
