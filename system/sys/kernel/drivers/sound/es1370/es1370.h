@@ -6,6 +6,7 @@
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/kdebug.h>
+#include <kernel/time.h>
 #include <kernel/areas.h>
 #include <kernel/pci.h>
 #include <kernel/device.h>

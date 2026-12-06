@@ -111,6 +111,7 @@ add_subdirectory(drivers/net/ne2000)
 add_subdirectory(drivers/net/pcnet32)
 add_subdirectory(drivers/net/eepro100)
 add_subdirectory(drivers/net/tulip)
+add_subdirectory(drivers/sound/es1370)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
