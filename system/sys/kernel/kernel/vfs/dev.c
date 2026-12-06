@@ -2217,11 +2217,10 @@ void write_dev_fs_config( void )
 	write_kernel_config_entry_header( "<DISABLED_DEVICES>", nSize );
 
 	psDevice = g_psFirstDisabled;
-	/* Write entries */
+	/* Write entries. The list stays: drivers are still loaded while the system shuts down */
 	while ( psDevice )
 	{
 		const char *pzBreak = "\n";
-		DisabledDevice_s *psPrev = psDevice;
 
 		write_kernel_config_entry_data( (uint8*)&psDevice->dd_zPath[0], strlen( psDevice->dd_zPath ) );
 		write_kernel_config_entry_data( ( uint8 * )pzBreak, 1 );
@@ -2229,7 +2228,6 @@ void write_dev_fs_config( void )
 		write_kernel_config_entry_data( ( uint8 * )pzBreak, 1 );
 
 		psDevice = psDevice->dd_psNext;
-		kfree( psPrev );
 	}
 	
 	/* Call the device_uninit() functions of the busmanagers to save their config */
