@@ -80,12 +80,19 @@ With a network card that the image was not installed with, the boot script does 
 **Test hook (owner's decision, 2026-12-06).** To run commands in the guest without the dialog or the mouse, the disk image's `/system/init.sh` is changed once: in place of its two network lines it mounts a CD in the second ATA drive (`/dev/disk/ata/cdb/raw`) on `/test` and, if that holds a `test.sh`, runs it with the output sent to `/dev/misc/com/1`; otherwise it does what it did before. The original is kept on the image as `/system/init.sh.orig`. The hook retries the open of the port, because the appserver opens it for a moment to look for a serial mouse and the driver allows one open at a time. The change is made from the shell of the release CD (press `q` in the installer, mount the partition with `mount -t afs`). A test that uses the hook boots with `debug_port=2`, because the kernel log on the first serial port would keep IRQ 4 from the serial driver; the kernel log then goes to the second port.
 A fourth optional test, `network_test`, uses the hook: `kernel/tests/network_test.sh` gives each of the five cards in turn a fixed address and pings QEMU's gateway. It uses fixed addresses because the released `dhcpc` can run only once (it binds port 68). With our drivers, `rtl8139`, `ne2000`, `pcnet32` and `eepro100` get replies. `tulip` gets none and logs "Tx hung", with the released driver too, so the test does not check it; not explained, and possibly a fault of QEMU's tulip model. Sound output, USB disk access and ext2 or FAT mounts can be tested the same way and are not yet.
 
-Group 3 builds except `fs/bfs`, which is C++ (it needs the standard `<new>` header) and compares `float` and `double` keys. It is deferred until after milestone 1 and stays the released binary until then (owner's decision, 2026-12-06); the choice then is between C++ support for kernel modules and a conversion to C. In all the boot tests as boot modules, which shows that they load, start and stop, and nothing more: `misc/apm`, `misc/battery`, `net/tun`, `misc/lp_printer`, `misc/usb_printer`, `fs/ntfs`. Builds, untested, because the release does not install them: `disk/ram`, `fs/nfs`. `fs/nfs` no longer needs its own `memcpy` and `strcpy` (`gcc34_memcpy.c`, not built). Left as warnings: about 35 pointer signedness warnings in `fs/ntfs`.
+Group 3 builds except `fs/bfs`, which is C++ (it needs the standard `<new>` header) and compares `float` and `double` keys. It is deferred until after milestone 1 and stays the released binary until then (owner's decision, 2026-12-06); the kernel and its modules are C only and use no FPU (owner's decision, 2026-12-06), so building it would mean a conversion to C with integer key comparison. It is not wanted for now. In all the boot tests as boot modules, which shows that they load, start and stop, and nothing more: `misc/apm`, `misc/battery`, `net/tun`, `misc/lp_printer`, `misc/usb_printer`, `fs/ntfs`. Builds, untested, because the release does not install them: `disk/ram`, `fs/nfs`. `fs/nfs` no longer needs its own `memcpy` and `strcpy` (`gcc34_memcpy.c`, not built). Left as warnings: about 35 pointer signedness warnings in `fs/ntfs`.
 
 Faults found by group 3, each fixed:
 
 - `misc/battery` and `cpu/acpi`, when the machine has no such device, failed their start but stayed registered with the ACPI bus, which then held a pointer into an unloaded driver. With no battery in QEMU, the next driver to leave the bus caused a page fault. Both now leave the bus before they fail.
 - `misc/lp_printer` (`device_init`) and `misc/usb_printer` (`ioctl`) returned an uninitialised value on success; both now return 0.
+
+Group 4 builds and links: all 43 drivers (13 graphics, 10 network, 9 sound, 2 audio, `bus/agp`, the 4 `hcd/agp_gart` drivers with their shared `generic.c`, `hcd/usb_uhci_old`, `disk/ata`, `misc/cpia`, `misc/w8378x`). None is a boot module and none is tested, because QEMU has none of the hardware. Where two drivers have the same file name, the second is built in a subdirectory of `modules/` (`audio/vt82xx`, `sound/vt82xx`, `sound/trident`, `graphics/trident`, `graphics/nvidia`, `net/via`, `disk/ata`, `old/usb_uhci`). Most needed only missing includes. More than that:
+
+- `sound/maestro` freed its sample buffer with `free_pages()`, which the kernel does not have, so the released driver cannot have loaded. It now keeps the pointer from `kmalloc()` and frees that.
+- `misc/cpia` and `hcd/usb_uhci_old` were written for an older driver interface. `cpia` now registers its device, uses the current `ioctl` signature and atomic type, and measures its timeout with an integer in place of a `double`. `usb_uhci_old` needed only current header names.
+- `disk/ata`: the open counter is now an `atomic_t`, as its `atomic_add()` calls need.
+- `kernel/linux_compat.h` includes `kernel/string.h`, which it uses.
 
 Noted, not changed: `lp_printer` stores the device node of the second port in the entry of the first (`lp_table[0]`).
 
@@ -98,7 +105,7 @@ Order:
 
 All drivers are kept and compiled, and the ones that can be tested are tested (owner's decision, 2026-12-06). None is dropped for being old.
 
-Drivers that use `float` or `double` (`misc/cpia`, `net/3c59x`, `fs/bfs`, `fs/ntfs`) need an integer rewrite of that code, as was done for afs.
+The kernel and its modules use no `float` or `double`. `misc/cpia` had one `double`, now an integer; `net/3c59x` and `fs/ntfs` turned out to have the words only in comments; `fs/bfs` is set aside.
 
 **Done when:** every driver that is kept builds with CMake, the image contains no released kernel driver binaries, and the old driver Makefiles are removed.
 

@@ -24,6 +24,7 @@ string).
 - **Parked:** the Slint bridge and `@syllable` style are an unbuilt draft kept outside this repository. Do not extend it until Syllable can run it.
 - **Tooling:**
   - only C and C++ for the OS;
+  - the kernel and its modules are C only and use no FPU (`fs/bfs`, the one C++ module, is set aside);
   - latest GCC and/or clang;
   - CMake.
   - Remove the exotic tooling (the Ruby "Builder", REBOL, Perl build scripts).
