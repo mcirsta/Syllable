@@ -159,6 +159,7 @@ add_subdirectory(drivers/graphics/mach64)
 add_subdirectory(drivers/graphics/mga)
 add_subdirectory(drivers/graphics/nvidia)
 add_subdirectory(drivers/graphics/radeon)
+add_subdirectory(drivers/graphics/riva)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
