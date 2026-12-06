@@ -106,6 +106,7 @@ static int test( void )
 	signal( SIGINT, handler );
 	signal( SIGQUIT, handler );
 	signal( SIGWINCH, handler );
+	signal( SIGTSTP, handler );
 
 	printf( "terminal: %d %d, foreground group ours: %d\n", isatty( g_nSlave ), isatty( g_nMaster ), tcgetpgrp( g_nSlave ) == getpgrp() );
 	if ( ioctl( g_nSlave, TIOCGWINSZ, &sSize ) == 0 )
@@ -134,9 +135,14 @@ static int test( void )
 	type( "end of file after text", "partial\x04" );
 	type( "end of file alone", "\x04" );
 
+	type( "two lines", "one\ntwo\n" );
+	show( "read", g_nSlave );
+
 	type( "interrupt", "\x03" );
 	show_signal();
 	type( "quit", "\x1c" );
+	show_signal();
+	type( "suspend", "\x1a" );
 	show_signal();
 
 	printf( "bytes waiting\n" );

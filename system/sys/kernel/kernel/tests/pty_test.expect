@@ -44,6 +44,10 @@ end of file after text
 end of file alone
   echo: nothing
   read: end of file
+two lines
+  echo: "one\r\ntwo\r\n"
+  read: "one\n"
+  read: "two\n"
 interrupt
   echo: nothing
   read: nothing
@@ -52,6 +56,10 @@ quit
   echo: nothing
   read: nothing
   signal: 3
+suspend
+  echo: nothing
+  read: nothing
+  signal: 20
 bytes waiting
   before the end of the line: 0
   after: 3

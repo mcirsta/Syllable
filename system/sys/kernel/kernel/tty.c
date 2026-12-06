@@ -421,12 +421,18 @@ int tty_read( Tty_s *psTty, char *pzBuf, size_t nLen, int nFlags )
 			nError = i;
 			break;
 		}
-		if ( psTty->t_pzBuffer[psTty->t_nReadPos] == '\n' )
-		{
-			psTty->t_nNewLineCount--;
-		}
 		pzBuf[i] = psTty->t_pzBuffer[psTty->t_nReadPos];
 		psTty->t_nReadPos = ( psTty->t_nReadPos + 1 ) & ( TTY_BUFFER_SIZE - 1 );
+		if ( pzBuf[i] == '\n' )
+		{
+			psTty->t_nNewLineCount--;
+			if ( bNeedNewLine )
+			{
+				// a read gets one line
+				nError = i + 1;
+				break;
+			}
+		}
 	}
 	psTty->t_nSize -= nError;
 
@@ -838,7 +844,7 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		{
 			if ( psTty->t_hPGroupID != -1 )
 			{
-				sys_kill( -psTty->t_hPGroupID, SIGSTOP );
+				sys_kill( -psTty->t_hPGroupID, SIGTSTP );
 			}
 			nError = 1;
 			goto noecho;
