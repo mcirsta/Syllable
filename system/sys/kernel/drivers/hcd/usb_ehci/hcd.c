@@ -585,6 +585,7 @@ static void rh_status_dequeue (struct usb_hcd *hcd, USB_packet_s *urb)
 
 	spin_lock_irqsave (&hcd_data_lock, flags);
 	delete_timer(hcd->rh_timer);
+	hcd->rh_timer = NULL;
 	spin_unlock_irqrestore (&hcd_data_lock, flags);
 
 	/* we rely on RH callback code not unlinking its URB! */
@@ -1288,6 +1289,7 @@ int usb_hcd_pci_probe (int nDeviceID, PCI_Info_s dev, void* driver_data)
 	int			retval, region;
 	char			buf [8], *bufp = buf;
 	int irqhandle;
+	area_id area = -1;
 
 	if ( !(driver = (struct hc_driver *)driver_data))
 		return -EINVAL;
@@ -1309,8 +1311,9 @@ int usb_hcd_pci_probe (int nDeviceID, PCI_Info_s dev, void* driver_data)
 		len = get_pci_memory_size( &dev, 0 );
 		len = PAGE_ALIGN( len );
 		
-		remap_area( create_area( driver->description, &base, len + PAGE_SIZE, len + PAGE_SIZE, AREA_ANY_ADDRESS|AREA_KERNEL,
-								AREA_FULL_LOCK ), (void*)( resource & PAGE_MASK ) ); 
+		area = create_area( driver->description, &base, len + PAGE_SIZE, len + PAGE_SIZE, AREA_ANY_ADDRESS|AREA_KERNEL,
+								AREA_FULL_LOCK );
+		remap_area( area, (void*)( resource & PAGE_MASK ) ); 
 		temp = (uint32)base + ( resource - ( resource & PAGE_MASK ) );
 		base = (void*)temp;
 		
@@ -1365,6 +1368,8 @@ clean_3:
 		goto clean_2;
 	}
 	hcd->irq = dev.u.h0.nInterruptLine;
+	hcd->irq_handle = irqhandle;
+	hcd->area = area;
 
 	hcd->regs = base;
 	hcd->region = region;
@@ -1440,12 +1445,20 @@ void usb_hcd_pci_remove (PCI_Info_s dev, void* __hcd)
 	g_psBus->disconnect(&hub);
 	// usb_disconnect (&hcd->bus->root_hub);
 
+	/* the root hub timer calls into this driver */
+	spinlock(&hcd_data_lock);
+	if (hcd->rh_timer) {
+		delete_timer(hcd->rh_timer);
+		hcd->rh_timer = NULL;
+	}
+	spinunlock(&hcd_data_lock);
+
 	hcd->driver->stop (hcd);
 	hcd->state = USB_STATE_HALT;
 
-//	free_irq (hcd->irq);
+	release_irq (hcd->irq, hcd->irq_handle);
 	if (hcd->driver->flags & HCD_MEMORY) {
-		//iounmap (hcd->regs);
+		delete_area (hcd->area);
 		//release_mem_region (pci_resource_start (dev, 0),
 			//pci_resource_len (dev, 0));
 	} else {

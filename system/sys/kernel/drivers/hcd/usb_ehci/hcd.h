@@ -69,6 +69,8 @@ struct usb_hcd {	/* usb_bus.hcpriv points to this */
 	 */
 	struct hc_driver	*driver;	/* hw-specific hooks */
 	int			irq;		/* irq allocated */
+	int			irq_handle;
+	area_id			area;		/* maps regs, or -1 */
 	void			*regs;		/* device memory/io */
 
 	/* a few non-PCI controllers exist, mostly for OHCI */

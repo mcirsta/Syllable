@@ -1029,6 +1029,16 @@ status_t device_init( int nDeviceID )
 }
 
 
+/* The kernel calls this for every claimed controller before
+   device_uninit(). */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+	struct ehci_hcd *ehci = pPrivateData;
+
+	usb_hcd_pci_remove (ehci->hcd.pdev, &ehci->hcd);
+	release_device (nDeviceHandle);
+}
+
 status_t device_uninit( int nDeviceID)
 {
 	return( 0 );
