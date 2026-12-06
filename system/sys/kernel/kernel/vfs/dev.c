@@ -867,6 +867,30 @@ static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 	{
 		nError = psNode->fn_psOps->readv( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
 	}
+	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->read != NULL )
+	{
+		/* The driver has no readv: read the buffers one by one */
+		size_t i;
+
+		for ( i = 0; i < nCount; ++i )
+		{
+			int nCurSize = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos + nError, psVector[i].iov_base, psVector[i].iov_len );
+
+			if ( nCurSize < 0 )
+			{
+				if ( nError == 0 )
+				{
+					nError = nCurSize;
+				}
+				break;
+			}
+			nError += nCurSize;
+			if ( nCurSize != psVector[i].iov_len )
+			{
+				break;
+			}
+		}
+	}
 	else
 	{
 		nError = -ENOSYS;
