@@ -30,6 +30,7 @@
 #include <kernel/bitops.h>
 #include <kernel/semaphore.h>
 #include <kernel/unistd.h>
+#include <kernel/ioctl.h>
 #include <posix/fcntl.h>
 
 #define ITEM_SIZE	2040

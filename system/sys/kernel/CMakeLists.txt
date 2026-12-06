@@ -122,6 +122,7 @@ add_subdirectory(drivers/misc/battery)
 add_subdirectory(drivers/misc/lp_printer)
 add_subdirectory(drivers/misc/usb_printer)
 add_subdirectory(fs/nfs)
+add_subdirectory(fs/ntfs)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
