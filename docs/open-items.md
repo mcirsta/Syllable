@@ -14,8 +14,10 @@ Numbers are never reused.
 ## With the shell on the serial console
 
 - **1. Calls bash did not ask for yet.** In the table now: ids, process groups, directories, `getcwd`, time, `uname`, `pause`, sleep, limits. Still missing: `select` and `poll` (`read -t`), `utimensat`, `link` (the kernel has no hard links call), `lchown`, `getrandom`, `times`, `alarm`, `setitimer`, `dup3`, `pipe2`.
-- **2. The serial port is not a terminal.** `ioctl` goes to the driver as it is (the numbers are Linux's). The serial driver refuses `TIOCGWINSZ` and `TIOCGPGRP`, so musl takes standard output for a file and buffers it whole, and bash cannot do job control there. An interactive bash on the serial port needs the terminal calls (`TCGETS`, `TCSETS`, the foreground process group) on that port.
 - **3. Calls relative to a directory.** `openat` and `statx` are done. `faccessat2` takes only the current directory. `unlinkat`, `mkdirat`, `renameat`, `readlinkat`, `faccessat`, `fchmodat`, `fchownat`, `linkat`, `symlinkat` and `utimensat` need a starting directory in the VFS functions behind them, as `stat_at()` has.
+
+- **41. bash on the serial port is started by the test hook.** `serial_test` starts it with `console` (`kernel/tests/console.c`) from the changed `init.sh` of the released image. A start-up script of our own, and a place in the tree for `console`, come with an image of our own.
+- **42. `select` and `poll` are missing for new programs** (part of item 1), so bash cannot wait for the terminal with a time limit, and the full bash with line editing has not been tried on the serial port.
 
 ## Before threads and the dynamic loader
 
@@ -70,6 +72,17 @@ Each of these works for what we have run. None has a step yet: fix it, give it a
 - **38. The programs for musl are built with the host's gcc and a specs file** (`tools/musl-gcc.specs.in`), which depends on the host having 32-bit gcc libraries. A cross toolchain of our own is the lasting answer.
 - **39. CI does not build musl or bash**, so it runs none of the tests for new programs (`hello`, `files`, `processes`, `signals`, `bash`). They run on the build host only.
 - **40. bash is fetched, not kept.** `tools/fetch-bash.sh` downloads the release and its patches and checks them against checksums in the repository. If the GNU server drops a file, the build has no other source.
+
+- **43. What the terminal layer does not do** (`kernel/tty.c`; none of it was in the pty either). No `SIGTTIN` and `SIGTTOU` for a background job that reads or writes. `VMIN` and `VTIME` are not used: a raw read returns as soon as one byte is there. `ISTRIP`, `IXOFF`, `IXANY`, `ECHOE` off, `ECHOK`, `NOFLSH` and `TOSTOP` have no effect. Missing calls: `TIOCGSID`, `TIOCSTI`, `TCSBRK`, `TCXONC`, `TIOCOUTQ`. Output is not queued, so there is nothing to drain or to flush. The input queue is 1024 bytes; in canonical mode a line longer than that blocks the pty master and is cut on a serial port.
+- **44. `TCGETA` and its three take the newer structure** (`struct termios`), as `TCGETS` does. On Linux they take the older `struct termio`. Programs of the release use them this way; musl does not use them. Goes with the end of the old interface.
+- **45. A device becomes a controlling terminal only by `TIOCSCTTY`**, not by being opened, which POSIX leaves open and the BSDs do too. A pseudo terminal still becomes one when a session leader opens it, as before. Chosen so that the appserver of the release, which opens the serial port without `O_NOCTTY`, does not take it. To be confirmed by the owner.
+- **46. "Leader of a session" is tested with `pr_bIsGroupLeader`**, which only `setsid` sets. Nothing clears it.
+- **47. The serial driver.** The second port never receives: only IRQ 4 is requested. Output is sent byte by byte with interrupts off, waiting for the port each time, which at low speeds holds the whole machine. No FIFO. Framing, parity and overrun errors and a break are not reported. The modem lines do nothing on their own (no hang-up when the carrier drops, no `CRTSCTS`). Echo is dropped while the stop key holds the output. Opening a port that is the kernel's debug port sets its speed and format.
+- **48. A driver sees only the flags a file was opened with.** `O_NONBLOCK` set later with `fcntl` does not reach a device driver, so a read from the serial port still waits.
+- **49. `wait4` does not report a child that was continued** (`WCONTINUED`). bash shows a job it continued as stopped until the job ends.
+- **50. The tests no longer stop and start a driver.** The kernel used to load every unused boot module a second time from the disk, which ran `device_release()` and `device_uninit()` of each; `disk_hardware_test` checked that this left no fault. With boot modules kept, nothing runs those functions, in the nine drivers that got them in milestone 1 or in the serial driver, whose stop now also ends a thread.
+- **51. Only the boot modules are ours in the tests.** A driver that is not in the list of boot modules is still loaded from the disk, which holds the released one.
+- **52. The terminal program of the release (`aterm`) crashes when `HOME` is not set.** Seen when it was started from the test hook. Nothing to fix until we build it.
 
 ## Decided: not fixed
 
