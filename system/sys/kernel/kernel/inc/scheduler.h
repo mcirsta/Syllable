@@ -205,6 +205,7 @@ struct _Process
 	MemContext_s *tc_psMemSeg;	/* MMU segment. */
 
 	area_id pr_nHeapArea;
+	uint32 pr_nBrk;	/* End of the heap as brk() set it, 0 before the first call */
 
 	Semaphore_s *pr_psFirstSema;
 	Semaphore_s *pr_psLastSema;

@@ -408,6 +408,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 	}
 
 	psProc->pr_nHeapArea = -1;
+	psProc->pr_nBrk = 0;
 	/* No program built for the old system calls is of this type */
 	psProc->pr_bLinuxCalls = ( psImageInst->ii_psImage->im_nType == ET_EXEC );
 

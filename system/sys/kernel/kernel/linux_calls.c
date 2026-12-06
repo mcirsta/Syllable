@@ -31,15 +31,103 @@
 #include <kernel/stdlib.h>
 #include <kernel/syscall.h>
 #include <kernel/threads.h>
+#include <kernel/areas.h>
+#include <kernel/malloc.h>
+#include <kernel/stat.h>
+#include <kernel/mman.h>
 #include <posix/errno.h>
 #include <posix/uio.h>
+#include <posix/fcntl.h>
+#include <posix/dirent.h>
+#include <posix/limits.h>
+#include <macros.h>
 
 #include <inc/scheduler.h>
 #include <inc/intel.h>
 #include <inc/smp.h>
+#include <inc/areas.h>
 
+ssize_t sys_read( int nFile, void *pBuffer, size_t nLength );
+ssize_t sys_write( int nFile, const void *pBuffer, size_t nLength );
+ssize_t sys_readv( int nFile, const struct iovec *psVector, int nCount );
 ssize_t sys_writev( int nFile, const struct iovec *psVector, int nCount );
+int sys_open( const char *a_pzPath, int nFlags, ... );
+int sys_close( int nFile );
+int sys_unlink( const char *a_pzPath );
+int sys_fcntl( int nFile, int nCmd, int nArg );
+int sys_lseek( int nFile, uint32 nOffLow, uint32 nOffHigh, int nMode, off_t *pnNewPos );
 int sys_ioctl( int nFile, int nCmd, void *pBuffer );
+void *sys_sbrk( int nDelta );
+int do_getdents( bool bKernel, int nFile, struct kernel_dirent *psDirEnt, int nBufSize );
+
+/* Values of Linux that differ from the ones the kernel uses inside. When the
+   old system calls are gone, the kernel's own values become these. */
+enum
+{
+	/* access mode, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, O_NONBLOCK, O_ASYNC */
+	LINUX_O_SAME = 03 | 0100 | 0200 | 0400 | 01000 | 02000 | 04000 | 020000,
+	LINUX_O_DSYNC = 010000,
+	LINUX_O_DIRECT = 040000,
+	LINUX_O_LARGEFILE = 0100000,
+	LINUX_O_DIRECTORY = 0200000,
+	LINUX_O_NOFOLLOW = 0400000,
+	LINUX_O_NOATIME = 01000000,
+	LINUX_O_CLOEXEC = 02000000,
+	LINUX_O_SYNC = 04000000 | LINUX_O_DSYNC,
+
+	LINUX_MAP_SHARED = 0x01,
+	LINUX_MAP_PRIVATE = 0x02,
+	LINUX_MAP_FIXED = 0x10,
+	LINUX_MAP_ANONYMOUS = 0x20,
+
+	LINUX_AT_FDCWD = -100,
+	LINUX_AT_SYMLINK_NOFOLLOW = 0x100,
+	LINUX_AT_EMPTY_PATH = 0x1000,
+	LINUX_STATX_BASIC_STATS = 0x7ff
+};
+
+/* The result of statx() */
+struct linux_statx_time
+{
+	int64 tv_sec;
+	uint32 tv_nsec;
+	int32 __pad;
+};
+
+struct linux_statx
+{
+	uint32 stx_mask;
+	uint32 stx_blksize;
+	uint64 stx_attributes;
+	uint32 stx_nlink;
+	uint32 stx_uid;
+	uint32 stx_gid;
+	uint16 stx_mode;
+	uint16 __pad;
+	uint64 stx_ino;
+	uint64 stx_size;
+	uint64 stx_blocks;
+	uint64 stx_attributes_mask;
+	struct linux_statx_time stx_atime;
+	struct linux_statx_time stx_btime;
+	struct linux_statx_time stx_ctime;
+	struct linux_statx_time stx_mtime;
+	uint32 stx_rdev_major;
+	uint32 stx_rdev_minor;
+	uint32 stx_dev_major;
+	uint32 stx_dev_minor;
+	uint64 __spare[14];
+};
+
+/* An entry of getdents64() */
+struct linux_dirent64
+{
+	uint64 d_ino;
+	int64 d_off;
+	uint16 d_reclen;
+	uint8 d_type;
+	char d_name[NAME_MAX + 1];
+} __attribute__ ( ( packed ) );
 
 /* The argument of set_thread_area() */
 struct user_desc
@@ -88,17 +176,287 @@ static int sys_set_tid_address( int *pnTid )
 	return ( CURRENT_THREAD->tr_hThreadID );
 }
 
+/**
+ * open(): the flags are translated, large files need no flag, and
+ * O_CLOEXEC sets the close-on-exec flag of the new file.
+ */
+static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
+{
+	int nFlags = nLinuxFlags & LINUX_O_SAME;
+	int nFile;
+
+	if ( nLinuxFlags & ~( LINUX_O_SAME | LINUX_O_SYNC | LINUX_O_DIRECT | LINUX_O_LARGEFILE | LINUX_O_DIRECTORY | LINUX_O_NOFOLLOW | LINUX_O_NOATIME | LINUX_O_CLOEXEC ) )
+	{
+		printk( "open(): flags %o are not implemented\n", nLinuxFlags );
+		return ( -EINVAL );
+	}
+	if ( nLinuxFlags & LINUX_O_DSYNC )
+	{
+		nFlags |= O_SYNC;
+	}
+	if ( nLinuxFlags & LINUX_O_DIRECT )
+	{
+		nFlags |= O_DIRECT;
+	}
+	if ( nLinuxFlags & LINUX_O_DIRECTORY )
+	{
+		nFlags |= O_DIRECTORY;
+	}
+	if ( nLinuxFlags & LINUX_O_NOFOLLOW )
+	{
+		nFlags |= O_NOTRAVERSE;
+	}
+	nFile = sys_open( pzPath, nFlags, nPerms );
+	if ( nFile >= 0 && ( nLinuxFlags & LINUX_O_CLOEXEC ) )
+	{
+		sys_fcntl( nFile, F_SETFD, FD_CLOEXEC );
+	}
+	return ( nFile );
+}
+
+/**
+ * fcntl64(), for the commands whose numbers and arguments are those of the
+ * native call: F_DUPFD, F_GETFD and F_SETFD. Not yet: the file status flags
+ * and locks, which need translation.
+ */
+static int sys_fcntl64( int nFile, int nCmd, int nArg )
+{
+	if ( nCmd != F_DUPFD && nCmd != F_GETFD && nCmd != F_SETFD )
+	{
+		printk( "fcntl64(): command %d is not implemented\n", nCmd );
+		return ( -EINVAL );
+	}
+	return ( sys_fcntl( nFile, nCmd, nArg ) );
+}
+
+/** _llseek(): the same call as the native one with the arguments in another order. */
+static int sys_llseek( int nFile, uint32 nOffHigh, uint32 nOffLow, off_t *pnNewPos, int nMode )
+{
+	return ( sys_lseek( nFile, nOffLow, nOffHigh, nMode, pnNewPos ) );
+}
+
+/**
+ * statx(), for a path that is absolute or relative to the current
+ * directory. Not yet: a path relative to another directory, and the file of
+ * a descriptor (AT_EMPTY_PATH).
+ */
+static int sys_statx( int nDir, const char *a_pzPath, int nFlags, uint32 nMask, struct linux_statx *psUserStat )
+{
+	struct linux_statx sResult;
+	struct stat sStat;
+	char *pzPath;
+	int nError;
+
+	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( ( nFlags & LINUX_AT_EMPTY_PATH ) || ( nDir != LINUX_AT_FDCWD && pzPath[0] != '/' ) )
+	{
+		printk( "statx(): directory %d, flags %x are not implemented\n", nDir, nFlags );
+		kfree( pzPath );
+		return ( -ENOSYS );
+	}
+	if ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW )
+	{
+		nError = lstat( pzPath, &sStat );
+	}
+	else
+	{
+		nError = stat( pzPath, &sStat );
+	}
+	kfree( pzPath );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	memset( &sResult, 0, sizeof( sResult ) );
+	sResult.stx_mask = LINUX_STATX_BASIC_STATS;
+	sResult.stx_blksize = sStat.st_blksize;
+	sResult.stx_nlink = sStat.st_nlink;
+	sResult.stx_uid = sStat.st_uid;
+	sResult.stx_gid = sStat.st_gid;
+	sResult.stx_mode = sStat.st_mode;
+	sResult.stx_ino = sStat.st_ino;
+	sResult.stx_size = sStat.st_size;
+	sResult.stx_blocks = sStat.st_blocks;
+	sResult.stx_atime.tv_sec = sStat.st_atim.tv_sec;
+	sResult.stx_atime.tv_nsec = sStat.st_atim.tv_nsec;
+	sResult.stx_ctime.tv_sec = sStat.st_ctim.tv_sec;
+	sResult.stx_ctime.tv_nsec = sStat.st_ctim.tv_nsec;
+	sResult.stx_mtime.tv_sec = sStat.st_mtim.tv_sec;
+	sResult.stx_mtime.tv_nsec = sStat.st_mtim.tv_nsec;
+	sResult.stx_rdev_minor = sStat.st_rdev;
+	sResult.stx_dev_minor = sStat.st_dev;
+
+	if ( memcpy_to_user( psUserStat, &sResult, sizeof( sResult ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( 0 );
+}
+
+/**
+ * getdents64(): as many entries as fit. The type of an entry is not known
+ * here (DT_UNKNOWN).
+ */
+static int sys_getdents64( int nFile, void *pBuffer, uint32 nSize )
+{
+	struct linux_dirent64 sEntry;
+	struct kernel_dirent sNative;
+	uint32 nUsed = 0;
+	int nError;
+
+	/* An entry that has been read cannot be put back: stop while the largest one still fits */
+	while ( nSize - nUsed >= sizeof( sEntry ) )
+	{
+		nError = do_getdents( false, nFile, &sNative, sizeof( sNative ) );
+		if ( nError < 0 )
+		{
+			return ( nUsed > 0 ? nUsed : nError );
+		}
+		if ( nError == 0 )
+		{
+			return ( nUsed );
+		}
+		sEntry.d_ino = sNative.d_ino;
+		sEntry.d_reclen = ( offsetof( struct linux_dirent64, d_name ) + sNative.d_namlen + 1 + 7 ) & ~7;
+		sEntry.d_off = nUsed + sEntry.d_reclen;
+		sEntry.d_type = 0;
+		memset( sEntry.d_name, 0, sizeof( sEntry.d_name ) );
+		memcpy( sEntry.d_name, sNative.d_name, sNative.d_namlen );
+
+		if ( memcpy_to_user( ( char * )pBuffer + nUsed, &sEntry, sEntry.d_reclen ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		nUsed += sEntry.d_reclen;
+	}
+	return ( nUsed > 0 ? nUsed : -EINVAL );
+}
+
+/**
+ * brk(): sets the end of the heap and returns it, or returns the current
+ * end if the heap cannot be changed. The heap is the area of sys_sbrk().
+ */
+static uint32 sys_brk( uint32 nNewBrk )
+{
+	Process_s *psProc = CURRENT_PROC;
+	uint32 nBase = AREA_FIRST_USER_ADDRESS + 128 * 1024 * 1024;	/* where sys_sbrk() puts the heap */
+	uint32 nMapped = 0;
+	uint32 nWanted;
+	AreaInfo_s sInfo;
+
+	if ( psProc->pr_nHeapArea != -1 )
+	{
+		get_area_info( psProc->pr_nHeapArea, &sInfo );
+		nBase = ( uint32 )sInfo.pAddress;
+		nMapped = sInfo.nSize;
+	}
+	if ( psProc->pr_nBrk == 0 )
+	{
+		psProc->pr_nBrk = nBase;
+	}
+	if ( nNewBrk < nBase )
+	{
+		return ( psProc->pr_nBrk );
+	}
+	nWanted = ( nNewBrk - nBase + PAGE_SIZE - 1 ) & PAGE_MASK;
+	if ( nWanted != nMapped )
+	{
+		if ( sys_sbrk( nWanted - nMapped ) == ( void * )-1 )
+		{
+			return ( psProc->pr_nBrk );
+		}
+		if ( nMapped == 0 )
+		{
+			/* a new heap: it must lie where the program was told it starts */
+			get_area_info( psProc->pr_nHeapArea, &sInfo );
+			if ( ( uint32 )sInfo.pAddress != nBase )
+			{
+				sys_sbrk( -nWanted );
+				return ( psProc->pr_nBrk );
+			}
+		}
+	}
+	psProc->pr_nBrk = nNewBrk;
+	return ( nNewBrk );
+}
+
+/**
+ * mmap2(), for memory that is not backed by a file and whose address the
+ * kernel may choose. Not yet: mapped files and MAP_FIXED.
+ */
+static uint32 sys_mmap2( void *pAddress, uint32 nSize, int nProtection, int nFlags, int nFile, uint32 nPageOffset )
+{
+	area_id hArea;
+
+	if ( ( nFlags & LINUX_MAP_ANONYMOUS ) == 0 || ( nFlags & LINUX_MAP_FIXED ) )
+	{
+		printk( "mmap2(): flags %x are not implemented\n", nFlags );
+		return ( ( nFlags & LINUX_MAP_ANONYMOUS ) ? -ENOMEM : -ENODEV );
+	}
+	if ( nSize == 0 )
+	{
+		return ( -EINVAL );
+	}
+	nSize = ( nSize + PAGE_SIZE - 1 ) & PAGE_MASK;
+	pAddress = NULL;
+	/* PROT_READ, PROT_WRITE and PROT_EXEC have the values of AREA_READ, AREA_WRITE and AREA_EXEC */
+	hArea = create_area( "mmap", &pAddress, nSize, nSize, AREA_ANY_ADDRESS | ( nProtection & AREA_FULL_ACCESS ), AREA_NO_LOCK );
+	if ( hArea < 0 )
+	{
+		return ( -ENOMEM );
+	}
+	return ( ( uint32 )pAddress );
+}
+
+/** munmap(), for a whole mapping. Not yet: a part of one. */
+static int sys_linux_munmap( uint32 nAddress, uint32 nSize )
+{
+	MemArea_s *psArea = get_area( CURRENT_PROC->tc_psMemSeg, nAddress );
+	bool bWhole;
+
+	if ( psArea == NULL )
+	{
+		return ( -EINVAL );
+	}
+	nSize = ( nSize + PAGE_SIZE - 1 ) & PAGE_MASK;
+	bWhole = ( psArea->a_nStart == nAddress && psArea->a_nEnd - psArea->a_nStart + 1 == nSize );
+	put_area( psArea );
+	if ( bWhole == false )
+	{
+		printk( "munmap(): unmapping a part of a mapping is not implemented\n" );
+		return ( -EINVAL );
+	}
+	return ( sys_munmap( ( void * )nAddress, nSize ) );
+}
+
 static int linux_nosys( void )
 {
 	return ( -ENOSYS );
 }
 
 static const void *const g_apLinuxCalls[] = {
+	[3] = sys_read,
+	[4] = sys_write,
+	[5] = sys_linux_open,
+	[6] = sys_close,
+	[10] = sys_unlink,
+	[45] = sys_brk,
 	[54] = sys_ioctl,
+	[91] = sys_linux_munmap,
+	[140] = sys_llseek,
+	[145] = sys_readv,
 	[146] = sys_writev,
+	[192] = sys_mmap2,
+	[220] = sys_getdents64,
+	[221] = sys_fcntl64,
 	[243] = sys_set_thread_area,
 	[252] = sys_exit,		/* exit_group */
 	[258] = sys_set_tid_address,
+	[383] = sys_statx,
 };
 
 /**

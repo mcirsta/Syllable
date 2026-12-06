@@ -3089,7 +3089,7 @@ ssize_t sys_writev_pos( int nFile, off_t nPos, const struct iovec *psVector, int
  * SEE ALSO:
  ****************************************************************************/
 
-static int do_getdents( bool bKernel, int nFile, struct kernel_dirent *psDirEnt, int nBufSize )
+int do_getdents( bool bKernel, int nFile, struct kernel_dirent *psDirEnt, int nBufSize )
 {
 	File_s *psFile;
 	Inode_s *psInode;
