@@ -41,6 +41,8 @@
 #include <posix/errno.h>
 #include <macros.h>
 
+#include "usb_bus.h"
+
 //#undef DEBUG_LIMIT
 //#define DEBUG_LIMIT KERN_DEBUG
 
@@ -1105,7 +1107,7 @@ int usb_reset_device( USB_device_s* dev )
 	if( !descriptor ) {
 		return -ENOMEM;
 	}
-	ret = usb_get_descriptor(dev, USB_DT_DEVICE, 0, descriptor,
+	ret = usb_get_descriptor(dev, USB_DT_DEVICE, 0, ( uint8 * )descriptor,
 			sizeof( *descriptor ) );
 	if( ret < 0 ) {
 		kfree(descriptor);

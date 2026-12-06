@@ -40,8 +40,11 @@
 #include <kernel/time.h>
 #include <kernel/bootmodules.h>
 #include <kernel/device.h>
+#include <kernel/args.h>
 #include <posix/errno.h>
 #include <macros.h>
+
+#include "usb_bus.h"
 
 //#undef DEBUG_LIMIT
 //#define DEBUG_LIMIT KERN_DEBUG

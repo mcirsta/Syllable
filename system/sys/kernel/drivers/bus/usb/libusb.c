@@ -33,6 +33,8 @@
 
 #include <posix/errno.h>
 
+#include "usb_bus.h"
+
 /* XXXKV: Enable debugging */
 #if 0
  #undef DEBUG_LIMIT
