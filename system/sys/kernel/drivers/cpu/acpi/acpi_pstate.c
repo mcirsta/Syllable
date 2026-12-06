@@ -39,6 +39,8 @@
 #include <kernel/tunables.h>
 #include <kernel/resource.h>
 #include <kernel/threads.h>
+#include <kernel/kdebug.h>
+#include <kernel/schedule.h>
 #include <posix/errno.h>
 #include <macros.h>
 #include "acpi_processor.h"

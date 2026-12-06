@@ -97,6 +97,7 @@ add_subdirectory(drivers/graphics/vmware)
 add_subdirectory(drivers/keyboard)
 add_subdirectory(drivers/misc/ps2aux)
 add_subdirectory(drivers/bus/acpi)
+add_subdirectory(drivers/cpu/acpi)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.

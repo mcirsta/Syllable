@@ -37,6 +37,7 @@
 #include <kernel/list.h>
 #include <kernel/acpi.h>
 #include <kernel/smp.h>
+#include <kernel/kdebug.h>
 #include <kernel/tunables.h>
 #include <kernel/resources.h>
 #include <posix/errno.h>

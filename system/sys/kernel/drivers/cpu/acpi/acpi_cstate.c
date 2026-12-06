@@ -37,6 +37,7 @@
 #include <kernel/device.h>
 #include <kernel/acpi.h>
 #include <kernel/time.h>
+#include <kernel/kdebug.h>
 #include <kernel/tunables.h>
 #include <kernel/resource.h>
 #include <posix/errno.h>
