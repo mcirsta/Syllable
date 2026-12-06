@@ -261,23 +261,14 @@ if(SYLLABLE_DISK)
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.cmake)
     # Static programs linked against our musl (github.com/mcirsta/musl,
     # installed under MUSL_PREFIX) run in the same image, on the Linux-shaped
-    # system calls. User programs live at 0x80000000 and above.
+    # system calls. tools/musl-gcc.specs.in makes gcc build them.
     # add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
     # in the guest and the output must contain the text of <name>_test.expect.
     set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
-    function(add_musl_test name)
+    set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
+    set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
+    function(add_musl_program_test name program)
         set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
-        set(program ${CMAKE_CURRENT_BINARY_DIR}/${name}_test/${name})
-        add_custom_command(OUTPUT ${program}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
-            COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -Wall -static -no-pie -nostdlib -nostdinc
-                    -isystem ${MUSL_PREFIX}/include -Wl,-Ttext-segment=0x80000000
-                    -o ${program} ${MUSL_PREFIX}/lib/crt1.o ${MUSL_PREFIX}/lib/crti.o
-                    ${tests}/${name}.c
-                    -L${MUSL_PREFIX}/lib -lc -lgcc ${MUSL_PREFIX}/lib/crtn.o
-            DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a
-            VERBATIM)
-        add_custom_target(${name} ALL DEPENDS ${program})
         add_test(NAME ${name}_test COMMAND ${CMAKE_COMMAND}
             -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
             "-DMODULES=${RELEASE_MODULES}"
@@ -285,14 +276,71 @@ if(SYLLABLE_DISK)
             -DSCRIPT=${tests}/${name}_test.sh
             -DEXPECT=${tests}/${name}_test.expect
             -DPROGRAM=${program}
+            "-DEXTRA=${ARGN}"
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}_test
             -DSECONDS=150
             -P ${tests}/musl_test.cmake)
     endfunction()
+    function(add_musl_test name)
+        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(program ${CMAKE_CURRENT_BINARY_DIR}/${name}_test/${name})
+        add_custom_command(OUTPUT ${program}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
+            COMMAND ${MUSL_CC} -O2 -Wall -o ${program} ${tests}/${name}.c
+            DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+            VERBATIM)
+        add_custom_target(${name} ALL DEPENDS ${program})
+        add_musl_program_test(${name} ${program})
+    endfunction()
     if(MUSL_PREFIX)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc.specs.in ${MUSL_SPECS} @ONLY)
         add_musl_test(hello)
         add_musl_test(files)
         add_musl_test(processes)
         add_musl_test(signals)
+    endif()
+
+    # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
+    # musl. The default leaves out what a script does not need: line editing
+    # and history, translations, the help texts, the restricted shell,
+    # programmable completion, coprocesses and a few more.
+    # SYLLABLE_BASH_FULL=ON builds what bash's configure enables by default.
+    # Sizes are in docs/milestone-1.md.
+    set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
+    option(SYLLABLE_BASH_FULL "Build bash with all its default features" OFF)
+    if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
+        if(SYLLABLE_BASH_FULL)
+            set(bash_features "")
+        else()
+            set(bash_features --enable-minimal-config --disable-nls
+                --enable-alias --enable-array-variables --enable-brace-expansion
+                --enable-casemod-attributes --enable-casemod-expansions
+                --enable-cond-command --enable-cond-regexp --enable-dparen-arithmetic
+                --enable-extended-glob --enable-function-import --enable-job-control
+                --enable-process-substitution --enable-directory-stack
+                --enable-command-timing --enable-select)
+        endif()
+        set(bash_dir ${CMAKE_CURRENT_BINARY_DIR}/bash)
+        # A change of the features starts the build of bash again
+        file(GENERATE OUTPUT ${bash_dir}/features.txt CONTENT "${bash_features}\n")
+        string(REPLACE ";" " " MUSL_CC_TEXT "${MUSL_CC}")
+        include(ProcessorCount)
+        ProcessorCount(bash_jobs)
+        add_custom_command(OUTPUT ${bash_dir}/bash
+            COMMAND ${CMAKE_COMMAND} -E rm -rf ${bash_dir}/build
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${bash_dir}/build
+            COMMAND ${CMAKE_COMMAND} -E chdir ${bash_dir}/build
+                    ${SYLLABLE_BASH_SOURCE}/configure --quiet "CC=${MUSL_CC_TEXT}"
+                    CC_FOR_BUILD=${CMAKE_C_COMPILER} CFLAGS=-O2
+                    --host=i386-linux-musl --build=${CMAKE_HOST_SYSTEM_PROCESSOR}-pc-linux-gnu
+                    --without-bash-malloc ${bash_features}
+            COMMAND sh -c "make -C ${bash_dir}/build -j${bash_jobs} > ${bash_dir}/make.log 2>&1"
+            COMMAND strip -o ${bash_dir}/bash ${bash_dir}/build/bash
+            DEPENDS ${bash_dir}/features.txt ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+            COMMENT "Building bash against musl (log: ${bash_dir}/make.log)"
+            VERBATIM)
+        add_custom_target(bash ALL DEPENDS ${bash_dir}/bash)
+        add_musl_program_test(bash ${bash_dir}/bash
+            ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/bash_script.sh)
     endif()
 endif()

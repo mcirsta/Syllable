@@ -1,0 +1,33 @@
+# Makes gcc build static programs for Syllable against our musl:
+#   gcc -m32 -no-pie -specs FILE ...
+# CMake fills in the place where musl is installed (MUSL_PREFIX). The
+# programs are not position independent and are linked at 0x80000000, where
+# user programs live. -no-pie is needed on the command line where gcc makes
+# position-independent programs by default.
+
+%rename cpp_options old_cpp_options
+
+*cpp_options:
+-nostdinc -isystem @MUSL_PREFIX@/include -isystem include%s %(old_cpp_options)
+
+*cc1:
+%(cc1_cpu) -nostdinc -isystem @MUSL_PREFIX@/include -isystem include%s -fno-pie
+
+*link_libgcc:
+-L@MUSL_PREFIX@/lib -L .%s
+
+*libgcc:
+libgcc.a%s %:if-exists(libgcc_eh.a%s)
+
+*startfile:
+@MUSL_PREFIX@/lib/crt1.o @MUSL_PREFIX@/lib/crti.o crtbeginT.o%s
+
+*endfile:
+crtend.o%s @MUSL_PREFIX@/lib/crtn.o
+
+*link:
+-m elf_i386 -nostdlib -static -Ttext-segment=0x80000000 %{rdynamic:}
+
+*link_gcc_c_sequence:
+--start-group %G %L --end-group
+

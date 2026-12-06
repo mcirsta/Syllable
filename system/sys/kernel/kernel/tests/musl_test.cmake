@@ -2,7 +2,8 @@
 # with our KERNEL and the drivers in MODULES as boot modules, and runs SCRIPT
 # in it. The script runs PROGRAM, a static program linked against our musl,
 # which uses the Linux-shaped system calls. The output must contain the text
-# of the file EXPECT.
+# of the file EXPECT. The files in the list EXTRA, if any, are put beside the
+# program.
 #
 # The image needs the test hook that docs/milestone-1.md describes; see
 # network_test.cmake.
@@ -10,6 +11,9 @@ file(REMOVE_RECURSE ${WORK}/cd)
 file(MAKE_DIRECTORY ${WORK}/cd)
 configure_file(${SCRIPT} ${WORK}/cd/test.sh COPYONLY)
 file(COPY ${PROGRAM} DESTINATION ${WORK}/cd)
+if(EXTRA)
+    file(COPY ${EXTRA} DESTINATION ${WORK}/cd)
+endif()
 execute_process(
     COMMAND xorriso -as mkisofs -quiet -R -o ${WORK}/test.iso ${WORK}/cd
     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)

@@ -1,0 +1,30 @@
+TEST BEGIN
+version: 5
+string: SYLLABLE syllable 8 SYLLable lla
+arithmetic: 42 1024 2
+printf: 00042 ff done
+array: 4 three four green
+match: yll
+extglob: yes
+braces: a1 a2 a3 b1 b2 b3
+function: 5 3
+pipe: cab
+here: document Syllable
+here-string: one / two three
+directory: yes
+file tests: yes
+mapfile: 2 more
+glob: other.txt
+cleanup: yes
+external: old program
+status: 1
+wait: 5
+trap: USR1
+killed: 143
+umask: 0022
+type: builtin function file
+user: set localhost
+clock: yes
+trap: exit
+exit status 0
+TEST END
