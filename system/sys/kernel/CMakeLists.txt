@@ -99,6 +99,7 @@ add_subdirectory(drivers/misc/ps2aux)
 add_subdirectory(drivers/bus/acpi)
 add_subdirectory(drivers/cpu/acpi)
 add_subdirectory(drivers/bus/usb)
+add_subdirectory(drivers/hcd/usb_uhci)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
