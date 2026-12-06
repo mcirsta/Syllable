@@ -775,6 +775,8 @@ int tulip_probe(int device_handle)
                 pci_tbl[chip_idx].name, ioaddr);
 
 #ifdef __ATHEOS__	   
+    set_device_data( sInfo.nHandle, dev );
+
     /* Get and check the bus-master and latency values. */
     if (dev  && (pci_tbl[chip_idx].flags & PCI_COMMAND_MASTER)) {
       uint8 pci_latency;
@@ -3643,6 +3645,24 @@ status_t device_init( int nDeviceID )
 {
   printk(KERN_DEBUG "tulip init with device id : %d\n", nDeviceID);
   return( tulip_probe( nDeviceID ) );
+}
+
+/* Frees what the probe allocated for one card. The kernel calls this for
+   every claimed card before device_uninit(). The card is closed then, so
+   the interrupt and the timer are already released. */
+void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
+{
+  struct device *dev = pPrivateData;
+
+  if( dev != NULL ) {
+    struct tulip_private *tp = dev->priv;
+
+    if( tp->mtable != NULL )
+      kfree( tp->mtable );
+    kfree( tp );
+    kfree( dev );
+  }
+  release_device( nDeviceHandle );
 }
 
 status_t device_uninit( int nDeviceID )
