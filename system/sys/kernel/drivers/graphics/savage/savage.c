@@ -21,6 +21,8 @@
  */
 
 
+#include <kernel/kdebug.h>
+#include <kernel/ioctl.h>
 #include <posix/errno.h>
 
 #include <kernel/malloc.h>
