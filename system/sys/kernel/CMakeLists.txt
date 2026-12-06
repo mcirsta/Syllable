@@ -193,4 +193,15 @@ if(SYLLABLE_DISK)
         -DHARDWARE=ON
         -DSECONDS=170
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/disk_boot_test.cmake)
+    # Network test: the same image with five network cards; a script in the
+    # guest pings through each card. It needs xorriso, and the test hook in the
+    # image.
+    add_test(NAME network_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DDISK=${SYLLABLE_DISK}
+        -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.sh
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/network_test
+        -DSECONDS=240
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.cmake)
 endif()
