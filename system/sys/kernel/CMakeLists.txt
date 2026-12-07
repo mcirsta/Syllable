@@ -267,14 +267,19 @@ if(SYLLABLE_DISK)
     set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
     set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
     set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
+    # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
     function(add_musl_program_test name program)
         set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(expect ${name})
+        if(MUSL_TEST_EXPECT)
+            set(expect ${MUSL_TEST_EXPECT})
+        endif()
         add_test(NAME ${name}_test COMMAND ${CMAKE_COMMAND}
             -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
             "-DMODULES=${RELEASE_MODULES}"
             -DDISK=${SYLLABLE_DISK}
             -DSCRIPT=${tests}/${name}_test.sh
-            -DEXPECT=${tests}/${name}_test.expect
+            -DEXPECT=${tests}/${expect}_test.expect
             -DPROGRAM=${program}
             "-DEXTRA=${ARGN}"
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}_test
@@ -305,9 +310,8 @@ if(SYLLABLE_DISK)
 
         # The same with dynamic linking: tools/musl-gcc-dynamic.specs.in
         # makes gcc build a program that musl's loader starts, and shared
-        # libraries. The loader is musl's libc.so. The 0.6.7 image has no
-        # /lib that can be written, so the test program asks for the loader
-        # beside it on the CD, /test/libc.so.
+        # libraries. The loader is musl's libc.so; loader_setup.sh puts it
+        # in /lib in the guest.
         set(MUSL_DYNAMIC_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc-dynamic.specs)
         set(MUSL_DYNAMIC_CC ${CMAKE_C_COMPILER} -m32 -specs ${MUSL_DYNAMIC_SPECS})
         configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc-dynamic.specs.in ${MUSL_DYNAMIC_SPECS} @ONLY)
@@ -318,13 +322,14 @@ if(SYLLABLE_DISK)
             COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
             COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
             COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -no-pie -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
-                    -L${dynamic} -ldynamic_lib -Wl,-dynamic-linker,/test/libc.so
+                    -L${dynamic} -ldynamic_lib
             DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
                     ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS}
             VERBATIM)
         add_custom_target(dynamic ALL DEPENDS ${dynamic}/dynamic)
         add_musl_program_test(dynamic ${dynamic}/dynamic
-            ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so ${MUSL_PREFIX}/lib/libc.so)
+            ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
+            ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
     endif()
 
     # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
@@ -347,32 +352,46 @@ if(SYLLABLE_DISK)
                 --enable-process-substitution --enable-directory-stack
                 --enable-command-timing --enable-select)
         endif()
-        set(bash_dir ${CMAKE_CURRENT_BINARY_DIR}/bash)
-        # A change of the features starts the build of bash again
-        file(GENERATE OUTPUT ${bash_dir}/features.txt CONTENT "${bash_features}\n")
-        string(REPLACE ";" " " MUSL_CC_TEXT "${MUSL_CC}")
         include(ProcessorCount)
         ProcessorCount(bash_jobs)
-        add_custom_command(OUTPUT ${bash_dir}/bash
-            COMMAND ${CMAKE_COMMAND} -E rm -rf ${bash_dir}/build
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${bash_dir}/build
-            COMMAND ${CMAKE_COMMAND} -E chdir ${bash_dir}/build
-                    ${SYLLABLE_BASH_SOURCE}/configure --quiet "CC=${MUSL_CC_TEXT}"
-                    CC_FOR_BUILD=${CMAKE_C_COMPILER} CFLAGS=-O2
-                    --host=i386-linux-musl --build=${CMAKE_HOST_SYSTEM_PROCESSOR}-pc-linux-gnu
-                    --without-bash-malloc ${bash_features}
-            COMMAND sh -c "make -C ${bash_dir}/build -j${bash_jobs} > ${bash_dir}/make.log 2>&1"
-            COMMAND strip -o ${bash_dir}/bash ${bash_dir}/build/bash
-            DEPENDS ${bash_dir}/features.txt ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
-            COMMENT "Building bash against musl (log: ${bash_dir}/make.log)"
-            VERBATIM)
-        add_custom_target(bash ALL DEPENDS ${bash_dir}/bash)
-        add_musl_program_test(bash ${bash_dir}/bash
-            ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/bash_script.sh)
+        # add_bash(target dir compiler...) builds bash in dir as dir/bash;
+        # the rest of the arguments is the compiler, and what the result
+        # depends on comes in bash_depends.
+        function(add_bash target dir)
+            # A change of the features starts the build of bash again
+            file(GENERATE OUTPUT ${dir}/features.txt CONTENT "${bash_features}\n")
+            string(REPLACE ";" " " cc_text "${ARGN}")
+            add_custom_command(OUTPUT ${dir}/bash
+                COMMAND ${CMAKE_COMMAND} -E rm -rf ${dir}/build
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${dir}/build
+                COMMAND ${CMAKE_COMMAND} -E chdir ${dir}/build
+                        ${SYLLABLE_BASH_SOURCE}/configure --quiet "CC=${cc_text}"
+                        CC_FOR_BUILD=${CMAKE_C_COMPILER} CFLAGS=-O2
+                        --host=i386-linux-musl --build=${CMAKE_HOST_SYSTEM_PROCESSOR}-pc-linux-gnu
+                        --without-bash-malloc ${bash_features}
+                COMMAND sh -c "make -C ${dir}/build -j${bash_jobs} > ${dir}/make.log 2>&1"
+                COMMAND strip -o ${dir}/bash ${dir}/build/bash
+                DEPENDS ${dir}/features.txt ${bash_depends}
+                COMMENT "Building bash against musl (log: ${dir}/make.log)"
+                VERBATIM)
+            add_custom_target(${target} ALL DEPENDS ${dir}/bash)
+        endfunction()
+        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(bash_dir ${CMAKE_CURRENT_BINARY_DIR}/bash)
+        set(bash_depends ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS})
+        add_bash(bash ${bash_dir} ${MUSL_CC})
+        add_musl_program_test(bash ${bash_dir}/bash ${tests}/bash_script.sh)
+
+        # The same bash linked with libc.so, on the same script.
+        set(bash_depends ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS})
+        add_bash(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic ${MUSL_DYNAMIC_CC} -no-pie)
+        set(MUSL_TEST_EXPECT bash)
+        add_musl_program_test(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
+            ${tests}/bash_script.sh ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
+        unset(MUSL_TEST_EXPECT)
 
         # bash on the first serial port, typed at through QEMU. console
         # gives bash the port as its terminal.
-        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
         set(console ${CMAKE_CURRENT_BINARY_DIR}/serial_test/console)
         add_custom_command(OUTPUT ${console}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/serial_test
