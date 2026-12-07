@@ -20,8 +20,8 @@ Numbers are never reused.
 
 ## Before threads and the dynamic loader
 
-- **4. Memory areas cannot be split.** `mmap2` gives only new memory with no file behind it, at an address the kernel chooses. `munmap` takes only a whole mapping. `mprotect` is not in the table, and the kernel's own changes the whole area. Needed: mapping at a fixed address, mapped files, and changes to a part of a mapping.
-- **5. A line in the kernel log for every new program.** musl's allocator asks for a guard page with `MAP_FIXED`, is refused, and carries on; `mmap2` logs each refusal. Goes away with item 4.
+- **4. Memory by address: what is left.** `mmap2`, `munmap` and `mprotect` now work on any range of plain private memory, and `MAP_FIXED` maps over what is there (`map_memory()`, `unmap_memory()`, `protect_memory()` in `kernel/areas.c`). Not yet: mapped files and shared memory (`mmap2` refuses both), which come with the dynamic loader; an address given without `MAP_FIXED` is ignored; `mremap` and `madvise` are not in the table.
+- **55. Only plain private areas can be cut.** A call that changes part of an area with a file behind it (the program itself), of a shared or remapped area, or of one whose pages are locked in memory fails with `EINVAL` and a line in the kernel log. Areas that were cut are never joined again, so each keeps an area id and a slot. A heap that `mprotect` has cut can no longer grow with `brk`; musl then uses `mmap`.
 
 ## With threads
 
@@ -84,6 +84,9 @@ Each of these works for what we have run. None has a step yet: fix it, give it a
 - **52. The terminal program of the release (`aterm`) crashes when `HOME` is not set.** Seen when it was started from the test hook. Nothing to fix until we build it.
 - **53. What `select` and `poll` do not do** (`linux_calls.c`, on the select requests of the file systems). `POLLHUP` and `POLLERR` never come: a pipe whose other end was closed, or a terminal that hung up, is not reported by `poll`, and a file system has no way to say it. `select` does not write back the time that was left, as Linux does. `poll` takes at most 1024 files. No `epoll`. `poll_test` covers pipes and a pseudo terminal, not sockets or the serial port.
 - **54. The line-editing bash is not what the tests run.** The default build is the trimmed one. With `-DSYLLABLE_BASH_FULL=ON` `serial_test` also tries line editing and history on the serial port, and passes; nothing runs that build regularly.
+- **56. Protection of memory: gaps.** A page that may not be read is kept in the page table for the kernel only. Nothing tests a program touching such a page itself, or writing to a read-only one: `memory_test` asks the kernel to read and write the pages, because a fault fails a test (item 27). Bringing a page back from swap makes it writable whatever its area says (`swap.c`). `PROT_EXEC` is only stored: the processor mode we use cannot refuse execution.
+- **57. `mprotect` of the old interface** still changes the whole area, and after it took away read access the pages never come back: a later access waits for ever (`modify_area_pages()`). Programs of the release keep it as it is; it goes with the end of the old interface.
+- **58. Deleting a remapped area leaves its entries in the page table** when another area uses the same table, so the device memory stays readable at that address until something else is mapped there. Seen while reading `do_delete_area()`, not tried.
 
 ## Decided: not fixed
 

@@ -161,7 +161,7 @@ Rebuilding the userland is milestone 2. The C library is musl (owner's decision,
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
 
-State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `poll_test`; `serial_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
+State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `poll_test`; `memory_test`; `serial_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
 
 - **Building musl** on the build host: in an empty directory, `~/musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 --prefix=$HOME/musl-i386 --disable-shared`, then `make` and `make install`. Give the kernel build `-DMUSL_PREFIX=$HOME/musl-i386` to get these tests. A new one is `kernel/tests/NAME.c`, `NAME_test.sh` (runs in the guest), `NAME_test.expect` (the output wanted) and `add_musl_test(NAME)` in `CMakeLists.txt`.
 - **Load address.** User programs live at 0x80000000 and above. A program linked at a fixed address needs `-Wl,-Ttext-segment=0x80000000`.
@@ -212,3 +212,10 @@ What is left is in [open-items.md](open-items.md), items 41 to 52.
 - **Bug fixed on the way:** the old `select` with a count above 1024 wrote past its arrays on the kernel stack; the count is now limited.
 
 What is left: items 53 and 54.
+
+**Memory by address (2026-12-07).** A memory area has one protection and one id, and the calls of the old interface work on whole areas. Linux programs map, unmap and protect any range of pages. The kernel now cuts an area in two where such a call changes only a part of it (`split_area_at()` in `kernel/areas.c`); the page tables are not touched by a cut. On that: `munmap` of any range, `mprotect` (new in the table, number 125) and `mmap2` with `MAP_FIXED`. The line that every new program left in the kernel log is gone. `memory_test` covers them, also across `fork`. The old interface is unchanged.
+
+- **Memory given to the kernel may lie in several areas** (`verify_mem_area()`), which a cut makes common.
+- **Bug fixed on the way:** memory that was unmapped stayed readable, as zeroes, when another area used the same page table, in the old interface too. The freed entries are now empty and the address faults.
+
+What is left: items 4 and 55 to 58.
