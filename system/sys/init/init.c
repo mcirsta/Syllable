@@ -1,12 +1,13 @@
 /*
- * init: the first program of the system.
+ * init: the first program of the system, /sbin/init.
  *
  * The kernel mounts the boot file system on /boot and starts
- * /boot/system/programs/init with its output going to the kernel log. The
- * root directory is kept by the kernel and holds only directories and
- * links, so the usual places are made links into the boot file system. A
- * shell is then kept running on the console, which is the first serial
- * port: there is no other terminal before the display server runs.
+ * /boot/sbin/init with its output going to the kernel log. The root
+ * directory is kept by the kernel and holds only directories and links, so
+ * the usual places, named as on Linux, are made links into the boot file
+ * system. A shell is then kept running on
+ * the console, which is the first serial port: there is no other terminal
+ * before the display server runs.
  *
  * Children that lose their parent go to the kernel's own first process;
  * this program has only its shells to wait for.
@@ -26,7 +27,7 @@
 #define CONSOLE	"/dev/misc/com/1"
 #define SHELL	"/bin/bash"
 
-static const char *const g_apzLinks[] = { "bin", "lib", "etc", NULL };
+static const char *const g_apzLinks[] = { "bin", "sbin", "lib", "etc", NULL };
 
 static void make_places( void )
 {
@@ -99,7 +100,7 @@ int main( int argc, char **argv )
 	printf( "init: starting\n" );
 	make_places();
 	clearenv();
-	setenv( "PATH", "/bin", 1 );
+	setenv( "PATH", "/sbin:/bin", 1 );
 	setenv( "HOME", "/", 1 );
 	setenv( "TERM", "vt100", 1 );
 	chdir( "/" );

@@ -553,6 +553,10 @@ static void boot_shell_main( void )
 	}
 
 	printk( "Starting init...\n" );
+	/* Our own system has it in the usual place; the released one, which
+	 * the tests still boot, where it always was.
+	 */
+	execve( "/boot/sbin/init", g_apzBootShellArgs, g_apzEnviron );
 	execve( "/boot/system/programs/init", g_apzBootShellArgs, g_apzEnviron );
 	printk( "Failed to load boot shell\n" );
 

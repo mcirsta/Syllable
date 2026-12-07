@@ -57,11 +57,13 @@ say 'echo hello $((6*7))\n'
 expect "hello 42"
 
 say '[ -t 0 ] && echo "$PATH $HOME $0"\n'
-expect "/bin / -bash"
+expect "/sbin:/bin / -bash"
 
 # the places that init links into the boot file system
 say 'cd /lib && echo ld-musl*\n'
 expect "ld-musl-i386.so.1"
+say 'cd /sbin && echo in*\n'
+expect "init"
 say 'cd /etc && read line < motd && echo $line; cd /\n'
 expect "Syllable"
 

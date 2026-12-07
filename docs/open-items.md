@@ -17,7 +17,7 @@ Numbers are never reused.
 - **3. Calls relative to a directory.** `openat` and `statx` are done. `faccessat2` takes only the current directory. `unlinkat`, `mkdirat`, `renameat`, `readlinkat`, `faccessat`, `fchmodat`, `fchownat`, `linkat`, `symlinkat` and `utimensat` need a starting directory in the VFS functions behind them, as `stat_at()` has.
 
 - **41. The tests for new programs still run on the released image.** Our own image (`image_test`) boots without it, but `hello_test` to `dynamic_pie_test`, `bash_test` and `serial_test` are still started by the test hook from the changed `init.sh` of the release, one boot per script; `console` (`kernel/tests/console.c`) and `loader_setup.sh` exist only for that. Next: run them on our image and drop the hook.
-- **63. Our own image: what it is not yet** (`system/sys/init`, the image rule in `kernel/CMakeLists.txt`). It is a CD, so nothing on it can be changed; only `/tmp` can be written, in memory. It holds `init`, bash, `libc.so` and `hello`: no `ls`, `cat` or other tools. The places are `/bin`, `/lib` and `/etc`, linked into `/boot`, with `init` where the kernel looks for it, `/boot/system/programs/init`: a first layout, not a decided one. `init` puts the shell on the first serial port at 115200 baud and nowhere else, has no start-up script and no way to shut the system down. What is typed while one shell ends and the next starts is lost. `mount` takes no flags and there is no `umount2`.
+- **63. Our own image: what it is not yet** (`system/sys/init`, the image rule in `kernel/CMakeLists.txt`). It is a CD, so nothing on it can be changed; only `/tmp` can be written, in memory. It holds `init`, bash, `libc.so` and `hello`: no `ls`, `cat` or other tools. `init` puts the shell on the first serial port at 115200 baud and nowhere else, has no start-up script and no way to shut the system down. What is typed while one shell ends and the next starts is lost. `mount` takes no flags and there is no `umount2`.
 
 ## Before threads and the dynamic loader
 
@@ -91,4 +91,4 @@ Each of these works for what we have run. None has a step yet: fix it, give it a
 
 ## Decided: not fixed
 
-Nothing yet.
+- **64. A full Linux layout** (owner, 2026-12-08). Our system has `/sbin`, `/bin`, `/lib` and `/etc` as links into the boot file system on `/boot`, and that is enough. Where a place has to be chosen, the Linux one is taken; the rest is not made like Linux for its own sake: the root file system on `/`, `/usr`, `/var`, `/proc`, and the kernel's own paths for drivers and settings. The kernel's second try for `init`, `/boot/system/programs/init`, goes with the released userland.

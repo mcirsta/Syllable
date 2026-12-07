@@ -426,9 +426,9 @@ if(SYLLABLE_DISK)
         set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
         add_custom_command(OUTPUT ${image_dir}/syllable.iso
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/system/programs
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
                     ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
-            COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/system/programs/init ${init_source}
+            COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
             COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
             COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
             COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
