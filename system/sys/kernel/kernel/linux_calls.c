@@ -1748,6 +1748,9 @@ static const void *const g_apLinuxCalls[] = {
 	[309] = sys_linux_ppoll,
 	[340] = sys_prlimit64,
 	[359] = sys_linux_socket,
+	/* membarrier(): musl then signals each thread itself (dlopen() of a
+	 * library with thread-local data). */
+	[375] = linux_nosys,
 	[383] = sys_statx,
 	[403] = sys_clock_gettime64,
 	[406] = sys_clock_getres64,

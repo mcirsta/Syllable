@@ -65,7 +65,13 @@ enum
 	AT_PHENT = 4,
 	AT_PHNUM = 5,
 	AT_PAGESZ = 6,
-	AT_ENTRY = 9
+	AT_BASE = 7,
+	AT_ENTRY = 9,
+	AT_UID = 11,
+	AT_EUID = 12,
+	AT_GID = 13,
+	AT_EGID = 14,
+	AT_SECURE = 23
 };
 
 /* Machine architectures */

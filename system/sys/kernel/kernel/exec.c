@@ -32,6 +32,7 @@
 #include <posix/limits.h>
 #include <macros.h>
 
+#include <inc/linux_exec.h>
 #include <inc/scheduler.h>
 #include <inc/global.h>
 #include <inc/areas.h>
@@ -206,15 +207,22 @@ static int copy_strings_to_stack( ArgCopy_s *psNode, uint32 **ppnVector, char **
  * pointers, NULL and the auxiliary vector, with the strings above them.
  * Returns the stack pointer for the program, or NULL.
  */
-static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCount, ArgCopy_s *psEnv, int nEnvCount, ElfImageInst_s *psInst )
+static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCount, ArgCopy_s *psEnv, int nEnvCount, LinuxProgram_s *psProgram )
 {
-	ElfImage_s *psImage = psInst->ii_psImage;
+	Process_s *psProc = CURRENT_PROC;
 	uint32 anAuxVec[] = {
-		AT_PHDR, psInst->ii_nTextAddress + psImage->im_nProgHdrOff - psImage->im_nOffset,
-		AT_PHENT, psImage->im_nProgHdrEntrySize,
-		AT_PHNUM, psImage->im_nProgHdrCount,
+		AT_PHDR, psProgram->lp_nHeaders,
+		AT_PHENT, psProgram->lp_nHeaderSize,
+		AT_PHNUM, psProgram->lp_nHeaderCount,
 		AT_PAGESZ, PAGE_SIZE,
-		AT_ENTRY, psInst->ii_nTextAddress + psImage->im_nEntry - psImage->im_nVirtualAddress,
+		AT_BASE, psProgram->lp_nInterpreterBase,
+		AT_ENTRY, psProgram->lp_nProgramEntry,
+		AT_UID, psProc->pr_nUID,
+		AT_EUID, psProc->pr_nEUID,
+		AT_GID, psProc->pr_nGID,
+		AT_EGID, psProc->pr_nEGID,
+		/* the C library then does not trust the environment */
+		AT_SECURE, psProc->pr_nUID != psProc->pr_nEUID || psProc->pr_nGID != psProc->pr_nEGID,
 		AT_NULL, 0
 	};
 	uint32 nArgCountWord = nArgCount;
@@ -263,7 +271,9 @@ int sys_execve( SysCallRegs_s *psRegs )
 	char *const *envv = ( char *const * )psRegs->edx;
 	Thread_s *psThread;
 	Process_s *psProc;
-	ElfImageInst_s *psImageInst;
+	ElfImageInst_s *psImageInst = NULL;
+	LinuxProgram_s sProgram;
+	bool bLinux;
 	int nFile;
 	int nEnvCount;
 	int nEnvSize;
@@ -397,7 +407,15 @@ int sys_execve( SysCallRegs_s *psRegs )
 #ifdef __PROFILE_EXEC
 	nTime5 = read_pentium_clock();
 #endif
-	nError = load_image_inst( psProc->pr_psImageContext, pzPath, NULL, IM_APP_SPACE, &psImageInst, pzLibraryPath );
+	/* A Linux program is mapped by its program headers. Anything else
+	 * goes to the loader of the old interface.
+	 */
+	nError = load_linux_program( pzPath, &sProgram );
+	bLinux = ( nError == 0 );
+	if ( nError == 1 )
+	{
+		nError = load_image_inst( psProc->pr_psImageContext, pzPath, NULL, IM_APP_SPACE, &psImageInst, pzLibraryPath );
+	}
 
 #ifdef __PROFILE_EXEC
 	nTime6 = read_pentium_clock();
@@ -409,8 +427,17 @@ int sys_execve( SysCallRegs_s *psRegs )
 
 	psProc->pr_nHeapArea = -1;
 	psProc->pr_nBrk = 0;
-	/* No program built for the old system calls is of this type */
-	psProc->pr_bLinuxCalls = ( psImageInst->ii_psImage->im_nType == ET_EXEC );
+	psProc->pr_bLinuxCalls = bLinux;
+
+	/* before the start-up stack, which tells the program its ids */
+	if ( sStat.st_mode & S_ISUID )
+	{
+		psProc->pr_nSUID = psProc->pr_nEUID = psProc->pr_nFSUID = sStat.st_uid;
+	}
+	if ( sStat.st_mode & S_ISGID )
+	{
+		psProc->pr_nSGID = psProc->pr_nEGID = psProc->pr_nFSGID = sStat.st_gid;
+	}
 
 	for ( i = 0; i < psProc->pr_psIoContext->ic_nCount; ++i )
 	{
@@ -472,7 +499,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 
 		if ( psProc->pr_bLinuxCalls )
 		{
-			plEntryStack = init_sysv_stack( plUserStack, psArgCopy, nArgCount, psEnvCopy, nEnvCount, psImageInst );
+			plEntryStack = init_sysv_stack( plUserStack, psArgCopy, nArgCount, psEnvCopy, nEnvCount, &sProgram );
 			free_arg_copy( psEnvCopy );
 			free_arg_copy( psArgCopy );
 			if ( plEntryStack == NULL )
@@ -560,7 +587,14 @@ int sys_execve( SysCallRegs_s *psRegs )
 
 		psRegs->oldss = DS_USER;
 		psRegs->oldesp = ( uint32 )plEntryStack;
-		psRegs->eip = ( uint32 )psImageInst->ii_nTextAddress + psImageInst->ii_psImage->im_nEntry - psImageInst->ii_psImage->im_nVirtualAddress;
+		if ( bLinux )
+		{
+			psRegs->eip = sProgram.lp_nEntry;
+		}
+		else
+		{
+			psRegs->eip = ( uint32 )psImageInst->ii_nTextAddress + psImageInst->ii_psImage->im_nEntry - psImageInst->ii_psImage->im_nVirtualAddress;
+		}
 
 		psRegs->cs = CS_USER;
 
@@ -568,14 +602,6 @@ int sys_execve( SysCallRegs_s *psRegs )
 		psRegs->es = DS_USER;
 		psRegs->fs = DS_USER;
 
-		if ( sStat.st_mode & S_ISUID )
-		{
-			psProc->pr_nSUID = psProc->pr_nEUID = psProc->pr_nFSUID = sStat.st_uid;
-		}
-		if ( sStat.st_mode & S_ISGID )
-		{
-			psProc->pr_nSGID = psProc->pr_nEGID = psProc->pr_nFSGID = sStat.st_uid;
-		}
 		nFlg = cli();
 		psRegs->gs = g_asProcessorDescs[get_processor_id()].pi_nGS;
 		set_gdt_desc_base( psRegs->gs, ( uint32 )psThread->tr_pThreadData );
