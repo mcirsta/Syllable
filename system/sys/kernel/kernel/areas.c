@@ -152,6 +152,9 @@ void validate_kernel_pages(void)
  * \sa free_pages()
  * \author Kurt Skauen (kurt@atheos.cx)
  */
+/* An entry that is freed is left empty, so that the address faults: the
+ * page table stays when another area uses it too.
+ */
 static int clear_pagedir( MemArea_s *psArea, pgd_t * pPgd, uintptr_t nAddress, size_t nSize )
 {
 	uintptr_t nEnd;
@@ -192,19 +195,19 @@ static int clear_pagedir( MemArea_s *psArea, pgd_t * pPgd, uintptr_t nAddress, s
 			if ( 0 == nPage )
 			{
 				printk( "ERROR : Page table referenced physical address 0\n" );
-				PTE_VALUE( *pPte++ ) = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT | PTE_USER;
+				PTE_VALUE( *pPte++ ) = 0;
 				nAddress += PAGE_SIZE;
 				continue;
 			}
 			if ( nPage == (uintptr_t)( g_sSysBase.ex_pNullPage ) )
 			{
-				PTE_VALUE( *pPte++ ) = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT | PTE_USER;
+				PTE_VALUE( *pPte++ ) = 0;
 				nAddress += PAGE_SIZE;
 				continue;
 			}
 			if ( nPageNr >= g_sSysBase.ex_nTotalPageCount )
 			{
-				PTE_VALUE( *pPte++ ) = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT | PTE_USER;
+				PTE_VALUE( *pPte++ ) = 0;
 				nAddress += PAGE_SIZE;
 				continue;
 			}
@@ -226,7 +229,7 @@ static int clear_pagedir( MemArea_s *psArea, pgd_t * pPgd, uintptr_t nAddress, s
 				free_swap_page( PTE_PAGE( *pPte ) );
 			}
 		}
-		PTE_VALUE( *pPte++ ) = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT | PTE_USER;
+		PTE_VALUE( *pPte++ ) = 0;
 		nAddress += PAGE_SIZE;
 	}
 	while ( nAddress < nEnd );
