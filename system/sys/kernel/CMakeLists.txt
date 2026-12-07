@@ -301,6 +301,7 @@ if(SYLLABLE_DISK)
         add_musl_test(pty)
         add_musl_test(poll)
         add_musl_test(memory)
+        add_musl_test(threads)
     endif()
 
     # bash, unchanged from upstream (tools/fetch-bash.sh), built against our

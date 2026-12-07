@@ -1,0 +1,23 @@
+TEST BEGIN
+the first thread ends before another
+  the process: ended, status 0, after the other thread: yes
+a signal ends one thread
+  the process: ended, by signal 15
+a lock
+  counted 80000
+  each thread its own variable: 6080400, ours 100
+a condition
+  turns taken: 2000
+  woken by one broadcast: 8
+  time limit: Operation timed out, waited yes
+a semaphore
+  posted by another thread: 0, waited yes
+ids
+  same process: yes, another thread: yes
+signals
+  handled by: the other thread
+a detached thread
+  ran: yes
+the end
+  a thread ends the process
+exit status 5
