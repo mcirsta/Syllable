@@ -947,6 +947,108 @@ thread_id do_spawn_thread( const char *const pzName, void *const pfEntry, const 
 	return ( nError );
 }
 
+/**
+ * Starts a new thread of the calling process that goes on where the caller
+ * is: with the registers of the caller's system call, 0 as its result, and
+ * a stack of its own. This is clone() for threads.
+ * \param psRegs the registers of the caller's system call.
+ * \param nStack the stack pointer of the new thread.
+ * \param pThreadData what the new thread reaches through %gs.
+ * \param pnParentTid if not NULL, the id of the new thread is stored here
+ *     before it runs.
+ * \param pnClearTid if not NULL, cleared and woken when the thread ends.
+ * \return the id of the new thread, or a negative error code.
+ */
+thread_id clone_thread( SysCallRegs_s *psRegs, uint32 nStack, uint8 *pThreadData, int *pnParentTid, int *pnClearTid )
+{
+	Thread_s *psParentThread = CURRENT_THREAD;
+	Thread_s *psNewThread;
+	SysCallRegs_s *psNewRegs;
+	thread_id hNewThread;
+	int nFlg;
+	int i;
+
+	psNewThread = Thread_New( psParentThread->tr_psProcess );
+
+	if ( psNewThread == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	/* Like the threads of spawn_thread() it is a child of the init
+	 * thread, which takes it away when it has ended.
+	 */
+	strcpy( psNewThread->tr_zName, psParentThread->tr_zName );
+	psNewThread->tr_nSysTraceMask = psParentThread->tr_nSysTraceMask;
+	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
+	psNewThread->tr_nPriority = psParentThread->tr_nPriority;
+	psNewThread->tr_nQuantum = psParentThread->tr_nQuantum;
+	psNewThread->tr_pThreadData = pThreadData;
+	psNewThread->tr_pnClearTid = pnClearTid;
+	psNewThread->tr_sSigBlock = psParentThread->tr_sSigBlock;
+
+	for ( i = 0; i < _NSIG; ++i )
+	{
+		psNewThread->tr_apsSigHandlers[i] = psParentThread->tr_apsSigHandlers[i];
+	}
+
+	/* Copy FPU state and flags */
+	if ( psParentThread->tr_nFlags & TF_FPU_USED )
+	{
+		if ( psParentThread->tr_nFlags & TF_FPU_DIRTY )
+		{
+			save_fpu_state( &psParentThread->tc_FPUState );
+			psParentThread->tr_nFlags &= ~TF_FPU_DIRTY;
+			stts();
+		}
+
+		memcpy( &psNewThread->tc_FPUState, &psParentThread->tc_FPUState, sizeof( union i3FPURegs_u ) );
+	}
+	psNewThread->tr_nFlags = psParentThread->tr_nFlags;
+
+	psNewThread->tr_pESP -= sizeof( SysCallRegs_s );
+	psNewRegs = ( SysCallRegs_s * ) psNewThread->tr_pESP;
+	memcpy( psNewRegs, psRegs, sizeof( SysCallRegs_s ) );
+	psNewRegs->eax = 0;
+	psNewRegs->oldesp = nStack;
+
+	psNewThread->tr_pEIP = exit_from_sys_call;
+	psNewThread->tr_nState = TS_WAIT;
+
+      again:
+	nFlg = cli();
+	sched_lock();
+	hNewThread = MArray_Insert( &g_sThreadTable, psNewThread, true );
+	if ( hNewThread >= 0 )
+	{
+		psNewThread->tr_hThreadID = hNewThread;
+	}
+	sched_unlock();
+	put_cpu_flags( nFlg );
+
+	if ( hNewThread == -ENOMEM )
+	{
+		shrink_caches( 65536 );
+		goto again;
+	}
+	if ( hNewThread < 0 )
+	{
+		Thread_Delete( psNewThread );
+		return ( hNewThread );
+	}
+	if ( pnParentTid != NULL )
+	{
+		memcpy_to_user( pnParentTid, &hNewThread, sizeof( hNewThread ) );
+	}
+
+	nFlg = cli();
+	sched_lock();
+	add_thread_to_ready( psNewThread );
+	sched_unlock();
+	put_cpu_flags( nFlg );
+
+	return ( hNewThread );
+}
+
 thread_id sys_spawn_thread( const char *const pzName, void *const pfEntry, const int nPri, int nStackSize, void *const pData )
 {
 	return do_spawn_thread( pzName, pfEntry, nPri, nStackSize, pData, false );

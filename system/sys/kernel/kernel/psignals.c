@@ -794,6 +794,16 @@ int handle_signals( SysCallRegs_s *psRegs )
 		current->flags |= PF_SIGNALED;
 		*/
 //      psThread->tr_nExitCode = nSigNum;
+						/* A signal that ends one thread of a Linux program ends
+						 * the program, and is what its parent is told.
+						 */
+						if ( psThread->tr_psProcess->pr_bLinuxCalls && psThread->tr_psProcess->pr_bExitGroup == false &&
+						     atomic_read( &psThread->tr_psProcess->pr_nLivingThreadCount ) > 1 )
+						{
+							psThread->tr_psProcess->pr_nExitGroupCode = nSigNum;
+							psThread->tr_psProcess->pr_bExitGroup = true;
+							sys_kill_proc( psThread->tr_psProcess->tc_hProcID, SIGKILL );
+						}
 						do_exit( nSigNum );
 					}
 				}

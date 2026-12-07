@@ -122,6 +122,15 @@ int do_exit( int nErrorCode )
 	psParentProc = psParentThread->tr_psProcess;
 	hOurPGrp = psParentProc->pr_hPGroupID;
 
+	/* After exit_group() every thread ends with the code of the process,
+	 * also the ones that the call killed.
+	 */
+	if ( psProc->pr_bExitGroup )
+	{
+		nErrorCode = psProc->pr_nExitGroupCode;
+	}
+	futex_thread_exit( psThread );
+
 	psThread->tr_nExitCode = nErrorCode;
 
 	kassertw( atomic_read(&psProc->pr_nLivingThreadCount) >= 1 );
@@ -170,6 +179,11 @@ int do_exit( int nErrorCode )
 			sAppMsg.hThread = psProc->tc_hProcID;
 			send_msg_x( hAppServerPort, -1, &sAppMsg, sizeof( sAppMsg ), INFINITE_TIMEOUT );
 		}
+	}
+	else
+	{
+		/* the first thread may wait in exit() for the others */
+		wake_up_queue( true, psProc->pr_psExitWaitList, 0, true );
 	}
 
 	// Hand children over to the psycho killer (init thread)

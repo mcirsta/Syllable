@@ -158,6 +158,7 @@ struct _Thread
 	uint32 tr_nAltStack;		/* sigaltstack(): the lowest address, */
 	uint32 tr_nAltStackSize;	/* and the size; 0 if there is none */
 	bool tr_bRestoreSigMask;	/* tr_sSigSaved is to be restored */
+	int *tr_pnClearTid;		/* set_tid_address(): cleared and woken when the thread ends */
 
 	SigAction_s tr_apsSigHandlers[_NSIG];
 
@@ -225,6 +226,9 @@ struct _Process
 	bool pr_bUsedPriv;	/* The process has taken advantage of being root */
 	bool pr_bCanDump;
 	bool pr_bLinuxCalls;	/* The program uses the Linux-shaped system calls */
+	bool pr_bExitGroup;	/* exit_group() was called: */
+	int pr_nExitGroupCode;	/* what every thread ends with */
+	WaitQueue_s *pr_psExitWaitList;	/* the first thread, waiting in exit() for the others */
 
 	AIOContext_s *pr_psAioContext;
 };
@@ -294,6 +298,13 @@ status_t  do_wakeup_thread( thread_id hThread, bool bWakeupSuspended );
 void wake_up_sleepers( bigtime_t nCurTime );
 int wake_up_queue( bool bLock, WaitQueue_s *psList, int nCode, bool bAll );
 int sleep_on_queue( WaitQueue_s **ppsList );
+
+thread_id clone_thread( SysCallRegs_s *psRegs, uint32 nStack, uint8 *pThreadData, int *pnParentTid, int *pnClearTid );
+
+status_t futex_wait( uint32 nAddress, uint32 nValue, bigtime_t nTimeOut );
+int futex_wake( uint32 nAddress, int nCount );
+int futex_requeue( uint32 nAddress, int nWake, int nRequeue, uint32 nNewAddress );
+void futex_thread_exit( Thread_s *psThread );
 
 thread_id get_next_thread( const thread_id hPrev );
 thread_id get_prev_thread( const thread_id hPrev );

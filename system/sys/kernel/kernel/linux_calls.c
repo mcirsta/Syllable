@@ -180,12 +180,180 @@ static int sys_set_thread_area( struct user_desc *psUserDesc )
 }
 
 /**
- * Returns the id of the calling thread. The address is not kept: clearing it
- * when the thread exits comes with thread creation.
+ * Returns the id of the calling thread. The word at the address is cleared
+ * and woken as a futex when the thread ends.
  */
 static int sys_set_tid_address( int *pnTid )
 {
-	return ( CURRENT_THREAD->tr_hThreadID );
+	Thread_s *psThread = CURRENT_THREAD;
+
+	psThread->tr_pnClearTid = pnTid;
+	return ( psThread->tr_hThreadID );
+}
+
+enum
+{
+	LINUX_CLONE_VM = 0x100,
+	LINUX_CLONE_FS = 0x200,
+	LINUX_CLONE_FILES = 0x400,
+	LINUX_CLONE_SIGHAND = 0x800,
+	LINUX_CLONE_THREAD = 0x10000,
+	LINUX_CLONE_SYSVSEM = 0x40000,
+	LINUX_CLONE_SETTLS = 0x80000,
+	LINUX_CLONE_PARENT_SETTID = 0x100000,
+	LINUX_CLONE_CHILD_CLEARTID = 0x200000,
+	LINUX_CLONE_DETACHED = 0x400000
+};
+
+/**
+ * clone(), for a new thread of the calling process: the flags that share
+ * everything must all be given. Not yet: a new process that shares some
+ * things with its parent.
+ */
+int sys_linux_clone( SysCallRegs_s *psRegs )
+{
+	const uint32 nShared = LINUX_CLONE_VM | LINUX_CLONE_FS | LINUX_CLONE_FILES | LINUX_CLONE_SIGHAND | LINUX_CLONE_THREAD;
+	const uint32 nKnown = nShared | LINUX_CLONE_SYSVSEM | LINUX_CLONE_SETTLS | LINUX_CLONE_PARENT_SETTID | LINUX_CLONE_CHILD_CLEARTID | LINUX_CLONE_DETACHED;
+	uint32 nFlags = psRegs->ebx;
+	uint32 nStack = psRegs->ecx;
+	int *pnParentTid = ( int * )psRegs->edx;
+	struct user_desc *psUserDesc = ( struct user_desc * )psRegs->esi;
+	int *pnChildTid = ( int * )psRegs->edi;
+	uint8 *pThreadData = CURRENT_THREAD->tr_pThreadData;
+
+	if ( ( nFlags & nShared ) != nShared || ( nFlags & ~nKnown ) != 0 || nStack == 0 )
+	{
+		printk( "clone(): flags %x are not implemented\n", nFlags );
+		return ( -EINVAL );
+	}
+	if ( nFlags & LINUX_CLONE_SETTLS )
+	{
+		struct user_desc sDesc;
+
+		if ( memcpy_from_user( &sDesc, psUserDesc, sizeof( sDesc ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		pThreadData = ( uint8 * )sDesc.base_addr;
+	}
+	return ( clone_thread( psRegs, nStack, pThreadData, ( nFlags & LINUX_CLONE_PARENT_SETTID ) ? pnParentTid : NULL, ( nFlags & LINUX_CLONE_CHILD_CLEARTID ) ? pnChildTid : NULL ) );
+}
+
+/**
+ * exit(): ends the calling thread. The first thread is the process for its
+ * parent and for getpid(), so it stays until the other threads have ended.
+ */
+static int sys_linux_exit( int nCode )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	Process_s *psProc = psThread->tr_psProcess;
+
+	if ( psThread == psProc->pr_psFirstThread && atomic_read( &psProc->pr_nLivingThreadCount ) > 1 )
+	{
+		WaitQueue_s sWaitNode;
+		int nFlg;
+
+		futex_thread_exit( psThread );
+		/* only the end of the process is to wake it */
+		memset( &psThread->tr_sSigBlock, 0xff, sizeof( psThread->tr_sSigBlock ) );
+		sigdelset( &psThread->tr_sSigBlock, SIGKILL );
+		sWaitNode.wq_hThread = psThread->tr_hThreadID;
+		for ( ;; )
+		{
+			nFlg = cli();
+			sched_lock();
+			if ( atomic_read( &psProc->pr_nLivingThreadCount ) <= 1 || sigismember( &psThread->tr_sSigPend, SIGKILL ) )
+			{
+				sched_unlock();
+				put_cpu_flags( nFlg );
+				break;
+			}
+			psThread->tr_nState = TS_WAIT;
+			add_to_waitlist( false, &psProc->pr_psExitWaitList, &sWaitNode );
+			sched_unlock();
+			put_cpu_flags( nFlg );
+
+			Schedule();
+
+			remove_from_waitlist( true, &psProc->pr_psExitWaitList, &sWaitNode );
+		}
+	}
+	return ( do_exit( ( nCode & 0xff ) << 8 ) );
+}
+
+/** exit_group(): ends all threads of the process, with one exit code */
+static int sys_linux_exit_group( int nCode )
+{
+	Process_s *psProc = CURRENT_PROC;
+
+	psProc->pr_nExitGroupCode = ( nCode & 0xff ) << 8;
+	psProc->pr_bExitGroup = true;
+	return ( sys_exit( nCode ) );
+}
+
+enum
+{
+	LINUX_FUTEX_WAIT = 0,
+	LINUX_FUTEX_WAKE = 1,
+	LINUX_FUTEX_REQUEUE = 3,
+	LINUX_FUTEX_PRIVATE_FLAG = 128
+};
+
+/* futex(), with the time to wait in microseconds. Without the private flag
+ * a futex is still one of the calling process only.
+ */
+static int linux_futex( uint32 nAddress, int nOp, uint32 nValue, bigtime_t nTimeOut, uint32 nValue2, uint32 nAddress2 )
+{
+	switch ( nOp & ~LINUX_FUTEX_PRIVATE_FLAG )
+	{
+	case LINUX_FUTEX_WAIT:
+		return ( futex_wait( nAddress, nValue, nTimeOut ) );
+	case LINUX_FUTEX_WAKE:
+		return ( futex_wake( nAddress, min( nValue, 0x7fffffff ) ) );
+	case LINUX_FUTEX_REQUEUE:
+		return ( futex_requeue( nAddress, min( nValue, 0x7fffffff ), min( nValue2, 0x7fffffff ), nAddress2 ) );
+	}
+	printk( "futex(): operation %d is not implemented\n", nOp );
+	return ( -ENOSYS );
+}
+
+/* The fourth argument is a time to wait only for FUTEX_WAIT; other
+ * operations pass a number there.
+ */
+static int sys_linux_futex( uint32 nAddress, int nOp, uint32 nValue, const long *pnTime, uint32 nAddress2, uint32 nValue3 )
+{
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( ( nOp & ~LINUX_FUTEX_PRIVATE_FLAG ) == LINUX_FUTEX_WAIT && pnTime != NULL )
+	{
+		long anTime[2];
+		int nError = memcpy_from_user( anTime, pnTime, sizeof( anTime ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = ( bigtime_t )anTime[0] * 1000000LL + anTime[1] / 1000;
+	}
+	return ( linux_futex( nAddress, nOp, nValue, nTimeOut, ( uint32 )pnTime, nAddress2 ) );
+}
+
+static int sys_linux_futex_time64( uint32 nAddress, int nOp, uint32 nValue, const int64 *pnTime, uint32 nAddress2, uint32 nValue3 )
+{
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	if ( ( nOp & ~LINUX_FUTEX_PRIVATE_FLAG ) == LINUX_FUTEX_WAIT && pnTime != NULL )
+	{
+		int64 anTime[2];
+		int nError = memcpy_from_user( anTime, pnTime, sizeof( anTime ) );
+
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nTimeOut = anTime[0] * 1000000LL + anTime[1] / 1000;
+	}
+	return ( linux_futex( nAddress, nOp, nValue, nTimeOut, ( uint32 )pnTime, nAddress2 ) );
 }
 
 /**
@@ -244,6 +412,7 @@ static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
  * arguments and the environment from the same registers as Linux.
  */
 extern void _sys_Fork( void );
+extern void _sys_linux_clone( void );
 extern void _sys_execve( void );
 extern void _sys_linux_sigreturn( void );
 extern void _sys_linux_rt_sigreturn( void );
@@ -297,6 +466,27 @@ static int sys_rt_sigaction( int nSigNum, const struct linux_sigaction *psAction
 		sNew.sa_restorer = sLinux.sa_restorer;
 	}
 	nError = do_sigaction( nSigNum, ( psAction != NULL ) ? &sNew : NULL, &sOld );
+	if ( nError >= 0 && psAction != NULL && atomic_read( &CURRENT_PROC->pr_nThreadCount ) > 1 )
+	{
+		/* The kernel keeps the actions per thread. Those of a Linux
+		 * program are of the process: the other threads get the same.
+		 */
+		Thread_s *psThread = CURRENT_THREAD;
+		Thread_s *psOther;
+		thread_id hOther;
+		int nFlg = cli();
+
+		sched_lock();
+		FOR_EACH_THREAD( hOther, psOther )
+		{
+			if ( psOther != psThread && psOther->tr_psProcess == psThread->tr_psProcess )
+			{
+				psOther->tr_apsSigHandlers[nSigNum - 1] = psThread->tr_apsSigHandlers[nSigNum - 1];
+			}
+		}
+		sched_unlock();
+		put_cpu_flags( nFlg );
+	}
 	if ( nError >= 0 && psOldAction != NULL )
 	{
 		sLinux.sa_handler = sOld.sa_handler;
@@ -1427,6 +1617,7 @@ static int linux_nosys( void )
 
 
 static const void *const g_apLinuxCalls[] = {
+	[1] = sys_linux_exit,
 	[2] = _sys_Fork,
 	[3] = sys_read,
 	[4] = sys_write,
@@ -1462,6 +1653,7 @@ static const void *const g_apLinuxCalls[] = {
 	[114] = sys_wait4,
 	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
+	[120] = _sys_linux_clone,
 	[122] = sys_uname,
 	[125] = sys_linux_mprotect,
 	[132] = sys_getpgid,
@@ -1504,7 +1696,8 @@ static const void *const g_apLinuxCalls[] = {
 	[224] = sys_gettid,
 	[238] = sys_tkill,
 	[243] = sys_set_thread_area,
-	[252] = sys_exit,		/* exit_group */
+	[240] = sys_linux_futex,
+	[252] = sys_linux_exit_group,
 	[258] = sys_set_tid_address,
 	[267] = sys_clock_nanosleep,
 	[295] = sys_linux_openat,
@@ -1518,6 +1711,7 @@ static const void *const g_apLinuxCalls[] = {
 	[407] = sys_clock_nanosleep64,
 	[413] = sys_linux_pselect6_time64,
 	[414] = sys_linux_ppoll_time64,
+	[422] = sys_linux_futex_time64,
 	[439] = sys_faccessat2,
 };
 
