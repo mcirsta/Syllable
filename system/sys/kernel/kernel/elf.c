@@ -2294,17 +2294,16 @@ int load_kernel_driver( const char *a_pzPath )
 	int nError;
 	int i;
 
+	pzPath = ( char * )a_pzPath;
 	if ( g_bRootFSMounted )
 	{
-		nError = normalize_path( a_pzPath, &pzPath );
-		if ( nError < 0 )
+		/* A driver that came as a boot module need not be on the disk:
+		 * it is then looked for by the path as given.
+		 */
+		if ( normalize_path( a_pzPath, &pzPath ) < 0 )
 		{
-			return ( nError );
+			pzPath = ( char * )a_pzPath;
 		}
-	}
-	else
-	{
-		pzPath = ( char * )a_pzPath;
 	}
 
 	LOCK( psCtx->ic_hLock );
