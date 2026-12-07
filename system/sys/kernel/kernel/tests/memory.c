@@ -1,0 +1,223 @@
+/*
+ * Run by memory_test: mmap, munmap and mprotect of the Linux-shaped system
+ * calls on parts of a mapping, and MAP_FIXED.
+ *
+ * Whether a page can be read or written is asked of the kernel, by giving
+ * the page to write() and read(): a fault would end the test.
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define PAGE 4096
+
+static int g_anPipe[2];
+
+/* 'r' if the kernel can read the page for us, '-' if not */
+static char readable( const char *pPage )
+{
+	char nByte;
+
+	if ( write( g_anPipe[1], pPage, 1 ) != 1 )
+	{
+		return ( errno == EFAULT ) ? '-' : '?';
+	}
+	read( g_anPipe[0], &nByte, 1 );
+	return 'r';
+}
+
+/* 'w' if the kernel can write the page for us, '-' if not. Puts back what was there. */
+static char writable( char *pPage )
+{
+	char nByte = 0;
+	char nOld = 0;
+
+	if ( readable( pPage ) == 'r' )
+	{
+		nOld = pPage[0];
+	}
+	write( g_anPipe[1], &nOld, 1 );
+	if ( read( g_anPipe[0], pPage, 1 ) != 1 )
+	{
+		read( g_anPipe[0], &nByte, 1 );
+		return ( errno == EFAULT ) ? '-' : '?';
+	}
+	return 'w';
+}
+
+/* prints what can be done with each of nCount pages */
+static void show( const char *pzWhat, char *pStart, int nCount )
+{
+	int i;
+
+	printf( "  %s:", pzWhat );
+	for ( i = 0; i < nCount; ++i )
+	{
+		printf( " %c%c", readable( pStart + i * PAGE ), writable( pStart + i * PAGE ) );
+	}
+	printf( "\n" );
+}
+
+/* writes the number of each page into it */
+static void fill( char *pStart, int nCount )
+{
+	int i;
+
+	for ( i = 0; i < nCount; ++i )
+	{
+		memset( pStart + i * PAGE, 'a' + i, PAGE );
+	}
+}
+
+/* prints the first and last byte of each page that can be read */
+static void contents( const char *pzWhat, char *pStart, int nCount )
+{
+	int i;
+
+	printf( "  %s:", pzWhat );
+	for ( i = 0; i < nCount; ++i )
+	{
+		char *pPage = pStart + i * PAGE;
+
+		if ( readable( pPage ) != 'r' )
+		{
+			printf( " --" );
+		}
+		else
+		{
+			printf( " %c%c", pPage[0] ? pPage[0] : '0', pPage[PAGE - 1] ? pPage[PAGE - 1] : '0' );
+		}
+	}
+	printf( "\n" );
+}
+
+static const char *result( int nResult )
+{
+	return ( nResult == 0 ) ? "ok" : strerror( errno );
+}
+
+int main( void )
+{
+	char *pMemory;
+	char *pOther;
+	char acLine[16];
+	int anData[2];
+	pid_t hChild;
+	int nStatus;
+	int i;
+
+	if ( pipe( g_anPipe ) != 0 || pipe( anData ) != 0 )
+	{
+		printf( "pipe failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+
+	printf( "a part of a mapping\n" );
+	pMemory = mmap( NULL, 8 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	if ( pMemory == MAP_FAILED )
+	{
+		printf( "mmap failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	fill( pMemory, 8 );
+	show( "mapped", pMemory, 8 );
+	printf( "  unmap pages 2 and 3: %s\n", result( munmap( pMemory + 2 * PAGE, 2 * PAGE ) ) );
+	show( "then", pMemory, 8 );
+	contents( "holds", pMemory, 8 );
+	printf( "  unmap them again: %s\n", result( munmap( pMemory + 2 * PAGE, 2 * PAGE ) ) );
+
+	printf( "protection\n" );
+	printf( "  page 5 read only: %s\n", result( mprotect( pMemory + 5 * PAGE, PAGE, PROT_READ ) ) );
+	printf( "  page 6 no access: %s\n", result( mprotect( pMemory + 6 * PAGE, PAGE, PROT_NONE ) ) );
+	show( "then", pMemory, 8 );
+	contents( "holds", pMemory, 8 );
+	printf( "  pages 4 to 7 read and write: %s\n", result( mprotect( pMemory + 4 * PAGE, 4 * PAGE, PROT_READ | PROT_WRITE ) ) );
+	pMemory[5 * PAGE + 1] = 'X';
+	pMemory[6 * PAGE + 1] = 'Y';
+	show( "then", pMemory, 8 );
+	contents( "holds", pMemory, 8 );
+	printf( "  written: %c%c\n", pMemory[5 * PAGE + 1], pMemory[6 * PAGE + 1] );
+	printf( "  over the hole: %s\n", result( mprotect( pMemory, 8 * PAGE, PROT_READ ) ) );
+	show( "then", pMemory, 8 );
+	printf( "  pages 0 and 1 read and write: %s\n", result( mprotect( pMemory, 2 * PAGE, PROT_READ | PROT_WRITE ) ) );
+
+	printf( "a fixed address\n" );
+	pOther = mmap( pMemory + PAGE, 4 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0 );
+	printf( "  pages 1 to 4: %s\n", ( pOther == pMemory + PAGE ) ? "there" : ( pOther == MAP_FAILED ) ? strerror( errno ) : "elsewhere" );
+	show( "then", pMemory, 8 );
+	contents( "holds", pMemory, 8 );
+	pOther = mmap( pMemory + PAGE + 1, PAGE, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0 );
+	printf( "  not on a page: %s\n", ( pOther == MAP_FAILED ) ? strerror( errno ) : "mapped" );
+	pOther = mmap( NULL, PAGE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	show( "mapped with no access", pOther, 1 );
+	printf( "  then read and write: %s\n", result( mprotect( pOther, PAGE, PROT_READ | PROT_WRITE ) ) );
+	pOther[0] = 'Z';
+	printf( "  written: %c\n", pOther[0] );
+	munmap( pOther, PAGE );
+
+	printf( "the kernel fills memory that lies in two areas\n" );
+	fill( pMemory, 8 );
+	mprotect( pMemory + 3 * PAGE, PAGE, PROT_READ );
+	mprotect( pMemory + 3 * PAGE, PAGE, PROT_READ | PROT_WRITE );
+	write( anData[1], "0123456789", 10 );
+	i = read( anData[0], pMemory + 3 * PAGE - 5, 10 );
+	memcpy( acLine, pMemory + 3 * PAGE - 5, 10 );
+	acLine[10] = 0;
+	printf( "  read %d: %s\n", i, acLine );
+	mprotect( pMemory + 4 * PAGE, PAGE, PROT_READ );
+	write( anData[1], "0123456789", 10 );
+	i = read( anData[0], pMemory + 4 * PAGE - 5, 10 );
+	printf( "  into a page that is read only: %d %s\n", i, ( i < 0 ) ? strerror( errno ) : "" );
+	read( anData[0], acLine, 10 );
+	mprotect( pMemory + 4 * PAGE, PAGE, PROT_READ | PROT_WRITE );
+
+	printf( "another process\n" );
+	fflush( stdout );
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		contents( "the child has", pMemory, 8 );
+		pMemory[0] = 'C';
+		printf( "  the child unmaps pages 6 and 7: %s\n", result( munmap( pMemory + 6 * PAGE, 2 * PAGE ) ) );
+		show( "the child then", pMemory, 8 );
+		fflush( stdout );
+		_exit( 0 );
+	}
+	waitpid( hChild, &nStatus, 0 );
+	contents( "the parent has", pMemory, 8 );
+
+	printf( "several mappings at once\n" );
+	pOther = mmap( NULL, 16 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	munmap( pOther + 4 * PAGE, PAGE );
+	mprotect( pOther + 8 * PAGE, PAGE, PROT_READ );
+	printf( "  unmap: %s\n", result( munmap( pOther + PAGE, 14 * PAGE ) ) );
+	show( "then", pOther, 16 );
+	printf( "  the rest: %s\n", result( munmap( pOther, 16 * PAGE ) ) );
+	show( "then", pOther, 16 );
+	printf( "  the first mapping: %s\n", result( munmap( pMemory, 8 * PAGE ) ) );
+	show( "then", pMemory, 8 );
+
+	printf( "the allocator\n" );
+	for ( i = 0; i < 200; ++i )
+	{
+		char *pBlock = malloc( 3000 + i * 1500 );
+
+		if ( pBlock == NULL )
+		{
+			printf( "  malloc failed at %d\n", i );
+			return 1;
+		}
+		memset( pBlock, i, 3000 + i * 1500 );
+		if ( i % 3 != 0 )
+		{
+			free( pBlock );
+		}
+	}
+	printf( "  200 blocks\n" );
+	return 0;
+}

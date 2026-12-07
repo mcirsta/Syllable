@@ -1,0 +1,45 @@
+TEST BEGIN
+a part of a mapping
+  mapped: rw rw rw rw rw rw rw rw
+  unmap pages 2 and 3: ok
+  then: rw rw -- -- rw rw rw rw
+  holds: aa bb -- -- ee ff gg hh
+  unmap them again: ok
+protection
+  page 5 read only: ok
+  page 6 no access: ok
+  then: rw rw -- -- rw r- -- rw
+  holds: aa bb -- -- ee ff -- hh
+  pages 4 to 7 read and write: ok
+  then: rw rw -- -- rw rw rw rw
+  holds: aa bb -- -- ee ff gg hh
+  written: XY
+  over the hole: Out of memory
+  then: r- r- -- -- rw rw rw rw
+  pages 0 and 1 read and write: ok
+a fixed address
+  pages 1 to 4: there
+  then: rw rw rw rw rw rw rw rw
+  holds: aa 00 00 00 00 ff gg hh
+  not on a page: Invalid argument
+  mapped with no access: --
+  then read and write: ok
+  written: Z
+the kernel fills memory that lies in two areas
+  read 10: 0123456789
+  into a page that is read only: -1 Bad address
+another process
+  the child has: aa bb c4 5d ee ff gg hh
+  the child unmaps pages 6 and 7: ok
+  the child then: rw rw rw rw rw rw -- --
+  the parent has: aa bb c4 5d ee ff gg hh
+several mappings at once
+  unmap: ok
+  then: rw -- -- -- -- -- -- -- -- -- -- -- -- -- -- rw
+  the rest: ok
+  then: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+  the first mapping: ok
+  then: -- -- -- -- -- -- -- --
+the allocator
+  200 blocks
+exit status 0
