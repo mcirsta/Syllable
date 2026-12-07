@@ -193,18 +193,60 @@ static int map_segments( ElfFile_s *psElf, uint32 nBias, uint32 *pnHeaders )
 	return ( 0 );
 }
 
-/* Maps the interpreter, a position-independent file, where there is room
- * for all of it. Returns its base address and its entry point.
+/* The addresses that the segments of a file name: the page of the first
+ * and the last byte. false if it has no segments to map.
+ */
+static bool segment_range( ElfFile_s *psElf, uint32 *pnFirst, uint32 *pnLast )
+{
+	int i;
+
+	*pnFirst = 0xffffffff;
+	*pnLast = 0;
+	for ( i = 0; i < psElf->sHeader.e_nProgHdrCount; ++i )
+	{
+		Elf32_PrgHeader_s *psSegment = &psElf->pasSegments[i];
+
+		if ( psSegment->ph_nType == PT_LOAD && psSegment->ph_nMemSize > 0 )
+		{
+			*pnFirst = min( *pnFirst, psSegment->ph_nVirtualAddress & PAGE_MASK );
+			*pnLast = max( *pnLast, psSegment->ph_nVirtualAddress + psSegment->ph_nMemSize - 1 );
+		}
+	}
+	return ( *pnFirst <= *pnLast );
+}
+
+/* Maps a position-independent file where there is room for all of it.
+ * Returns in *pnBias what was added to the addresses it names.
+ */
+static int map_segments_anywhere( ElfFile_s *psElf, uint32 *pnBias, uint32 *pnHeaders )
+{
+	uint32 nFirst;
+	uint32 nLast;
+	uintptr_t nAddress = 0;
+	int nError;
+
+	if ( segment_range( psElf, &nFirst, &nLast ) == false )
+	{
+		return ( -ENOEXEC );
+	}
+	/* find room for the whole of it, then map the segments into that room */
+	nError = map_memory( &nAddress, ( nLast - nFirst + PAGE_SIZE ) & PAGE_MASK, 0, false, NULL, 0, 0 );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	*pnBias = nAddress - nFirst;
+	return ( map_segments( psElf, *pnBias, pnHeaders ) );
+}
+
+/* Maps the interpreter, a position-independent file. Returns its base
+ * address and its entry point.
  */
 static int load_interpreter( const char *pzPath, uint32 *pnBase, uint32 *pnEntry )
 {
 	ElfFile_s sElf;
-	uint32 nFirst = 0xffffffff;
-	uint32 nLast = 0;
-	uintptr_t nAddress = 0;
 	uint32 nHeaders;
 	int nError;
-	int i;
 
 	nError = open_elf_file( pzPath, &sElf );
 	if ( nError < 0 )
@@ -213,34 +255,11 @@ static int load_interpreter( const char *pzPath, uint32 *pnBase, uint32 *pnEntry
 		return ( nError );
 	}
 	nError = -ENOEXEC;
-	if ( sElf.sHeader.e_nType != ET_DYN )
+	if ( sElf.sHeader.e_nType == ET_DYN )
 	{
-		goto error;
+		nError = map_segments_anywhere( &sElf, pnBase, &nHeaders );
+		*pnEntry = *pnBase + sElf.sHeader.e_nEntry;
 	}
-	for ( i = 0; i < sElf.sHeader.e_nProgHdrCount; ++i )
-	{
-		Elf32_PrgHeader_s *psSegment = &sElf.pasSegments[i];
-
-		if ( psSegment->ph_nType == PT_LOAD && psSegment->ph_nMemSize > 0 )
-		{
-			nFirst = min( nFirst, psSegment->ph_nVirtualAddress & PAGE_MASK );
-			nLast = max( nLast, psSegment->ph_nVirtualAddress + psSegment->ph_nMemSize - 1 );
-		}
-	}
-	if ( nLast < nFirst )
-	{
-		goto error;
-	}
-	/* find room for the whole of it, then map the segments into that room */
-	nError = map_memory( &nAddress, ( nLast - nFirst + PAGE_SIZE ) & PAGE_MASK, 0, false, NULL, 0, 0 );
-	if ( nError < 0 )
-	{
-		goto error;
-	}
-	*pnBase = nAddress - nFirst;
-	*pnEntry = *pnBase + sElf.sHeader.e_nEntry;
-	nError = map_segments( &sElf, *pnBase, &nHeaders );
-      error:
 	close_elf_file( &sElf );
 	return ( nError );
 }
@@ -257,6 +276,9 @@ int load_linux_program( const char *pzPath, LinuxProgram_s *psProgram )
 {
 	ElfFile_s sElf;
 	char *pzInterpreter;
+	uint32 nFirst;
+	uint32 nLast;
+	uint32 nBias = 0;
 	int nError;
 	int i;
 
@@ -265,19 +287,31 @@ int load_linux_program( const char *pzPath, LinuxProgram_s *psProgram )
 	{
 		return ( ( nError == -ENOEXEC ) ? 1 : nError );
 	}
-	/* No program built for the old system calls is of this type */
-	if ( sElf.sHeader.e_nType != ET_EXEC )
+	/* A Linux program is linked at a fixed address (ET_EXEC), or it is
+	 * position independent and linked at address 0. The programs built
+	 * for the old system calls are ET_DYN too, but linked at the address
+	 * they run at.
+	 */
+	if ( sElf.sHeader.e_nType != ET_EXEC &&
+	     ( sElf.sHeader.e_nType != ET_DYN || segment_range( &sElf, &nFirst, &nLast ) == false || nFirst != 0 ) )
 	{
 		close_elf_file( &sElf );
 		return ( 1 );
 	}
 	memset( psProgram, 0, sizeof( *psProgram ) );
-	psProgram->lp_nProgramEntry = sElf.sHeader.e_nEntry;
-	psProgram->lp_nEntry = sElf.sHeader.e_nEntry;
 	psProgram->lp_nHeaderSize = sizeof( Elf32_PrgHeader_s );
 	psProgram->lp_nHeaderCount = sElf.sHeader.e_nProgHdrCount;
 
-	nError = map_segments( &sElf, 0, &psProgram->lp_nHeaders );
+	if ( sElf.sHeader.e_nType == ET_EXEC )
+	{
+		nError = map_segments( &sElf, 0, &psProgram->lp_nHeaders );
+	}
+	else
+	{
+		nError = map_segments_anywhere( &sElf, &nBias, &psProgram->lp_nHeaders );
+	}
+	psProgram->lp_nProgramEntry = nBias + sElf.sHeader.e_nEntry;
+	psProgram->lp_nEntry = psProgram->lp_nProgramEntry;
 
 	for ( i = 0; nError >= 0 && i < sElf.sHeader.e_nProgHdrCount; ++i )
 	{

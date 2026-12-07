@@ -19,8 +19,8 @@
 
 /*
  * A program is given these calls instead of the old native ones when
- * sys_execve() finds that it is an ELF executable (ET_EXEC), which no
- * program built for the old interface is. docs/milestone-1.md has the plan:
+ * sys_execve() finds that it is linked as no program built for the old
+ * interface is (load_linux_program()). docs/milestone-1.md has the plan:
  * this table grows until it is the only one.
  */
 
