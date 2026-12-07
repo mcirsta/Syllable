@@ -308,28 +308,56 @@ if(SYLLABLE_DISK)
         add_musl_test(memory)
         add_musl_test(threads)
 
+        # hello.c again, as a static position-independent program.
+        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(hello_pie ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test/hello_pie)
+        add_custom_command(OUTPUT ${hello_pie}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test
+            COMMAND ${CMAKE_C_COMPILER} -m32 -static-pie -fPIE -specs ${MUSL_SPECS} -O2 -Wall
+                    -o ${hello_pie} ${tests}/hello.c
+            DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+            VERBATIM)
+        add_custom_target(hello_pie ALL DEPENDS ${hello_pie})
+        add_musl_program_test(hello_pie ${hello_pie})
+
         # The same with dynamic linking: tools/musl-gcc-dynamic.specs.in
         # makes gcc build a program that musl's loader starts, and shared
         # libraries. The loader is musl's libc.so; loader_setup.sh puts it
         # in /lib in the guest.
         set(MUSL_DYNAMIC_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc-dynamic.specs)
         set(MUSL_DYNAMIC_CC ${CMAKE_C_COMPILER} -m32 -specs ${MUSL_DYNAMIC_SPECS})
+        set(MUSL_SSP_NONSHARED ${CMAKE_CURRENT_BINARY_DIR}/libssp_nonshared.a)
+        add_custom_command(OUTPUT ${MUSL_SSP_NONSHARED}
+            COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -fPIC -fno-stack-protector -c
+                    -o ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
+            COMMAND ${CMAKE_COMMAND} -E rm -f ${MUSL_SSP_NONSHARED}
+            COMMAND ${CMAKE_AR} rcs ${MUSL_SSP_NONSHARED} ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o
+            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
+            VERBATIM)
         configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc-dynamic.specs.in ${MUSL_DYNAMIC_SPECS} @ONLY)
-        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
         set(dynamic ${CMAKE_CURRENT_BINARY_DIR}/dynamic_test)
-        add_custom_command(OUTPUT ${dynamic}/dynamic ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
+        add_custom_command(OUTPUT ${dynamic}/dynamic ${dynamic}/dynamic_pie
+                                  ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
             COMMAND ${CMAKE_COMMAND} -E make_directory ${dynamic}
             COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
             COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
             COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -no-pie -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
                     -L${dynamic} -ldynamic_lib
+            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
+                    -L${dynamic} -ldynamic_lib
             DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
-                    ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS}
+                    ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
             VERBATIM)
         add_custom_target(dynamic ALL DEPENDS ${dynamic}/dynamic)
         add_musl_program_test(dynamic ${dynamic}/dynamic
             ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
             ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
+        # The same program built position independent.
+        set(MUSL_TEST_EXPECT dynamic)
+        add_musl_program_test(dynamic_pie ${dynamic}/dynamic_pie
+            ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
+            ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
+        unset(MUSL_TEST_EXPECT)
     endif()
 
     # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
@@ -383,7 +411,7 @@ if(SYLLABLE_DISK)
         add_musl_program_test(bash ${bash_dir}/bash ${tests}/bash_script.sh)
 
         # The same bash linked with libc.so, on the same script.
-        set(bash_depends ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS})
+        set(bash_depends ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED})
         add_bash(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic ${MUSL_DYNAMIC_CC} -no-pie)
         set(MUSL_TEST_EXPECT bash)
         add_musl_program_test(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash

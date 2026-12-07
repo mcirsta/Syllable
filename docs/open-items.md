@@ -40,7 +40,7 @@ Numbers are never reused.
 
 - **15. Conversions in `linux_calls.c`:** the `open` flags, the file information and the directory entry structures. They go when the kernel's own values become Linux's.
 - **16. The 16 KB thread data block** of the old interface is still set up for new programs.
-- **17. Which calls a program gets is decided by its ELF type** (`ET_EXEC`), so position-independent programs, static or with the loader, cannot be built yet: only the interpreter and the libraries are position independent.
+- **17. Which calls a program gets is decided by how its file is linked** (`load_linux_program()` in `kernel/linux_exec.c`): a Linux program is `ET_EXEC`, or `ET_DYN` with its first segment at address 0; the released programs are `ET_DYN` linked at 0x80000000 (seen in `/bin/ls`, not checked for every released program). The rule, and the fall-back to the loader of `kernel/elf.c`, are to be removed when the old interface goes: every program is then loaded by its program headers.
 - **18. `sigaltstack` of the old interface still returns `ENOSYS`.** Only new programs have it.
 
 ## Needs a decision
@@ -66,7 +66,7 @@ Each of these works for what we have run. None has a step yet: fix it, give it a
 - **35. `access` and `faccessat2` do not tell real ids from effective ids** (`AT_EACCESS`): whichever the kernel's `access` uses is used for both. Not checked which.
 - **36. Clocks.** The processor-time clock of a process is that of the calling thread. All clocks tick in microseconds.
 - **37. Trimmed bash is 1.10 MB**, more than the 700 to 900 KB first estimated. What takes the space has not been looked at (the C library's parts for locales and regular expressions are candidates).
-- **38. The programs for musl are built with the host's gcc and a specs file** (`tools/musl-gcc.specs.in`, and `tools/musl-gcc-dynamic.specs.in` for programs with the loader and for shared libraries), which depends on the host having 32-bit gcc libraries. A cross toolchain of our own is the lasting answer.
+- **38. The programs for musl are built with the host's gcc and a specs file** (`tools/musl-gcc.specs.in`, and `tools/musl-gcc-dynamic.specs.in` for programs with the loader and for shared libraries), which depends on the host having 32-bit gcc libraries. `tools/ssp_nonshared.c` stands in for the small library that a compiler built for musl brings for the stack protector. A cross toolchain of our own is the lasting answer.
 - **39. CI does not build musl or bash**, so it runs none of the tests for new programs (`hello`, `files`, `processes`, `signals`, `bash`). They run on the build host only.
 - **40. bash is fetched, not kept.** `tools/fetch-bash.sh` downloads the release and its patches and checks them against checksums in the repository. If the GNU server drops a file, the build has no other source.
 

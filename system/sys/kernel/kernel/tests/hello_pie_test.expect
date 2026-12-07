@@ -1,0 +1,2 @@
+hello from musl, argc=3 argv=/test/hello_pie one two HELLO_TEST=yes
+exit status 7
