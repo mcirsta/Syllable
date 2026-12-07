@@ -5,15 +5,18 @@
  * /boot/sbin/init with its output going to the kernel log. The root
  * directory is kept by the kernel and holds only directories and links, so
  * the usual places, named as on Linux, are made links into the boot file
- * system. A shell is then kept running on
- * the console, which is the first serial port: there is no other terminal
- * before the display server runs.
+ * system: one for each directory it has. The start-up script /etc/rc is
+ * run if there is one. A shell is then kept running on the console, which
+ * is the first serial port: there is no other terminal before the display
+ * server runs.
  *
  * Children that lose their parent go to the kernel's own first process;
  * this program has only its shells to wait for.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,28 +29,70 @@
 
 #define CONSOLE	"/dev/misc/com/1"
 #define SHELL	"/bin/bash"
-
-static const char *const g_apzLinks[] = { "bin", "sbin", "lib", "etc", NULL };
+#define SCRIPT	"/etc/rc"
 
 static void make_places( void )
 {
-	char zTarget[64];
-	char zLink[64];
-	int i;
+	char zTarget[NAME_MAX + 8];
+	char zLink[NAME_MAX + 8];
+	struct dirent *psEntry;
+	struct stat sStat;
+	DIR *pDir = opendir( "/boot" );
 
-	for ( i = 0; g_apzLinks[i] != NULL; ++i )
+	if ( pDir == NULL )
 	{
-		snprintf( zTarget, sizeof( zTarget ), "/boot/%s", g_apzLinks[i] );
-		snprintf( zLink, sizeof( zLink ), "/%s", g_apzLinks[i] );
-		if ( symlink( zTarget, zLink ) < 0 )
+		printf( "init: /boot: %s\n", strerror( errno ) );
+	}
+	while ( pDir != NULL && ( psEntry = readdir( pDir ) ) != NULL )
+	{
+		if ( psEntry->d_name[0] == '.' )
+		{
+			continue;
+		}
+		snprintf( zTarget, sizeof( zTarget ), "/boot/%s", psEntry->d_name );
+		snprintf( zLink, sizeof( zLink ), "/%s", psEntry->d_name );
+		if ( stat( zTarget, &sStat ) == 0 && S_ISDIR( sStat.st_mode ) && symlink( zTarget, zLink ) < 0 )
 		{
 			printf( "init: %s: %s\n", zLink, strerror( errno ) );
 		}
+	}
+	if ( pDir != NULL )
+	{
+		closedir( pDir );
 	}
 	/* files that do not outlive the session, in memory */
 	if ( mkdir( "/tmp", 0777 ) < 0 || mount( "", "/tmp", "tmpfs", 0, NULL ) < 0 )
 	{
 		printf( "init: /tmp: %s\n", strerror( errno ) );
+	}
+}
+
+/* Runs the start-up script, if there is one, and waits for it. What it
+ * writes goes where the messages of init go.
+ */
+static void run_script( void )
+{
+	int nStatus;
+	pid_t hChild;
+
+	if ( access( SCRIPT, R_OK ) < 0 )
+	{
+		return;
+	}
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		execl( SHELL, SHELL, SCRIPT, NULL );
+		printf( "init: %s: %s\n", SHELL, strerror( errno ) );
+		_exit( 1 );
+	}
+	if ( hChild < 0 )
+	{
+		printf( "init: fork: %s\n", strerror( errno ) );
+		return;
+	}
+	while ( waitpid( hChild, &nStatus, 0 ) < 0 && errno == EINTR )
+	{
 	}
 }
 
@@ -104,6 +149,7 @@ int main( int argc, char **argv )
 	setenv( "HOME", "/", 1 );
 	setenv( "TERM", "vt100", 1 );
 	chdir( "/" );
+	run_script();
 
 	for ( ;; )
 	{
