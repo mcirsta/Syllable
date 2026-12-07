@@ -497,7 +497,14 @@ int load_area_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess )
 
 	lock_area( psArea, LOCK_AREA_WRITE );
 
-	if ( PTE_ISPRESENT( *pPte ) )
+	if ( PTE_ISPRESENT( *pPte ) && bWriteAccess == false )
+	{
+		/* Page present and the kernel wants to read it for the program
+		 * (verify_mem_area()): a page that may not be read is present too.
+		 */
+		nError = ( ( psArea->a_nProtection & AREA_READ ) || bKernelPg ) ? 0 : -EFAULT;
+	}
+	else if ( PTE_ISPRESENT( *pPte ) )
 	{
 		/* Page present and someone tried to write to us */
 		if( ( psArea->a_nProtection & AREA_WRITE ) || bKernelPg )

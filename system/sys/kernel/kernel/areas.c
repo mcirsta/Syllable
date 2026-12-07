@@ -585,7 +585,8 @@ static status_t alloc_area_pages( MemArea_s *psArea, uintptr_t nStart,
 		pgd_t *pPgd = pgd_offset( psSeg, nAddr );
 		pte_t *pPte = pte_offset( pPgd, nAddr );
 
-		if ( PTE_ISPRESENT( *pPte ) )
+		/* a page that the program may not read is present, for the kernel only */
+		if ( PTE_ISPRESENT( *pPte ) && ( ( PTE_VALUE( *pPte ) & PTE_USER ) || ( nFlags & PTE_USER ) == 0 ) )
 		{
 			if ( bWriteAccess == false || PTE_ISWRITE( *pPte ) )
 			{
@@ -2604,43 +2605,53 @@ status_t verify_mem_area( const void *pAddress, size_t nSize, bool bWriteAccess 
 		pgd_t *pPgd = pgd_offset( CURRENT_PROC->tc_psMemSeg, nCurrent );
 		pte_t *pPte = pte_offset( pPgd, nCurrent );
 
-		if ( PTE_ISPRESENT( *pPte ) )
+		if ( PTE_ISPRESENT( *pPte ) && ( PTE_VALUE( *pPte ) & PTE_USER ) )
 		{
 			if ( bWriteAccess == false || PTE_ISWRITE( *pPte ) )
 			{
 				continue;	// It is present and writable so nothing to do here.
 			}
-		} else
-			bPagesAllocated = false;
+		}
+		bPagesAllocated = false;
 	}
 	
 	if( bPagesAllocated )
 		return( 0 );
 	
 	    again:
-	psArea = get_area( CURRENT_PROC->tc_psMemSeg, nAddr );
-
-	if ( psArea == NULL )
+	/* The memory may lie in several areas, one after the other */
+	nError = 0;
+	nCurrent = nAddr;
+	while ( nError >= 0 && nCurrent - nAddr < nSize )
 	{
-		printk( "verify_mem_area() no area for address %08x\n", nAddr );
-		return ( -EFAULT );
-	}
-	
-	LOCK( g_hAreaTableSema );
+		uintptr_t nPartEnd;
 
-	if ( nAddr + nSize - 1 > psArea->a_nEnd )
-	{
-		printk( "verify_mem_area() adr=%08x size=%d does not fit in area %08x-%08x\n", nAddr, nSize, psArea->a_nStart, psArea->a_nEnd );
-		UNLOCK( g_hAreaTableSema );
+		psArea = get_area( CURRENT_PROC->tc_psMemSeg, nCurrent );
+
+		if ( psArea == NULL )
+		{
+			printk( "verify_mem_area() no area for address %08x\n", nCurrent );
+			return ( -EFAULT );
+		}
+
+		LOCK( g_hAreaTableSema );
+
+		if ( nCurrent > psArea->a_nEnd )
+		{
+			printk( "verify_mem_area() adr=%08x size=%d: no area at %08x\n", nAddr, nSize, nCurrent );
+			UNLOCK( g_hAreaTableSema );
+			put_area( psArea );
+			return ( -EFAULT );
+		}
+		nPartEnd = min( nAddr + nSize - 1, psArea->a_nEnd );
+
+		nError = alloc_area_pages( psArea, nCurrent & PAGE_MASK, ( nPartEnd + PAGE_SIZE ) & PAGE_MASK, bWriteAccess );
+		nCurrent = nPartEnd + 1;
+
 		put_area( psArea );
-		return ( -EFAULT );
+		UNLOCK( g_hAreaTableSema );
 	}
 
-	nError = alloc_area_pages( psArea, nAddr & PAGE_MASK, ( nAddr + nSize + PAGE_SIZE - 1 ) & PAGE_MASK, bWriteAccess );
-
-	put_area( psArea );
-	UNLOCK( g_hAreaTableSema );
-	
 
 	if ( nError < 0 )
 	{
@@ -3160,6 +3171,292 @@ error:
 int sys_msync( void *pStart, size_t nLen, int nFlags )
 {
 	return msync( (uint32)pStart, nLen, nFlags );
+}
+
+/* Memory of a program that is mapped, unmapped and protected by address
+ * and not by area: map_memory(), unmap_memory() and protect_memory(). An
+ * area keeps one protection for all of its pages, so an area that such a
+ * call changes in part is first cut in two.
+ */
+
+/* Only plain private memory is cut: no file behind it, no pages shared with
+ * another area, none that must stay in memory.
+ */
+static bool area_can_be_split( MemArea_s *psArea )
+{
+	return ( ( psArea->a_nProtection & ( AREA_KERNEL | AREA_REMAPPED | AREA_SHARED | AREA_WRCOMB ) ) == 0 &&
+		 psArea->a_nLockMode == AREA_NO_LOCK && psArea->a_psFile == NULL &&
+		 psArea->a_psNextShared == psArea && atomic_read( &psArea->a_nIOPages ) == 0 );
+}
+
+/* Cuts the area that holds nAddress in two there. The upper part becomes a
+ * new area, with an id of its own. The page tables are not touched. Nothing
+ * is done when no area crosses nAddress.
+ */
+static status_t split_area_at( MemContext_s *psCtx, uintptr_t nAddress )
+{
+	int nIndex = find_area( psCtx, nAddress );
+	MemArea_s *psArea;
+	MemArea_s *psNew;
+	uintptr_t nEnd;
+	uintptr_t nMaxEnd;
+	status_t nError;
+
+	if ( nIndex < 0 )
+	{
+		return ( 0 );
+	}
+	psArea = psCtx->mc_apsAreas[nIndex];
+	if ( nAddress <= psArea->a_nStart || nAddress > psArea->a_nEnd )
+	{
+		return ( 0 );
+	}
+	if ( area_can_be_split( psArea ) == false )
+	{
+		printk( "split_area_at(): area '%s' (%08x-%08x) cannot be cut at %08x\n", psArea->a_zName, psArea->a_nStart, psArea->a_nEnd, nAddress );
+		return ( -EINVAL );
+	}
+	psNew = kmalloc( sizeof( MemArea_s ), MEMF_KERNEL | MEMF_NOBLOCK );
+	if ( psNew == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	*psNew = *psArea;
+	psNew->a_nStart = nAddress;
+	psNew->a_psNext = NULL;
+	psNew->a_psPrev = NULL;
+	psNew->a_psNextShared = psNew;
+	psNew->a_psPrevShared = psNew;
+	atomic_set( &psNew->a_nRefCount, 1 );
+
+	nEnd = psArea->a_nEnd;
+	nMaxEnd = psArea->a_nMaxEnd;
+	psArea->a_nEnd = nAddress - 1;
+	psArea->a_nMaxEnd = nAddress - 1;
+
+	nError = insert_area( psCtx, psNew );
+	if ( nError < 0 )
+	{
+		psArea->a_nEnd = nEnd;
+		psArea->a_nMaxEnd = nMaxEnd;
+		kfree( psNew );
+	}
+	return ( nError );
+}
+
+/* Makes areas begin at nStart and end at nEnd where they cross them */
+static status_t split_areas_around( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd )
+{
+	status_t nError = split_area_at( psCtx, nStart );
+
+	if ( nError >= 0 && nEnd != AREA_LAST_USER_ADDRESS )
+	{
+		nError = split_area_at( psCtx, nEnd + 1 );
+	}
+	return ( nError );
+}
+
+/* Gives the pages that are in memory the protection of their area. A page
+ * that may not be read stays in the table, for the kernel only.
+ */
+static void protect_area_pages( MemArea_s *psArea )
+{
+	MemContext_s *psCtx = psArea->a_psContext;
+	uintptr_t nAddr;
+
+	for ( nAddr = psArea->a_nStart; ( nAddr - 1 ) != psArea->a_nEnd; nAddr += PAGE_SIZE )
+	{
+		pgd_t *pPgd = pgd_offset( psCtx, nAddr );
+		pte_t *pPte = pte_offset( pPgd, nAddr );
+
+		if ( PTE_ISPRESENT( *pPte ) == false )
+		{
+			continue;
+		}
+		if ( psArea->a_nProtection & AREA_READ )
+		{
+			PTE_VALUE( *pPte ) |= PTE_USER;
+		}
+		else
+		{
+			PTE_VALUE( *pPte ) &= ~PTE_USER;
+		}
+		/* a page that may be written again becomes writable when it is written */
+		if ( ( psArea->a_nProtection & AREA_WRITE ) == 0 )
+		{
+			PTE_VALUE( *pPte ) &= ~PTE_WRITE;
+		}
+	}
+	flush_tlb_global();
+}
+
+/* Deletes what is mapped from nStart to nEnd. g_hAreaTableSema is held. */
+static status_t do_unmap_memory( MemContext_s *psCtx, uintptr_t nStart, uintptr_t nEnd )
+{
+	status_t nError = split_areas_around( psCtx, nStart, nEnd );
+
+	while ( nError >= 0 )
+	{
+		MemArea_s *psArea = NULL;
+		int nIndex = find_area( psCtx, nStart );
+
+		/* do_delete_area() can let go of the table, so look again each time */
+		for ( nIndex = max( nIndex, 0 ); nIndex < psCtx->mc_nAreaCount; ++nIndex )
+		{
+			if ( psCtx->mc_apsAreas[nIndex]->a_nEnd >= nStart )
+			{
+				psArea = psCtx->mc_apsAreas[nIndex];
+				break;
+			}
+		}
+		if ( psArea == NULL || psArea->a_nStart > nEnd )
+		{
+			break;
+		}
+		nStart = psArea->a_nEnd;
+		/* an area that somebody else still uses goes when it is put back */
+		if ( atomic_dec_and_test( &psArea->a_nRefCount ) )
+		{
+			lock_area( psArea, LOCK_AREA_WRITE );
+			nError = do_delete_area( psCtx, psArea );
+		}
+		if ( nStart >= nEnd )
+		{
+			break;
+		}
+		nStart++;
+	}
+	return ( nError );
+}
+
+/* Waits until fork() is done with the memory of the calling process, and
+ * returns with g_hAreaTableSema held.
+ */
+static MemContext_s *lock_own_mem_context( void )
+{
+	MemContext_s *psCtx = CURRENT_PROC->tc_psMemSeg;
+
+	LOCK( g_hAreaTableSema );
+	while ( psCtx->mc_bBusy )
+	{
+		UNLOCK( g_hAreaTableSema );
+		snooze( 10000 );
+		LOCK( g_hAreaTableSema );
+	}
+	return ( psCtx );
+}
+
+/**
+ * Maps new, zeroed, private memory into the calling process.
+ * \internal
+ * \ingroup Areas
+ * \param pnAddress with bFixed the address to map at; the address of the
+ *     new memory is returned here.
+ * \param nSize the size in bytes, a multiple of the page size.
+ * \param nProtection any of AREA_READ, AREA_WRITE and AREA_EXEC.
+ * \param bFixed map at *pnAddress, in place of whatever is mapped there.
+ * \return 0, -EINVAL if an area in the way cannot be cut, -ENOADDRSPC or
+ *     -ENOMEM.
+ */
+status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed )
+{
+	MemContext_s *psCtx;
+	MemArea_s *psArea;
+	area_id hArea;
+	status_t nError = 0;
+
+      again:
+	psCtx = lock_own_mem_context();
+	if ( bFixed )
+	{
+		nError = do_unmap_memory( psCtx, *pnAddress, *pnAddress + nSize - 1 );
+	}
+	if ( nError >= 0 )
+	{
+		nError = alloc_area( "mmap", psCtx, ( bFixed ? AREA_EXACT_ADDRESS : AREA_ANY_ADDRESS ) | nProtection, AREA_NO_LOCK, bFixed ? *pnAddress : 0, nSize, nSize, &hArea );
+	}
+	if ( nError >= 0 )
+	{
+		psArea = get_area_from_handle( hArea );
+		*pnAddress = psArea->a_nStart;
+		if ( ( nProtection & AREA_READ ) == 0 )
+		{
+			protect_area_pages( psArea );
+		}
+		atomic_dec( &psArea->a_nRefCount );
+	}
+	UNLOCK( g_hAreaTableSema );
+	if ( nError == -ENOMEM )
+	{
+		shrink_caches( 65536 );
+		goto again;
+	}
+	return ( nError );
+}
+
+/**
+ * Unmaps a range of addresses of the calling process. Areas that are only
+ * partly in the range are cut.
+ * \internal
+ * \ingroup Areas
+ * \return 0, -EINVAL if an area cannot be cut, or -ENOMEM.
+ */
+status_t unmap_memory( uintptr_t nAddress, size_t nSize )
+{
+	MemContext_s *psCtx = lock_own_mem_context();
+	status_t nError = do_unmap_memory( psCtx, nAddress, nAddress + nSize - 1 );
+
+	UNLOCK( g_hAreaTableSema );
+	return ( nError );
+}
+
+/**
+ * Changes the protection of a range of addresses of the calling process.
+ * \internal
+ * \ingroup Areas
+ * \return 0, -EINVAL if an area cannot be cut or protected, -ENOMEM if a
+ *     part of the range is not mapped; what lies before that part is changed.
+ */
+status_t protect_memory( uintptr_t nAddress, size_t nSize, flags_t nProtection )
+{
+	MemContext_s *psCtx = lock_own_mem_context();
+	uintptr_t nEnd = nAddress + nSize - 1;
+	status_t nError = split_areas_around( psCtx, nAddress, nEnd );
+	int nIndex;
+
+	if ( nError >= 0 )
+	{
+		nError = -ENOMEM;
+		for ( nIndex = max( find_area( psCtx, nAddress ), 0 ); nIndex < psCtx->mc_nAreaCount; ++nIndex )
+		{
+			MemArea_s *psArea = psCtx->mc_apsAreas[nIndex];
+
+			if ( psArea->a_nEnd < nAddress )
+			{
+				continue;
+			}
+			if ( psArea->a_nStart > nAddress )
+			{
+				break;	/* a gap */
+			}
+			if ( psArea->a_nProtection & ( AREA_KERNEL | AREA_REMAPPED | AREA_SHARED ) )
+			{
+				nError = -EINVAL;
+				break;
+			}
+			psArea->a_nProtection &= ~( AREA_READ | AREA_WRITE | AREA_EXEC );
+			psArea->a_nProtection |= nProtection;
+			protect_area_pages( psArea );
+			if ( psArea->a_nEnd >= nEnd )
+			{
+				nError = 0;
+				break;
+			}
+			nAddress = psArea->a_nEnd + 1;
+		}
+	}
+	UNLOCK( g_hAreaTableSema );
+	return ( nError );
 }
 
 /**

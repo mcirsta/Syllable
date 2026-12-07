@@ -593,54 +593,89 @@ static uint32 sys_brk( uint32 nNewBrk )
 	return ( nNewBrk );
 }
 
-/**
- * mmap2(), for memory that is not backed by a file and whose address the
- * kernel may choose. Not yet: mapped files and MAP_FIXED.
- */
-static uint32 sys_mmap2( void *pAddress, uint32 nSize, int nProtection, int nFlags, int nFile, uint32 nPageOffset )
+/* True for a range of whole pages in the memory of programs */
+static bool linux_is_user_range( uint32 nAddress, uint32 nSize )
 {
-	area_id hArea;
+	return ( ( nAddress & ~PAGE_MASK ) == 0 && nAddress >= AREA_FIRST_USER_ADDRESS && nAddress + ( nSize - 1 ) >= nAddress );
+}
 
-	if ( ( nFlags & LINUX_MAP_ANONYMOUS ) == 0 || ( nFlags & LINUX_MAP_FIXED ) )
+/**
+ * mmap2(), for private memory that is not backed by a file. Without
+ * MAP_FIXED the kernel chooses the address. Not yet: mapped files and
+ * shared memory.
+ */
+static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFlags, int nFile, uint32 nPageOffset )
+{
+	uintptr_t nMapped = nAddress;
+	status_t nError;
+
+	if ( ( nFlags & LINUX_MAP_ANONYMOUS ) == 0 || ( nFlags & LINUX_MAP_SHARED ) )
 	{
 		printk( "mmap2(): flags %x are not implemented\n", nFlags );
-		return ( ( nFlags & LINUX_MAP_ANONYMOUS ) ? -ENOMEM : -ENODEV );
+		return ( ( nFlags & LINUX_MAP_ANONYMOUS ) ? -EINVAL : -ENODEV );
 	}
-	if ( nSize == 0 )
+	if ( nSize == 0 || nSize > 0xfffff000 )
 	{
-		return ( -EINVAL );
+		return ( ( nSize == 0 ) ? -EINVAL : -ENOMEM );
 	}
 	nSize = ( nSize + PAGE_SIZE - 1 ) & PAGE_MASK;
-	pAddress = NULL;
-	/* PROT_READ, PROT_WRITE and PROT_EXEC have the values of AREA_READ, AREA_WRITE and AREA_EXEC */
-	hArea = create_area( "mmap", &pAddress, nSize, nSize, AREA_ANY_ADDRESS | ( nProtection & AREA_FULL_ACCESS ), AREA_NO_LOCK );
-	if ( hArea < 0 )
+	if ( ( nFlags & LINUX_MAP_FIXED ) && linux_is_user_range( nAddress, nSize ) == false )
 	{
-		return ( -ENOMEM );
+		return ( ( nAddress & ~PAGE_MASK ) ? -EINVAL : -ENOMEM );
 	}
-	return ( ( uint32 )pAddress );
+	/* PROT_READ, PROT_WRITE and PROT_EXEC have the values of AREA_READ, AREA_WRITE and AREA_EXEC.
+	 * Memory that can be written can be read.
+	 */
+	if ( nProtection & AREA_WRITE )
+	{
+		nProtection |= AREA_READ;
+	}
+	nError = map_memory( &nMapped, nSize, nProtection & AREA_FULL_ACCESS, ( nFlags & LINUX_MAP_FIXED ) != 0 );
+	if ( nError < 0 )
+	{
+		return ( ( nError == -EINVAL ) ? -EINVAL : -ENOMEM );
+	}
+	return ( nMapped );
 }
 
-/** munmap(), for a whole mapping. Not yet: a part of one. */
+/** munmap(): of whole mappings, parts of them and several at once */
 static int sys_linux_munmap( uint32 nAddress, uint32 nSize )
 {
-	MemArea_s *psArea = get_area( CURRENT_PROC->tc_psMemSeg, nAddress );
-	bool bWhole;
-
-	if ( psArea == NULL )
+	if ( nSize == 0 || nSize > 0xfffff000 )
 	{
 		return ( -EINVAL );
 	}
 	nSize = ( nSize + PAGE_SIZE - 1 ) & PAGE_MASK;
-	bWhole = ( psArea->a_nStart == nAddress && psArea->a_nEnd - psArea->a_nStart + 1 == nSize );
-	put_area( psArea );
-	if ( bWhole == false )
+	if ( linux_is_user_range( nAddress, nSize ) == false )
 	{
-		printk( "munmap(): unmapping a part of a mapping is not implemented\n" );
 		return ( -EINVAL );
 	}
-	return ( sys_munmap( ( void * )nAddress, nSize ) );
+	return ( unmap_memory( nAddress, nSize ) );
 }
+
+/** mprotect(), also of a part of a mapping */
+static int sys_linux_mprotect( uint32 nAddress, uint32 nSize, int nProtection )
+{
+	if ( ( nProtection & ~AREA_FULL_ACCESS ) != 0 || nSize > 0xfffff000 )
+	{
+		return ( -EINVAL );
+	}
+	nSize = ( nSize + PAGE_SIZE - 1 ) & PAGE_MASK;
+	if ( nSize == 0 )
+	{
+		return ( ( nAddress & ~PAGE_MASK ) ? -EINVAL : 0 );
+	}
+	if ( linux_is_user_range( nAddress, nSize ) == false )
+	{
+		return ( ( nAddress & ~PAGE_MASK ) ? -EINVAL : -ENOMEM );
+	}
+	if ( nProtection & AREA_WRITE )
+	{
+		nProtection |= AREA_READ;
+	}
+	return ( protect_memory( nAddress, nSize, nProtection ) );
+}
+
 
 /*
  * Calls of the kernel that Linux has with the same arguments and meaning.
@@ -1387,6 +1422,7 @@ static const void *const g_apLinuxCalls[] = {
 	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
 	[122] = sys_uname,
+	[125] = sys_linux_mprotect,
 	[132] = sys_getpgid,
 	[133] = sys_fchdir,
 	[140] = sys_llseek,
