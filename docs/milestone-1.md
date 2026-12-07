@@ -161,7 +161,7 @@ Rebuilding the userland is milestone 2. The C library is musl (owner's decision,
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
 
-State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `poll_test`; `memory_test`; `serial_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
+State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `poll_test`; `memory_test`; `threads_test`; `serial_test`; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
 
 - **Building musl** on the build host: in an empty directory, `~/musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 --prefix=$HOME/musl-i386 --disable-shared`, then `make` and `make install`. Give the kernel build `-DMUSL_PREFIX=$HOME/musl-i386` to get these tests. A new one is `kernel/tests/NAME.c`, `NAME_test.sh` (runs in the guest), `NAME_test.expect` (the output wanted) and `add_musl_test(NAME)` in `CMakeLists.txt`.
 - **Load address.** User programs live at 0x80000000 and above. A program linked at a fixed address needs `-Wl,-Ttext-segment=0x80000000`.
@@ -219,3 +219,13 @@ What is left: items 53 and 54.
 - **Bug fixed on the way:** memory that was unmapped stayed readable, as zeroes, when another area used the same page table, in the old interface too. The freed entries are now empty and the address faults.
 
 What is left: items 4 and 55 to 58.
+
+**Threads (2026-12-07).** The kernel always had threads that share a process (`spawn_thread`); musl asks for them the Linux way. New in the table: `clone` (120) for a thread, `exit` (1) for the end of one thread, `futex` (240, and 422 with 64-bit time), `nanosleep` (162) and `clock_nanosleep` (267). `threads_test` runs musl's threads on them: locks, conditions, semaphores, thread-local variables, signals.
+
+- **`clone`** (`clone_thread()` in `kernel/threads.c`) starts a thread that goes on where its maker is, with the same registers, on the stack and with the thread-local storage it was given. Like the threads of `spawn_thread` it is a child of the init thread, which takes it away when it has ended, so `wait4` never sees it.
+- **`futex`** (`kernel/futex.c`): a thread sleeps on a word of memory until another wakes it. The word a thread named with `set_tid_address` or `clone` is cleared and woken when the thread ends, which is how `pthread_join` works.
+- **The first thread is the process** for its parent and for `getpid`. When it ends before the others it now waits in `exit` until they are gone.
+- **One end for all threads.** `exit_group`, or a signal that ends one thread, ends every thread, and the parent is told that code or signal, whichever thread it came from.
+- **Signal actions** are kept per thread; a Linux program's are copied to its other threads when one is set.
+
+What is left: items 6, 8, 11 to 13, 59 and 60.

@@ -25,11 +25,8 @@ Numbers are never reused.
 
 ## With threads
 
-- **6. `clone` is missing.** Thread creation, and also `posix_spawn`, `system` and `popen` of musl, which use `clone` with `CLONE_VM | CLONE_VFORK`: a new process on the parent's memory until it calls `execve`. The kernel has no process that shares another's memory.
-- **7. The process id is the id of the first thread.** `getpid` returns it for any thread. The pointer it uses, `pr_psFirstThread`, is not cleared when that thread ends before the others.
-- **8. Signal actions and the alternate stack are per thread.** Actions belong to the process. A signal sent to a process goes to the thread with that id, not to any thread that does not block it.
-- **9. `set_tid_address` does not keep the address**, so nothing is cleared and woken when a thread ends.
-- **10. `exit`, the call that ends one thread, is not in the table.** Only `exit_group` is.
+- **6. `clone` makes threads only.** `posix_spawn`, `system` and `popen` of musl use `clone` with `CLONE_VM | CLONE_VFORK`: a new process on the parent's memory until it calls `execve`. The kernel has no process that shares another's memory; the call is refused with a line in the kernel log.
+- **8. A signal sent to a process goes to its first thread only**, not to any thread that does not block it. The actions of signals are kept per thread and copied to all threads of a Linux program when one is set.
 - **11. Not safe between threads:** `brk`, and `open` with `O_CLOEXEC` (the flag is set after the file is open).
 - **12. The `%gs` entry number differs between processors.** The descriptor is one per processor in a shared table. Schedule() reloads `%gs`, so a running thread is correct, but a fixed entry number needs a descriptor table per processor. Tests run on one processor.
 - **13. One thread-local storage entry.** `set_thread_area` has a single descriptor; Linux has three.
@@ -87,6 +84,8 @@ Each of these works for what we have run. None has a step yet: fix it, give it a
 - **56. Protection of memory: gaps.** A page that may not be read is kept in the page table for the kernel only. Nothing tests a program touching such a page itself, or writing to a read-only one: `memory_test` asks the kernel to read and write the pages, because a fault fails a test (item 27). Bringing a page back from swap makes it writable whatever its area says (`swap.c`). `PROT_EXEC` is only stored: the processor mode we use cannot refuse execution.
 - **57. `mprotect` of the old interface** still changes the whole area, and after it took away read access the pages never come back: a later access waits for ever (`modify_area_pages()`). Programs of the release keep it as it is; it goes with the end of the old interface.
 - **58. Deleting a remapped area leaves its entries in the page table** when another area uses the same table, so the device memory stays readable at that address until something else is mapped there. Seen while reading `do_delete_area()`, not tried.
+- **59. Futexes** (`kernel/futex.c`). A futex is known by the process and the address, so it does not work between processes that share memory (there is no shared memory yet). Only `FUTEX_WAIT`, `FUTEX_WAKE` and `FUTEX_REQUEUE`, which is what musl's locks, conditions and semaphores use: no priority inheritance, no robust lists. All waiting threads are on one list that every wake-up walks. The word is read with the scheduler locked just after its page was brought in; a page swapped out in between would fault in the kernel.
+- **60. Threads: what is not as on Linux.** A child process belongs to the thread that called `fork`: `wait4` in another thread does not see it, and it goes to the init thread when that thread ends. `fork` does not give the child the signal mask of the parent (musl sets it itself). Not tried: `fork` from a program that has several threads, and more than one processor (item 12).
 
 ## Decided: not fixed
 
