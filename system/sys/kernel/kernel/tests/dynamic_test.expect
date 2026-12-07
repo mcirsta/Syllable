@@ -1,0 +1,18 @@
+library value 7
+library value after a write 8
+library function 50
+library calls back 15
+constructors ran in order 2
+strlen through libc.so 7
+library thread value 3
+library thread value in a thread 3
+library thread value kept 5
+plugin constructor ran 1
+plugin function 31
+plugin thread value 4
+missing symbol not found
+dlclose 0
+waiting thread joined 0
+missing library not opened
+done
+exit status 0

@@ -302,6 +302,29 @@ if(SYLLABLE_DISK)
         add_musl_test(poll)
         add_musl_test(memory)
         add_musl_test(threads)
+
+        # The same with dynamic linking: tools/musl-gcc-dynamic.specs.in
+        # makes gcc build a program that musl's loader starts, and shared
+        # libraries. The loader is musl's libc.so. The 0.6.7 image has no
+        # /lib that can be written, so the test program asks for the loader
+        # beside it on the CD, /test/libc.so.
+        set(MUSL_DYNAMIC_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc-dynamic.specs)
+        set(MUSL_DYNAMIC_CC ${CMAKE_C_COMPILER} -m32 -specs ${MUSL_DYNAMIC_SPECS})
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc-dynamic.specs.in ${MUSL_DYNAMIC_SPECS} @ONLY)
+        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(dynamic ${CMAKE_CURRENT_BINARY_DIR}/dynamic_test)
+        add_custom_command(OUTPUT ${dynamic}/dynamic ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${dynamic}
+            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
+            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
+            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -no-pie -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
+                    -L${dynamic} -ldynamic_lib -Wl,-dynamic-linker,/test/libc.so
+            DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
+                    ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS}
+            VERBATIM)
+        add_custom_target(dynamic ALL DEPENDS ${dynamic}/dynamic)
+        add_musl_program_test(dynamic ${dynamic}/dynamic
+            ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so ${MUSL_PREFIX}/lib/libc.so)
     endif()
 
     # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
