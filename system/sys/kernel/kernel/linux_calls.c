@@ -1651,6 +1651,19 @@ static int sys_faccessat2( int nDir, const char *pzPath, int nMode, int nFlags )
 	return ( sys_access( pzPath, nMode ) );
 }
 
+/* mount(): the kernel's call takes the same arguments. Linux's flags are
+ * not known to the file systems, so none is taken.
+ */
+static int sys_linux_mount( const char *pzDevice, const char *pzDir, const char *pzFileSystem, uint32 nFlags, const void *pData )
+{
+	if ( nFlags != 0 )
+	{
+		printk( "mount(): flags %x are not implemented\n", nFlags );
+		return ( -ENOSYS );
+	}
+	return ( sys_mount( pzDevice, pzDir, pzFileSystem, 0, pData ) );
+}
+
 static int linux_nosys( void )
 {
 	return ( -ENOSYS );
@@ -1669,6 +1682,7 @@ static const void *const g_apLinuxCalls[] = {
 	[12] = sys_chdir,
 	[15] = sys_chmod,
 	[20] = sys_linux_getpid,
+	[21] = sys_linux_mount,
 	[29] = sys_pause,
 	[33] = sys_access,
 	[36] = sys_sync,
