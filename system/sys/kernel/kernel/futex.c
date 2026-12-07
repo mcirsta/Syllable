@@ -123,6 +123,15 @@ status_t futex_wait( uint32 nAddress, uint32 nValue, bigtime_t nTimeOut )
 		put_cpu_flags( nFlg );
 		return ( -EAGAIN );
 	}
+	/* A signal that came since the thread entered the kernel found it
+	 * running and woke nobody: it must not go to sleep on top of it.
+	 */
+	if ( is_signal_pending() )
+	{
+		sched_unlock();
+		put_cpu_flags( nFlg );
+		return ( -EINTR );
+	}
 	sWaiter.fw_psPrev = g_psLastWaiter;
 	if ( g_psLastWaiter != NULL )
 	{
