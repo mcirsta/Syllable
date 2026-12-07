@@ -224,6 +224,7 @@ void free_fd( File_s *psFile );
 
 int new_fd( bool bKernel, int nNewFile, int nBase, File_s *psFile, bool bCloseOnExec );
 File_s *get_fd( bool bKernel, int nFile );
+int stat_file( File_s *psFile, struct stat *psStat );
 int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_t nTimeOut );
 int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, bigtime_t nTimeOut );
 int put_fd( File_s *psFile );

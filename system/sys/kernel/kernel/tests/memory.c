@@ -1,16 +1,18 @@
 /*
  * Run by memory_test: mmap, munmap and mprotect of the Linux-shaped system
- * calls on parts of a mapping, and MAP_FIXED.
+ * calls on parts of a mapping, MAP_FIXED, and a mapped file.
  *
  * Whether a page can be read or written is asked of the kernel, by giving
  * the page to write() and read(): a fault would end the test.
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -101,7 +103,93 @@ static const char *result( int nResult )
 	return ( nResult == 0 ) ? "ok" : strerror( errno );
 }
 
-int main( void )
+/* "same" if the page holds what the file holds at nOffset */
+static const char *compare( int nFile, const char *pPage, off_t nOffset )
+{
+	char acFile[PAGE];
+
+	memset( acFile, 0, PAGE );
+	if ( pread( nFile, acFile, PAGE, nOffset ) < 0 )
+	{
+		return strerror( errno );
+	}
+	return ( memcmp( pPage, acFile, PAGE ) == 0 ) ? "same" : "different";
+}
+
+/* a file, here the program itself, mapped into memory */
+static void mapped_file( const char *pzPath )
+{
+	struct stat sStat;
+	char *pFile;
+	char *pOther;
+	pid_t hChild;
+	off_t nLast;
+	int nFile = open( pzPath, O_RDONLY );
+	int i;
+
+	printf( "a mapped file\n" );
+	if ( nFile < 0 || fstat( nFile, &sStat ) != 0 )
+	{
+		printf( "  open failed: %s\n", strerror( errno ) );
+		return;
+	}
+	pFile = mmap( NULL, 4 * PAGE, PROT_READ, MAP_PRIVATE, nFile, 0 );
+	if ( pFile == MAP_FAILED )
+	{
+		printf( "  mmap failed: %s\n", strerror( errno ) );
+		return;
+	}
+	show( "mapped for reading", pFile, 4 );
+	printf( "  starts with: %c%c%c\n", pFile[1], pFile[2], pFile[3] );
+	printf( "  pages 0 and 2: %s, %s\n", compare( nFile, pFile, 0 ), compare( nFile, pFile + 2 * PAGE, 2 * PAGE ) );
+	printf( "  page 1 read and write: %s\n", result( mprotect( pFile + PAGE, PAGE, PROT_READ | PROT_WRITE ) ) );
+	show( "then", pFile, 4 );
+	memset( pFile + PAGE, 'm', PAGE );
+	printf( "  written: %c, and the file: %s\n", pFile[PAGE], compare( nFile, pFile + PAGE, PAGE ) );
+	printf( "  pages 2 and 3 still: %s, %s\n", compare( nFile, pFile + 2 * PAGE, 2 * PAGE ), compare( nFile, pFile + 3 * PAGE, 3 * PAGE ) );
+	printf( "  unmap page 0: %s\n", result( munmap( pFile, PAGE ) ) );
+	show( "then", pFile, 4 );
+	printf( "  page 3 after that: %s\n", compare( nFile, pFile + 3 * PAGE, 3 * PAGE ) );
+
+	fflush( stdout );
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		printf( "  the child has: %c, page 2 %s\n", pFile[PAGE], compare( nFile, pFile + 2 * PAGE, 2 * PAGE ) );
+		fflush( stdout );
+		_exit( 0 );
+	}
+	waitpid( hChild, &i, 0 );
+
+	pOther = mmap( pFile + 2 * PAGE, PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, nFile, 5 * PAGE );
+	printf( "  page 5 of the file over page 2: %s, %s\n", ( pOther == pFile + 2 * PAGE ) ? "there" : "failed", compare( nFile, pFile + 2 * PAGE, 5 * PAGE ) );
+	show( "then", pFile, 4 );
+	printf( "  page 3 after that: %s\n", compare( nFile, pFile + 3 * PAGE, 3 * PAGE ) );
+
+	/* the end of the file: the rest of its last page, and a page after it, are zeroes */
+	nLast = sStat.st_size & ~( off_t )( PAGE - 1 );
+	pOther = mmap( NULL, 2 * PAGE, PROT_READ, MAP_PRIVATE, nFile, nLast );
+	if ( pOther == MAP_FAILED )
+	{
+		printf( "  mmap of the end failed: %s\n", strerror( errno ) );
+	}
+	else
+	{
+		printf( "  the last page: %s, after it: %s\n", compare( nFile, pOther, nLast ), ( pOther[PAGE] == 0 && pOther[2 * PAGE - 1] == 0 ) ? "zeroes" : "something" );
+		munmap( pOther, 2 * PAGE );
+	}
+	pOther = mmap( NULL, PAGE, PROT_READ, MAP_SHARED, nFile, 0 );
+	printf( "  shared, for reading: %s\n", ( pOther == MAP_FAILED ) ? strerror( errno ) : compare( nFile, pOther, 0 ) );
+	pOther = mmap( NULL, PAGE, PROT_READ | PROT_WRITE, MAP_SHARED, nFile, 0 );
+	printf( "  shared, for writing: %s\n", ( pOther == MAP_FAILED ) ? strerror( errno ) : "mapped" );
+	printf( "  unmap the rest: %s\n", result( munmap( pFile, 4 * PAGE ) ) );
+	show( "then", pFile, 4 );
+	close( nFile );
+	pOther = mmap( NULL, PAGE, PROT_READ, MAP_PRIVATE, g_anPipe[0], 0 );
+	printf( "  a pipe: %s\n", ( pOther == MAP_FAILED ) ? strerror( errno ) : "mapped" );
+}
+
+int main( int argc, char **argv )
 {
 	char *pMemory;
 	char *pOther;
@@ -201,6 +289,8 @@ int main( void )
 	show( "then", pOther, 16 );
 	printf( "  the first mapping: %s\n", result( munmap( pMemory, 8 * PAGE ) ) );
 	show( "then", pMemory, 8 );
+
+	mapped_file( argv[0] );
 
 	printf( "the allocator\n" );
 	for ( i = 0; i < 200; ++i )

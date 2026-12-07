@@ -134,7 +134,7 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig );
 void empty_mem_context( MemContext_s *psCtx );
 void delete_mem_context( MemContext_s *psCtx );
 
-status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed );
+status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed, File_s *psFile, off_t nOffset, size_t nFileSize );
 status_t unmap_memory( uintptr_t nAddress, size_t nSize );
 status_t protect_memory( uintptr_t nAddress, size_t nSize, flags_t nProtection );
 

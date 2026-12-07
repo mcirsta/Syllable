@@ -3179,14 +3179,14 @@ int sys_msync( void *pStart, size_t nLen, int nFlags )
  * call changes in part is first cut in two.
  */
 
-/* Only plain private memory is cut: no file behind it, no pages shared with
- * another area, none that must stay in memory.
+/* Only private memory is cut, with or without a file behind it: no pages
+ * shared with a clone of the area, none that must stay in memory.
  */
 static bool area_can_be_split( MemArea_s *psArea )
 {
 	return ( ( psArea->a_nProtection & ( AREA_KERNEL | AREA_REMAPPED | AREA_SHARED | AREA_WRCOMB ) ) == 0 &&
-		 psArea->a_nLockMode == AREA_NO_LOCK && psArea->a_psFile == NULL &&
-		 psArea->a_psNextShared == psArea && atomic_read( &psArea->a_nIOPages ) == 0 );
+		 psArea->a_nLockMode == AREA_NO_LOCK && atomic_read( &psArea->a_nIOPages ) == 0 &&
+		 ( psArea->a_psFile != NULL || psArea->a_psNextShared == psArea ) );
 }
 
 /* Cuts the area that holds nAddress in two there. The upper part becomes a
@@ -3240,8 +3240,26 @@ static status_t split_area_at( MemContext_s *psCtx, uintptr_t nAddress )
 		psArea->a_nEnd = nEnd;
 		psArea->a_nMaxEnd = nMaxEnd;
 		kfree( psNew );
+		return ( nError );
 	}
-	return ( nError );
+	if ( psArea->a_psFile != NULL )
+	{
+		/* Each part keeps its part of the file, and both are in the list
+		 * of the areas of the file.
+		 */
+		size_t nFirstSize = nAddress - psArea->a_nStart;
+
+		psNew->a_nFileOffset = psArea->a_nFileOffset + nFirstSize;
+		psNew->a_nFileLength = ( psArea->a_nFileLength > nFirstSize ) ? psArea->a_nFileLength - nFirstSize : 0;
+		psArea->a_nFileLength = min( psArea->a_nFileLength, nFirstSize );
+		atomic_inc( &psNew->a_psFile->f_nRefCount );
+
+		psNew->a_psNextShared = psArea->a_psNextShared;
+		psNew->a_psNextShared->a_psPrevShared = psNew;
+		psArea->a_psNextShared = psNew;
+		psNew->a_psPrevShared = psArea;
+	}
+	return ( 0 );
 }
 
 /* Makes areas begin at nStart and end at nEnd where they cross them */
@@ -3347,7 +3365,8 @@ static MemContext_s *lock_own_mem_context( void )
 }
 
 /**
- * Maps new, zeroed, private memory into the calling process.
+ * Maps new private memory into the calling process: zeroed, or with what a
+ * file holds. What the program writes there is not written to the file.
  * \internal
  * \ingroup Areas
  * \param pnAddress with bFixed the address to map at; the address of the
@@ -3355,10 +3374,14 @@ static MemContext_s *lock_own_mem_context( void )
  * \param nSize the size in bytes, a multiple of the page size.
  * \param nProtection any of AREA_READ, AREA_WRITE and AREA_EXEC.
  * \param bFixed map at *pnAddress, in place of whatever is mapped there.
+ * \param psFile the file, or NULL.
+ * \param nOffset where in the file the memory starts, a multiple of the
+ *     page size.
+ * \param nFileSize how many bytes come from the file; the rest is zeroed.
  * \return 0, -EINVAL if an area in the way cannot be cut, -ENOADDRSPC or
  *     -ENOMEM.
  */
-status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed )
+status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed, File_s *psFile, off_t nOffset, size_t nFileSize )
 {
 	MemContext_s *psCtx;
 	MemArea_s *psArea;
@@ -3390,6 +3413,14 @@ status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bo
 	{
 		shrink_caches( 65536 );
 		goto again;
+	}
+	if ( nError >= 0 && psFile != NULL )
+	{
+		nError = map_area_to_file( hArea, psFile, nProtection, nOffset, nFileSize );
+		if ( nError < 0 )
+		{
+			unmap_memory( *pnAddress, nSize );
+		}
 	}
 	return ( nError );
 }

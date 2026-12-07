@@ -40,6 +40,27 @@ several mappings at once
   then: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
   the first mapping: ok
   then: -- -- -- -- -- -- -- --
+a mapped file
+  mapped for reading: r- r- r- r-
+  starts with: ELF
+  pages 0 and 2: same, same
+  page 1 read and write: ok
+  then: r- rw r- r-
+  written: m, and the file: different
+  pages 2 and 3 still: same, same
+  unmap page 0: ok
+  then: -- rw r- r-
+  page 3 after that: same
+  the child has: m, page 2 same
+  page 5 of the file over page 2: there, same
+  then: -- rw rw r-
+  page 3 after that: same
+  the last page: same, after it: zeroes
+  shared, for reading: same
+  shared, for writing: Invalid argument
+  unmap the rest: ok
+  then: -- -- -- --
+  a pipe: No such device
 the allocator
   200 blocks
 exit status 0

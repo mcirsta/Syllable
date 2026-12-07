@@ -20,8 +20,8 @@ Numbers are never reused.
 
 ## Before threads and the dynamic loader
 
-- **4. Memory by address: what is left.** `mmap2`, `munmap` and `mprotect` now work on any range of plain private memory, and `MAP_FIXED` maps over what is there (`map_memory()`, `unmap_memory()`, `protect_memory()` in `kernel/areas.c`). Not yet: mapped files and shared memory (`mmap2` refuses both), which come with the dynamic loader; an address given without `MAP_FIXED` is ignored; `mremap` and `madvise` are not in the table.
-- **55. Only plain private areas can be cut.** A call that changes part of an area with a file behind it (the program itself), of a shared or remapped area, or of one whose pages are locked in memory fails with `EINVAL` and a line in the kernel log. Areas that were cut are never joined again, so each keeps an area id and a slot. A heap that `mprotect` has cut can no longer grow with `brk`; musl then uses `mmap`.
+- **4. Memory by address: what is left.** `mmap2`, `munmap` and `mprotect` work on any range of private memory, with or without a file behind it, and `MAP_FIXED` maps over what is there (`map_memory()`, `unmap_memory()`, `protect_memory()` in `kernel/areas.c`). Not yet: shared memory. A shared mapping is taken only of a file and only for reading, and is then a private one: it does not follow later changes of the file, and `mprotect` can make it writable without the file being written. Reading mapped memory past the end of the file gives zeroes, not `SIGBUS`. An address given without `MAP_FIXED` is ignored; `mremap` and `madvise` are not in the table.
+- **55. Not every area can be cut.** A call that changes part of a shared or remapped area, or of one whose pages are locked in memory, fails with `EINVAL` and a line in the kernel log. Areas that were cut are never joined again, so each keeps an area id and a slot. A heap that `mprotect` has cut can no longer grow with `brk`; musl then uses `mmap`.
 
 ## With threads
 

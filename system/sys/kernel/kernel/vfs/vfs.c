@@ -4940,6 +4940,12 @@ int ioctl( int nFile, int nCmd, void *pBuffer )
  * SEE ALSO:
  ****************************************************************************/
 
+/** Information about an open file, for the kernel */
+int stat_file( File_s *psFile, struct stat *psStat )
+{
+	return ( cfs_rstat( psFile->f_psInode, psStat, true ) );
+}
+
 int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_t nTimeOut )
 {
 	sem_id hSyncSema;

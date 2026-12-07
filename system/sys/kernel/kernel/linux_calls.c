@@ -65,6 +65,8 @@ int sys_fcntl( int nFile, int nCmd, int nArg );
 int sys_lseek( int nFile, uint32 nOffLow, uint32 nOffHigh, int nMode, off_t *pnNewPos );
 int sys_ioctl( int nFile, int nCmd, void *pBuffer );
 void *sys_sbrk( int nDelta );
+ssize_t sys_read_pos( int nFile, off_t nPos, void *pBuffer, size_t nLength );
+ssize_t sys_write_pos( int nFile, off_t nPos, const void *pBuffer, size_t nLength );
 int do_getdents( bool bKernel, int nFile, struct kernel_dirent *psDirEnt, int nBufSize );
 
 /* Values of Linux that differ from the ones the kernel uses inside. When the
@@ -783,6 +785,17 @@ static uint32 sys_brk( uint32 nNewBrk )
 	return ( nNewBrk );
 }
 
+/** pread64() and pwrite64(): the position comes in two halves */
+static int sys_pread64( int nFile, void *pBuffer, size_t nLength, uint32 nPosLow, uint32 nPosHigh )
+{
+	return ( sys_read_pos( nFile, ( ( off_t )nPosHigh << 32 ) | nPosLow, pBuffer, nLength ) );
+}
+
+static int sys_pwrite64( int nFile, const void *pBuffer, size_t nLength, uint32 nPosLow, uint32 nPosHigh )
+{
+	return ( sys_write_pos( nFile, ( ( off_t )nPosHigh << 32 ) | nPosLow, pBuffer, nLength ) );
+}
+
 /* True for a range of whole pages in the memory of programs */
 static bool linux_is_user_range( uint32 nAddress, uint32 nSize )
 {
@@ -790,19 +803,22 @@ static bool linux_is_user_range( uint32 nAddress, uint32 nSize )
 }
 
 /**
- * mmap2(), for private memory that is not backed by a file. Without
- * MAP_FIXED the kernel chooses the address. Not yet: mapped files and
- * shared memory.
+ * mmap2(), for private memory: zeroed, or with what a regular file holds.
+ * Without MAP_FIXED the kernel chooses the address. A shared mapping is
+ * taken only of a file and only for reading, where it is the same as a
+ * private one as long as nobody writes the file. Not yet: shared memory.
  */
 static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFlags, int nFile, uint32 nPageOffset )
 {
 	uintptr_t nMapped = nAddress;
+	File_s *psFile = NULL;
+	size_t nFileSize = 0;
 	status_t nError;
 
-	if ( ( nFlags & LINUX_MAP_ANONYMOUS ) == 0 || ( nFlags & LINUX_MAP_SHARED ) )
+	if ( ( nFlags & LINUX_MAP_SHARED ) && ( ( nFlags & LINUX_MAP_ANONYMOUS ) || ( nProtection & AREA_WRITE ) ) )
 	{
-		printk( "mmap2(): flags %x are not implemented\n", nFlags );
-		return ( ( nFlags & LINUX_MAP_ANONYMOUS ) ? -EINVAL : -ENODEV );
+		printk( "mmap2(): shared memory is not implemented (flags %x)\n", nFlags );
+		return ( -EINVAL );
 	}
 	if ( nSize == 0 || nSize > 0xfffff000 )
 	{
@@ -820,7 +836,32 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 	{
 		nProtection |= AREA_READ;
 	}
-	nError = map_memory( &nMapped, nSize, nProtection & AREA_FULL_ACCESS, ( nFlags & LINUX_MAP_FIXED ) != 0 );
+	if ( ( nFlags & LINUX_MAP_ANONYMOUS ) == 0 )
+	{
+		struct stat sStat;
+		off_t nOffset = ( off_t )nPageOffset << PAGE_SHIFT;
+
+		psFile = get_fd( false, nFile );
+		if ( psFile == NULL )
+		{
+			return ( -EBADF );
+		}
+		nError = stat_file( psFile, &sStat );
+		if ( nError < 0 || psFile->f_nType != FDT_FILE || !S_ISREG( sStat.st_mode ) )
+		{
+			put_fd( psFile );
+			return ( ( nError < 0 ) ? nError : -ENODEV );
+		}
+		if ( nOffset < sStat.st_size )
+		{
+			nFileSize = min( ( off_t )nSize, sStat.st_size - nOffset );
+		}
+	}
+	nError = map_memory( &nMapped, nSize, nProtection & AREA_FULL_ACCESS, ( nFlags & LINUX_MAP_FIXED ) != 0, psFile, ( off_t )nPageOffset << PAGE_SHIFT, nFileSize );
+	if ( psFile != NULL )
+	{
+		put_fd( psFile );
+	}
 	if ( nError < 0 )
 	{
 		return ( ( nError == -EINVAL ) ? -EINVAL : -ENOMEM );
@@ -1670,6 +1711,8 @@ static const void *const g_apLinuxCalls[] = {
 	[175] = sys_rt_sigprocmask,
 	[176] = sys_rt_sigpending,
 	[179] = sys_rt_sigsuspend,
+	[180] = sys_pread64,
+	[181] = sys_pwrite64,
 	[183] = sys_getcwd,
 	[186] = _sys_linux_sigaltstack,
 	[192] = sys_mmap2,

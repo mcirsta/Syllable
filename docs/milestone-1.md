@@ -229,3 +229,5 @@ What is left: items 4 and 55 to 58.
 - **Signal actions** are kept per thread; a Linux program's are copied to its other threads when one is set.
 
 What is left: items 6, 8, 11 to 13, 59 and 60.
+
+**Mapped files (2026-12-07).** `mmap2` maps a regular file into memory, privately: the pages come from the file when they are first used, and what the program writes stays its own. It uses what the kernel already had for loading programs (`map_area_to_file()`). An area with a file behind it can now be cut like any other, each part keeping its part of the file. A page that comes from a file gets the protection of its area; before, every such page could be written. `pread64` and `pwrite64` (180, 181) are new in the table. `memory_test` maps the test program itself.

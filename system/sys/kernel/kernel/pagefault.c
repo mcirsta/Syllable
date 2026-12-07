@@ -142,6 +142,19 @@ static uint32 find_clean_page( MemArea_s *psArea, pte_t * pDstPte, uintptr_t nAd
  * SEE ALSO:
  ****************************************************************************/
 
+/* A page that was just mapped from a file gets the protection of its area */
+static void protect_file_page( MemArea_s *psArea, pte_t * pPte )
+{
+	if ( ( psArea->a_nProtection & AREA_WRITE ) == 0 )
+	{
+		PTE_VALUE( *pPte ) &= ~PTE_WRITE;
+	}
+	if ( ( psArea->a_nProtection & ( AREA_READ | AREA_KERNEL ) ) == 0 )
+	{
+		PTE_VALUE( *pPte ) &= ~PTE_USER;
+	}
+}
+
 uint32 memmap_no_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess )
 {
 	Process_s *psProc = CURRENT_PROC;
@@ -164,6 +177,7 @@ uint32 memmap_no_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess 
 
 	if ( nNewPage != 0 )
 	{
+		protect_file_page( psArea, pPte );
 		unlock_area( psArea, LOCK_AREA_WRITE );
 		return ( 0 );
 	}
@@ -187,6 +201,8 @@ uint32 memmap_no_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess 
 	{
 		PTE_VALUE( *pPte ) |= PTE_ACCESSED | PTE_DIRTY;
 	}
+
+	protect_file_page( psArea, pPte );
 
 	if ( nSize <= 0 )
 	{
