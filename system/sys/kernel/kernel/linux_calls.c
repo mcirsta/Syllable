@@ -803,31 +803,27 @@ static int sys_clock_getres64( int nClock, struct linux_timespec64 *psUserTime )
 	return ( 0 );
 }
 
-/**
- * clock_nanosleep_time64(): sleeps for a time, or until a time of the clock
- * with TIMER_ABSTIME. A signal ends it; the time left is then returned for
- * a sleep that is not absolute.
+/* Sleeps for a time, or until a time of the clock with TIMER_ABSTIME. A
+ * signal ends it with -EINTR; the time left is then put into *psTime, and
+ * *pbLeft is set, for a sleep that is not absolute.
  */
-static int sys_clock_nanosleep64( int nClock, int nFlags, const struct linux_timespec64 *psUserTime, struct linux_timespec64 *psUserLeft )
+static int linux_clock_nanosleep( int nClock, int nFlags, struct linux_timespec64 *psTime, bool *pbLeft )
 {
-	struct linux_timespec64 sTime;
 	int64 nNow = clock_time( nClock );
 	int64 nDelay;
 	int64 nEnd;
+	int64 nLeft;
 
+	*pbLeft = false;
 	if ( nNow < 0 || nClock == LINUX_CLOCK_PROCESS_CPUTIME_ID || nClock == LINUX_CLOCK_THREAD_CPUTIME_ID )
 	{
 		return ( -EINVAL );
 	}
-	if ( memcpy_from_user( &sTime, psUserTime, sizeof( sTime ) ) < 0 )
-	{
-		return ( -EFAULT );
-	}
-	if ( sTime.tv_sec < 0 || sTime.tv_nsec < 0 || sTime.tv_nsec >= 1000000000 )
+	if ( psTime->tv_sec < 0 || psTime->tv_nsec < 0 || psTime->tv_nsec >= 1000000000 )
 	{
 		return ( -EINVAL );
 	}
-	nDelay = sTime.tv_sec * 1000000 + ( sTime.tv_nsec + 999 ) / 1000;
+	nDelay = psTime->tv_sec * 1000000 + ( psTime->tv_nsec + 999 ) / 1000;
 	if ( nFlags & LINUX_TIMER_ABSTIME )
 	{
 		nDelay -= nNow;
@@ -841,22 +837,67 @@ static int sys_clock_nanosleep64( int nClock, int nFlags, const struct linux_tim
 	{
 		return ( 0 );
 	}
-	if ( ( nFlags & LINUX_TIMER_ABSTIME ) == 0 && psUserLeft != NULL )
+	if ( ( nFlags & LINUX_TIMER_ABSTIME ) == 0 )
 	{
-		int64 nLeft = nEnd - get_system_time();
-
+		nLeft = nEnd - get_system_time();
 		if ( nLeft < 0 )
 		{
 			nLeft = 0;
 		}
-		sTime.tv_sec = nLeft / 1000000;
-		sTime.tv_nsec = ( nLeft % 1000000 ) * 1000;
-		if ( memcpy_to_user( psUserLeft, &sTime, sizeof( sTime ) ) < 0 )
-		{
-			return ( -EFAULT );
-		}
+		psTime->tv_sec = nLeft / 1000000;
+		psTime->tv_nsec = ( nLeft % 1000000 ) * 1000;
+		*pbLeft = true;
 	}
 	return ( -EINTR );
+}
+
+/** clock_nanosleep_time64() */
+static int sys_clock_nanosleep64( int nClock, int nFlags, const struct linux_timespec64 *psUserTime, struct linux_timespec64 *psUserLeft )
+{
+	struct linux_timespec64 sTime;
+	bool bLeft;
+	int nError;
+
+	if ( memcpy_from_user( &sTime, psUserTime, sizeof( sTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	nError = linux_clock_nanosleep( nClock, nFlags, &sTime, &bLeft );
+	if ( bLeft && psUserLeft != NULL && memcpy_to_user( psUserLeft, &sTime, sizeof( sTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( nError );
+}
+
+/** clock_nanosleep(), with seconds of 32 bits: the C library uses it when the time fits */
+static int sys_clock_nanosleep( int nClock, int nFlags, const long *pnUserTime, long *pnUserLeft )
+{
+	struct linux_timespec64 sTime;
+	long anTime[2];
+	bool bLeft;
+	int nError;
+
+	if ( memcpy_from_user( anTime, pnUserTime, sizeof( anTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	sTime.tv_sec = anTime[0];
+	sTime.tv_nsec = anTime[1];
+	nError = linux_clock_nanosleep( nClock, nFlags, &sTime, &bLeft );
+	anTime[0] = sTime.tv_sec;
+	anTime[1] = sTime.tv_nsec;
+	if ( bLeft && pnUserLeft != NULL && memcpy_to_user( pnUserLeft, anTime, sizeof( anTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( nError );
+}
+
+/** nanosleep() */
+static int sys_linux_nanosleep( const long *pnUserTime, long *pnUserLeft )
+{
+	return ( sys_clock_nanosleep( LINUX_CLOCK_REALTIME, 0, pnUserTime, pnUserLeft ) );
 }
 
 /** pause(): waits for a signal with the mask as it is. */
@@ -1430,6 +1471,7 @@ static const void *const g_apLinuxCalls[] = {
 	[145] = sys_readv,
 	[146] = sys_writev,
 	[147] = sys_getsid,
+	[162] = sys_linux_nanosleep,
 	[168] = sys_linux_poll,
 	[173] = _sys_linux_rt_sigreturn,
 	[174] = sys_rt_sigaction,
@@ -1464,6 +1506,7 @@ static const void *const g_apLinuxCalls[] = {
 	[243] = sys_set_thread_area,
 	[252] = sys_exit,		/* exit_group */
 	[258] = sys_set_tid_address,
+	[267] = sys_clock_nanosleep,
 	[295] = sys_linux_openat,
 	[308] = sys_linux_pselect6,
 	[309] = sys_linux_ppoll,
