@@ -1,4 +1,4 @@
-# Runs inside Syllable, from the test hook (docs/milestone-1.md).
+# Runs on our own image, as its start-up script (musl_test.cmake).
 # musl_test.cmake checks the output against hello_test.expect.
 echo "TEST BEGIN"
 HELLO_TEST=yes /test/hello one two

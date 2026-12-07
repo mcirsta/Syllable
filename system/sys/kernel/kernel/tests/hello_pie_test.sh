@@ -1,4 +1,4 @@
-# Runs inside Syllable, from the test hook (docs/milestone-1.md).
+# Runs on our own image, as its start-up script (musl_test.cmake).
 # hello.c built as a static position-independent program.
 # musl_test.cmake checks the output against hello_pie_test.expect.
 echo "TEST BEGIN"

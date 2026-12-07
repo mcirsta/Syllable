@@ -247,3 +247,8 @@ What is left: items 6, 8, 11 to 13, 59 and 60.
 - **Layout (owner's decision, 2026-12-08):** where a place has to be chosen, the Linux one is taken, not Syllable's `/system/...`; a full Linux layout is not a goal for now. The kernel tries `/boot/sbin/init` first and then the old place, which the released system still needs.
 
 What is left: items 39, 41 and 63.
+
+**The tests on our own image (2026-12-08).** Ten tests for new programs no longer need the released system: `hello`, `hello_pie`, `files`, `signals`, `pty`, `poll`, `memory`, `threads`, `dynamic` and `dynamic_pie`. Each boots a CD that holds our image, the test's files in `/test`, and a start-up script. They take about 5 seconds each, were 9, and exist in a build without `SYLLABLE_DISK`; they now need bash (`SYLLABLE_BASH_SOURCE`), which runs the script.
+
+- **`init`** runs `/etc/rc` with bash before it starts the shell on the console, if the file is there, and makes a link in the root for every directory of the boot file system, so `/test` needs no line of its own.
+- **Still on the released system:** `bash_test`, `bash_dynamic_test`, `serial_test` and `processes_test` (item 41).

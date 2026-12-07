@@ -1,18 +1,35 @@
-# Boots a disk image (DISK) that holds an installed Syllable 0.6.7 in QEMU,
-# with our KERNEL and the drivers in MODULES as boot modules, and runs SCRIPT
-# in it. The script runs PROGRAM, a static program linked against our musl,
+# Runs SCRIPT in a guest. The script runs PROGRAM, linked against our musl,
 # which uses the Linux-shaped system calls. The output must contain the text
-# of the file EXPECT. The files in the list EXTRA, if any, are put beside the
-# program.
+# of the file EXPECT. The files in the list EXTRA, if any, are put beside
+# the program, in /test.
 #
-# The image needs the test hook that docs/milestone-1.md describes; see
-# network_test.cmake.
+# With IMAGE_ROOT, the files of our own image (kernel/CMakeLists.txt), the
+# guest is that image: a CD is written with those files, the test's files
+# in /test, and a start-up script /etc/rc that runs SCRIPT with its output
+# on the first serial port. Nothing of the released Syllable is used.
+#
+# With DISK, a disk image that holds an installed Syllable 0.6.7, the guest
+# is that system, with our KERNEL and the drivers in MODULES as boot
+# modules. The image needs the test hook that docs/milestone-1.md
+# describes; see network_test.cmake.
 file(REMOVE_RECURSE ${WORK}/cd)
-file(MAKE_DIRECTORY ${WORK}/cd)
-configure_file(${SCRIPT} ${WORK}/cd/test.sh COPYONLY)
-file(COPY ${PROGRAM} DESTINATION ${WORK}/cd)
+if(IMAGE_ROOT)
+    file(COPY ${IMAGE_ROOT}/ DESTINATION ${WORK}/cd)
+    set(files ${WORK}/cd/test)
+    file(WRITE ${WORK}/cd/etc/rc "exec > /dev/misc/com/1 2>&1\n. /test/test.sh\n")
+    set(guest -append "rootfs=iso9660 root=@boot disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
+              -cdrom ${WORK}/test.iso)
+else()
+    set(files ${WORK}/cd)
+    set(guest -append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true"
+              -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
+              -drive file=${WORK}/test.iso,media=cdrom,if=ide,index=1)
+endif()
+file(MAKE_DIRECTORY ${files})
+configure_file(${SCRIPT} ${files}/test.sh COPYONLY)
+file(COPY ${PROGRAM} DESTINATION ${files})
 if(EXTRA)
-    file(COPY ${EXTRA} DESTINATION ${WORK}/cd)
+    file(COPY ${EXTRA} DESTINATION ${files})
 endif()
 execute_process(
     COMMAND xorriso -as mkisofs -quiet -R -o ${WORK}/test.iso ${WORK}/cd
@@ -28,9 +45,7 @@ execute_process(
     COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS}
             qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
-            -append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true"
-            -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
-            -drive file=${WORK}/test.iso,media=cdrom,if=ide,index=1
+            ${guest}
             -display none -vga std -serial file:${out} -serial file:${log}
             -no-reboot -m 512)
 file(READ ${log} text)
@@ -41,7 +56,7 @@ endif()
 file(READ ${out} text)
 string(REPLACE "\r" "" text "${text}")
 if(NOT text MATCHES "TEST BEGIN")
-    message(FATAL_ERROR "The test script did not run. Does the image have the test hook?")
+    message(FATAL_ERROR "The test script did not run. With DISK: does the image have the test hook?")
 endif()
 file(READ ${EXPECT} expect)
 string(FIND "${text}" "${expect}" pos)

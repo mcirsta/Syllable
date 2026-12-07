@@ -1,5 +1,5 @@
 echo "TEST BEGIN"
-# Runs inside Syllable, from the test hook (docs/milestone-1.md).
+# Runs on our own image, as its start-up script (musl_test.cmake).
 # musl_test.cmake checks the output against files_test.expect.
 # The program reads the first line of this file.
 /test/files

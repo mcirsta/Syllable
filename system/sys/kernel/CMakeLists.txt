@@ -259,212 +259,234 @@ if(SYLLABLE_DISK)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/network_test
         -DSECONDS=240
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.cmake)
-    # Static programs linked against our musl (github.com/mcirsta/musl,
-    # installed under MUSL_PREFIX) run in the same image, on the Linux-shaped
-    # system calls. tools/musl-gcc.specs.in makes gcc build them.
-    # add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
-    # in the guest and the output must contain the text of <name>_test.expect.
-    set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
-    set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
-    set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
-    # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
-    function(add_musl_program_test name program)
-        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
-        set(expect ${name})
-        if(MUSL_TEST_EXPECT)
-            set(expect ${MUSL_TEST_EXPECT})
-        endif()
-        add_test(NAME ${name}_test COMMAND ${CMAKE_COMMAND}
-            -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-            "-DMODULES=${RELEASE_MODULES}"
-            -DDISK=${SYLLABLE_DISK}
-            -DSCRIPT=${tests}/${name}_test.sh
-            -DEXPECT=${tests}/${expect}_test.expect
-            -DPROGRAM=${program}
-            "-DEXTRA=${ARGN}"
-            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}_test
-            -DSECONDS=150
-            -P ${tests}/musl_test.cmake)
-    endfunction()
-    function(add_musl_test name)
-        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
-        set(program ${CMAKE_CURRENT_BINARY_DIR}/${name}_test/${name})
-        add_custom_command(OUTPUT ${program}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
-            COMMAND ${MUSL_CC} -O2 -Wall -o ${program} ${tests}/${name}.c
-            DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
-            VERBATIM)
-        add_custom_target(${name} ALL DEPENDS ${program})
-        add_musl_program_test(${name} ${program})
-    endfunction()
-    if(MUSL_PREFIX)
-        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc.specs.in ${MUSL_SPECS} @ONLY)
-        add_musl_test(hello)
-        add_musl_test(files)
-        add_musl_test(processes)
-        add_musl_test(signals)
-        add_musl_test(pty)
-        add_musl_test(poll)
-        add_musl_test(memory)
-        add_musl_test(threads)
+endif()
 
-        # hello.c again, as a static position-independent program.
-        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
-        set(hello_pie ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test/hello_pie)
-        add_custom_command(OUTPUT ${hello_pie}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test
-            COMMAND ${CMAKE_C_COMPILER} -m32 -static-pie -fPIE -specs ${MUSL_SPECS} -O2 -Wall
-                    -o ${hello_pie} ${tests}/hello.c
-            DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
-            VERBATIM)
-        add_custom_target(hello_pie ALL DEPENDS ${hello_pie})
-        add_musl_program_test(hello_pie ${hello_pie})
-
-        # The same with dynamic linking: tools/musl-gcc-dynamic.specs.in
-        # makes gcc build a program that musl's loader starts, and shared
-        # libraries. The loader is musl's libc.so; loader_setup.sh puts it
-        # in /lib in the guest.
-        set(MUSL_DYNAMIC_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc-dynamic.specs)
-        set(MUSL_DYNAMIC_CC ${CMAKE_C_COMPILER} -m32 -specs ${MUSL_DYNAMIC_SPECS})
-        set(MUSL_SSP_NONSHARED ${CMAKE_CURRENT_BINARY_DIR}/libssp_nonshared.a)
-        add_custom_command(OUTPUT ${MUSL_SSP_NONSHARED}
-            COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -fPIC -fno-stack-protector -c
-                    -o ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
-            COMMAND ${CMAKE_COMMAND} -E rm -f ${MUSL_SSP_NONSHARED}
-            COMMAND ${CMAKE_AR} rcs ${MUSL_SSP_NONSHARED} ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o
-            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
-            VERBATIM)
-        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc-dynamic.specs.in ${MUSL_DYNAMIC_SPECS} @ONLY)
-        set(dynamic ${CMAKE_CURRENT_BINARY_DIR}/dynamic_test)
-        add_custom_command(OUTPUT ${dynamic}/dynamic ${dynamic}/dynamic_pie
-                                  ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${dynamic}
-            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
-            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
-            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -no-pie -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
-                    -L${dynamic} -ldynamic_lib
-            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
-                    -L${dynamic} -ldynamic_lib
-            DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
-                    ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
-            VERBATIM)
-        add_custom_target(dynamic ALL DEPENDS ${dynamic}/dynamic)
-        add_musl_program_test(dynamic ${dynamic}/dynamic
-            ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
-            ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
-        # The same program built position independent.
-        set(MUSL_TEST_EXPECT dynamic)
-        add_musl_program_test(dynamic_pie ${dynamic}/dynamic_pie
-            ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
-            ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
-        unset(MUSL_TEST_EXPECT)
+# Programs linked against our musl (github.com/mcirsta/musl, installed
+# under MUSL_PREFIX) use the Linux-shaped system calls.
+# tools/musl-gcc.specs.in makes gcc build static ones. They are tested on
+# an image of our own, which needs bash (SYLLABLE_BASH_SOURCE, from
+# tools/fetch-bash.sh): a CD with the image and, in /test, the program.
+# add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
+# as the start-up script of that CD and the output must contain the text of
+# <name>_test.expect.
+set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
+set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
+option(SYLLABLE_BASH_FULL "Build bash with all its default features" OFF)
+set(SYLLABLE_IMAGE_ROOT ${CMAKE_CURRENT_BINARY_DIR}/image/root)
+set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
+set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
+# MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
+# With MUSL_TEST_RELEASED set the test runs on the released system instead
+# (SYLLABLE_DISK, from its test hook), for what needs programs of the
+# release; there is no such test without that disk.
+function(add_musl_program_test name program)
+    set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+    set(expect ${name})
+    if(MUSL_TEST_EXPECT)
+        set(expect ${MUSL_TEST_EXPECT})
     endif()
+    if(NOT MUSL_TEST_RELEASED)
+        set(where -DIMAGE_ROOT=${SYLLABLE_IMAGE_ROOT})
+    elseif(SYLLABLE_DISK)
+        set(where -DDISK=${SYLLABLE_DISK})
+    else()
+        return()
+    endif()
+    add_test(NAME ${name}_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        ${where}
+        -DSCRIPT=${tests}/${name}_test.sh
+        -DEXPECT=${tests}/${expect}_test.expect
+        -DPROGRAM=${program}
+        "-DEXTRA=${ARGN}"
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}_test
+        -DSECONDS=150
+        -P ${tests}/musl_test.cmake)
+endfunction()
+function(add_musl_test name)
+    set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+    set(program ${CMAKE_CURRENT_BINARY_DIR}/${name}_test/${name})
+    add_custom_command(OUTPUT ${program}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
+        COMMAND ${MUSL_CC} -O2 -Wall -o ${program} ${tests}/${name}.c
+        DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+        VERBATIM)
+    add_custom_target(${name} ALL DEPENDS ${program})
+    add_musl_program_test(${name} ${program})
+endfunction()
+if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc.specs.in ${MUSL_SPECS} @ONLY)
+    add_musl_test(hello)
+    add_musl_test(files)
+    # starts a program of the released system
+    set(MUSL_TEST_RELEASED yes)
+    add_musl_test(processes)
+    unset(MUSL_TEST_RELEASED)
+    add_musl_test(signals)
+    add_musl_test(pty)
+    add_musl_test(poll)
+    add_musl_test(memory)
+    add_musl_test(threads)
 
-    # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
-    # musl. The default leaves out what a script does not need: line editing
-    # and history, translations, the help texts, the restricted shell,
-    # programmable completion, coprocesses and a few more.
-    # SYLLABLE_BASH_FULL=ON builds what bash's configure enables by default.
-    # Sizes are in docs/milestone-1.md.
-    set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
-    option(SYLLABLE_BASH_FULL "Build bash with all its default features" OFF)
-    if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
-        if(SYLLABLE_BASH_FULL)
-            set(bash_features "")
-        else()
-            set(bash_features --enable-minimal-config --disable-nls
-                --enable-alias --enable-array-variables --enable-brace-expansion
-                --enable-casemod-attributes --enable-casemod-expansions
-                --enable-cond-command --enable-cond-regexp --enable-dparen-arithmetic
-                --enable-extended-glob --enable-function-import --enable-job-control
-                --enable-process-substitution --enable-directory-stack
-                --enable-command-timing --enable-select)
-        endif()
-        include(ProcessorCount)
-        ProcessorCount(bash_jobs)
-        # add_bash(target dir compiler...) builds bash in dir as dir/bash;
-        # the rest of the arguments is the compiler, and what the result
-        # depends on comes in bash_depends.
-        function(add_bash target dir)
-            # A change of the features starts the build of bash again
-            file(GENERATE OUTPUT ${dir}/features.txt CONTENT "${bash_features}\n")
-            string(REPLACE ";" " " cc_text "${ARGN}")
-            add_custom_command(OUTPUT ${dir}/bash
-                COMMAND ${CMAKE_COMMAND} -E rm -rf ${dir}/build
-                COMMAND ${CMAKE_COMMAND} -E make_directory ${dir}/build
-                COMMAND ${CMAKE_COMMAND} -E chdir ${dir}/build
-                        ${SYLLABLE_BASH_SOURCE}/configure --quiet "CC=${cc_text}"
-                        CC_FOR_BUILD=${CMAKE_C_COMPILER} CFLAGS=-O2
-                        --host=i386-linux-musl --build=${CMAKE_HOST_SYSTEM_PROCESSOR}-pc-linux-gnu
-                        --without-bash-malloc ${bash_features}
-                COMMAND sh -c "make -C ${dir}/build -j${bash_jobs} > ${dir}/make.log 2>&1"
-                COMMAND strip -o ${dir}/bash ${dir}/build/bash
-                DEPENDS ${dir}/features.txt ${bash_depends}
-                COMMENT "Building bash against musl (log: ${dir}/make.log)"
-                VERBATIM)
-            add_custom_target(${target} ALL DEPENDS ${dir}/bash)
-        endfunction()
-        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
-        set(bash_dir ${CMAKE_CURRENT_BINARY_DIR}/bash)
-        set(bash_depends ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS})
-        add_bash(bash ${bash_dir} ${MUSL_CC})
-        add_musl_program_test(bash ${bash_dir}/bash ${tests}/bash_script.sh)
+    # hello.c again, as a static position-independent program.
+    set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+    set(hello_pie ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test/hello_pie)
+    add_custom_command(OUTPUT ${hello_pie}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test
+        COMMAND ${CMAKE_C_COMPILER} -m32 -static-pie -fPIE -specs ${MUSL_SPECS} -O2 -Wall
+                -o ${hello_pie} ${tests}/hello.c
+        DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+        VERBATIM)
+    add_custom_target(hello_pie ALL DEPENDS ${hello_pie})
+    add_musl_program_test(hello_pie ${hello_pie})
 
-        # The same bash linked with libc.so, on the same script.
-        set(bash_depends ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED})
-        add_bash(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic ${MUSL_DYNAMIC_CC} -no-pie)
-        set(MUSL_TEST_EXPECT bash)
-        add_musl_program_test(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
-            ${tests}/bash_script.sh ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
-        unset(MUSL_TEST_EXPECT)
+    # The same with dynamic linking: tools/musl-gcc-dynamic.specs.in
+    # makes gcc build a program that musl's loader starts, and shared
+    # libraries. The loader is musl's libc.so, which our image has in /lib.
+    set(MUSL_DYNAMIC_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc-dynamic.specs)
+    set(MUSL_DYNAMIC_CC ${CMAKE_C_COMPILER} -m32 -specs ${MUSL_DYNAMIC_SPECS})
+    set(MUSL_SSP_NONSHARED ${CMAKE_CURRENT_BINARY_DIR}/libssp_nonshared.a)
+    add_custom_command(OUTPUT ${MUSL_SSP_NONSHARED}
+        COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -fPIC -fno-stack-protector -c
+                -o ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${MUSL_SSP_NONSHARED}
+        COMMAND ${CMAKE_AR} rcs ${MUSL_SSP_NONSHARED} ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
+        VERBATIM)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc-dynamic.specs.in ${MUSL_DYNAMIC_SPECS} @ONLY)
+    set(dynamic ${CMAKE_CURRENT_BINARY_DIR}/dynamic_test)
+    add_custom_command(OUTPUT ${dynamic}/dynamic ${dynamic}/dynamic_pie
+                              ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${dynamic}
+        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
+        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
+        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -no-pie -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
+                -L${dynamic} -ldynamic_lib
+        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
+                -L${dynamic} -ldynamic_lib
+        DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
+                ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+        VERBATIM)
+    add_custom_target(dynamic ALL DEPENDS ${dynamic}/dynamic)
+    add_musl_program_test(dynamic ${dynamic}/dynamic
+        ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so)
+    # The same program built position independent.
+    set(MUSL_TEST_EXPECT dynamic)
+    add_musl_program_test(dynamic_pie ${dynamic}/dynamic_pie
+        ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so)
+    unset(MUSL_TEST_EXPECT)
+endif()
 
-        # An image of our own: a CD with init, the dynamically linked bash,
-        # libc.so, which is also the loader, and hello as a first program.
-        # Nothing of the released system is on it. image_test boots it and
-        # types at the bash that init starts on the first serial port.
-        set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
-        set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
-        add_custom_command(OUTPUT ${image_dir}/syllable.iso
-            COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
-                    ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
-            COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
-            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
-            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
-            COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
-            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
-            COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
-            DEPENDS ${init_source} ${tests}/hello.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
-                    ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
-                    ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
-                    ${MUSL_SPECS} ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
-            COMMENT "Writing our own image, ${image_dir}/syllable.iso"
+# bash, unchanged from upstream (tools/fetch-bash.sh), built against our
+# musl. The default leaves out what a script does not need: line editing
+# and history, translations, the help texts, the restricted shell,
+# programmable completion, coprocesses and a few more.
+# SYLLABLE_BASH_FULL=ON builds what bash's configure enables by default.
+# Sizes are in docs/milestone-1.md.
+if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
+    if(SYLLABLE_BASH_FULL)
+        set(bash_features "")
+    else()
+        set(bash_features --enable-minimal-config --disable-nls
+            --enable-alias --enable-array-variables --enable-brace-expansion
+            --enable-casemod-attributes --enable-casemod-expansions
+            --enable-cond-command --enable-cond-regexp --enable-dparen-arithmetic
+            --enable-extended-glob --enable-function-import --enable-job-control
+            --enable-process-substitution --enable-directory-stack
+            --enable-command-timing --enable-select)
+    endif()
+    include(ProcessorCount)
+    ProcessorCount(bash_jobs)
+    # add_bash(target dir compiler...) builds bash in dir as dir/bash;
+    # the rest of the arguments is the compiler, and what the result
+    # depends on comes in bash_depends.
+    function(add_bash target dir)
+        # A change of the features starts the build of bash again
+        file(GENERATE OUTPUT ${dir}/features.txt CONTENT "${bash_features}\n")
+        string(REPLACE ";" " " cc_text "${ARGN}")
+        add_custom_command(OUTPUT ${dir}/bash
+            COMMAND ${CMAKE_COMMAND} -E rm -rf ${dir}/build
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${dir}/build
+            COMMAND ${CMAKE_COMMAND} -E chdir ${dir}/build
+                    ${SYLLABLE_BASH_SOURCE}/configure --quiet "CC=${cc_text}"
+                    CC_FOR_BUILD=${CMAKE_C_COMPILER} CFLAGS=-O2
+                    --host=i386-linux-musl --build=${CMAKE_HOST_SYSTEM_PROCESSOR}-pc-linux-gnu
+                    --without-bash-malloc ${bash_features}
+            COMMAND sh -c "make -C ${dir}/build -j${bash_jobs} > ${dir}/make.log 2>&1"
+            COMMAND strip -o ${dir}/bash ${dir}/build/bash
+            DEPENDS ${dir}/features.txt ${bash_depends}
+            COMMENT "Building bash against musl (log: ${dir}/make.log)"
             VERBATIM)
-        add_custom_target(image ALL DEPENDS ${image_dir}/syllable.iso)
-        add_test(NAME image_test COMMAND ${CMAKE_COMMAND}
-            -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-            "-DMODULES=${RELEASE_MODULES}"
-            -DIMAGE=${image_dir}/syllable.iso
-            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
-            -P ${tests}/image_test.cmake)
+        add_custom_target(${target} ALL DEPENDS ${dir}/bash)
+    endfunction()
+    set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+    set(bash_dir ${CMAKE_CURRENT_BINARY_DIR}/bash)
+    set(bash_depends ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS})
+    add_bash(bash ${bash_dir} ${MUSL_CC})
+    # bash_script.sh uses programs of the released system: our image has
+    # no tools yet.
+    set(MUSL_TEST_RELEASED yes)
+    add_musl_program_test(bash ${bash_dir}/bash ${tests}/bash_script.sh)
 
-        # bash on the first serial port, typed at through QEMU. console
-        # gives bash the port as its terminal.
-        set(console ${CMAKE_CURRENT_BINARY_DIR}/serial_test/console)
-        add_custom_command(OUTPUT ${console}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/serial_test
-            COMMAND ${MUSL_CC} -O2 -Wall -o ${console} ${tests}/console.c
-            DEPENDS ${tests}/console.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
-            VERBATIM)
-        add_custom_target(console ALL DEPENDS ${console})
-        add_test(NAME serial_test COMMAND ${CMAKE_COMMAND}
-            -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-            "-DMODULES=${RELEASE_MODULES}"
-            -DDISK=${SYLLABLE_DISK}
-            -DBASH=${bash_dir}/bash
-            -DCONSOLE=${console}
-            -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
-            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/serial_test
-            -P ${tests}/serial_test.cmake)
+    # The same bash linked with libc.so, on the same script.
+    set(bash_depends ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED})
+    add_bash(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic ${MUSL_DYNAMIC_CC} -no-pie)
+    set(MUSL_TEST_EXPECT bash)
+    add_musl_program_test(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
+        ${tests}/bash_script.sh ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
+    unset(MUSL_TEST_EXPECT)
+    unset(MUSL_TEST_RELEASED)
+
+    # An image of our own: a CD with init, the dynamically linked bash,
+    # libc.so, which is also the loader, and hello as a first program.
+    # Nothing of the released system is on it. image_test boots it and
+    # types at the bash that init starts on the first serial port. The
+    # tests above boot a copy with their own files added.
+    set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
+    set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
+    add_custom_command(OUTPUT ${image_dir}/syllable.iso
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
+                ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
+        COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
+        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
+        COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
+        COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
+        DEPENDS ${init_source} ${tests}/hello.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
+                ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
+                ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
+                ${MUSL_SPECS} ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+        COMMENT "Writing our own image, ${image_dir}/syllable.iso"
+        VERBATIM)
+    add_custom_target(image ALL DEPENDS ${image_dir}/syllable.iso)
+    add_test(NAME image_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DIMAGE=${image_dir}/syllable.iso
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
+        -P ${tests}/image_test.cmake)
+
+    # bash on the first serial port of the released system, typed at
+    # through QEMU. console gives bash the port as its terminal.
+    if(SYLLABLE_DISK)
+    set(console ${CMAKE_CURRENT_BINARY_DIR}/serial_test/console)
+    add_custom_command(OUTPUT ${console}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/serial_test
+        COMMAND ${MUSL_CC} -O2 -Wall -o ${console} ${tests}/console.c
+        DEPENDS ${tests}/console.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+        VERBATIM)
+    add_custom_target(console ALL DEPENDS ${console})
+    add_test(NAME serial_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DDISK=${SYLLABLE_DISK}
+        -DBASH=${bash_dir}/bash
+        -DCONSOLE=${console}
+        -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/serial_test
+        -P ${tests}/serial_test.cmake)
     endif()
 endif()
