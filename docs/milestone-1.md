@@ -237,3 +237,11 @@ What is left: items 6, 8, 11 to 13, 59 and 60.
 **The loader in its place, bash both ways (2026-12-08).** The root directory of Syllable is kept by the kernel and holds only directories and links; `/etc` and the like are links into the disk. The tests now make `/lib` such a link, to `/boot/lib`, and put the loader there under its usual name, `/lib/ld-musl-i386.so.1`. bash is built a second time, linked with `libc.so`, and `bash_dynamic_test` runs it on the script of `bash_test`. Sizes, trimmed and stripped: 1.10 MB static; 0.89 MB dynamic, beside a `libc.so` of 0.81 MB that every program shares.
 
 **Position-independent programs (2026-12-08).** Owner's decision: such a program is known by its first segment being linked at address 0, until the old interface is removed and nothing has to be told apart. The kernel maps it where there is room, as it does the interpreter, and gives the adjusted addresses on the start-up stack. Both specs files build them (`-static-pie -fPIE`, or `-pie -fPIE` with the loader). `hello_pie_test` is `hello.c` as a static one, which relocates itself; `dynamic_pie_test` is the program of `dynamic_test` built so.
+
+**An image of our own (2026-12-08).** `image/syllable.iso` in the build tree is a CD with nothing of the released system on it, about 2 MB: `init`, the dynamically linked bash, `libc.so` as `/lib/ld-musl-i386.so.1`, and `hello`. With our kernel and drivers as boot modules it boots to a bash prompt on the first serial port; `image_test` types at it, about 6 seconds in all.
+
+- **`init`** (`system/sys/init/init.c`, owner's decision: a small program of our own, not bash) is what the kernel starts from `/boot/system/programs/init`. It links `/bin`, `/lib` and `/etc` into the boot file system, mounts a file system in memory on `/tmp`, and keeps a login shell running on the console, starting a new one when one ends. Its messages go to the kernel log. Children that lose their parent are collected by the kernel's own first process, as before.
+- **`mount`** (21) is new in the table.
+- **Bug fixed on the way:** a driver that was given as a boot module could not be used after the root was mounted unless its file was also on the disk (`load_kernel_driver()`); the file system for `/tmp` is such a driver.
+
+What is left: items 39, 41 and 63.

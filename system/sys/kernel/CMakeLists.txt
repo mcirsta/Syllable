@@ -418,6 +418,36 @@ if(SYLLABLE_DISK)
             ${tests}/bash_script.sh ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
         unset(MUSL_TEST_EXPECT)
 
+        # An image of our own: a CD with init, the dynamically linked bash,
+        # libc.so, which is also the loader, and hello as a first program.
+        # Nothing of the released system is on it. image_test boots it and
+        # types at the bash that init starts on the first serial port.
+        set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
+        set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
+        add_custom_command(OUTPUT ${image_dir}/syllable.iso
+            COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/system/programs
+                    ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
+            COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/system/programs/init ${init_source}
+            COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
+            COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
+            COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
+            DEPENDS ${init_source} ${tests}/hello.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
+                    ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
+                    ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
+                    ${MUSL_SPECS} ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+            COMMENT "Writing our own image, ${image_dir}/syllable.iso"
+            VERBATIM)
+        add_custom_target(image ALL DEPENDS ${image_dir}/syllable.iso)
+        add_test(NAME image_test COMMAND ${CMAKE_COMMAND}
+            -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+            "-DMODULES=${RELEASE_MODULES}"
+            -DIMAGE=${image_dir}/syllable.iso
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
+            -P ${tests}/image_test.cmake)
+
         # bash on the first serial port, typed at through QEMU. console
         # gives bash the port as its terminal.
         set(console ${CMAKE_CURRENT_BINARY_DIR}/serial_test/console)
