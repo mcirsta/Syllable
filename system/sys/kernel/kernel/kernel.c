@@ -580,7 +580,11 @@ void hard_reset( void )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_reboot( void )
+/**
+ * Ends every program, writes what is not on disk yet and unmounts the file
+ * systems. What sys_reboot() and sys_apm_poweroff() do first.
+ */
+static void shut_down_system( void )
 {
 	thread_id hThread;
 	int i;
@@ -625,6 +629,11 @@ int sys_reboot( void )
 	shutdown_block_cache();
 
 	shutdown_ap_processors();
+}
+
+int sys_reboot( void )
+{
+	shut_down_system();
 
 	printk( "Rebooting Syllable...\n" );
 
@@ -661,52 +670,7 @@ int sys_apm_poweroff( void )
 	} ACPI_bus_s;
 	
 
-	/* this part copied from sys_reboot */
-	thread_id hThread;
-	int i;
-
-	write_kernel_config();
-
-	// Since we (hopefully) wont be killed by the signal we must close our files manually.
-	for ( i = 0; i < 256; ++i )
-	{
-		sys_close( i );
-	}
-
-
-	printk( "Send TERM signals\n" );
-
-	for ( hThread = get_prev_thread( -1 ); -1 != hThread; hThread = get_prev_thread( hThread ) )
-	{
-		if ( hThread > 1 )
-		{
-			sys_kill( hThread, SIGTERM );
-		}
-	}
-
-	snooze( 2000000 );
-	printk( "Send KILL signals\n" );
-
-	for ( hThread = get_prev_thread( -1 ); -1 != hThread; hThread = get_prev_thread( hThread ) )
-	{
-		if ( hThread > 1 )
-		{
-			sys_kill( hThread, SIGKILL );
-		}
-	}
-
-	snooze( 1000000 );
-
-	printk( "Flush block cache()\n" );
-	flush_block_cache();
-	printk( "Shut down VFS\n" );
-	shutdown_vfs();
-	printk( "shut down block cache()\n" );
-	shutdown_block_cache();
-	
-	shutdown_ap_processors();
-
-	/* end copied from sys_reboot */
+	shut_down_system();
 
 
 	printk( "APM power down...\n" );

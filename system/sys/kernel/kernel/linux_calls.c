@@ -996,6 +996,8 @@ int sys_getitimer( int nWhich, struct kernel_itimerval *psValue );
 int sys_fchown( int nFile, uid_t nUID, gid_t nGID );
 int sys_access( const char *pzPath, int nMode );
 int sys_sync( void );
+int sys_reboot( void );
+int sys_apm_poweroff( void );
 int sys_fsync( int nFile );
 int sys_rename( const char *pzOldName, const char *pzNewName );
 int sys_mkdir( const char *pzPath, mode_t nMode );
@@ -1351,6 +1353,33 @@ static int sys_prlimit64( pid_t hPid, int nResource, const struct linux_rlimit64
 		return ( -EFAULT );
 	}
 	return ( 0 );
+}
+
+/**
+ * reboot(), for the super user: starts the machine again or turns it off.
+ * Unlike on Linux the kernel first ends every program, writes what is not
+ * on disk yet and unmounts the file systems itself (kernel.c). To halt is
+ * to turn off. There is no Ctrl-Alt-Del to switch on or off.
+ */
+static int sys_linux_reboot( uint32 nMagic1, uint32 nMagic2, uint32 nCommand, void *pArgument )
+{
+	if ( nMagic1 != 0xfee1dead || ( nMagic2 != 672274793 && nMagic2 != 85072278 && nMagic2 != 369367448 && nMagic2 != 537993216 ) )
+	{
+		return ( -EINVAL );
+	}
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
+	switch ( nCommand )
+	{
+	case 0x01234567:	/* LINUX_REBOOT_CMD_RESTART */
+		return ( sys_reboot() );
+	case 0x4321fedc:	/* LINUX_REBOOT_CMD_POWER_OFF */
+	case 0xcdef0123:	/* LINUX_REBOOT_CMD_HALT */
+		return ( sys_apm_poweroff() );
+	}
+	return ( -EINVAL );
 }
 
 /**
@@ -1982,6 +2011,7 @@ static const void *const g_apLinuxCalls[] = {
 	[114] = sys_wait4,
 	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
+	[88] = sys_linux_reboot,
 	[104] = sys_setitimer,
 	[105] = sys_getitimer,
 	[120] = _sys_linux_clone,

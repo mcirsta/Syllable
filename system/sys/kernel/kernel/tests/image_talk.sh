@@ -156,6 +156,19 @@ expect "# " 30
 say 'read first < /tmp/first; [ $first != $$ ] && echo again$((2+2))\n'
 expect "again4"
 
+# the system turns itself off, and QEMU ends with it
+say 'poweroff -f\n'
+tries=150
+while [ -z "$failed" ] && kill -0 $qemu 2> /dev/null
+do
+	tries=$((tries - 1))
+	if [ $tries -eq 0 ]
+	then
+		failed="the system did not turn itself off"
+	fi
+	sleep 0.2
+done
+
 exec 3>&-
 kill $qemu 2> /dev/null
 wait $qemu 2> /dev/null
