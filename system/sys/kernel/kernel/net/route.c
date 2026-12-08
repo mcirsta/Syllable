@@ -880,7 +880,81 @@ static void make_if_rtentry( struct rtabentry *psDst, NetInterface_s *psSrc )
 	strcpy( psDst->rt_dev, psSrc->ni_zName );
 }
 
-/** 
+/**
+ * \par Description:
+ * Calls pfEntry for each route: the static routes, then the network of
+ * each interface that is up. nInterface is the index of the route's
+ * interface, or -1. A negative result of pfEntry ends the walk and is
+ * returned.
+ */
+int walk_route_table( route_walk_fn *pfEntry, void *pArg )
+{
+	struct rtabentry sREntry;
+	Route_s *psRoute;
+	int nError, i;
+
+	/* Lock the route list */
+	if ( ( nError = RWL_LOCK_RO( g_hRouteListMutex ) ) < 0 )
+		return nError;
+
+	for ( psRoute = g_psStaticRoutes; nError >= 0 && psRoute != &g_sSentinel; psRoute = psRoute->rt_psNext )
+	{
+		/* No need to lock routes as we aren't keeping them after unlocking the
+		 * list.
+		 */
+		convert_rtentry( &sREntry, psRoute );
+		nError = pfEntry( &sREntry, psRoute->rt_psInterface ? psRoute->rt_psInterface->ni_nIndex : -1, pArg );
+	}
+
+	/* Try to grab the each active interface */
+	for ( i = 0; nError >= 0 && i < MAX_NET_INTERFACES; ++i )
+	{
+		NetInterface_s *psIf;
+
+		if ( ( psIf = get_net_interface( i ) ) == NULL )
+			continue;
+
+		/* Skip downed interfaces */
+		if ( ( psIf->ni_nFlags & IFF_UP ) != 0 )
+		{
+			make_if_rtentry( &sREntry, psIf );
+			nError = pfEntry( &sREntry, i, pArg );
+		}
+
+		release_net_interface( psIf );
+	}
+
+	RWL_UNLOCK_RO( g_hRouteListMutex );
+
+	return nError;
+}
+
+typedef struct
+{
+	struct rtabentry *rc_psNext;	/* where the next one goes, in the program's memory */
+	int rc_nMaxCount;
+	int rc_nReturn;
+	int rc_nCount;
+} RouteCopy_s;
+
+static int copy_route_to_user( const struct rtabentry *psEntry, int nInterface, void *pArg )
+{
+	RouteCopy_s *psCopy = pArg;
+
+	++psCopy->rc_nCount;
+
+	if ( psCopy->rc_nReturn < psCopy->rc_nMaxCount )
+	{
+		if ( memcpy_to_user( psCopy->rc_psNext, psEntry, sizeof( *psEntry ) ) < 0 )
+			return -EFAULT;
+
+		++psCopy->rc_psNext;
+		++psCopy->rc_nReturn;
+	}
+	return 0;
+}
+
+/**
  * \par Description:
  * Creates a POSIX route table structure from the internal route list.
  * \par Note:
@@ -892,87 +966,21 @@ static void make_if_rtentry( struct rtabentry *psDst, NetInterface_s *psSrc )
  */
 int get_route_table( struct rttable *psTable )
 {
-	struct rtabentry *psRTTable = ( struct rtabentry * )( psTable + 1 );
-	Route_s *psRoute;
-	int nError, nCount, nReturn, nMaxCount, i;
+	RouteCopy_s sCopy = { ( struct rtabentry * )( psTable + 1 ), 0, 0, 0 };
+	int nError;
 
-	if ( memcpy_from_user( &nMaxCount, &psTable->rtt_count, sizeof( nMaxCount ) ) < 0 )
+	if ( memcpy_from_user( &sCopy.rc_nMaxCount, &psTable->rtt_count, sizeof( sCopy.rc_nMaxCount ) ) < 0 )
 		return -EFAULT;
 
-	/* Lock the route list */
-	if ( ( nError = RWL_LOCK_RO( g_hRouteListMutex ) ) < 0 )
-		return nError;
+	nError = walk_route_table( copy_route_to_user, &sCopy );
 
-	nCount = 0;
-	nReturn = 0;
-	for ( psRoute = g_psStaticRoutes; psRoute != &g_sSentinel; psRoute = psRoute->rt_psNext )
+	if ( nError > -1 )
 	{
-		/* No need to lock routes as we aren't keeping them after unlocking the
-		 * list.
-		 */
-		++nCount;
+		nError = sCopy.rc_nCount;
 
-		if ( nReturn < nMaxCount )
-		{
-			struct rtabentry sREntry;
-
-			convert_rtentry( &sREntry, psRoute );
-
-			if ( memcpy_to_user( psRTTable, &sREntry, sizeof( sREntry ) ) < 0 )
-			{
-				nCount = -EFAULT;
-				break;
-			}
-
-			++psRTTable;
-			++nReturn;
-		}
+		if ( memcpy_to_user( &psTable->rtt_count, &sCopy.rc_nReturn, sizeof( sCopy.rc_nReturn ) ) < 0 )
+			nError = -EFAULT;
 	}
-
-	/* Try to grab the each active interface */
-	for ( i = 0; i < MAX_NET_INTERFACES; ++i )
-	{
-		NetInterface_s *psIf;
-
-		if ( ( psIf = get_net_interface( i ) ) == NULL )
-			continue;
-
-		/* Skip downed interfaces */
-		if ( ( psIf->ni_nFlags & IFF_UP ) == 0 )
-		{
-			release_net_interface( psIf );
-			continue;
-		}
-
-		++nCount;
-
-		if ( nReturn < nMaxCount )
-		{
-			struct rtabentry sREntry;
-
-			make_if_rtentry( &sREntry, psIf );
-
-			if ( memcpy_to_user( psRTTable, &sREntry, sizeof( sREntry ) ) < 0 )
-			{
-				nCount = -EFAULT;
-				break;
-			}
-
-			++psRTTable;
-			++nReturn;
-		}
-
-		release_net_interface( psIf );
-	}
-
-	nError = nCount;
-
-	if ( nError > -1 && memcpy_to_user( &psTable->rtt_count, &nReturn, sizeof( nReturn ) ) < 0 )
-	{
-		nError = -EFAULT;
-	}
-
-	RWL_UNLOCK_RO( g_hRouteListMutex );
 
 	return nError;
 }
