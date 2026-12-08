@@ -73,6 +73,7 @@ int lstat( const char* pzPath, struct stat* psStat );
 
 int chmod(const char *_path, mode_t _mode);
 int mkdir(const char *_path, mode_t _mode);
+int mknod(const char *_path, int _mode, dev_t _dev);
 int mkfifo(const char *_path, mode_t _mode);
 mode_t umask(mode_t _cmask);
 

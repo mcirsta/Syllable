@@ -996,6 +996,10 @@ static int tfs_open( void *pVolume, void *pNode, int nMode, void **ppCookie )
 	TmpFSCookie_s *psCookie;
 
 	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	if( S_ISSOCK( psNode->ti_nMode ) == true )
+	{ // the name of a local socket: connect() is the way in
+		return ( -ENXIO );
+	}
 	psCookie = kmalloc( sizeof( TmpFSCookie_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	if ( psCookie == NULL )
 	{
@@ -1325,6 +1329,44 @@ static int tfs_create( void *pVolume, void *pDir, const char *pzName, int nNameL
 	}
 
 error:
+	TFS_VOLUME_UNLOCK( psVolume );
+	return ( nError );
+}
+
+/** Create a socket node on tmpfs
+ * \par Description:
+ * Create a node of the type socket: the name that a local socket is bound
+ * to (kernel/net/local.c). It holds nothing. No other kind of node can be
+ * made this way.
+ * \param pVolume	tmpfs Volume
+ * \param pDir		Directory to contain the new node
+ * \param pzName	Name of new node
+ * \param nNameLen	Length of <pzName>
+ * \param nMode		Type and permissions
+ * \param nDev		Not used
+ * \return 0 on success, negative error code on failure
+ ****************************************************************************/
+static int tfs_mknod( void *pVolume, void *pDir, const char *pzName, int nNameLen, int nMode, dev_t nDev )
+{
+	TmpFSVolume_s *psVolume = pVolume;
+	TmpFSInode_s *psDir = pDir;
+	int nError = 0;
+
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
+	if( S_ISSOCK( nMode ) == false )
+	{
+		return ( -EPERM );
+	}
+
+	TFS_VOLUME_LOCK( psVolume );
+	if( tfs_tree_find( psDir, pzName, nNameLen ) != NULL )
+	{
+		nError = -EEXIST;
+	}
+	else if( tfs_create_node( psDir, pzName, nNameLen, S_IFSOCK | ( nMode & S_IRWXUGO ) ) == NULL )
+	{
+		nError = -ENOMEM;
+	}
 	TFS_VOLUME_UNLOCK( psVolume );
 	return ( nError );
 }
@@ -2312,7 +2354,7 @@ static FSOperations_s g_sOperations = {
 	NULL,			///< op_access
 	tfs_create,		///< op_create
 	tfs_mkdir,		///< op_mkdir
-	NULL,			///< op_mknod
+	tfs_mknod,		///< op_mknod
 	tfs_symlink,		///< op_symlink
 	NULL,			///< op_link
 	tfs_rename,		///< op_rename

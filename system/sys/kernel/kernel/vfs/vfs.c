@@ -3928,20 +3928,12 @@ int sys_old_seek( int nFile, int nOffset, int nMode )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_mknod( const char *a_pzPath, int nMode, dev_t nDev )
+int mknod( const char *pzPath, int nMode, dev_t nDev )
 {
 	Inode_s *psParent = NULL;
 	int nLen;
 	int nError;
 	const char *pzName;
-	char *pzPath = NULL;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_mknod() failed to dup source path\n" );
-		return ( nError );
-	}
 
 	nError = lookup_parent_inode( NULL, pzPath, &pzName, &nLen, &psParent );
 
@@ -3970,6 +3962,21 @@ int sys_mknod( const char *a_pzPath, int nMode, dev_t nDev )
 	UNLOCK_INODE_RO( psParent );
       error1:
 	put_inode( psParent );
+	return ( nError );
+}
+
+int sys_mknod( const char *a_pzPath, int nMode, dev_t nDev )
+{
+	char *pzPath = NULL;
+	int nError;
+
+	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
+	if ( nError < 0 )
+	{
+		printk( "Error: sys_mknod() failed to dup source path\n" );
+		return ( nError );
+	}
+	nError = mknod( pzPath, nMode, nDev );
 	kfree( pzPath );
 	return ( nError );
 }
