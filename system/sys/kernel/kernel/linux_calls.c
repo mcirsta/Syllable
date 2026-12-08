@@ -1512,10 +1512,6 @@ static void set_socket_flags( int nFile, int nFlags )
 	}
 }
 
-/**
- * socket(). There are no local sockets (AF_UNIX); asking for one is also
- * how the C library learns that no name service daemon runs.
- */
 /* The calls that set up the network have numbers of their own in this
  * kernel, which the programs of the old interface use. Those of Linux are
  * turned into them here; the interface calls have the same last byte.
@@ -1552,6 +1548,10 @@ static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
 	return ( sys_ioctl( nFile, nCmd, pBuffer ) );
 }
 
+/**
+ * socket(). There are no local sockets (AF_UNIX); asking for one is also
+ * how the C library learns that no name service daemon runs.
+ */
 static int sys_linux_socket( int nFamily, int nType, int nProtocol )
 {
 	int nFile;
@@ -1684,8 +1684,8 @@ static int sys_linux_getpeername( int nFile, void *pUserAddress, int *pnUserSize
  */
 static int get_message_flags( int nLinuxFlags, int *pnFlags )
 {
-	*pnFlags = nLinuxFlags & ( MSG_OOB | MSG_PEEK | MSG_DONTROUTE );
-	if ( ( nLinuxFlags & ~( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | LINUX_MSG_NOSIGNAL ) ) != 0 )
+	*pnFlags = nLinuxFlags & ( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | MSG_DONTWAIT );
+	if ( ( nLinuxFlags & ~( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | MSG_DONTWAIT | LINUX_MSG_NOSIGNAL ) ) != 0 )
 	{
 		printk( "send or receive: flags %x are not implemented\n", nLinuxFlags );
 		return ( -EINVAL );

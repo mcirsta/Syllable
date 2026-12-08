@@ -1,14 +1,20 @@
 /* The network through a card, on our own image: internet_test.sh has set
  * the interface up with ifconfig before this runs. QEMU gives the guest
- * the address 10.0.2.15, a name server at 10.0.2.3 and, for this test, a
- * web server at 10.0.2.100 (internet_http.sh), which /etc/hosts calls
- * webhost.
+ * the address 10.0.2.15, a gateway at 10.0.2.2, a name server at 10.0.2.3
+ * and, for this test, a web server at 10.0.2.100 (internet_http.sh), which
+ * /etc/hosts calls webhost. The test makes the guest's network the first
+ * sixteen addresses only, so that the web server is reached through the
+ * gateway, when there is a route.
+ *
+ * internet interfaces | names | web
  */
 #include <arpa/inet.h>
 #include <errno.h>
+#include <ifaddrs.h>
 #include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netpacket/packet.h>
 #include <poll.h>
 #include <stdio.h>
 #include <string.h>
@@ -56,6 +62,67 @@ static void interfaces( void )
 	nResult = ioctl( nSocket, SIOCGIFADDR, &sRequest );
 	printf( "no such interface: %d %s\n", nResult, strerror( errno ) );
 	close( nSocket );
+}
+
+/* What the C library learns over a netlink socket. */
+static void netlink_lists( void )
+{
+	struct ifaddrs *psList = NULL;
+	struct ifaddrs *psEntry;
+	struct if_nameindex *pasNames;
+	int nResult = getifaddrs( &psList );
+	int i;
+
+	printf( "getifaddrs: %d\n", nResult );
+	for ( psEntry = ( nResult == 0 ) ? psList : NULL; psEntry != NULL; psEntry = psEntry->ifa_next )
+	{
+		printf( " %s up %d", psEntry->ifa_name, ( psEntry->ifa_flags & IFF_UP ) != 0 );
+		if ( psEntry->ifa_addr == NULL )
+		{
+			printf( " no address\n" );
+		}
+		else if ( psEntry->ifa_addr->sa_family == AF_PACKET )
+		{
+			struct sockaddr_ll *psLink = ( struct sockaddr_ll * )psEntry->ifa_addr;
+
+			printf( " hardware, number %d, %d bytes", psLink->sll_ifindex, psLink->sll_halen );
+			for ( i = 0; i < psLink->sll_halen; ++i )
+			{
+				printf( "%c%02x", i == 0 ? ' ' : ':', psLink->sll_addr[i] );
+			}
+			printf( "\n" );
+		}
+		else if ( psEntry->ifa_addr->sa_family == AF_INET )
+		{
+			printf( " address %s", inet_ntoa( ( ( struct sockaddr_in * )psEntry->ifa_addr )->sin_addr ) );
+			printf( " mask %s", psEntry->ifa_netmask != NULL ? inet_ntoa( ( ( struct sockaddr_in * )psEntry->ifa_netmask )->sin_addr ) : "none" );
+			if ( ( psEntry->ifa_flags & IFF_BROADCAST ) != 0 && psEntry->ifa_broadaddr != NULL )
+			{
+				printf( " broadcast %s", inet_ntoa( ( ( struct sockaddr_in * )psEntry->ifa_broadaddr )->sin_addr ) );
+			}
+			printf( "\n" );
+		}
+		else
+		{
+			printf( " family %d\n", psEntry->ifa_addr->sa_family );
+		}
+	}
+	if ( nResult == 0 )
+	{
+		freeifaddrs( psList );
+	}
+
+	pasNames = if_nameindex();
+	printf( "if_nameindex: %d:", pasNames != NULL );
+	for ( i = 0; pasNames != NULL && pasNames[i].if_index != 0; ++i )
+	{
+		printf( " %u %s", pasNames[i].if_index, pasNames[i].if_name );
+	}
+	printf( "\n" );
+	if ( pasNames != NULL )
+	{
+		if_freenameindex( pasNames );
+	}
 }
 
 /* A question to the name server, by hand: any answer will do, since what
@@ -114,8 +181,15 @@ static void web_server( void )
 	}
 	printf( " %s\n", inet_ntoa( ( ( struct sockaddr_in * )psFound->ai_addr )->sin_addr ) );
 	nSocket = socket( psFound->ai_family, psFound->ai_socktype, psFound->ai_protocol );
+	errno = 0;
 	nResult = connect( nSocket, psFound->ai_addr, psFound->ai_addrlen );
-	printf( "connect: %d\n", nResult );
+	printf( "connect: %d %s\n", nResult, strerror( errno ) );
+	if ( nResult < 0 )
+	{
+		close( nSocket );
+		freeaddrinfo( psFound );
+		return;
+	}
 	nResult = write( nSocket, zRequest, strlen( zRequest ) );
 	printf( "request: %d of %d\n", nResult, ( int )strlen( zRequest ) );
 	while ( nSize < ( int )sizeof( zText ) - 1 && ( nResult = read( nSocket, zText + nSize, sizeof( zText ) - 1 - nSize ) ) > 0 )
@@ -128,11 +202,24 @@ static void web_server( void )
 	freeaddrinfo( psFound );
 }
 
-int main( void )
+int main( int argc, char **argv )
 {
-	interfaces();
-	name_server();
-	web_server();
-	printf( "done\n" );
+	if ( argc == 2 && strcmp( argv[1], "interfaces" ) == 0 )
+	{
+		interfaces();
+		netlink_lists();
+	}
+	else if ( argc == 2 && strcmp( argv[1], "names" ) == 0 )
+	{
+		name_server();
+	}
+	else if ( argc == 2 && strcmp( argv[1], "web" ) == 0 )
+	{
+		web_server();
+	}
+	else
+	{
+		return ( 1 );
+	}
 	return ( 0 );
 }

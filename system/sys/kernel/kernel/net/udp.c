@@ -615,7 +615,7 @@ static ssize_t udp_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags
 		goto error1;
 	}
 
-	if ( psEndP->ue_bNonBlocking )
+	if ( psEndP->ue_bNonBlocking || ( nFlags & MSG_DONTWAIT ) != 0 )
 	{
 		psPkt = remove_head_packet( &psEndP->ue_sPackets, 0LL );
 	}
@@ -627,7 +627,7 @@ static ssize_t udp_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags
 
 	if ( psPkt == NULL )
 	{
-		if ( psEndP->ue_bNonBlocking )
+		if ( psEndP->ue_bNonBlocking || ( nFlags & MSG_DONTWAIT ) != 0 )
 		{
 			nError = -EWOULDBLOCK;
 		}

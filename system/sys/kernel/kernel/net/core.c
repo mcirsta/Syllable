@@ -215,6 +215,7 @@ int init_net_core( void )
 	init_udp();
 	init_tcp();
 	init_raw();
+	init_netlink();
 
 	/* Initialise interface handling code */
 	init_net_interfaces();

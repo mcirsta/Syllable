@@ -71,8 +71,12 @@ int create_socket( bool bKernel, int nFamily, int nType, int nProtocol, bool bIn
 	int nError = 0;
 
 	kerndbg( KERN_DEBUG_LOW, "CREATE_SOCKET(): called with nType: %d, nProtocol: %d\n", nType, nProtocol );
+	if ( nFamily != AF_INET && nFamily != AF_NETLINK )
+	{
+		return ( -EAFNOSUPPORT );
+	}
 	// If the protocol isn't specified we'll set the default for the socket type
-	if ( nProtocol == 0 )
+	if ( nProtocol == 0 && nFamily != AF_NETLINK )
 	{
 		switch ( nType )
 		{
@@ -109,7 +113,11 @@ int create_socket( bool bKernel, int nFamily, int nType, int nProtocol, bool bIn
 	if ( bInitProtocol )
 	{
 
-		if ( nType == SOCK_RAW )
+		if ( nFamily == AF_NETLINK )
+		{
+			nError = netlink_open( psSocket );
+		}
+		else if ( nType == SOCK_RAW )
 		{
 			kerndbg( KERN_DEBUG_LOW, "CREATE_SOCKET(): socket type RAW.\n" );
 			nError = raw_open( psSocket );

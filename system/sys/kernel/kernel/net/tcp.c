@@ -772,7 +772,7 @@ static ssize_t tcp_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags
 
 	if ( psTCPCtrl->tcb_nRcvCount == 0 )
 	{
-		if ( psTCPCtrl->tcb_bNonBlock )
+		if ( psTCPCtrl->tcb_bNonBlock || ( nFlags & MSG_DONTWAIT ) != 0 )
 		{
 			nError = -EWOULDBLOCK;
 			goto error;
@@ -922,7 +922,7 @@ static ssize_t tcp_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, int 
 		return ( -EPIPE );
 	}
 
-	if ( psTCPCtrl->tcb_bNonBlock && nReqSize > psTCPCtrl->tcb_nSndBufSize )
+	if ( ( psTCPCtrl->tcb_bNonBlock || ( nFlags & MSG_DONTWAIT ) != 0 ) && nReqSize > psTCPCtrl->tcb_nSndBufSize )
 	{
 		nReqSize = psTCPCtrl->tcb_nSndBufSize;
 		if ( nReqSize == 0 )
@@ -941,7 +941,7 @@ static ssize_t tcp_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, int 
 		goto error;
 	}
 
-	if ( nReqSize > nBufferSpace && psTCPCtrl->tcb_bNonBlock )
+	if ( nReqSize > nBufferSpace && ( psTCPCtrl->tcb_bNonBlock || ( nFlags & MSG_DONTWAIT ) != 0 ) )
 	{
 		if ( nBufferSpace == 0 )
 		{

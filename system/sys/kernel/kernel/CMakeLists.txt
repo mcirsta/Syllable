@@ -39,7 +39,7 @@ add_library(kernel_objs OBJECT
     vfs/vfs.c vfs/inode.c vfs/nodemonitor.c vfs/attributes.c vfs/flock.c
     vfs/root.c vfs/dev.c vfs/fifo.c vfs/pty.c vfs/aio.c tty.c futex.c linux_exec.c
     net/core.c net/interface.c net/route.c net/ip.c net/udp.c net/tcp.c
-    net/tcp_input.c net/tcp_output.c net/socket.c net/packets.c net/raw.c
+    net/tcp_input.c net/tcp_output.c net/socket.c net/packets.c net/raw.c net/netlink.c
     nls/nls_conv.c nls/nls_iso8859-1.c nls/nls_iso8859-2.c nls/nls_iso8859-3.c
     nls/nls_ascii.c nls/nls_utf16.c nls/nls_cp1250.c nls/nls_cp1251.c
     nls/nls_cp1255.c nls/nls_koi8-u.c nls/nls_koi8-r.c nls/nls_cp437.c

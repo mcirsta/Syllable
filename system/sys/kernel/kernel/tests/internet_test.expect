@@ -2,18 +2,54 @@ TEST BEGIN
 ifconfig: 0
 list of interfaces: 0: loopback eth0
 address: 0 10.0.2.15
-mask: 0 255.255.255.0
+mask: 0 255.255.255.240
 flags: 0 up 1 running 1 loopback 0
 hardware address: 0 52:54:00:12:34:56
 no such interface: -1 No such device
+getifaddrs: 0
+ loopback up 1 no address
+ eth0 up 1 hardware, number 2, 6 bytes 52:54:00:12:34:56
+ loopback up 1 address 127.0.0.1 mask 255.0.0.0
+ eth0 up 1 address 10.0.2.15 mask 255.255.255.240
+if_nameindex: 1: 1 loopback 2 eth0
 question to the name server: 27
 answer in time: 1 ours 1
+- no route
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+127.0.0.0       *               255.0.0.0       U     0      0        0 -
+10.0.2.0        *               255.255.255.240 U     0      0        0 -
 webhost: 0 10.0.2.100
-connect: 0
+connect: -1 Network unreachable
+- a gateway for everything
+route add: 0
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         10.0.2.2        0.0.0.0         UG    0      0        0 -
+127.0.0.0       *               255.0.0.0       U     0      0        0 -
+10.0.2.0        *               255.255.255.240 U     0      0        0 -
+webhost: 0 10.0.2.100
+connect: 0 No error information
 request: 42 of 42
 end of answer: 0, first line: HTTP/1.1 200 OK, body: hello
-done
-exit status 0
 hello
 wget: 0
+route del: 0
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+127.0.0.0       *               255.0.0.0       U     0      0        0 -
+10.0.2.0        *               255.255.255.240 U     0      0        0 -
+webhost: 0 10.0.2.100
+connect: -1 Network unreachable
+- a gateway for one network
+route add: 0
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+10.0.2.96       10.0.2.2        255.255.255.224 UG    5      0        0 -
+127.0.0.0       *               255.0.0.0       U     0      0        0 -
+10.0.2.0        *               255.255.255.240 U     0      0        0 -
+webhost: 0 10.0.2.100
+connect: 0 No error information
+request: 42 of 42
+end of answer: 0, first line: HTTP/1.1 200 OK, body: hello
 TEST END

@@ -326,7 +326,7 @@ static ssize_t raw_recvmsg( Socket_s *a_psSocket, struct msghdr *a_psMsg, int a_
 	}
 
 
-	if ( psRawEndPoint->re_bNonBlocking )
+	if ( psRawEndPoint->re_bNonBlocking || ( a_nFlags & MSG_DONTWAIT ) != 0 )
 	{
 		kerndbg( KERN_DEBUG, "RAW_RECVMSG(): set for non-blocking.\n" );
 		psPacket = remove_head_packet( &psRawEndPoint->re_sPackets, 0LL );
@@ -341,7 +341,7 @@ static ssize_t raw_recvmsg( Socket_s *a_psSocket, struct msghdr *a_psMsg, int a_
 
 	if ( psPacket == NULL )
 	{
-		if ( psRawEndPoint->re_bNonBlocking )
+		if ( psRawEndPoint->re_bNonBlocking || ( a_nFlags & MSG_DONTWAIT ) != 0 )
 		{
 			return ( -EWOULDBLOCK );
 		}

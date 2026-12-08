@@ -27,6 +27,9 @@ target_compile_definitions(kernel_cflags INTERFACE __KERNEL__)
 target_compile_definitions(kernel_cflags INTERFACE __ATHEOS__ __SYLLABLE__ __INTEL__ _X86_)
 target_include_directories(kernel_cflags SYSTEM INTERFACE
     ${SYS_INCLUDE} ${CMAKE_BINARY_DIR}/gen/include)
+# Our own <linux/...> headers, which programs include too: what they say
+# about the kernel is said once.
+target_include_directories(kernel_cflags SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/headers)
 # CMake removes the compiler's own include directory from include lists,
 # so it is passed as an option.
 target_compile_options(kernel_cflags INTERFACE -isystem ${CC_INCLUDE})
