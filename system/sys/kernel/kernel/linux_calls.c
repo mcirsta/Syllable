@@ -1637,8 +1637,8 @@ static int sys_linux_ppoll_time64( struct linux_pollfd *pasFds, unsigned int nCo
 }
 
 /**
- * faccessat2(). access() of the kernel tells only whether the file is
- * there, with or without AT_EACCESS.
+ * faccessat2(): with AT_EACCESS the check is made as the ids that file
+ * operations use, else as the real ids.
  */
 static int sys_faccessat2( int nDir, const char *pzPath, int nMode, int nFlags )
 {
@@ -1647,7 +1647,12 @@ static int sys_faccessat2( int nDir, const char *pzPath, int nMode, int nFlags )
 		printk( "faccessat2(): flags %x are not implemented\n", nFlags );
 		return ( -ENOSYS );
 	}
-	return ( sys_faccessat( nDir, pzPath, nMode ) );
+	return ( sys_faccessat( nDir, pzPath, nMode, ( nFlags & LINUX_AT_EACCESS ) != 0 ) );
+}
+
+static int sys_linux_faccessat( int nDir, const char *pzPath, int nMode )
+{
+	return ( sys_faccessat( nDir, pzPath, nMode, false ) );
 }
 
 /*
@@ -1902,7 +1907,7 @@ static const void *const g_apLinuxCalls[] = {
 	[304] = sys_symlinkat,
 	[305] = sys_readlinkat,
 	[306] = sys_fchmodat,
-	[307] = sys_faccessat,
+	[307] = sys_linux_faccessat,
 	[308] = sys_linux_pselect6,
 	[309] = sys_linux_ppoll,
 	[320] = sys_utimensat,

@@ -11,6 +11,25 @@ copy: 10 close-on-exec 1 and 0
 lock: 0 unlock: 0
 relative: size 5
 not a directory: -1 Not a directory
+mkdirat: 0 file 1
+symlinkat: 0 readlinkat: sub/file
+fchmodat: 0 mode 640
+utimensat: 0 times 111 222
+futimens: 0 times 111 333
+fchownat: 0 owner 12 group 34
+access as root: read and write 0 run -1 Permission denied search 0 missing -1 No such file or directory
+access as its owner: there 1 read 1 write 1 run 0
+access as its group: there 1 read 1 write 0 run 0
+access as another: there 1 read 0 write 0 run 0
+renameat: 0 old -1 new 0
+linkat: -1 Operation not permitted
+from a file: -1 Not a directory
+from nothing: -1 Bad file descriptor
+absolute: 0
+unlinkat missing: -1 No such file or directory
+unlinkat of a directory: -1 Is a directory
+rmdir of a file: -1 Not a directory
+cleanup: 0 0
 device: 0
 directory: . .. files test.sh
 done

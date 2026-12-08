@@ -1,16 +1,126 @@
 /*
  * The second program for the Linux-shaped system calls, run by files_test:
- * memory from the heap, reading and writing files, file information and a
- * directory listing.
+ * memory from the heap, reading and writing files, file information, the
+ * calls that take a directory to start from, access() and a directory
+ * listing.
  */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+/* What access() tells a user of the test file, asked in a child that becomes that user. */
+static void access_as( const char *pzWho, uid_t nUser, gid_t nGroup )
+{
+	const char *pzFile = "/tmp/at/sub/file";
+	int nStatus = 0;
+	pid_t hChild = fork();
+
+	if ( hChild == 0 )
+	{
+		if ( setgroups( 0, NULL ) != 0 || setgid( nGroup ) != 0 || setuid( nUser ) != 0 )
+		{
+			_exit( 64 );
+		}
+		_exit( ( access( pzFile, F_OK ) == 0 ? 8 : 0 ) + ( access( pzFile, R_OK ) == 0 ? 4 : 0 )
+			+ ( access( pzFile, W_OK ) == 0 ? 2 : 0 ) + ( access( pzFile, X_OK ) == 0 ? 1 : 0 ) );
+	}
+	waitpid( hChild, &nStatus, 0 );
+	nStatus = WEXITSTATUS( nStatus );
+	printf( "access as %s: there %d read %d write %d run %d\n", pzWho, ( nStatus >> 3 ) & 1, ( nStatus >> 2 ) & 1, ( nStatus >> 1 ) & 1, nStatus & 1 );
+}
+
+/* The calls that take a directory to start from, and access(). */
+static void relative_calls( void )
+{
+	struct timespec asTimes[2] = { { 111, 0 }, { 222, 0 } };
+	struct stat sStat;
+	char zTarget[32];
+	int nDir;
+	int nFile;
+	int nResult;
+
+	if ( mkdir( "/tmp/at", 0755 ) != 0 || ( nDir = open( "/tmp/at", O_RDONLY | O_DIRECTORY ) ) < 0 )
+	{
+		printf( "no directory: %s\n", strerror( errno ) );
+		return;
+	}
+	nResult = mkdirat( nDir, "sub", 0755 );
+	nFile = openat( nDir, "sub/file", O_WRONLY | O_CREAT, 0600 );
+	printf( "mkdirat: %d file %d\n", nResult, nFile >= 0 );
+
+	nResult = symlinkat( "sub/file", nDir, "link" );
+	memset( zTarget, 0, sizeof( zTarget ) );
+	readlinkat( nDir, "link", zTarget, sizeof( zTarget ) - 1 );
+	printf( "symlinkat: %d readlinkat: %s\n", nResult, zTarget );
+
+	nResult = fchmodat( nDir, "sub/file", 0640, 0 );
+	fstatat( nDir, "link", &sStat, 0 );
+	printf( "fchmodat: %d mode %o\n", nResult, (int)( sStat.st_mode & 0777 ) );
+
+	nResult = utimensat( nDir, "sub/file", asTimes, 0 );
+	fstatat( nDir, "sub/file", &sStat, 0 );
+	printf( "utimensat: %d times %d %d\n", nResult, (int)sStat.st_atime, (int)sStat.st_mtime );
+	asTimes[0].tv_nsec = UTIME_OMIT;
+	asTimes[1].tv_sec = 333;
+	nResult = futimens( nFile, asTimes );
+	fstat( nFile, &sStat );
+	printf( "futimens: %d times %d %d\n", nResult, (int)sStat.st_atime, (int)sStat.st_mtime );
+
+	nResult = fchownat( nDir, "sub/file", 12, 34, 0 );
+	fstatat( nDir, "sub/file", &sStat, 0 );
+	printf( "fchownat: %d owner %d group %d\n", nResult, (int)sStat.st_uid, (int)sStat.st_gid );
+
+	/* the file is rw-r----- of user 12 and group 34 */
+	printf( "access as root: read and write %d", faccessat( nDir, "sub/file", R_OK | W_OK, 0 ) );
+	errno = 0;
+	nResult = faccessat( nDir, "sub/file", X_OK, 0 );
+	printf( " run %d %s", nResult, strerror( errno ) );
+	printf( " search %d", faccessat( nDir, "sub", X_OK, 0 ) );
+	errno = 0;
+	nResult = faccessat( nDir, "missing", F_OK, 0 );
+	printf( " missing %d %s\n", nResult, strerror( errno ) );
+	access_as( "its owner", 12, 1000 );
+	access_as( "its group", 1000, 34 );
+	access_as( "another", 1000, 1000 );
+
+	nResult = renameat( nDir, "sub/file", nDir, "moved" );
+	printf( "renameat: %d old %d new %d\n", nResult, faccessat( nDir, "sub/file", F_OK, 0 ), faccessat( nDir, "moved", F_OK, 0 ) );
+	errno = 0;
+	nResult = linkat( nDir, "moved", nDir, "hard", 0 );
+	printf( "linkat: %d %s\n", nResult, strerror( errno ) );
+
+	/* what must fail */
+	errno = 0;
+	nResult = mkdirat( nFile, "x", 0755 );
+	printf( "from a file: %d %s\n", nResult, strerror( errno ) );
+	errno = 0;
+	nResult = mkdirat( 999, "x", 0755 );
+	printf( "from nothing: %d %s\n", nResult, strerror( errno ) );
+	nResult = mkdirat( 999, "/tmp/at/absolute", 0755 );
+	printf( "absolute: %d\n", nResult );
+	errno = 0;
+	nResult = unlinkat( nDir, "missing", 0 );
+	printf( "unlinkat missing: %d %s\n", nResult, strerror( errno ) );
+	errno = 0;
+	nResult = unlinkat( nDir, "sub", 0 );
+	printf( "unlinkat of a directory: %d %s\n", nResult, strerror( errno ) );
+	errno = 0;
+	nResult = unlinkat( nDir, "moved", AT_REMOVEDIR );
+	printf( "rmdir of a file: %d %s\n", nResult, strerror( errno ) );
+
+	nResult = unlinkat( nDir, "sub", AT_REMOVEDIR ) + unlinkat( nDir, "absolute", AT_REMOVEDIR );
+	nResult += unlinkat( nDir, "moved", 0 ) + unlinkat( nDir, "link", 0 );
+	close( nFile );
+	close( nDir );
+	printf( "cleanup: %d %d\n", nResult, rmdir( "/tmp/at" ) );
+}
 
 static int compare_names( const void *pA, const void *pB )
 {
@@ -126,6 +236,8 @@ int main( int argc, char **argv )
 	close( nFile );
 	close( nDir );
 	unlink( "/tmp/files_test" );
+
+	relative_calls();
 
 	/* a device */
 	hFile = fopen( "/dev/zero", "r" );

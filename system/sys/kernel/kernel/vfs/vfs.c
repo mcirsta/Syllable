@@ -5125,7 +5125,7 @@ int sys_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psEx
 
 int sys_access( const char *a_pzPath, int nMode )
 {
-	return ( sys_faccessat( -1, a_pzPath, nMode ) );
+	return ( sys_faccessat( -1, a_pzPath, nMode, false ) );
 }
 
 void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset )
@@ -5871,14 +5871,78 @@ int sys_fchownat( int nDir, const char *a_pzPath, uid_t nUID, gid_t nGID, bool b
 	return ( nError );
 }
 
-/** As access() always was: tells only whether the file is there. */
-int sys_faccessat( int nDir, const char *a_pzPath, int nMode )
+/**
+ * Tells whether the caller may do to a file what nMode says: 4 to read it,
+ * 2 to write it, 1 to run it or to search it if it is a directory. The
+ * answer comes from the mode of the file and its owner and group, as on
+ * Linux; the super user may do everything but run a file that nobody may
+ * run.
+ * \param bEffective check as the ids that file operations use, not as the
+ *     real ids.
+ */
+static int check_access( Inode_s *psInode, int nMode, bool bEffective )
+{
+	Process_s *psProc = CURRENT_PROC;
+	uid_t nUID = ( bEffective ) ? psProc->pr_nFSUID : psProc->pr_nUID;
+	gid_t nGID = ( bEffective ) ? psProc->pr_nFSGID : psProc->pr_nGID;
+	struct stat sStat;
+	int nBits;
+	int nError;
+	int i;
+
+	nError = cfs_rstat( psInode, &sStat, true );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( nUID == 0 || g_sSysBase.ex_bSingleUserMode )
+	{
+		if ( ( nMode & 1 ) && S_ISDIR( sStat.st_mode ) == false && ( sStat.st_mode & 0111 ) == 0 )
+		{
+			return ( -EACCES );
+		}
+		return ( 0 );
+	}
+	nBits = sStat.st_mode & 7;
+	if ( nUID == sStat.st_uid )
+	{
+		nBits = ( sStat.st_mode >> 6 ) & 7;
+	}
+	else if ( nGID == sStat.st_gid )
+	{
+		nBits = ( sStat.st_mode >> 3 ) & 7;
+	}
+	else
+	{
+		for ( i = 0; i < psProc->pr_nNumGroups; ++i )
+		{
+			if ( psProc->pr_anGroups[i] == sStat.st_gid )
+			{
+				nBits = ( sStat.st_mode >> 3 ) & 7;
+				break;
+			}
+		}
+	}
+	return ( ( ( nBits & nMode ) == nMode ) ? 0 : -EACCES );
+}
+
+/**
+ * access(): whether the file is there (nMode 0), and whether the caller
+ * may read, write or run it. Nothing else in the kernel looks at the mode
+ * of a file before it is opened, changed or run.
+ */
+int sys_faccessat( int nDir, const char *a_pzPath, int nMode, bool bEffective )
 {
 	Inode_s *psDir;
 	Inode_s *psInode;
 	char *pzPath;
-	int nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+	int nError;
 
+	if ( ( nMode & ~7 ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
 	if ( nError < 0 )
 	{
 		return ( nError );
@@ -5887,8 +5951,8 @@ int sys_faccessat( int nDir, const char *a_pzPath, int nMode )
 	end_path( pzPath, psDir );
 	if ( nError >= 0 )
 	{
+		nError = ( nMode != 0 ) ? check_access( psInode, nMode, bEffective ) : 0;
 		put_inode( psInode );
-		nError = 0;
 	}
 	return ( nError );
 }

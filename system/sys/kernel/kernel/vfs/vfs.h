@@ -260,7 +260,7 @@ int sys_readlinkat( int nDir, const char *a_pzPath, char *pzBuffer, size_t nBufS
 int sys_renameat( int nOldDir, const char *a_pzOldName, int nNewDir, const char *a_pzNewName );
 int sys_fchmodat( int nDir, const char *a_pzPath, mode_t nMode );
 int sys_fchownat( int nDir, const char *a_pzPath, uid_t nUID, gid_t nGID, bool bFollowSymlink );
-int sys_faccessat( int nDir, const char *a_pzPath, int nMode );
+int sys_faccessat( int nDir, const char *a_pzPath, int nMode, bool bEffective );
 int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, time_t nAccess, time_t nModify );
 int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode, bool bFollowMount, bool bFollowSymlink );
 
