@@ -204,6 +204,7 @@ static int raw_getsockname( Socket_s *a_psSocket, struct sockaddr *a_psName, int
 	psInAddress->sin_family = AF_INET;
 	//psInAddress->sin_port   = htons( a_psSocket->sk_psRawEndP->re_nLocalPort );
 	IP_COPYADDR( psInAddress->sin_addr, a_psSocket->sk_psRawEndP->re_anLocalAddr );
+	*a_pnNameLength = sizeof( *psInAddress );
 	return ( -EOK );
 }
 

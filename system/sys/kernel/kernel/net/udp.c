@@ -844,6 +844,7 @@ static int udp_getsockname( Socket_s *psSocket, struct sockaddr *psName, int *pn
 	psInAddr->sin_family = AF_INET;
 	psInAddr->sin_port = htons( psSocket->sk_psUDPEndP->ue_nLocalPort );
 	IP_COPYADDR( psInAddr->sin_addr, psSocket->sk_psUDPEndP->ue_anLocalAddr );
+	*pnNameLen = sizeof( *psInAddr );
 	nError = 0;
 
 	return ( nError );

@@ -380,6 +380,9 @@ static int tcp_connect( Socket_s *psSocket, const struct sockaddr *psAddr, int n
 		/* Not fatal */
 		if( nError == -EINTR )
 			nError = EOK;
+		/* the wait also ends when the other side refuses or does not answer */
+		if( nError >= 0 && psTCPCtrl->tcb_nError != 0 )
+			nError = -psTCPCtrl->tcb_nError;
 		return nError;
 	}
 
@@ -402,8 +405,9 @@ static int tcp_getpeername( Socket_s *psSocket, struct sockaddr *psName, int *pn
 		goto error;
 	}
 	psInAddr->sin_family = AF_INET;
-	psInAddr->sin_port = psTCPCtrl->tcb_rport;
+	psInAddr->sin_port = htons( psTCPCtrl->tcb_rport );
 	IP_COPYADDR( psInAddr->sin_addr, psTCPCtrl->tcb_rip );
+	*pnNameLen = sizeof( *psInAddr );
 	nError = 0;
       error:
 	UNLOCK( psTCPCtrl->tcb_hMutex );
@@ -434,6 +438,7 @@ static int tcp_getsockname( Socket_s *psSocket, struct sockaddr *psName, int *pn
 	psInAddr->sin_family = AF_INET;
 	psInAddr->sin_port = htons( psTCPCtrl->tcb_lport );
 	IP_COPYADDR( psInAddr->sin_addr, psTCPCtrl->tcb_lip );
+	*pnNameLen = sizeof( *psInAddr );
 	nError = 0;
 //error:
 	UNLOCK( psTCPCtrl->tcb_hMutex );
