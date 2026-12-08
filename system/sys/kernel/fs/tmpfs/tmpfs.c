@@ -37,7 +37,12 @@
 
 #include <macros.h>
 
-#define TFS_DEBUG 1
+/* Define TFS_DEBUG to log every operation and to count the locks. */
+#ifdef TFS_DEBUG
+#define TFS_TRACE( ... ) printk( __VA_ARGS__ )
+#else
+#define TFS_TRACE( ... ) do { if ( 0 ) printk( __VA_ARGS__ ); } while ( 0 )
+#endif
 
 #ifdef TFS_DEBUG
 #define TFS_VOLUME_LOCK(volume) do { printk("%s locking volume; count %d\n", __FUNCTION__, (volume)->tv_nLockCount); LOCK( (volume)->tv_hLock ); (volume)->tv_nLockCount++; } while (0)
@@ -45,7 +50,6 @@
 #define TFS_INODE_LOCK(inode) do { printk("%s locking inode %s (%#0lx); count %d\n", __FUNCTION__, (inode)->ti_zName, (inode)->ti_nInodeNum, (inode)->ti_nLockCount); LOCK( (inode)->ti_hLock ); (inode)->ti_nLockCount++; } while (0)
 #define TFS_INODE_UNLOCK(inode) do { printk("%s unlocking inode %s (%#0lx); count %d\n", __FUNCTION__, (inode)->ti_zName, (inode)->ti_nInodeNum, (inode)->ti_nLockCount); UNLOCK( (inode)->ti_hLock ); (inode)->ti_nLockCount--; } while (0)
 #else // TFS_DEBUG
-#error "No TFS_DEBUG!"
 #define TFS_VOLUME_LOCK(volume) LOCK( (volume)->tv_hLock )
 #define TFS_VOLUME_UNLOCK(volume) UNLOCK( (volume)->tv_hLock )
 #define TFS_INODE_LOCK(inode) LOCK( (inode)->ti_hLock )
@@ -93,6 +97,7 @@ struct TmpFSInode
 	int			 ti_nSize;	///< Size of file
 	time_t			 ti_nCTime;	///< Creation time
 	time_t			 ti_nMTime;	///< Modification time
+	time_t			 ti_nATime;	///< Access time: set when the file is made and by wstat only
 	uid_t			 ti_nUID;	///< Owner UID
 	gid_t			 ti_nGID;	///< Owner GID
 	int			 ti_nLinkCount;	///< Number of links
@@ -206,7 +211,7 @@ static TmpFSWalk_s *tfs_tree_walk_start( TmpFSInode_s *psTree, TmpFSWalkType_e e
 {
 	TmpFSWalk_s *psWalk;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	psWalk = kmalloc( sizeof( TmpFSWalk_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	if ( psWalk == NULL )
 	{
@@ -242,7 +247,7 @@ static TmpFSWalk_s *tfs_tree_walk_start( TmpFSInode_s *psTree, TmpFSWalkType_e e
  ****************************************************************************/
 static void tfs_tree_walk_end( TmpFSWalk_s *psWalk )
 {
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	LIST_REMOVE(psWalk, tw_sLink);
 	kfree(psWalk);
 }
@@ -259,7 +264,7 @@ static void tfs_tree_walk_end( TmpFSWalk_s *psWalk )
  ****************************************************************************/
 static void tfs_tree_walk_reset( TmpFSWalk_s *psWalk )
 {
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	switch ( psWalk->tw_eType )
 	{
 		case TMPFS_WALK_DIR:
@@ -285,7 +290,7 @@ static TmpFSInode_s *tfs_tree_walk_next( TmpFSWalk_s *psWalk )
 {
 	TmpFSInode_s *psNode;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	psNode = psWalk->tw_psCurNode;
 	if ( psWalk->tw_psCurNode != NULL )
 	{
@@ -308,7 +313,7 @@ static void tfs_tree_walk_fixup( TmpFSInode_s *psTree )
 {
 	TmpFSWalk_s *psWalk;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	if (psTree->ti_psParent == NULL)
 	{
 		return;
@@ -356,7 +361,7 @@ static void tfs_tree_delete_all( TmpFSInode_s *psTree )
 {
 	TmpFSInode_s *psNode;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	while( ( psNode = LIST_FIRST( &psTree->ti_sChildren ) ) )
 	{
 		tfs_tree_delete_all( psNode );
@@ -383,7 +388,7 @@ static TmpFSInode_s *tfs_tree_find( TmpFSInode_s *psTree, const char *pzName, in
 {
 	TmpFSInode_s *psNode;
 
-	printk("%s \"%s\"/\"%s\"\n", __FUNCTION__, psTree->ti_zName, pzName);
+	TFS_TRACE("%s \"%s\"/\"%s\"\n", __FUNCTION__, psTree->ti_zName, pzName);
 	if( nNameLen == 1 && '.' == pzName[0] )
 	{
 		return ( psTree );
@@ -404,11 +409,11 @@ static TmpFSInode_s *tfs_tree_find( TmpFSInode_s *psTree, const char *pzName, in
 	{
 		if( psNode->ti_nNameLen == nNameLen && strncmp( psNode->ti_zName, pzName, nNameLen ) == 0 )
 		{
-			printk("%s found\n", __FUNCTION__);
+			TFS_TRACE("%s found\n", __FUNCTION__);
 			return ( psNode );
 		}
 	}
-	printk("%s not found\n", __FUNCTION__);
+	TFS_TRACE("%s not found\n", __FUNCTION__);
 	return ( NULL );
 }
 
@@ -431,16 +436,16 @@ static TmpFSInode_s *tfs_tree_find_attr( TmpFSInode_s *psNode, const char *pzNam
 {
 	TmpFSInode_s *psAttr;
 
-	printk("%s \"%s\"::\"%s\"\n", __FUNCTION__, psNode->ti_zName, pzName);
+	TFS_TRACE("%s \"%s\"::\"%s\"\n", __FUNCTION__, psNode->ti_zName, pzName);
 	for( psAttr = LIST_FIRST( &psNode->ti_sAttributes ); psAttr != NULL; psAttr = LIST_NEXT( psAttr, ti_sLink ) )
 	{
 		if( psAttr->ti_nNameLen == nNameLen && strncmp( psAttr->ti_zName, pzName, nNameLen ) == 0 )
 		{
-			printk("%s found\n", __FUNCTION__);
+			TFS_TRACE("%s found\n", __FUNCTION__);
 			return ( psAttr );
 		}
 	}
-	printk("%s not found\n", __FUNCTION__);
+	TFS_TRACE("%s not found\n", __FUNCTION__);
 	return ( NULL );
 }
 
@@ -477,7 +482,7 @@ static void tfs_tree_insert( TmpFSInode_s *psTree, TmpFSInode_s *psNode )
  ****************************************************************************/
 static void tfs_tree_insert_attr( TmpFSInode_s *psTree, TmpFSInode_s *psNode )
 {
-	printk("%s \"%s\"::\"%s\"\n", __FUNCTION__, psTree->ti_zName, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"::\"%s\"\n", __FUNCTION__, psTree->ti_zName, psNode->ti_zName);
 	LIST_ADDHEAD( &psTree->ti_sAttributes, psNode, ti_sLink );
 	psNode->ti_psParent = psTree;
 }
@@ -499,7 +504,7 @@ static void tfs_tree_insert_attr( TmpFSInode_s *psTree, TmpFSInode_s *psNode )
  ****************************************************************************/
 static void tfs_tree_remove( TmpFSInode_s *psTree, TmpFSInode_s *psNode )
 {
-	printk("%s %s\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s %s\n", __FUNCTION__, psNode->ti_zName);
 
 	if ( psNode->ti_psParent == NULL )
 	{ // Nothing to do
@@ -536,7 +541,7 @@ static TmpFSInode_s *tfs_create_node( TmpFSInode_s *psDir, const char *pzName, i
 {
 	TmpFSInode_s *psNewNode;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	if( nNameLen < 1 || nNameLen >= TFS_MAX_NAME_LEN )
 	{
 		return ( NULL );
@@ -559,7 +564,7 @@ static TmpFSInode_s *tfs_create_node( TmpFSInode_s *psDir, const char *pzName, i
 	psNewNode->ti_nInodeNum = ( int )psNewNode;
 	psNewNode->ti_nMode = nMode;
 	psNewNode->ti_nSize = 0;
-	psNewNode->ti_nCTime = psNewNode->ti_nMTime = get_real_time() / 1000000;
+	psNewNode->ti_nCTime = psNewNode->ti_nMTime = psNewNode->ti_nATime = get_real_time() / 1000000;
 	psNewNode->ti_nLinkCount = 1;
 	psNewNode->ti_nNameLen = nNameLen;
 	memcpy( psNewNode->ti_zName, pzName, nNameLen );
@@ -603,14 +608,14 @@ static void tfs_delete_node( TmpFSInode_s *psNode )
 	TmpFSWalk_s *psWalk;
 	TmpFSInode_s *psAttr;
 
-	printk("%s %s\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s %s\n", __FUNCTION__, psNode->ti_zName);
 	if( psNode->ti_nLinkCount != 0 )
 	{
 		tfs_tree_remove( psNode->ti_psParent, psNode );
 		psNode->ti_nLinkCount--;
 	}
 
-	printk("%s linkcount %d\n", __FUNCTION__, psNode->ti_nLinkCount);
+	TFS_TRACE("%s linkcount %d\n", __FUNCTION__, psNode->ti_nLinkCount);
 	kassertw( psNode->ti_nLinkCount == 0 );
 
 	if( psNode->ti_bIsLoaded == false )
@@ -655,7 +660,7 @@ static int tfs_lookup( void *pVolume, void *pDir, const char *pzName, int nNameL
 	TmpFSInode_s *psDir = pDir;
 	TmpFSInode_s *psNode;
 
-	printk("%s \"%s\"/\"%s\" (%d)\n", __FUNCTION__, psDir->ti_zName, pzName, nNameLen);
+	TFS_TRACE("%s \"%s\"/\"%s\" (%d)\n", __FUNCTION__, psDir->ti_zName, pzName, nNameLen);
 	*pnResInode = 0;
 
 	TFS_VOLUME_LOCK( psVolume );
@@ -691,7 +696,7 @@ static int tfs_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void
 	TmpFSInode_s *psNode = pNode;
 	int nError;
 
-	printk("%s \"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, (unsigned)nPos, (unsigned)nSize);
+	TFS_TRACE("%s \"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, (unsigned)nPos, (unsigned)nSize);
 	TFS_INODE_LOCK( psNode );
 	if( psNode->ti_pBuffer == NULL || nPos >= psNode->ti_nSize )
 	{
@@ -706,7 +711,7 @@ static int tfs_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void
 	nError = nSize;
 error:
 	TFS_INODE_UNLOCK( psNode );
-	printk("%s returning %d\n", __FUNCTION__, nError);
+	TFS_TRACE("%s returning %d\n", __FUNCTION__, nError);
 	return ( nError );
 }
 
@@ -734,13 +739,13 @@ static int tfs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 	TmpFSCookie_s *psCookie = pCookie;
 	int nError;
 
-	printk("%s \"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, (unsigned)nPos, (unsigned)nSize);
+	TFS_TRACE("%s \"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, (unsigned)nPos, (unsigned)nSize);
 
 	/* If opened for append, set position to end */
 	if ( psCookie && psCookie->tc_nMode & O_APPEND )
 	{
 		nPos = psNode->ti_nSize;
-		printk("%s append: new pos %u\n", __FUNCTION__, (unsigned)nPos);
+		TFS_TRACE("%s append: new pos %u\n", __FUNCTION__, (unsigned)nPos);
 	}
 
 	if( nPos + nSize > TFS_MAX_FILESIZE )
@@ -770,13 +775,13 @@ static int tfs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 		psVolume->tv_nFSSize += nPos + nSize - psNode->ti_nSize;
 		psNode->ti_pBuffer = pBuffer;
 		psNode->ti_nSize = nPos + nSize;
-		printk("%s size %d\n", __FUNCTION__, psNode->ti_nSize);
+		TFS_TRACE("%s size %d\n", __FUNCTION__, psNode->ti_nSize);
 	}
 	memcpy( psNode->ti_pBuffer + nPos, pBuffer, nSize );
 	nError = nSize;
 error:
 	TFS_INODE_UNLOCK( psNode );
-	printk("%s returning %d\n", __FUNCTION__, nError);
+	TFS_TRACE("%s returning %d\n", __FUNCTION__, nError);
 	return ( nError );
 }
 
@@ -835,7 +840,7 @@ int tfs_readdir( void *pVolume, void *pDir, void *pCookie, int nPos, struct kern
 	TmpFSInode_s *psNode;
 	int nNumFound = 0;
 
-	printk("%s \"%s\" pos %d bufsize %d\n", __FUNCTION__, psDir->ti_zName, nPos, nBufSize);
+	TFS_TRACE("%s \"%s\" pos %d bufsize %d\n", __FUNCTION__, psDir->ti_zName, nPos, nBufSize);
 
 	if ( !psCookie )
 	{
@@ -908,7 +913,7 @@ static int tfs_rstat( void *pVolume, void *pNode, struct stat *psStat )
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psNode = pNode;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 	psStat->st_dev = psVolume->tv_nDevNum;
 	psStat->st_ino = psNode->ti_nInodeNum;
 	psStat->st_mode = psNode->ti_nMode;
@@ -916,7 +921,7 @@ static int tfs_rstat( void *pVolume, void *pNode, struct stat *psStat )
 	psStat->st_uid = psNode->ti_nUID;
 	psStat->st_gid = psNode->ti_nGID;
 	psStat->st_size = psNode->ti_nSize;
-	psStat->st_atime = get_real_time() / 1000000;
+	psStat->st_atime = psNode->ti_nATime;
 	psStat->st_mtime = psNode->ti_nMTime;
 	psStat->st_ctime = psNode->ti_nCTime;
 
@@ -941,7 +946,7 @@ static int tfs_wstat( void *pVolume, void *pNode, const struct stat *psStat, uin
 {
 	TmpFSInode_s *psNode = pNode;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 	if( nMask & WSTAT_MODE )
 	{
 		psNode->ti_nMode = ( psNode->ti_nMode & S_IFMT ) | ( psStat->st_mode & ~S_IFMT );
@@ -953,6 +958,10 @@ static int tfs_wstat( void *pVolume, void *pNode, const struct stat *psStat, uin
 	if( nMask & WSTAT_GID )
 	{
 		psNode->ti_nGID = psStat->st_gid;
+	}
+	if( nMask & WSTAT_ATIME )
+	{
+		psNode->ti_nATime = psStat->st_atime;
 	}
 	if( nMask & WSTAT_MTIME )
 	{
@@ -986,7 +995,7 @@ static int tfs_open( void *pVolume, void *pNode, int nMode, void **ppCookie )
 	TmpFSInode_s *psNode = pNode;
 	TmpFSCookie_s *psCookie;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 	psCookie = kmalloc( sizeof( TmpFSCookie_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	if ( psCookie == NULL )
 	{
@@ -1030,7 +1039,7 @@ static int tfs_close( void *pVolume, void *pNode, void *pCookie )
 	TmpFSInode_s *psNode = pNode;
 	TmpFSCookie_s *psCookie = pCookie;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 
 	if( S_ISDIR( psNode->ti_nMode ) == true )
 	{ // This is a directory.  Clean up a walk
@@ -1062,7 +1071,7 @@ static int tfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psNode;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	switch ( nInodeNum )
 	{
 		case TFS_ROOT:
@@ -1083,7 +1092,7 @@ static int tfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 
 	if( psNode != NULL )
 	{
-		printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+		TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 		kassertw( psNode->ti_bIsLoaded == false );
 		psNode->ti_bIsLoaded = true;
 		*ppNode = psNode;
@@ -1112,7 +1121,7 @@ static int tfs_write_inode( void *pVolume, void *pNode )
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psNode = pNode;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 	psNode->ti_bIsLoaded = false;
 
 	if( psNode->ti_nLinkCount == 0 )
@@ -1145,7 +1154,7 @@ static int tfs_mkdir( void *pVolume, void *pDir, const char *pzName, int nNameLe
 	TmpFSInode_s *psNode;
 	int nError = 0;
 
-	printk("%s \"%s\"\n", __FUNCTION__, pzName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
 	TFS_VOLUME_LOCK( psVolume );
 	psNode = tfs_tree_find( psDir, pzName, nNameLen );
 	if ( psNode != NULL )
@@ -1186,7 +1195,7 @@ static int tfs_rmdir( void *pVolume, void *pDir, const char *pzName, int nNameLe
 	TmpFSInode_s *psNode = NULL;
 	int nError = 0;
 
-	printk("%s \"%s\"\n", __FUNCTION__, pzName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
 	TFS_VOLUME_LOCK( psVolume );
 	psNode = tfs_tree_find( psDir, pzName, nNameLen );
 	if ( !psNode )
@@ -1237,7 +1246,7 @@ static int tfs_unlink( void *pVolume, void *pDir, const char *pzName, int nNameL
 	TmpFSInode_s *psNode = NULL;
 	int nError = 0;
 
-	printk("%s \"%s\"\n", __FUNCTION__, pzName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
 	TFS_VOLUME_LOCK( psVolume );
 	psNode = tfs_tree_find( psDir, pzName, nNameLen );
 	if ( !psNode )
@@ -1286,7 +1295,7 @@ static int tfs_create( void *pVolume, void *pDir, const char *pzName, int nNameL
 	TmpFSInode_s *psNode;
 	int nError = 0;
 
-	printk("%s \"%s\"\n", __FUNCTION__, pzName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
 	*ppCookie = 0;
 
 	TFS_VOLUME_LOCK( psVolume );
@@ -1333,7 +1342,7 @@ static int tfs_symlink( void *pVolume, void *pDir, const char *pzName, int nName
 	TmpFSInode_s *psNode;
 	int nError = 0;
 
-	printk("%s \"%s\"\n", __FUNCTION__, pzName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
 	TFS_VOLUME_LOCK( psVolume );
 	psNode = tfs_tree_find( psDir, pzName, nNameLen );
 	if (psNode != NULL)
@@ -1389,7 +1398,7 @@ static int tfs_readlink( void *pVolume, void *pNode, char *pzBuf, size_t nBufSiz
 	TmpFSInode_s *psNode = pNode;
 	int nNumRead;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 	if( S_ISLNK( psNode->ti_nMode ) == false )
 	{
 		return ( -EINVAL );
@@ -1433,8 +1442,8 @@ static int tfs_rename( void *pVolume, void *pOldDir, const char *pzOldName, int 
 	TmpFSInode_s *psNode;
 	TmpFSInode_s *psDstNode;
 
-	printk("%s \"%s\"/\"%s\" -> \"%s\"/\"%s\"\n", __FUNCTION__, psOldDir->ti_zName, pzOldName, psNewDir->ti_zName, pzNewName);
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s \"%s\"/\"%s\" -> \"%s\"/\"%s\"\n", __FUNCTION__, psOldDir->ti_zName, pzOldName, psNewDir->ti_zName, pzNewName);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	if ( nNewNameLen > TFS_MAX_NAME_LEN )
 	{
 		return ( -ENOMEM );
@@ -1498,7 +1507,7 @@ static int tfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 	TmpFSVolume_s *psVolume = kmalloc( sizeof( TmpFSVolume_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	TmpFSInode_s *psRootNode, *psIndexDir;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	if( psVolume == NULL )
 	{
 		return ( -ENOMEM );
@@ -1551,7 +1560,7 @@ static int tfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 	psVolume->tv_nLockCount = 0;
 #endif // TFS_DEBUG
 
-	psRootNode->ti_nCTime = psRootNode->ti_nMTime = get_real_time() / 1000000;
+	psRootNode->ti_nCTime = psRootNode->ti_nMTime = psRootNode->ti_nATime = get_real_time() / 1000000;
 	psRootNode->ti_zName[0] = '/';
 	psRootNode->ti_zName[1] = '\0';
 	psRootNode->ti_nNameLen = 1;
@@ -1566,7 +1575,7 @@ static int tfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 	psRootNode->ti_nLockCount = 0;
 #endif // TFS_DEBUG
 
-	psIndexDir->ti_nCTime = psIndexDir->ti_nMTime = get_real_time() / 1000000;
+	psIndexDir->ti_nCTime = psIndexDir->ti_nMTime = psIndexDir->ti_nATime = get_real_time() / 1000000;
 	psIndexDir->ti_zName[0] = ':';
 	psIndexDir->ti_zName[1] = '\0';
 	psIndexDir->ti_nNameLen = 1;
@@ -1604,7 +1613,7 @@ int tfs_rfsstat( void *pVolume, fs_info * psInfo )
 {
 	TmpFSVolume_s *psVolume = pVolume;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	psInfo->fi_dev = psVolume->tv_nDevNum;
 	psInfo->fi_root = TFS_ROOT;
 	psInfo->fi_flags = 0;
@@ -1638,7 +1647,7 @@ int tfs_open_attrdir( void *pVolume, void *pNode, void **ppCookie )
 	TmpFSInode_s *psNode = pNode;
 	TmpFSCookie_s *psCookie;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 	psCookie = kmalloc( sizeof( TmpFSCookie_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	if ( psCookie == NULL )
 	{
@@ -1678,7 +1687,7 @@ static int tfs_close_attrdir( void *pVolume, void *pNode, void *pCookie )
 	TmpFSInode_s *psNode = pNode;
 	TmpFSCookie_s *psCookie = pCookie;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 
 	TFS_VOLUME_LOCK( psVolume );
 	tfs_tree_walk_end( psCookie->tc_psWalk );
@@ -1706,7 +1715,7 @@ int tfs_rewind_attrdir( void *pVolume, void *pNode, void *pCookie )
 	TmpFSInode_s *psNode = pNode;
 	TmpFSCookie_s *psCookie = pCookie;
 
-	printk("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
+	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, psNode->ti_zName);
 	if ( !psCookie->tc_psWalk )
 	{
 		return ( -EINVAL );
@@ -1742,7 +1751,7 @@ int tfs_read_attrdir( void *pVolume, void *pNode, void *pCookie, struct kernel_d
 	TmpFSInode_s *psAttr;
 	int nNumFound = 0;
 
-	printk("%s \"%s\" bufsize %d\n", __FUNCTION__, psNode->ti_zName, nBufSize);
+	TFS_TRACE("%s \"%s\" bufsize %d\n", __FUNCTION__, psNode->ti_zName, nBufSize);
 
 	if ( !psCookie )
 	{
@@ -1760,7 +1769,7 @@ int tfs_read_attrdir( void *pVolume, void *pNode, void *pCookie, struct kernel_d
 	{
 		goto error;
 	}
-	printk("%s adding %s\n", __FUNCTION__, psAttr->ti_zName);
+	TFS_TRACE("%s adding %s\n", __FUNCTION__, psAttr->ti_zName);
 	strcpy( psFileInfo->d_name, psAttr->ti_zName );
 	psFileInfo->d_namlen = psAttr->ti_nNameLen;
 	psFileInfo->d_ino = psAttr->ti_nInodeNum;
@@ -1791,7 +1800,7 @@ int tfs_remove_attr( void *pVolume, void *pNode, const char *pzName, int nNameLe
 	TmpFSInode_s *psAttr;
 	int nError = 0;
 
-	printk("%s \"%s\"::\"%s\" (%d)\n", __FUNCTION__, psNode->ti_zName, pzName, nNameLen);
+	TFS_TRACE("%s \"%s\"::\"%s\" (%d)\n", __FUNCTION__, psNode->ti_zName, pzName, nNameLen);
 	TFS_VOLUME_LOCK( psVolume );
 	psAttr = tfs_tree_find_attr( psNode, pzName, nNameLen );
 	if ( psAttr == NULL )
@@ -1828,7 +1837,7 @@ int tfs_stat_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen,
 	TmpFSInode_s *psAttr;
 	int nError = 0;
 
-	printk("%s \"%s\"::\"%s\" (%d)\n", __FUNCTION__, psNode->ti_zName, pzName, nNameLen);
+	TFS_TRACE("%s \"%s\"::\"%s\" (%d)\n", __FUNCTION__, psNode->ti_zName, pzName, nNameLen);
 	TFS_VOLUME_LOCK( psVolume );
 	psAttr = tfs_tree_find_attr( psNode, pzName, nNameLen );
 	if ( psAttr == NULL )
@@ -1871,7 +1880,7 @@ int tfs_write_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen
 	TmpFSInode_s *psAttr;
 	int nError = 0;
 
-	printk("%s \"%s\"::\"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, pzName, (unsigned)nPos, (unsigned)nSize);
+	TFS_TRACE("%s \"%s\"::\"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, pzName, (unsigned)nPos, (unsigned)nSize);
 	if( nPos + nSize > TFS_MAX_FILESIZE )
 	{
 		return ( -EFBIG );
@@ -1921,7 +1930,7 @@ int tfs_write_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen
 		psVolume->tv_nFSSize += nPos + nSize - psAttr->ti_nSize;
 		psAttr->ti_pBuffer = pBuffer;
 		psAttr->ti_nSize = nPos + nSize;
-		printk("%s size %d\n", __FUNCTION__, psAttr->ti_nSize);
+		TFS_TRACE("%s size %d\n", __FUNCTION__, psAttr->ti_nSize);
 	}
 	memcpy( psAttr->ti_pBuffer + nPos, pBuffer, nSize );
 	nError = nSize;
@@ -1956,7 +1965,7 @@ int tfs_read_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen,
 	TmpFSInode_s *psAttr;
 	int nError = 0;
 
-	printk("%s \"%s\"::\"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, pzName, (unsigned)nPos, (unsigned)nSize);
+	TFS_TRACE("%s \"%s\"::\"%s\" pos %u size %u\n", __FUNCTION__, psNode->ti_zName, pzName, (unsigned)nPos, (unsigned)nSize);
 
 	if( nPos < 0 )
 	{
@@ -2012,7 +2021,7 @@ int tfs_open_indexdir( void *pVolume, void **ppCookie )
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSCookie_s *psCookie;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	psCookie = kmalloc( sizeof( TmpFSCookie_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	if ( psCookie == NULL )
 	{
@@ -2050,7 +2059,7 @@ int tfs_close_indexdir( void *pVolume, void *pCookie )
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSCookie_s *psCookie = pCookie;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 
 	TFS_VOLUME_LOCK( psVolume );
 	tfs_tree_walk_end( psCookie->tc_psWalk );
@@ -2076,7 +2085,7 @@ int tfs_rewind_indexdir( void *pVolume, void *pCookie )
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSCookie_s *psCookie = pCookie;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	if ( !psCookie->tc_psWalk )
 	{
 		return ( -EINVAL );
@@ -2110,7 +2119,7 @@ int tfs_read_indexdir( void *pVolume, void *pCookie, struct kernel_dirent *psFil
 	TmpFSInode_s *psIndex;
 	int nNumFound = 0;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 
 	if ( !psCookie )
 	{
@@ -2128,7 +2137,7 @@ int tfs_read_indexdir( void *pVolume, void *pCookie, struct kernel_dirent *psFil
 	{
 		goto error;
 	}
-	printk("%s adding %s\n", __FUNCTION__, psIndex->ti_zName);
+	TFS_TRACE("%s adding %s\n", __FUNCTION__, psIndex->ti_zName);
 	strcpy( psFileInfo->d_name, psIndex->ti_zName );
 	psFileInfo->d_namlen = psIndex->ti_nNameLen;
 	psFileInfo->d_ino = psIndex->ti_nInodeNum;
@@ -2158,7 +2167,7 @@ int tfs_create_index( void *pVolume, const char *pzName, int nNameLen, int nType
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psIndex;
 
-	printk("%s \"%s\"::\"%s\" type %u\n", __FUNCTION__, psVolume->tv_psIndexDir->ti_zName, pzName, (unsigned)nType);
+	TFS_TRACE("%s \"%s\"::\"%s\" type %u\n", __FUNCTION__, psVolume->tv_psIndexDir->ti_zName, pzName, (unsigned)nType);
 
 	TFS_VOLUME_LOCK( psVolume );
 	psIndex = tfs_tree_find_attr( psVolume->tv_psIndexDir, pzName, nNameLen );
@@ -2202,7 +2211,7 @@ int tfs_remove_index( void *pVolume, const char *pzName, int nNameLen )
 	TmpFSInode_s *psIndex;
 	int nError = 0;
 
-	printk("%s \"%s\"::\"%s\"\n", __FUNCTION__, psVolume->tv_psIndexDir->ti_zName, pzName);
+	TFS_TRACE("%s \"%s\"::\"%s\"\n", __FUNCTION__, psVolume->tv_psIndexDir->ti_zName, pzName);
 
 	TFS_VOLUME_LOCK( psVolume );
 	psIndex = tfs_tree_find_attr( psVolume->tv_psIndexDir, pzName, nNameLen );
@@ -2237,7 +2246,7 @@ int tfs_stat_index( void *pVolume, const char *pzName, int nNameLen, struct inde
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psIndex;
 
-	printk("%s \"%s\"::\"%s\"\n", __FUNCTION__, psVolume->tv_psIndexDir->ti_zName, pzName);
+	TFS_TRACE("%s \"%s\"::\"%s\"\n", __FUNCTION__, psVolume->tv_psIndexDir->ti_zName, pzName);
 
 	TFS_VOLUME_LOCK( psVolume );
 	psIndex = tfs_tree_find_attr( psVolume->tv_psIndexDir, pzName, nNameLen );
@@ -2271,7 +2280,7 @@ static int tfs_unmount( void *pVolume )
 {
 	TmpFSVolume_s *psVolume = pVolume;
 
-	printk("%s\n", __FUNCTION__);
+	TFS_TRACE("%s\n", __FUNCTION__);
 	TFS_VOLUME_LOCK( psVolume );
 	tfs_tree_delete_all( psVolume->tv_psIndexDir );
 	tfs_tree_delete_all( psVolume->tv_psRootNode );
