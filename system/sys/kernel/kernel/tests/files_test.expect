@@ -17,6 +17,7 @@ fchmodat: 0 mode 640
 utimensat: 0 times 111 222
 futimens: 0 times 111 333
 fchownat: 0 owner 12 group 34
+lchown: 0 link 56 78 file 12 34
 access as root: read and write 0 run -1 Permission denied search 0 missing -1 No such file or directory
 access as its owner: there 1 read 1 write 1 run 0
 access as its group: there 1 read 1 write 0 run 0

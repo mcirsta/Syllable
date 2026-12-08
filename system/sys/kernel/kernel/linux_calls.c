@@ -989,6 +989,9 @@ int sys_fchdir( int nFile );
 int sys_chmod( const char *pzPath, mode_t nMode );
 int sys_fchmod( int nFile, mode_t nMode );
 int sys_chown( const char *pzPath, uid_t nUID, gid_t nGID );
+unsigned int sys_alarm( const unsigned int nSeconds );
+int sys_setitimer( int nWhich, struct kernel_itimerval *psNew, struct kernel_itimerval *psOld );
+int sys_getitimer( int nWhich, struct kernel_itimerval *psValue );
 int sys_fchown( int nFile, uid_t nUID, gid_t nGID );
 int sys_access( const char *pzPath, int nMode );
 int sys_sync( void );
@@ -1347,6 +1350,33 @@ static int sys_prlimit64( pid_t hPid, int nResource, const struct linux_rlimit64
 		return ( -EFAULT );
 	}
 	return ( 0 );
+}
+
+/**
+ * lchown(): chown() of a link itself.
+ */
+static int sys_lchown( const char *pzPath, uid_t nUID, gid_t nGID )
+{
+	return ( sys_fchownat( -1, pzPath, nUID, nGID, false ) );
+}
+
+/**
+ * times(): the processor time of the caller, in hundredths of a second, as
+ * getrusage() has it: of the calling thread, and nothing for its children.
+ * \return the time since the system started, in the same unit.
+ */
+static int sys_times( int32 *pnUserTimes )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	int32 anTimes[4] = { 0, 0, 0, 0 };
+
+	anTimes[0] = ( psThread->tr_nCPUTime - psThread->tr_nSysTime ) / 10000;
+	anTimes[1] = psThread->tr_nSysTime / 10000;
+	if ( pnUserTimes != NULL && memcpy_to_user( pnUserTimes, anTimes, sizeof( anTimes ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( ( get_system_time() / 10000 ) & 0x7fffffff );
 }
 
 /**
@@ -1902,8 +1932,10 @@ static const void *const g_apLinuxCalls[] = {
 	[38] = sys_rename,
 	[39] = sys_mkdir,
 	[40] = sys_rmdir,
+	[27] = sys_alarm,
 	[41] = sys_dup,
 	[42] = sys_pipe,
+	[43] = sys_times,
 	[45] = sys_brk,
 	[54] = sys_ioctl,
 	[57] = sys_setpgid,
@@ -1920,6 +1952,8 @@ static const void *const g_apLinuxCalls[] = {
 	[114] = sys_wait4,
 	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
+	[104] = sys_setitimer,
+	[105] = sys_getitimer,
 	[120] = _sys_linux_clone,
 	[190] = _sys_linux_vfork,
 	[122] = sys_uname,
@@ -1945,6 +1979,7 @@ static const void *const g_apLinuxCalls[] = {
 	[192] = sys_mmap2,
 	[193] = sys_truncate,
 	[194] = sys_ftruncate,
+	[198] = sys_lchown,
 	[199] = sys_getuid,
 	[200] = sys_getgid,
 	[201] = sys_geteuid,

@@ -130,6 +130,7 @@ int do_exit( int nErrorCode )
 		nErrorCode = psProc->pr_nExitGroupCode;
 	}
 	futex_thread_exit( psThread );
+	timer_thread_exit( psThread->tr_hThreadID );
 
 	psThread->tr_nExitCode = nErrorCode;
 

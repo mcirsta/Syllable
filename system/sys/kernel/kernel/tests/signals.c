@@ -9,6 +9,8 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/time.h>
+#include <sys/times.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -82,6 +84,71 @@ static int inherited( void )
 	sigprocmask( SIG_BLOCK, NULL, &sSet );
 	printf( "execve: ignored %d default %d blocked %d\n", bIgnored, sAction.sa_handler == SIG_DFL, sigismember( &sSet, SIGTERM ) );
 	return 0;
+}
+
+/* alarm(), the interval timers and times() */
+static void timers( void )
+{
+	struct itimerval sTimer;
+	struct itimerval sRunning;
+	struct itimerval sOld;
+	struct itimerval sStopped;
+	struct tms sTimes;
+	sigset_t sEmpty;
+	volatile unsigned nLoops = 0;
+	unsigned nLeft;
+	clock_t nTicks;
+	int nResult;
+
+	sigemptyset( &sEmpty );
+	signal( SIGALRM, handler );
+	signal( SIGVTALRM, handler );
+
+	g_nSignal = 0;
+	alarm( 1 );
+	sigsuspend( &sEmpty );
+	printf( "alarm: signal %d", g_nSignal == SIGALRM );
+	alarm( 10 );
+	nLeft = alarm( 0 );
+	printf( " left %u then %u\n", nLeft, alarm( 0 ) );
+
+	/* every 50 ms */
+	memset( &sTimer, 0, sizeof( sTimer ) );
+	sTimer.it_value.tv_usec = 50000;
+	sTimer.it_interval.tv_usec = 50000;
+	g_nCount = 0;
+	nResult = setitimer( ITIMER_REAL, &sTimer, NULL );
+	while ( g_nCount < 3 )
+	{
+		sigsuspend( &sEmpty );
+	}
+	getitimer( ITIMER_REAL, &sRunning );
+	memset( &sTimer, 0, sizeof( sTimer ) );
+	setitimer( ITIMER_REAL, &sTimer, &sOld );
+	getitimer( ITIMER_REAL, &sStopped );
+	printf( "setitimer: %d running %d interval %d old %d stopped %d\n", nResult,
+		sRunning.it_value.tv_sec == 0 && sRunning.it_value.tv_usec > 0 && sRunning.it_value.tv_usec <= 50000,
+		( int )sRunning.it_interval.tv_usec,
+		sOld.it_value.tv_sec == 0 && sOld.it_value.tv_usec > 0 && sOld.it_interval.tv_usec == 50000,
+		sStopped.it_value.tv_sec == 0 && sStopped.it_value.tv_usec == 0 && sStopped.it_interval.tv_usec == 0 );
+	errno = 0;
+	nResult = setitimer( 7, &sTimer, NULL );
+	printf( "no such timer: %d %s\n", nResult, strerror( errno ) );
+
+	/* a timer that counts only while the program runs */
+	g_nSignal = 0;
+	sTimer.it_value.tv_usec = 50000;
+	setitimer( ITIMER_VIRTUAL, &sTimer, NULL );
+	while ( g_nSignal != SIGVTALRM && nLoops < 2000000000u )
+	{
+		++nLoops;
+	}
+	printf( "virtual timer: signal %d\n", g_nSignal == SIGVTALRM );
+
+	nTicks = times( &sTimes );
+	printf( "times: %d used %d\n", nTicks > 0, sTimes.tms_utime >= 5 );
+	signal( SIGALRM, SIG_DFL );
+	signal( SIGVTALRM, SIG_DFL );
 }
 
 int main( int argc, char **argv )
@@ -181,6 +248,8 @@ int main( int argc, char **argv )
 	printf( "killed: signaled %d signal %d child signals %d code %d status %d from child %d\n", WIFSIGNALED( nStatus ), WTERMSIG( nStatus ),
 		( int )g_nChildSignals, ( int )g_nInfoCode, ( int )g_nInfoStatus, g_nInfoSender == hChild );
 	signal( SIGCHLD, SIG_DFL );
+
+	timers();
 
 	/* what execve keeps */
 	signal( SIGUSR1, SIG_IGN );

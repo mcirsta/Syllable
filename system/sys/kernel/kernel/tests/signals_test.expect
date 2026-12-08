@@ -6,6 +6,11 @@ suspend: -1 Interrupted system call count 2 blocked 1
 fault: signal 11 address 0 code 1
 stack: 0 on it 1 flags 1 then 0
 killed: signaled 1 signal 15 child signals 1 code 2 status 15 from child 1
+alarm: signal 1 left 10 then 0
+setitimer: 0 running 1 interval 50000 old 1 stopped 1
+no such timer: -1 Invalid argument
+virtual timer: signal 1
+times: 1 used 1
 execve: ignored 1 default 1 blocked 1
 exit status 0
 TEST END

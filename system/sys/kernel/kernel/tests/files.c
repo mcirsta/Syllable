@@ -76,6 +76,11 @@ static void relative_calls( void )
 	nResult = fchownat( nDir, "sub/file", 12, 34, 0 );
 	fstatat( nDir, "sub/file", &sStat, 0 );
 	printf( "fchownat: %d owner %d group %d\n", nResult, (int)sStat.st_uid, (int)sStat.st_gid );
+	nResult = lchown( "/tmp/at/link", 56, 78 );
+	fstatat( nDir, "link", &sStat, AT_SYMLINK_NOFOLLOW );
+	printf( "lchown: %d link %d %d", nResult, (int)sStat.st_uid, (int)sStat.st_gid );
+	fstatat( nDir, "link", &sStat, 0 );
+	printf( " file %d %d\n", (int)sStat.st_uid, (int)sStat.st_gid );
 
 	/* the file is rw-r----- of user 12 and group 34 */
 	printf( "access as root: read and write %d", faccessat( nDir, "sub/file", R_OK | W_OK, 0 ) );

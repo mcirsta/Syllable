@@ -308,6 +308,7 @@ status_t futex_wait( uint32 nAddress, uint32 nValue, bigtime_t nTimeOut );
 int futex_wake( uint32 nAddress, int nCount );
 int futex_requeue( uint32 nAddress, int nWake, int nRequeue, uint32 nNewAddress );
 void futex_thread_exit( Thread_s *psThread );
+void timer_thread_exit( thread_id hThread );
 
 thread_id get_next_thread( const thread_id hPrev );
 thread_id get_prev_thread( const thread_id hPrev );
