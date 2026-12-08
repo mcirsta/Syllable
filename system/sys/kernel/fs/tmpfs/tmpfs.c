@@ -1214,6 +1214,10 @@ static int tfs_rmdir( void *pVolume, void *pDir, const char *pzName, int nNameLe
 		nError = -ENOTEMPTY;
 		goto error;
 	}
+	/* tfs_delete_node() wants the node unlocked: one that is still in use
+	 * stays, and must not stay locked by a thread that has moved on
+	 */
+	TFS_INODE_UNLOCK( psNode );
 	tfs_delete_node( psNode );
 	psNode = NULL;
 error:
@@ -1260,6 +1264,10 @@ static int tfs_unlink( void *pVolume, void *pDir, const char *pzName, int nNameL
 		nError = -EISDIR;
 		goto error;
 	}
+	/* tfs_delete_node() wants the node unlocked: one that is still in use
+	 * stays, and must not stay locked by a thread that has moved on
+	 */
+	TFS_INODE_UNLOCK( psNode );
 	tfs_delete_node( psNode );
 	psNode = NULL;
 error:
