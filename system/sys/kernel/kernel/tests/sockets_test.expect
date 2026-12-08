@@ -1,0 +1,27 @@
+TEST BEGIN
+socket: 1 close-on-exec 1
+setsockopt: 0 getsockopt: 0 value 1 size 4
+bind: 0 listen: 0
+getsockname: 0 loopback 1 port chosen 1
+poll before: 0 accept without waiting: -1 Resource temporarily unavailable
+poll: 1 accept4: 1 from loopback 1 close-on-exec 1
+getpeername: 0 same as accept 1
+peek: 5 hello recv: 5 hello
+write: 5 recvmsg: 9 [two ][parts]
+end of data: 0
+the other end: status 0
+connect to a closed port: -1 Connection refused
+datagram bind: 0 port chosen 1
+sendto: 8 recvfrom: 8 datagram from loopback 1 port 1
+nothing to receive: -1 Resource temporarily unavailable
+answer: 6 6 answer
+local socket: -1 Address family not supported by protocol
+socketpair: -1 Address family not supported by protocol
+bind of a file: -1 Not a socket
+bind of nothing: -1 Bad file descriptor
+address from nowhere: -1 Bad address
+address too long: -1 Invalid argument
+data from nowhere: -1 Bad address
+done
+exit status 0
+TEST END

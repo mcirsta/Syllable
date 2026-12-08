@@ -24,6 +24,7 @@
  * this table grows until it is the only one.
  */
 
+#include <kernel/socket.h>
 #include <kernel/random.h>
 #include <kernel/types.h>
 #include <kernel/irq.h>
@@ -1468,18 +1469,436 @@ static int sys_getrusage( int nWho, struct rusage *psUserUsage )
 	return ( 0 );
 }
 
+/*
+ * Sockets. The kernel's own calls have the numbers and structures of
+ * Linux, but its protocols read and write the caller's memory as it is
+ * given to them. So addresses and message headers are copied here, and the
+ * memory for the data is checked first.
+ */
+int sys_socket( int nFamily, int nType, int nProtocol );
+int sys_bind( int nFile, const struct sockaddr *psAddr, int nAddrSize );
+int sys_connect( int nFile, const struct sockaddr *psAddr, int nAddrSize );
+int sys_listen( int nFile, int nQueueSize );
+int sys_accept( int nFile, struct sockaddr *psAddr, int *pnSize );
+int sys_getsockname( int nFile, struct sockaddr *psName, int *pnNameLen );
+int sys_getpeername( int nFile, struct sockaddr *psName, int *pnNameLen );
+int sys_setsockopt( int nFile, int nLevel, int nOptName, const void *pOptVal, int nOptLen );
+int sys_getsockopt( int nFile, int nLevel, int nOptName, void *pOptVal, int nOptLen );
+int sys_shutdown( int nFile, int nHow );
+ssize_t sys_recvmsg( int nFile, struct msghdr *psMsg, int nFlags );
+ssize_t sys_sendmsg( int nFile, const struct msghdr *psMsg, int nFlags );
+
+enum
+{
+	LINUX_SOCK_TYPE = 0xf,
+	LINUX_SOCK_NONBLOCK = 04000,
+	LINUX_SOCK_CLOEXEC = 02000000,
+	LINUX_MSG_NOSIGNAL = 0x4000,
+	LINUX_ADDRESS_MAX = 128,	/* sizeof( struct sockaddr_storage ) */
+	LINUX_IOV_MAX = 1024
+};
+
+/** SOCK_NONBLOCK and SOCK_CLOEXEC for a new socket. */
+static void set_socket_flags( int nFile, int nFlags )
+{
+	if ( nFlags & LINUX_SOCK_CLOEXEC )
+	{
+		sys_fcntl( nFile, F_SETFD, FD_CLOEXEC );
+	}
+	if ( nFlags & LINUX_SOCK_NONBLOCK )
+	{
+		sys_fcntl( nFile, F_SETFL, O_NONBLOCK );
+	}
+}
+
 /**
- * socket(): only to say that there are no local sockets, which is how the C
- * library learns that no name service daemon runs. The network calls are
- * not in this table yet.
+ * socket(). There are no local sockets (AF_UNIX); asking for one is also
+ * how the C library learns that no name service daemon runs.
  */
 static int sys_linux_socket( int nFamily, int nType, int nProtocol )
 {
-	if ( nFamily != LINUX_AF_UNIX )
+	int nFile;
+
+	if ( nFamily == LINUX_AF_UNIX )
 	{
-		printk( "socket(): family %d is not implemented\n", nFamily );
+		return ( -EAFNOSUPPORT );
 	}
+	if ( ( nType & ~( LINUX_SOCK_TYPE | LINUX_SOCK_NONBLOCK | LINUX_SOCK_CLOEXEC ) ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	nFile = sys_socket( nFamily, nType & LINUX_SOCK_TYPE, nProtocol );
+	if ( nFile >= 0 )
+	{
+		set_socket_flags( nFile, nType );
+	}
+	return ( nFile );
+}
+
+/** socketpair(): only local sockets come in pairs, and there are none. */
+static int sys_socketpair( int nFamily, int nType, int nProtocol, int *pnFiles )
+{
 	return ( -EAFNOSUPPORT );
+}
+
+/** Copies an address that a program gives. */
+static int get_user_address( void *pAddress, const void *pUserAddress, int nSize )
+{
+	if ( nSize < 0 || nSize > LINUX_ADDRESS_MAX )
+	{
+		return ( -EINVAL );
+	}
+	return ( ( memcpy_from_user( pAddress, pUserAddress, nSize ) < 0 ) ? -EFAULT : 0 );
+}
+
+/**
+ * Gives a program an address: as much of it as the program has room for,
+ * and its whole size.
+ */
+static int put_user_address( const void *pAddress, int nSize, void *pUserAddress, int *pnUserSize )
+{
+	int nRoom;
+
+	if ( memcpy_from_user( &nRoom, pnUserSize, sizeof( nRoom ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	if ( nRoom < 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( nRoom > nSize )
+	{
+		nRoom = nSize;
+	}
+	if ( memcpy_to_user( pUserAddress, pAddress, nRoom ) < 0 || memcpy_to_user( pnUserSize, &nSize, sizeof( nSize ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( 0 );
+}
+
+static int sys_linux_bind( int nFile, const void *pUserAddress, int nSize )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	int nError = get_user_address( anAddress, pUserAddress, nSize );
+
+	return ( ( nError < 0 ) ? nError : sys_bind( nFile, ( struct sockaddr * )anAddress, nSize ) );
+}
+
+static int sys_linux_connect( int nFile, const void *pUserAddress, int nSize )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	int nError = get_user_address( anAddress, pUserAddress, nSize );
+
+	return ( ( nError < 0 ) ? nError : sys_connect( nFile, ( struct sockaddr * )anAddress, nSize ) );
+}
+
+static int sys_accept4( int nFile, void *pUserAddress, int *pnUserSize, int nFlags )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	int nSize = sizeof( anAddress );
+	int nNewFile;
+
+	if ( ( nFlags & ~( LINUX_SOCK_NONBLOCK | LINUX_SOCK_CLOEXEC ) ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	memset( anAddress, 0, sizeof( anAddress ) );
+	nNewFile = sys_accept( nFile, ( struct sockaddr * )anAddress, &nSize );
+	if ( nNewFile < 0 )
+	{
+		return ( nNewFile );
+	}
+	set_socket_flags( nNewFile, nFlags );
+	if ( pUserAddress != NULL && put_user_address( anAddress, nSize, pUserAddress, pnUserSize ) < 0 )
+	{
+		sys_close( nNewFile );
+		return ( -EFAULT );
+	}
+	return ( nNewFile );
+}
+
+static int sys_linux_getsockname( int nFile, void *pUserAddress, int *pnUserSize )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	int nSize = sizeof( anAddress );
+	int nError;
+
+	memset( anAddress, 0, sizeof( anAddress ) );
+	nError = sys_getsockname( nFile, ( struct sockaddr * )anAddress, &nSize );
+	return ( ( nError < 0 ) ? nError : put_user_address( anAddress, nSize, pUserAddress, pnUserSize ) );
+}
+
+static int sys_linux_getpeername( int nFile, void *pUserAddress, int *pnUserSize )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	int nSize = sizeof( anAddress );
+	int nError;
+
+	memset( anAddress, 0, sizeof( anAddress ) );
+	nError = sys_getpeername( nFile, ( struct sockaddr * )anAddress, &nSize );
+	return ( ( nError < 0 ) ? nError : put_user_address( anAddress, nSize, pUserAddress, pnUserSize ) );
+}
+
+/**
+ * The flags of send and receive that the protocols know. MSG_NOSIGNAL asks
+ * for nothing: writing to a closed connection sends no signal here.
+ */
+static int get_message_flags( int nLinuxFlags, int *pnFlags )
+{
+	*pnFlags = nLinuxFlags & ( MSG_OOB | MSG_PEEK | MSG_DONTROUTE );
+	if ( ( nLinuxFlags & ~( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | LINUX_MSG_NOSIGNAL ) ) != 0 )
+	{
+		printk( "send or receive: flags %x are not implemented\n", nLinuxFlags );
+		return ( -EINVAL );
+	}
+	return ( 0 );
+}
+
+static int sys_sendto( int nFile, const void *pBuffer, size_t nSize, int nLinuxFlags, const void *pUserAddress, int nAddressSize )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	struct iovec sVector = { ( void * )pBuffer, nSize };
+	struct msghdr sMsg;
+	int nFlags;
+	int nError = get_message_flags( nLinuxFlags, &nFlags );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( verify_mem_area( pBuffer, nSize, false ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	memset( &sMsg, 0, sizeof( sMsg ) );
+	sMsg.msg_iov = &sVector;
+	sMsg.msg_iovlen = 1;
+	if ( pUserAddress != NULL )
+	{
+		nError = get_user_address( anAddress, pUserAddress, nAddressSize );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		sMsg.msg_name = anAddress;
+		sMsg.msg_namelen = nAddressSize;
+	}
+	return ( sys_sendmsg( nFile, &sMsg, nFlags ) );
+}
+
+static int sys_recvfrom( int nFile, void *pBuffer, size_t nSize, int nLinuxFlags, void *pUserAddress, int *pnUserSize )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	struct iovec sVector = { pBuffer, nSize };
+	struct msghdr sMsg;
+	int nFlags;
+	int nResult = get_message_flags( nLinuxFlags, &nFlags );
+
+	if ( nResult < 0 )
+	{
+		return ( nResult );
+	}
+	if ( verify_mem_area( pBuffer, nSize, true ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	memset( &sMsg, 0, sizeof( sMsg ) );
+	sMsg.msg_iov = &sVector;
+	sMsg.msg_iovlen = 1;
+	if ( pUserAddress != NULL )
+	{
+		memset( anAddress, 0, sizeof( anAddress ) );
+		sMsg.msg_name = anAddress;
+		sMsg.msg_namelen = sizeof( anAddress );
+	}
+	nResult = sys_recvmsg( nFile, &sMsg, nFlags );
+	if ( nResult >= 0 && pUserAddress != NULL )
+	{
+		/* a connection has no address to give with each message, and leaves the buffer alone */
+		int nAddressSize = ( ( ( struct sockaddr * )anAddress )->sa_family == 0 ) ? 0 : sMsg.msg_namelen;
+
+		if ( put_user_address( anAddress, nAddressSize, pUserAddress, pnUserSize ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+	}
+	return ( nResult );
+}
+
+/**
+ * Copies a message header and its list of buffers from the program, and
+ * checks the buffers. The list is the caller's to free.
+ */
+static int get_user_message( struct msghdr *psMsg, const struct msghdr *psUserMsg, uint8 *pAddress, bool bWrite )
+{
+	struct iovec *pasVectors;
+	size_t i;
+
+	if ( memcpy_from_user( psMsg, psUserMsg, sizeof( *psMsg ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	if ( psMsg->msg_iovlen > LINUX_IOV_MAX )
+	{
+		return ( -EMSGSIZE );
+	}
+	pasVectors = kmalloc( ( psMsg->msg_iovlen + 1 ) * sizeof( struct iovec ), MEMF_KERNEL | MEMF_OKTOFAIL );
+	if ( pasVectors == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	if ( memcpy_from_user( pasVectors, psMsg->msg_iov, psMsg->msg_iovlen * sizeof( struct iovec ) ) < 0 )
+	{
+		kfree( pasVectors );
+		return ( -EFAULT );
+	}
+	for ( i = 0; i < psMsg->msg_iovlen; ++i )
+	{
+		if ( verify_mem_area( pasVectors[i].iov_base, pasVectors[i].iov_len, bWrite ) < 0 )
+		{
+			kfree( pasVectors );
+			return ( -EFAULT );
+		}
+	}
+	psMsg->msg_iov = pasVectors;
+	return ( 0 );
+}
+
+/** sendmsg(). Nothing can be sent along with the data (no control messages). */
+static int sys_linux_sendmsg( int nFile, const struct msghdr *psUserMsg, int nLinuxFlags )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	struct msghdr sMsg;
+	int nFlags;
+	int nResult = get_message_flags( nLinuxFlags, &nFlags );
+
+	if ( nResult < 0 )
+	{
+		return ( nResult );
+	}
+	nResult = get_user_message( &sMsg, psUserMsg, anAddress, false );
+	if ( nResult < 0 )
+	{
+		return ( nResult );
+	}
+	if ( sMsg.msg_control != NULL && sMsg.msg_controllen != 0 )
+	{
+		nResult = -EINVAL;
+	}
+	else if ( sMsg.msg_name != NULL )
+	{
+		nResult = get_user_address( anAddress, sMsg.msg_name, sMsg.msg_namelen );
+		sMsg.msg_name = anAddress;
+	}
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
+	if ( nResult >= 0 )
+	{
+		nResult = sys_sendmsg( nFile, &sMsg, nFlags );
+	}
+	kfree( sMsg.msg_iov );
+	return ( nResult );
+}
+
+/** recvmsg(). Nothing comes along with the data (no control messages). */
+static int sys_linux_recvmsg( int nFile, struct msghdr *psUserMsg, int nLinuxFlags )
+{
+	uint8 anAddress[LINUX_ADDRESS_MAX];
+	struct msghdr sMsg;
+	void *pUserAddress;
+	int nUserAddressSize;
+	int nFlags;
+	int nResult = get_message_flags( nLinuxFlags, &nFlags );
+
+	if ( nResult < 0 )
+	{
+		return ( nResult );
+	}
+	nResult = get_user_message( &sMsg, psUserMsg, anAddress, true );
+	if ( nResult < 0 )
+	{
+		return ( nResult );
+	}
+	pUserAddress = sMsg.msg_name;
+	nUserAddressSize = sMsg.msg_namelen;
+	if ( pUserAddress != NULL )
+	{
+		memset( anAddress, 0, sizeof( anAddress ) );
+		sMsg.msg_name = anAddress;
+		sMsg.msg_namelen = sizeof( anAddress );
+	}
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
+	nResult = sys_recvmsg( nFile, &sMsg, nFlags );
+	kfree( sMsg.msg_iov );
+	if ( nResult >= 0 )
+	{
+		struct msghdr sAnswer;
+		int nAddressSize = 0;
+
+		if ( pUserAddress != NULL && ( ( struct sockaddr * )anAddress )->sa_family != 0 )
+		{
+			nAddressSize = sMsg.msg_namelen;
+			if ( nUserAddressSize < 0 || memcpy_to_user( pUserAddress, anAddress, ( nUserAddressSize < nAddressSize ) ? nUserAddressSize : nAddressSize ) < 0 )
+			{
+				return ( -EFAULT );
+			}
+		}
+		/* only these three fields of the program's header change */
+		if ( memcpy_from_user( &sAnswer, psUserMsg, sizeof( sAnswer ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		sAnswer.msg_namelen = nAddressSize;
+		sAnswer.msg_controllen = 0;
+		sAnswer.msg_flags = 0;
+		if ( memcpy_to_user( psUserMsg, &sAnswer, sizeof( sAnswer ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+	}
+	return ( nResult );
+}
+
+/** getsockopt(). Every option the kernel has is one int. */
+static int sys_linux_getsockopt( int nFile, int nLevel, int nOptName, void *pOptVal, int *pnUserSize )
+{
+	int nSize;
+	int nError;
+
+	if ( memcpy_from_user( &nSize, pnUserSize, sizeof( nSize ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	if ( nSize < ( int )sizeof( int ) )
+	{
+		return ( -EINVAL );
+	}
+	if ( verify_mem_area( pOptVal, sizeof( int ), true ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	nError = sys_getsockopt( nFile, nLevel, nOptName, pOptVal, sizeof( int ) );
+	if ( nError >= 0 )
+	{
+		nSize = sizeof( int );
+		if ( memcpy_to_user( pnUserSize, &nSize, sizeof( nSize ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+	}
+	return ( nError );
+}
+
+static int sys_linux_setsockopt( int nFile, int nLevel, int nOptName, const void *pOptVal, int nSize )
+{
+	if ( nSize < 0 || verify_mem_area( pOptVal, nSize, false ) < 0 )
+	{
+		return ( ( nSize < 0 ) ? -EINVAL : -EFAULT );
+	}
+	return ( sys_setsockopt( nFile, nLevel, nOptName, pOptVal, nSize ) );
 }
 
 /* select and poll. The time to wait is given in four ways; all become
@@ -2084,6 +2503,20 @@ static const void *const g_apLinuxCalls[] = {
 	[353] = sys_linux_renameat2,
 	[355] = sys_getrandom,
 	[359] = sys_linux_socket,
+	[360] = sys_socketpair,
+	[361] = sys_linux_bind,
+	[362] = sys_linux_connect,
+	[363] = sys_listen,
+	[364] = sys_accept4,
+	[365] = sys_linux_getsockopt,
+	[366] = sys_linux_setsockopt,
+	[367] = sys_linux_getsockname,
+	[368] = sys_linux_getpeername,
+	[369] = sys_sendto,
+	[370] = sys_linux_sendmsg,
+	[371] = sys_recvfrom,
+	[372] = sys_linux_recvmsg,
+	[373] = sys_shutdown,
 	/* membarrier(): musl then signals each thread itself (dlopen() of a
 	 * library with thread-local data). */
 	[375] = linux_nosys,

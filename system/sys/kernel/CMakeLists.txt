@@ -336,6 +336,7 @@ if(SYLLABLE_USERLAND)
     add_musl_test(memory)
     add_musl_test(threads)
     add_musl_test(spawn)
+    add_musl_test(sockets)
 
     # hello.c again, as a static position-independent program.
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
