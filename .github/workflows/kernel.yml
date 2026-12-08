@@ -1,5 +1,6 @@
-# Builds the kernel and all its drivers and runs the tests that need no
-# released Syllable image: the kernel library tests and the QEMU boot test.
+# Builds the kernel, all its drivers, our C library, bash, toybox and our own
+# image, and runs the tests that need no released Syllable image: the kernel
+# library tests, the QEMU boot test and the tests of programs on our image.
 # Arch Linux, as on the build host (docs/milestone-1.md).
 name: kernel
 
@@ -13,18 +14,40 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git
+        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso
       - uses: actions/checkout@v7
+      # bash and toybox as downloaded, so that their servers are asked
+      # only when the versions change
+      - name: Keep the downloads
+        uses: actions/cache@v6
+        with:
+          path: deps/dl
+          key: downloads-${{ hashFiles('tools/*.sha256') }}
+      - name: Build the C library
+        run: tools/build-musl.sh deps
+      - name: Fetch bash and toybox
+        run: |
+          tools/fetch-bash.sh deps
+          tools/fetch-toybox.sh deps
       - name: Configure
-        run: cmake -S system/sys/kernel -B build -G Ninja
+        run: >
+          cmake -S system/sys/kernel -B build -G Ninja
+          -DMUSL_PREFIX=$PWD/deps/musl-i386
+          -DSYLLABLE_BASH_SOURCE=$PWD/deps/bash-5.3
+          -DSYLLABLE_TOYBOX_SOURCE=$PWD/deps/toybox-0.8.15
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
-      - name: Keep the boot log
+        run: ctest --test-dir build --output-on-failure -j4
+      - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: boot-log
-          path: build/boot_test.log
+          name: logs
+          path: |
+            build/*.log
+            build/*_test/test.out
+            build/*_test/kernel.log
+            build/*/make.log
+            deps/musl-build/*.log
           if-no-files-found: ignore
