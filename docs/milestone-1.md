@@ -260,3 +260,12 @@ What is left: items 39, 41 and 63.
 - **Bugs fixed on the way:** `ramfs` wrote at the start of a file that was opened for appending; `chmod` lost a reference to the file when it failed.
 
 What is left: items 1, 3, 35, 41, 63 and 65.
+
+**Own kernel headers, access, tmpfs (2026-12-08).** Owner's decision: programs that include `<linux/...>` get our own headers, each holding only what the kernel has, grown with the kernel. They are in `system/sys/kernel/headers`, on the include path of both specs files. The first is `linux/tty.h`, and toybox's `stty` is built with it.
+
+- **`access` answers from the mode and owner of the file**, as on Linux: the real ids, or the ids of file operations with `AT_EACCESS`; the super user may do all but run a file nobody may run. Nothing else in the kernel checks permissions (item 66).
+- **`tmpfs` is quiet** unless built with `TFS_DEBUG`, keeps the access time it is given, and is `/tmp` on our image again.
+- **`files_test` tries the calls relative to a directory** and `access` directly, with the cases that must fail.
+- **A test that proved nothing:** `image_test` looked for `640` and `1000000` after typing `chmod 640` and `touch -d @1000000`, and found them in the echo of the typed line. On `ramfs` both commands failed unnoticed. The check now looks for text that only the answer holds.
+
+What is left: items 1, 3, 41, 63, 65 and 66.
