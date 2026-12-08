@@ -1496,7 +1496,8 @@ enum
 	LINUX_SOCK_CLOEXEC = 02000000,
 	LINUX_MSG_NOSIGNAL = 0x4000,
 	LINUX_ADDRESS_MAX = 128,	/* sizeof( struct sockaddr_storage ) */
-	LINUX_IOV_MAX = 1024
+	LINUX_IOV_MAX = 1024,
+	LINUX_CONTROL_MAX = 1024	/* what comes along with a message: room for 253 file descriptors */
 };
 
 /** SOCK_NONBLOCK and SOCK_CLOEXEC for a new socket. */
@@ -1714,7 +1715,7 @@ static int sys_linux_getpeername( int nFile, void *pUserAddress, int *pnUserSize
 static int get_message_flags( int nLinuxFlags, int *pnFlags )
 {
 	*pnFlags = nLinuxFlags;
-	if ( ( nLinuxFlags & ~( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | MSG_DONTWAIT | MSG_NOSIGNAL ) ) != 0 )
+	if ( ( nLinuxFlags & ~( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | MSG_DONTWAIT | MSG_NOSIGNAL | MSG_CMSG_CLOEXEC ) ) != 0 )
 	{
 		printk( "send or receive: flags %x are not implemented\n", nLinuxFlags );
 		return ( -EINVAL );
@@ -1832,11 +1833,12 @@ static int get_user_message( struct msghdr *psMsg, const struct msghdr *psUserMs
 	return ( 0 );
 }
 
-/** sendmsg(). Nothing can be sent along with the data (no control messages). */
+/** sendmsg(). What is sent along with the data is for the socket to make sense of. */
 static int sys_linux_sendmsg( int nFile, const struct msghdr *psUserMsg, int nLinuxFlags )
 {
 	uint8 anAddress[LINUX_ADDRESS_MAX];
 	struct msghdr sMsg;
+	void *pControl = NULL;
 	int nFlags;
 	int nResult = get_message_flags( nLinuxFlags, &nFlags );
 
@@ -1849,31 +1851,55 @@ static int sys_linux_sendmsg( int nFile, const struct msghdr *psUserMsg, int nLi
 	{
 		return ( nResult );
 	}
-	if ( sMsg.msg_control != NULL && sMsg.msg_controllen != 0 )
-	{
-		nResult = -EINVAL;
-	}
-	else if ( sMsg.msg_name != NULL )
+	if ( sMsg.msg_name != NULL )
 	{
 		nResult = get_user_address( anAddress, sMsg.msg_name, sMsg.msg_namelen );
 		sMsg.msg_name = anAddress;
 	}
-	sMsg.msg_control = NULL;
-	sMsg.msg_controllen = 0;
+	if ( nResult >= 0 && sMsg.msg_control != NULL && sMsg.msg_controllen != 0 )
+	{
+		if ( sMsg.msg_controllen > LINUX_CONTROL_MAX )
+		{
+			nResult = -ENOBUFS;
+		}
+		else
+		{
+			pControl = kmalloc( sMsg.msg_controllen, MEMF_KERNEL | MEMF_OKTOFAIL );
+			if ( pControl == NULL )
+			{
+				nResult = -ENOMEM;
+			}
+			else if ( memcpy_from_user( pControl, sMsg.msg_control, sMsg.msg_controllen ) < 0 )
+			{
+				nResult = -EFAULT;
+			}
+		}
+	}
+	else
+	{
+		sMsg.msg_controllen = 0;
+	}
+	sMsg.msg_control = pControl;
 	if ( nResult >= 0 )
 	{
-		nResult = sys_sendmsg( nFile, &sMsg, nFlags );
+		nResult = do_sendmsg( false, nFile, &sMsg, nFlags );
+	}
+	if ( pControl != NULL )
+	{
+		kfree( pControl );
 	}
 	kfree( sMsg.msg_iov );
 	return ( nResult );
 }
 
-/** recvmsg(). Nothing comes along with the data (no control messages). */
+/** recvmsg(). What comes along with the data is the socket's to give. */
 static int sys_linux_recvmsg( int nFile, struct msghdr *psUserMsg, int nLinuxFlags )
 {
 	uint8 anAddress[LINUX_ADDRESS_MAX];
 	struct msghdr sMsg;
 	void *pUserAddress;
+	void *pUserControl;
+	void *pControl = NULL;
 	int nUserAddressSize;
 	int nFlags;
 	int nResult = get_message_flags( nLinuxFlags, &nFlags );
@@ -1895,10 +1921,36 @@ static int sys_linux_recvmsg( int nFile, struct msghdr *psUserMsg, int nLinuxFla
 		sMsg.msg_name = anAddress;
 		sMsg.msg_namelen = sizeof( anAddress );
 	}
-	sMsg.msg_control = NULL;
-	sMsg.msg_controllen = 0;
-	nResult = sys_recvmsg( nFile, &sMsg, nFlags );
+	pUserControl = sMsg.msg_control;
+	if ( pUserControl != NULL && sMsg.msg_controllen != 0 )
+	{
+		if ( sMsg.msg_controllen > LINUX_CONTROL_MAX )
+		{
+			sMsg.msg_controllen = LINUX_CONTROL_MAX;
+		}
+		pControl = kmalloc( sMsg.msg_controllen, MEMF_KERNEL | MEMF_OKTOFAIL | MEMF_CLEAR );
+		if ( pControl == NULL )
+		{
+			kfree( sMsg.msg_iov );
+			return ( -ENOMEM );
+		}
+	}
+	else
+	{
+		sMsg.msg_controllen = 0;
+	}
+	sMsg.msg_control = pControl;
+	sMsg.msg_flags = 0;
+	nResult = do_recvmsg( false, nFile, &sMsg, nFlags );
 	kfree( sMsg.msg_iov );
+	if ( nResult >= 0 && sMsg.msg_controllen != 0 && memcpy_to_user( pUserControl, pControl, sMsg.msg_controllen ) < 0 )
+	{
+		nResult = -EFAULT;
+	}
+	if ( pControl != NULL )
+	{
+		kfree( pControl );
+	}
 	if ( nResult >= 0 )
 	{
 		struct msghdr sAnswer;
@@ -1918,8 +1970,8 @@ static int sys_linux_recvmsg( int nFile, struct msghdr *psUserMsg, int nLinuxFla
 			return ( -EFAULT );
 		}
 		sAnswer.msg_namelen = nAddressSize;
-		sAnswer.msg_controllen = 0;
-		sAnswer.msg_flags = 0;
+		sAnswer.msg_controllen = sMsg.msg_controllen;
+		sAnswer.msg_flags = sMsg.msg_flags;
 		if ( memcpy_to_user( psUserMsg, &sAnswer, sizeof( sAnswer ) ) < 0 )
 		{
 			return ( -EFAULT );

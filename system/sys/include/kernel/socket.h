@@ -46,6 +46,16 @@ struct msghdr
 	unsigned msg_flags;
 };
 
+/* What comes along with the data of a message. */
+struct cmsghdr
+{
+	size_t cmsg_len;		/* with this header */
+	int cmsg_level;
+	int cmsg_type;
+};
+
+#define SCM_RIGHTS	1	/* open files, as file descriptors */
+
 #define __CMSG_NXTHDR(ctl, len, cmsg) __cmsg_nxthdr((ctl),(len),(cmsg))
 #define CMSG_NXTHDR(mhdr, cmsg) cmsg_nxthdr((mhdr), (cmsg))
 
@@ -81,10 +91,11 @@ struct msghdr
 #define MSG_OOB			1
 #define MSG_PEEK		2
 #define MSG_DONTROUTE	4
-/*#define MSG_CTRUNC	8	- We need to support this for BSD oddments */
+#define MSG_CTRUNC		8	/* Not all that came along with the data was given. */
 #define MSG_PROXY		16	/* Supply or ask second address. */
 #define MSG_DONTWAIT	0x40	/* Do not wait, this once. */
 #define MSG_NOSIGNAL	0x4000	/* No SIGPIPE when the other end is gone. */
+#define MSG_CMSG_CLOEXEC	0x40000000	/* Files that are received close on exec. */
 
 /* IP options */
 #define IP_TOS				1
@@ -211,6 +222,8 @@ ssize_t recvfrom(int nFile, void *pBuffer, size_t nSize, int nFlags, struct sock
 ssize_t sendto(int nFile, const void *pBuffer, size_t nSize, int nFlags, const struct sockaddr *psTo, int nToLen);
 
 ssize_t recvmsg(int nFile, struct msghdr *psMsg, int nFlags);
+ssize_t do_recvmsg(bool bKernel, int nFile, struct msghdr *psMsg, int nFlags);
+int do_sendmsg(bool bKernel, int nFile, const struct msghdr *psMsg, int nFlags);
 ssize_t sendmsg(int nFile, const struct msghdr *psMsg, int nFlags);
 
 ssize_t send(int nFile, const void *pBuffer, size_t nSize, int nFlags);

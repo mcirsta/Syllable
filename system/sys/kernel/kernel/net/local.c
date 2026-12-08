@@ -34,6 +34,10 @@
  * A datagram socket has a list of the datagrams it has not yet read.
  * connect() gives it the socket that it sends to, and from then on it
  * receives from that one only.
+ *
+ * Open files can be sent along with data (SCM_RIGHTS). While they are on
+ * their way the socket holds them; the receiver gets a file descriptor
+ * for each with the first byte of the data they were sent with.
  */
 
 #include <kernel/types.h>
@@ -64,7 +68,8 @@ enum
 	LOCAL_PATH_MAX = 108,		/* the room for a name in an address */
 	LOCAL_BUFFER_SIZE = 16384,	/* what an end holds unread; the most a datagram holds */
 	LOCAL_GRAM_MAX = 32,		/* the datagrams a socket holds unread */
-	LOCAL_BACKLOG_MAX = 128
+	LOCAL_BACKLOG_MAX = 128,
+	LOCAL_FILES_MAX = 253		/* the open files one message carries, as in Linux */
 };
 
 struct sockaddr_un
@@ -88,10 +93,21 @@ typedef struct
 	char ln_acBytes[LOCAL_PATH_MAX + 1];
 } LocalName_s;
 
+/* Open files on their way from one socket to another. */
+typedef struct _LocalFiles LocalFiles_s;
+struct _LocalFiles
+{
+	LocalFiles_s *lf_psNext;
+	uint32 lf_nPosition;		/* in a stream: where the data they came with starts */
+	int lf_nCount;
+	File_s *lf_apsFiles[];
+};
+
 typedef struct _LocalGram LocalGram_s;
 struct _LocalGram
 {
 	LocalGram_s *lg_psNext;
+	LocalFiles_s *lg_psFiles;	/* what came with it, or NULL */
 	LocalName_s lg_sFrom;		/* the name the sender had */
 	int lg_nSize;
 	uint8 lg_anData[];
@@ -128,6 +144,8 @@ struct _LocalEnd
 	uint8 *le_pBuffer;		/* what was written to this end and not yet read */
 	int le_nStart;
 	int le_nCount;
+	uint32 le_nReadPosition;	/* the bytes read from the buffer so far */
+	LocalFiles_s *le_psFirstFiles;	/* of a stream: files not yet received, in order */
 
 	sem_id le_hReadQueue;		/* who waits to read, or to accept */
 	sem_id le_hWriteQueue;		/* who waits for room in the other end's buffer */
@@ -140,7 +158,182 @@ static LocalEnd_s *g_psFirstBound = NULL;
 static LocalEnd_s *g_psFirstGramEnd = NULL;
 static SocketOps_s g_sLocalOperations;
 static SocketOps_s g_sLocalGramOperations;
+static LocalFiles_s *g_psDroppedFiles = NULL;	/* files nobody will receive, to be closed */
 
+/** Lets go of files from nFirst on, and frees the list. Not with g_hLocalLock held. */
+static void local_put_files( LocalFiles_s *psFiles, int nFirst )
+{
+	int i;
+
+	for ( i = nFirst; i < psFiles->lf_nCount; ++i )
+	{
+		put_fd( psFiles->lf_apsFiles[i] );
+	}
+	kfree( psFiles );
+}
+
+/**
+ * Files that will not be received any more. Closing one may close a
+ * local socket, which takes g_hLocalLock: they are kept for
+ * local_release_dropped(). g_hLocalLock is held.
+ */
+static void local_drop_files( LocalFiles_s *psFiles )
+{
+	if ( psFiles != NULL )
+	{
+		psFiles->lf_psNext = g_psDroppedFiles;
+		g_psDroppedFiles = psFiles;
+	}
+}
+
+/** Closes what local_drop_files() kept. Called without g_hLocalLock. */
+static void local_release_dropped( void )
+{
+	for ( ;; )
+	{
+		LocalFiles_s *psFiles;
+
+		LOCK( g_hLocalLock );
+		psFiles = g_psDroppedFiles;
+		if ( psFiles != NULL )
+		{
+			g_psDroppedFiles = psFiles->lf_psNext;
+		}
+		UNLOCK( g_hLocalLock );
+		if ( psFiles == NULL )
+		{
+			break;
+		}
+		local_put_files( psFiles, 0 );
+	}
+}
+
+/**
+ * Takes the open files out of what was sent along with a message, and
+ * holds each of them. Nothing else can be sent along.
+ */
+static int local_get_files( const struct msghdr *psMsg, LocalFiles_s **ppsFiles )
+{
+	LocalFiles_s *psFiles = NULL;
+	int nCount = 0;
+	int nPass;
+
+	*ppsFiles = NULL;
+	if ( psMsg->msg_control == NULL || psMsg->msg_controllen == 0 )
+	{
+		return ( 0 );
+	}
+	/* count them, then take them */
+	for ( nPass = 0; nPass < 2; ++nPass )
+	{
+		const uint8 *pControl = psMsg->msg_control;
+		size_t nLeft = psMsg->msg_controllen;
+
+		while ( nLeft >= sizeof( struct cmsghdr ) )
+		{
+			const struct cmsghdr *psHeader = ( const struct cmsghdr * )pControl;
+			const int *pnFiles = CMSG_DATA( psHeader );
+			int nFiles;
+			int i;
+
+			if ( psHeader->cmsg_len < CMSG_LEN( 0 ) || psHeader->cmsg_len > nLeft || psHeader->cmsg_level != SOL_SOCKET || psHeader->cmsg_type != SCM_RIGHTS )
+			{
+				return ( -EINVAL );
+			}
+			nFiles = ( psHeader->cmsg_len - CMSG_LEN( 0 ) ) / sizeof( int );
+			if ( nPass == 0 )
+			{
+				nCount += nFiles;
+			}
+			for ( i = 0; nPass == 1 && i < nFiles; ++i )
+			{
+				File_s *psFile = get_fd( false, pnFiles[i] );
+
+				if ( psFile == NULL )
+				{
+					local_put_files( psFiles, 0 );
+					return ( -EBADF );
+				}
+				psFiles->lf_apsFiles[psFiles->lf_nCount++] = psFile;
+			}
+			if ( CMSG_ALIGN( psHeader->cmsg_len ) >= nLeft )
+			{
+				break;
+			}
+			pControl += CMSG_ALIGN( psHeader->cmsg_len );
+			nLeft -= CMSG_ALIGN( psHeader->cmsg_len );
+		}
+		if ( nPass == 0 )
+		{
+			if ( nCount == 0 )
+			{
+				return ( 0 );
+			}
+			if ( nCount > LOCAL_FILES_MAX )
+			{
+				return ( -EINVAL );
+			}
+			psFiles = kmalloc( sizeof( LocalFiles_s ) + nCount * sizeof( File_s * ), MEMF_KERNEL | MEMF_CLEAR );
+			if ( psFiles == NULL )
+			{
+				return ( -ENOMEM );
+			}
+		}
+	}
+	*ppsFiles = psFiles;
+	return ( 0 );
+}
+
+/**
+ * Gives the receiver a file descriptor for each of the files, as far as
+ * there is room to tell their numbers; the rest are let go, and
+ * MSG_CTRUNC says so. psFiles may be NULL. Not with g_hLocalLock held.
+ */
+static void local_give_files( struct msghdr *psMsg, LocalFiles_s *psFiles, int nFlags )
+{
+	struct cmsghdr *psHeader = psMsg->msg_control;
+	int nRoom = 0;
+	int nGiven = 0;
+
+	if ( psFiles == NULL )
+	{
+		psMsg->msg_controllen = 0;
+		return;
+	}
+	if ( psHeader != NULL && psMsg->msg_controllen >= CMSG_LEN( 0 ) )
+	{
+		nRoom = ( psMsg->msg_controllen - CMSG_LEN( 0 ) ) / sizeof( int );
+	}
+	for ( ; nGiven < psFiles->lf_nCount && nGiven < nRoom; ++nGiven )
+	{
+		int nFile = new_fd( false, -1, 0, psFiles->lf_apsFiles[nGiven], ( nFlags & MSG_CMSG_CLOEXEC ) != 0 );
+
+		if ( nFile < 0 )
+		{
+			break;
+		}
+		( ( int * )CMSG_DATA( psHeader ) )[nGiven] = nFile;
+		put_fd( psFiles->lf_apsFiles[nGiven] );
+	}
+	if ( nGiven < psFiles->lf_nCount )
+	{
+		psMsg->msg_flags |= MSG_CTRUNC;
+	}
+	if ( nGiven > 0 )
+	{
+		psHeader->cmsg_len = CMSG_LEN( nGiven * sizeof( int ) );
+		psHeader->cmsg_level = SOL_SOCKET;
+		psHeader->cmsg_type = SCM_RIGHTS;
+		psMsg->msg_controllen = min( psMsg->msg_controllen, CMSG_SPACE( nGiven * sizeof( int ) ) );
+	}
+	else
+	{
+		psMsg->msg_controllen = 0;
+	}
+	local_put_files( psFiles, nGiven );
+}
+
+/** Frees an end. Open files it held go to local_drop_files(). */
 static void local_free_end( LocalEnd_s *psEnd )
 {
 	while ( psEnd->le_psFirstGram != NULL )
@@ -148,7 +341,15 @@ static void local_free_end( LocalEnd_s *psEnd )
 		LocalGram_s *psGram = psEnd->le_psFirstGram;
 
 		psEnd->le_psFirstGram = psGram->lg_psNext;
+		local_drop_files( psGram->lg_psFiles );
 		kfree( psGram );
+	}
+	while ( psEnd->le_psFirstFiles != NULL )
+	{
+		LocalFiles_s *psFiles = psEnd->le_psFirstFiles;
+
+		psEnd->le_psFirstFiles = psFiles->lf_psNext;
+		local_drop_files( psFiles );
 	}
 	if ( psEnd->le_hReadQueue >= 0 )
 	{
@@ -563,6 +764,7 @@ static int local_accept( Socket_s *psSocket, struct sockaddr *psAddress, int *pn
 		LOCK( g_hLocalLock );
 		local_drop_end( psNew );
 		UNLOCK( g_hLocalLock );
+		local_release_dropped();
 		return ( nFile );
 	}
 	psNewSocket->sk_psOps = &g_sLocalOperations;
@@ -577,6 +779,7 @@ static int local_accept( Socket_s *psSocket, struct sockaddr *psAddress, int *pn
 static ssize_t local_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags )
 {
 	LocalEnd_s *psEnd = psSocket->sk_pData;
+	LocalFiles_s *psFiles;
 	int nSize = 0;
 	int nStart;
 	int nLeft;
@@ -599,6 +802,7 @@ static ssize_t local_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFla
 		{
 			/* the end of the data */
 			UNLOCK( g_hLocalLock );
+			psMsg->msg_controllen = 0;
 			return ( 0 );
 		}
 		if ( psEnd->le_bNonBlock || ( nFlags & MSG_DONTWAIT ) != 0 )
@@ -614,6 +818,12 @@ static ssize_t local_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFla
 	}
 	nStart = psEnd->le_nStart;
 	nLeft = psEnd->le_nCount;
+	psFiles = psEnd->le_psFirstFiles;
+	if ( psFiles != NULL && psFiles->lf_psNext != NULL )
+	{
+		/* one read gives the files of one message: it ends where the data of the next such message starts */
+		nLeft = min( ( uint32 )nLeft, psFiles->lf_psNext->lf_nPosition - psEnd->le_nReadPosition );
+	}
 	for ( i = 0; i < psMsg->msg_iovlen && nLeft > 0; ++i )
 	{
 		char *pTarget = psMsg->msg_iov[i].iov_base;
@@ -633,14 +843,28 @@ static ssize_t local_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFla
 	}
 	if ( ( nFlags & MSG_PEEK ) == 0 && nSize > 0 )
 	{
+		if ( psFiles != NULL && psFiles->lf_nPosition - psEnd->le_nReadPosition < ( uint32 )nSize )
+		{
+			psEnd->le_psFirstFiles = psFiles->lf_psNext;
+		}
+		else
+		{
+			psFiles = NULL;
+		}
 		psEnd->le_nStart = nStart;
-		psEnd->le_nCount = nLeft;
+		psEnd->le_nCount -= nSize;
+		psEnd->le_nReadPosition += nSize;
 		if ( psEnd->le_psPeer != NULL )
 		{
 			local_wake_writers( psEnd->le_psPeer );
 		}
 	}
+	else
+	{
+		psFiles = NULL;
+	}
 	UNLOCK( g_hLocalLock );
+	local_give_files( psMsg, psFiles, nFlags );
 	return ( nSize );
 }
 
@@ -651,12 +875,17 @@ static ssize_t local_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFla
 static ssize_t local_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, int nFlags )
 {
 	LocalEnd_s *psEnd = psSocket->sk_pData;
+	LocalFiles_s *psFiles;
 	const char *pSource = NULL;
 	int nSourceLeft = 0;
 	int nVector = 0;
 	int nSize = 0;
-	int nError = 0;
+	int nError = local_get_files( psMsg, &psFiles );
 
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
 	LOCK( g_hLocalLock );
 	for ( ;; )
 	{
@@ -687,6 +916,17 @@ static ssize_t local_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, in
 			int nEnd = ( psPeer->le_nStart + psPeer->le_nCount ) % LOCAL_BUFFER_SIZE;
 			int nPart = min( min( nSourceLeft, LOCAL_BUFFER_SIZE - psPeer->le_nCount ), LOCAL_BUFFER_SIZE - nEnd );
 
+			if ( psFiles != NULL )
+			{
+				/* the files go with the first byte */
+				LocalFiles_s **ppsTmp;
+
+				psFiles->lf_nPosition = psPeer->le_nReadPosition + psPeer->le_nCount;
+				for ( ppsTmp = &psPeer->le_psFirstFiles; *ppsTmp != NULL; ppsTmp = &( *ppsTmp )->lf_psNext )
+					/* EMPTY */ ;
+				*ppsTmp = psFiles;
+				psFiles = NULL;
+			}
 			memcpy( psPeer->le_pBuffer + nEnd, pSource, nPart );
 			psPeer->le_nCount += nPart;
 			pSource += nPart;
@@ -709,6 +949,11 @@ static ssize_t local_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, in
 	}
 	UNLOCK( g_hLocalLock );
 
+	if ( psFiles != NULL )
+	{
+		/* nothing was sent */
+		local_put_files( psFiles, 0 );
+	}
 	if ( nSize > 0 )
 	{
 		return ( nSize );
@@ -802,6 +1047,7 @@ static ssize_t local_gram_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int
 {
 	LocalEnd_s *psEnd = psSocket->sk_pData;
 	LocalGram_s *psGram;
+	LocalFiles_s *psFiles = NULL;
 	int nSize = 0;
 	int nError;
 	int i;
@@ -817,6 +1063,7 @@ static ssize_t local_gram_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int
 		if ( psEnd->le_bReadShut )
 		{
 			UNLOCK( g_hLocalLock );
+			psMsg->msg_controllen = 0;
 			return ( 0 );
 		}
 		if ( psEnd->le_bNonBlock || ( nFlags & MSG_DONTWAIT ) != 0 )
@@ -850,6 +1097,7 @@ static ssize_t local_gram_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int
 	{
 		bool bWasFull = local_gram_full( psEnd );
 
+		psFiles = psGram->lg_psFiles;
 		psEnd->le_psFirstGram = psGram->lg_psNext;
 		psEnd->le_nGrams--;
 		psEnd->le_nCount -= psGram->lg_nSize;
@@ -860,6 +1108,7 @@ static ssize_t local_gram_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int
 		}
 	}
 	UNLOCK( g_hLocalLock );
+	local_give_files( psMsg, psFiles, nFlags );
 	return ( nSize );
 }
 
@@ -873,6 +1122,7 @@ static ssize_t local_gram_sendmsg( Socket_s *psSocket, const struct msghdr *psMs
 	LocalEnd_s *psTarget;
 	LocalGram_s *psGram;
 	LocalGram_s **ppsTmp;
+	LocalFiles_s *psFiles;
 	LocalName_s sName;
 	struct stat sStat;
 	int nSize = 0;
@@ -895,11 +1145,21 @@ static ssize_t local_gram_sendmsg( Socket_s *psSocket, const struct msghdr *psMs
 			return ( nError );
 		}
 	}
+	nError = local_get_files( psMsg, &psFiles );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
 	psGram = kmalloc( sizeof( LocalGram_s ) + nSize, MEMF_KERNEL );
 	if ( psGram == NULL )
 	{
+		if ( psFiles != NULL )
+		{
+			local_put_files( psFiles, 0 );
+		}
 		return ( -ENOMEM );
 	}
+	psGram->lg_psFiles = psFiles;
 	psGram->lg_psNext = NULL;
 	psGram->lg_nSize = 0;
 	for ( i = 0; i < psMsg->msg_iovlen; ++i )
@@ -968,6 +1228,10 @@ static ssize_t local_gram_sendmsg( Socket_s *psSocket, const struct msghdr *psMs
 
 	if ( nError < 0 )
 	{
+		if ( psFiles != NULL )
+		{
+			local_put_files( psFiles, 0 );
+		}
 		kfree( psGram );
 		return ( nError );
 	}
@@ -1257,6 +1521,7 @@ static int local_close( Socket_s *psSocket )
 	}
 	psSocket->sk_pData = NULL;
 	UNLOCK( g_hLocalLock );
+	local_release_dropped();
 	return ( 0 );
 }
 

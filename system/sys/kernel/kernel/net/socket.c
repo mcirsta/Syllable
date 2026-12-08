@@ -1027,7 +1027,7 @@ int accept( int nFile, struct sockaddr *psAddr, int *pnSize )
  * SEE ALSO:
  ****************************************************************************/
 
-static int do_sendmsg( bool bKernel, int nFile, const struct msghdr *psMsg, int nFlags )
+int do_sendmsg( bool bKernel, int nFile, const struct msghdr *psMsg, int nFlags )
 {
 	File_s *psFile;
 	Socket_s *psSocket;
@@ -1049,7 +1049,12 @@ static int do_sendmsg( bool bKernel, int nFile, const struct msghdr *psMsg, int 
 		goto error2;
 	}
 
-	if ( psSocket->sk_psOps->sendmsg != NULL )
+	if ( bKernel == false && psMsg->msg_control != NULL && psMsg->msg_controllen != 0 && psSocket->sk_nFamily != AF_UNIX )
+	{
+		/* only local sockets send anything along with the data */
+		nError = -EINVAL;
+	}
+	else if ( psSocket->sk_psOps->sendmsg != NULL )
 	{
 		nError = psSocket->sk_psOps->sendmsg( psSocket, psMsg, nFlags );
 	}
@@ -1071,7 +1076,7 @@ static int do_sendmsg( bool bKernel, int nFile, const struct msghdr *psMsg, int 
  * SEE ALSO:
  ****************************************************************************/
 
-static ssize_t do_recvmsg( bool bKernel, int nFile, struct msghdr *psMsg, int nFlags )
+ssize_t do_recvmsg( bool bKernel, int nFile, struct msghdr *psMsg, int nFlags )
 {
 	File_s *psFile;
 	Socket_s *psSocket;
@@ -1091,6 +1096,11 @@ static ssize_t do_recvmsg( bool bKernel, int nFile, struct msghdr *psMsg, int nF
 	{
 		nError = -ENOTSOCK;
 		goto error2;
+	}
+	if ( psSocket->sk_nFamily != AF_UNIX )
+	{
+		/* only local sockets give anything along with the data */
+		psMsg->msg_controllen = 0;
 	}
 	if ( psSocket->sk_psOps->recvmsg != NULL )
 	{
@@ -1115,9 +1125,17 @@ static ssize_t do_recvmsg( bool bKernel, int nFile, struct msghdr *psMsg, int nF
  * SEE ALSO:
  ****************************************************************************/
 
+/* The calls of the old interface never had anything along with the data. */
 ssize_t sys_recvmsg( int nFile, struct msghdr *psMsg, int nFlags )
 {
-	return ( do_recvmsg( false, nFile, psMsg, nFlags ) );
+	struct msghdr sMsg = *psMsg;
+	ssize_t nResult;
+
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
+	nResult = do_recvmsg( false, nFile, &sMsg, nFlags );
+	psMsg->msg_namelen = sMsg.msg_namelen;
+	return ( nResult );
 }
 
 ssize_t recvmsg( int nFile, struct msghdr *psMsg, int nFlags )
@@ -1134,7 +1152,11 @@ ssize_t recvmsg( int nFile, struct msghdr *psMsg, int nFlags )
 
 ssize_t sys_sendmsg( int nFile, const struct msghdr *psMsg, int nFlags )
 {
-	return ( do_sendmsg( false, nFile, psMsg, nFlags ) );
+	struct msghdr sMsg = *psMsg;
+
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
+	return ( do_sendmsg( false, nFile, &sMsg, nFlags ) );
 }
 
 ssize_t sendmsg( int nFile, const struct msghdr *psMsg, int nFlags )
@@ -1162,6 +1184,8 @@ int recvfrom( int nFile, void *pBuffer, size_t nSize, int nFlags, struct sockadd
 	sMsg.msg_iovlen = 1;
 	sMsg.msg_name = psFrom;
 	sMsg.msg_namelen = *pnFromLen;
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
 	nError = do_recvmsg( true, nFile, &sMsg, nFlags );
 	*pnFromLen = sMsg.msg_namelen;
 	return ( nError );
@@ -1187,6 +1211,8 @@ int sendto( int nFile, const void *pBuffer, size_t nSize, int nFlags, const stru
 	sMsg.msg_iovlen = 1;
 	sMsg.msg_name = ( void * )psFrom;
 	sMsg.msg_namelen = pnFromLen;
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
 	nError = do_sendmsg( true, nFile, &sMsg, nFlags );
 	return ( nError );
 }
@@ -1286,6 +1312,8 @@ static int sk_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void 
 	sMsg.msg_iovlen = 1;
 	sMsg.msg_name = NULL;
 	sMsg.msg_namelen = 0;
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
 
 	if ( psSocket->sk_psOps->recvmsg != NULL )
 	{
@@ -1308,6 +1336,8 @@ static int sk_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, cons
 	sMsg.msg_iovlen = nCount;
 	sMsg.msg_name = NULL;
 	sMsg.msg_namelen = 0;
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
 
 	if ( psSocket->sk_psOps->recvmsg != NULL )
 	{
@@ -1341,6 +1371,8 @@ static int sk_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, cons
 	sMsg.msg_iovlen = 1;
 	sMsg.msg_name = NULL;
 	sMsg.msg_namelen = 0;
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
 
 	if ( psSocket->sk_psOps->sendmsg != NULL )
 	{
@@ -1363,6 +1395,8 @@ static int sk_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 	sMsg.msg_iovlen = nCount;
 	sMsg.msg_name = NULL;
 	sMsg.msg_namelen = 0;
+	sMsg.msg_control = NULL;
+	sMsg.msg_controllen = 0;
 
 	if ( psSocket->sk_psOps->sendmsg != NULL )
 	{

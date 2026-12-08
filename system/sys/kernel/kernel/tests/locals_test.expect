@@ -45,6 +45,15 @@ sockets for datagrams: 1 send to nobody: -1 Socket not connected, to no such pat
  the receiver holds 32: Resource temporarily unavailable, read in order: 33, the one that waited: status 0
  shutdown: 0 read: 0 send to it: -1 Broken pipe signals 1
  send to a closed one: -1 Connection refused
+an open file sent along: 4, received: 4 pipe files 1 cut short 0
+ another number 1 close-on-exec 1 write to it: 7 read from the pipe: 7 through
+ two messages with a file each: 3 one files 0 cut short 0 (peek), 3 one files 1 cut short 0, 8 twothree files 1 cut short 0 a pipe 1
+ two files: 4, room for one: 4 both files 1 cut short 1, the other is closed 1
+ a file read with read(): 4 read, it is closed 1
+ a file on its way is open 1, and closed with the socket 1
+ from another process, with a datagram: status 0, 4 file files 1 cut short 0
+ read from it: 14 from the child
+ a file that is not open: -1 Bad file descriptor, something else than files: -1 Invalid argument, on an internet socket: -1 Invalid argument
 if_nametoindex: 1 if_indextoname: loopback
 the number of the loopback interface: 0 1, its name: 0 loopback, of no interface: -1 No such device
 done

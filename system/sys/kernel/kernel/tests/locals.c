@@ -493,6 +493,183 @@ static void datagrams( void )
 	close( nThird );
 }
 
+/* Sends data and, along with it, open files. */
+static int send_files( int nSocket, const char *pzData, const int *pnFiles, int nCount, int nType )
+{
+	union
+	{
+		struct cmsghdr sHeader;
+		char acRoom[CMSG_SPACE( 8 * sizeof( int ) )];
+	} uControl;
+	struct iovec sVector = { ( void * )pzData, strlen( pzData ) };
+	struct msghdr sMsg;
+
+	memset( &sMsg, 0, sizeof( sMsg ) );
+	memset( &uControl, 0, sizeof( uControl ) );
+	sMsg.msg_iov = &sVector;
+	sMsg.msg_iovlen = 1;
+	sMsg.msg_control = &uControl;
+	sMsg.msg_controllen = CMSG_SPACE( nCount * sizeof( int ) );
+	uControl.sHeader.cmsg_len = CMSG_LEN( nCount * sizeof( int ) );
+	uControl.sHeader.cmsg_level = SOL_SOCKET;
+	uControl.sHeader.cmsg_type = nType;
+	memcpy( CMSG_DATA( &uControl.sHeader ), pnFiles, nCount * sizeof( int ) );
+	errno = 0;
+	return ( sendmsg( nSocket, &sMsg, 0 ) );
+}
+
+/* Receives data and what files come along, with room for nRoom of them.
+ * Prints what it got; gives the number of files.
+ */
+static int receive_files( int nSocket, int *pnFiles, int nRoom, int nFlags )
+{
+	union
+	{
+		struct cmsghdr sHeader;
+		char acRoom[CMSG_SPACE( 8 * sizeof( int ) )];
+	} uControl;
+	char zText[32];
+	struct iovec sVector = { zText, sizeof( zText ) - 1 };
+	struct msghdr sMsg;
+	int nCount = 0;
+	int nResult;
+
+	memset( &sMsg, 0, sizeof( sMsg ) );
+	memset( &uControl, 0, sizeof( uControl ) );
+	memset( zText, 0, sizeof( zText ) );
+	sMsg.msg_iov = &sVector;
+	sMsg.msg_iovlen = 1;
+	sMsg.msg_control = &uControl;
+	sMsg.msg_controllen = CMSG_LEN( nRoom * sizeof( int ) );
+	errno = 0;
+	nResult = recvmsg( nSocket, &sMsg, nFlags );
+	if ( nResult >= 0 && sMsg.msg_controllen >= sizeof( struct cmsghdr ) && uControl.sHeader.cmsg_level == SOL_SOCKET && uControl.sHeader.cmsg_type == SCM_RIGHTS )
+	{
+		nCount = ( uControl.sHeader.cmsg_len - CMSG_LEN( 0 ) ) / sizeof( int );
+		memcpy( pnFiles, CMSG_DATA( &uControl.sHeader ), nCount * sizeof( int ) );
+	}
+	printf( "%d %s files %d cut short %d", nResult, nResult < 0 ? strerror( errno ) : zText, nCount, ( sMsg.msg_flags & MSG_CTRUNC ) != 0 );
+	return ( nCount );
+}
+
+/* Whether nobody can write to a pipe any more. */
+static int pipe_ended( int nReadEnd )
+{
+	char cByte;
+
+	fcntl( nReadEnd, F_SETFL, O_NONBLOCK );
+	return ( read( nReadEnd, &cByte, 1 ) == 0 );
+}
+
+static void passing_files( void )
+{
+	struct stat sStat;
+	char zText[32];
+	int anSockets[2];
+	int anGrams[2];
+	int anPipe[2];
+	int anOther[2];
+	int anSend[2];
+	int anGot[8];
+	int nStatus = -1;
+	int nResult;
+	int nCount;
+	int nFile;
+	pid_t nChild;
+
+	socketpair( AF_UNIX, SOCK_STREAM, 0, anSockets );
+	pipe( anPipe );
+	nResult = send_files( anSockets[0], "pipe", &anPipe[1], 1, SCM_RIGHTS );
+	printf( "an open file sent along: %d, received: ", nResult );
+	memset( anGot, -1, sizeof( anGot ) );
+	nCount = receive_files( anSockets[1], anGot, 4, MSG_CMSG_CLOEXEC );
+	memset( zText, 0, sizeof( zText ) );
+	nResult = write( anGot[0], "through", 7 );
+	printf( "\n another number %d close-on-exec %d write to it: %d", nCount == 1 && anGot[0] != anPipe[1], fcntl( anGot[0], F_GETFD ) == FD_CLOEXEC, nResult );
+	nResult = read( anPipe[0], zText, sizeof( zText ) - 1 );
+	printf( " read from the pipe: %d %s\n", nResult, zText );
+	close( anGot[0] );
+
+	/* two messages with a file each: one read gives the files of one */
+	pipe( anOther );
+	send_files( anSockets[0], "one", &anPipe[1], 1, SCM_RIGHTS );
+	send_files( anSockets[0], "two", &anOther[1], 1, SCM_RIGHTS );
+	write( anSockets[0], "three", 5 );
+	printf( " two messages with a file each: " );
+	nCount = receive_files( anSockets[1], anGot, 4, MSG_PEEK );
+	printf( " (peek), " );
+	nCount = receive_files( anSockets[1], anGot, 4, 0 );
+	close( anGot[0] );
+	printf( ", " );
+	nCount = receive_files( anSockets[1], &anGot[1], 4, 0 );
+	fstat( anGot[1], &sStat );
+	printf( " a pipe %d\n", nCount == 1 && S_ISFIFO( sStat.st_mode ) );
+	close( anGot[1] );
+
+	/* files nobody takes are closed */
+	anSend[0] = anPipe[1];
+	anSend[1] = anOther[1];
+	nResult = send_files( anSockets[0], "both", anSend, 2, SCM_RIGHTS );
+	printf( " two files: %d, room for one: ", nResult );
+	nCount = receive_files( anSockets[1], anGot, 1, 0 );
+	close( anOther[1] );
+	printf( ", the other is closed %d\n", pipe_ended( anOther[0] ) );
+	close( anGot[0] );
+	send_files( anSockets[0], "read", &anPipe[1], 1, SCM_RIGHTS );
+	close( anPipe[1] );
+	memset( zText, 0, sizeof( zText ) );
+	nResult = read( anSockets[1], zText, sizeof( zText ) - 1 );
+	printf( " a file read with read(): %d %s, it is closed %d\n", nResult, zText, pipe_ended( anPipe[0] ) );
+	close( anPipe[0] );
+	close( anOther[0] );
+
+	pipe( anPipe );
+	send_files( anSockets[0], "lost", &anPipe[1], 1, SCM_RIGHTS );
+	close( anPipe[1] );
+	printf( " a file on its way" );
+	printf( " is open %d", pipe_ended( anPipe[0] ) == 0 );
+	close( anSockets[1] );
+	printf( ", and closed with the socket %d\n", pipe_ended( anPipe[0] ) );
+	close( anSockets[0] );
+	close( anPipe[0] );
+
+	/* from another process, with a datagram */
+	socketpair( AF_UNIX, SOCK_DGRAM, 0, anGrams );
+	fflush( stdout );
+	nChild = fork();
+	if ( nChild == 0 )
+	{
+		nFile = open( "/tmp/passed", O_RDWR | O_CREAT, 0600 );
+		if ( write( nFile, "from the child", 14 ) != 14 )
+		{
+			_exit( 30 );
+		}
+		_exit( ( send_files( anGrams[0], "file", &nFile, 1, SCM_RIGHTS ) == 4 ) ? 0 : 31 );
+	}
+	waitpid( nChild, &nStatus, 0 );
+	printf( " from another process, with a datagram: status %d, ", WEXITSTATUS( nStatus ) );
+	anGot[0] = -1;
+	nCount = receive_files( anGrams[1], anGot, 4, 0 );
+	memset( zText, 0, sizeof( zText ) );
+	nResult = pread( anGot[0], zText, sizeof( zText ) - 1, 0 );
+	printf( "\n read from it: %d %s\n", nResult, zText );
+	close( anGot[0] );
+	unlink( "/tmp/passed" );
+
+	nFile = 999;
+	nResult = send_files( anGrams[0], "x", &nFile, 1, SCM_RIGHTS );
+	printf( " a file that is not open: %d %s", nResult, strerror( errno ) );
+	nFile = 1;
+	nResult = send_files( anGrams[0], "x", &nFile, 1, SCM_CREDENTIALS );
+	printf( ", something else than files: %d %s", nResult, strerror( errno ) );
+	close( anGrams[0] );
+	close( anGrams[1] );
+	nResult = socket( AF_INET, SOCK_DGRAM, 0 );
+	nCount = send_files( nResult, "x", &nFile, 1, SCM_RIGHTS );
+	printf( ", on an internet socket: %d %s\n", nCount, strerror( errno ) );
+	close( nResult );
+}
+
 /* What if_nametoindex() and if_indextoname() of the C library ask. */
 static void interface_numbers( void )
 {
@@ -526,6 +703,7 @@ int main( void )
 	abstract_names();
 	datagram_pair();
 	datagrams();
+	passing_files();
 	interface_numbers();
 	printf( "done\n" );
 	return ( 0 );
