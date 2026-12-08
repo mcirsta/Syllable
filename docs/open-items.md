@@ -13,7 +13,8 @@ Numbers are never reused.
 
 ## With the shell on the serial console
 
-- **1. Calls nothing asked for yet.** Still missing: `lchown`, `getrandom`, `times`, `alarm`, `setitimer`. The kernel has no hard links: `link` and `linkat` answer `EPERM`, as Linux does for a file system without them. `copy_file_range` answers `ENOSYS`, and programs then read and write themselves.
+- **1. Calls nothing asked for yet.** Still missing: `getrandom` (item 68). The kernel has no hard links: `link` and `linkat` answer `EPERM`, as Linux does for a file system without them. `copy_file_range` answers `ENOSYS`, and programs then read and write themselves.
+- **67. Timers and times: limits.** `alarm`, `setitimer` and `getitimer` belong to the thread that calls them, and their signal goes to that thread; on Linux they belong to the process. They are checked on the timer interrupt, so nothing is finer than one tick. `times`, like `getrusage`, counts the calling thread only and reports nothing for children. `ITIMER_PROF` is untried.
 - **3. Calls relative to a directory: what is left.** `renameat2` takes no flags (no exchange, no refusal to replace). Times are kept in seconds, so `utimensat` drops the nanoseconds. `files_test` tries the calls and their error paths, on `tmpfs` only; `fchownat` and `utimensat` on a link itself (`AT_SYMLINK_NOFOLLOW`) are untried.
 
 - **41. One test for new programs still runs on the released image:** `processes_test`, which starts a program of the release on purpose; it stays while the old interface does, with the test hook in the changed `init.sh` of the release. `serial_test` is now part of `image_test`.
@@ -49,6 +50,7 @@ Numbers are never reused.
 
 Each of these works for what we have run. None has a step yet: fix it, give it a step, or decide against it.
 
+- **68. No random numbers fit for keys.** The kernel has one generator (`kernel/random.c`, a Mersenne Twister seeded with the time of its first use), and `/dev/random` hands out its numbers: anyone who sees a few hundred of them can work out the rest. So `getrandom` is not offered, and programs get no `AT_RANDOM` when they start; musl then protects the stack with a value made from an address. A proper source needs a generator made for it and something to seed it with (the processor's own, where it has one, and the timing of interrupts).
 - **66. The kernel checks no file permissions.** Opening, reading, writing, running, removing and renaming a file never look at its mode or owner, in either interface: any user may do all of it to any file. Only `chmod` and `chown` check who asks. `access` now answers from the mode and owner as Linux does (`check_access()` in `kernel/vfs/vfs.c`), so it can say no to what the kernel would then allow. Enforcing permissions would use that same function in `open`, `exec` and the calls that change a directory; whether and when to do it needs a decision, since the released system has always run without it.
 - **19. `siginfo_t` is partial.** It has the signal, its code, the sender of `kill`, the child and its status for `SIGCHLD`, and the address of a memory fault. Missing: the codes of other faults (`FPE_*`, `ILL_*`), which are `SI_KERNEL`; anything for signals 33 to 64. It is kept per signal, not per time the signal was sent (about 512 bytes per thread), so real-time signals are not queued.
 - **20. `fcntl64` has no `F_SETOWN`, `F_GETOWN`, `F_SETSIG` or `F_GETSIG`.** The kernel has no owner of a file for signals. `F_SETPIPE_SZ` is missing too: pipes have one size, 4096 bytes.
