@@ -1551,7 +1551,7 @@ static int copy_fd( bool bKernel, File_s *psFile )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-static int create_pipe( bool bKernel, int *pnFiles )
+int create_pipe( bool bKernel, int *pnFiles )
 {
 	Inode_s *psInode;
 	int nRdFile;

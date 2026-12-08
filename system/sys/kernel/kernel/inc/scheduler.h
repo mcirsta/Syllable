@@ -226,6 +226,7 @@ struct _Process
 	bool pr_bUsedPriv;	/* The process has taken advantage of being root */
 	bool pr_bCanDump;
 	bool pr_bLinuxCalls;	/* The program uses the Linux-shaped system calls */
+	sem_id pr_hExecWait;	/* fork_and_wait() of the parent waits on it, or -1 */
 	bool pr_bExitGroup;	/* exit_group() was called: */
 	int pr_nExitGroupCode;	/* what every thread ends with */
 	WaitQueue_s *pr_psExitWaitList;	/* the first thread, waiting in exit() for the others */
@@ -299,6 +300,8 @@ void wake_up_sleepers( bigtime_t nCurTime );
 int wake_up_queue( bool bLock, WaitQueue_s *psList, int nCode, bool bAll );
 int sleep_on_queue( WaitQueue_s **ppsList );
 
+thread_id fork_and_wait( SysCallRegs_s *psRegs, uint32 nStack );
+void end_exec_wait( Process_s *psProc );
 thread_id clone_thread( SysCallRegs_s *psRegs, uint32 nStack, uint8 *pThreadData, int *pnParentTid, int *pnClearTid );
 
 status_t futex_wait( uint32 nAddress, uint32 nValue, bigtime_t nTimeOut );

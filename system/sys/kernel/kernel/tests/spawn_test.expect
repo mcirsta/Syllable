@@ -1,0 +1,20 @@
+TEST BEGIN
+hello from musl, argc=3 argv=hello from spawn HELLO_TEST=(none)
+posix_spawn: 0 child 1 status 7
+missing program: No such file or directory
+posix_spawnp: 0 status 0 output: found by name
+from the shell
+system: status 3
+system without a command: 1
+popen: read from popen
+pclose: 0
+popen was sent this
+pclose: status 5
+hello from musl, argc=3 argv=hello from vfork HELLO_TEST=(none)
+vfork: status 7
+vfork waits: 5 status 4 memory 1
+pipe2: 0 flags 1 1 empty -1
+dup3: 20 flags 1 same file -1 Invalid argument
+done
+exit status 0
+TEST END

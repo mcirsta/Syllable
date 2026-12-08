@@ -627,6 +627,8 @@ SYSCALL_WITH_REGS( _sys_linux_rt_sigreturn, sys_linux_rt_sigreturn )
 SYSCALL_WITH_REGS( _sys_linux_sigaltstack, sys_linux_sigaltstack )
 	.global	_sys_linux_clone
 SYSCALL_WITH_REGS( _sys_linux_clone, sys_linux_clone )
+	.global	_sys_linux_vfork
+SYSCALL_WITH_REGS( _sys_linux_vfork, sys_linux_vfork )
 SYSCALL_WITH_REGS( _sys_call_v86, sys_call_v86 )
 
 SysCallTable:

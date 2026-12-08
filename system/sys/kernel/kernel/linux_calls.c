@@ -199,6 +199,7 @@ enum
 	LINUX_CLONE_FS = 0x200,
 	LINUX_CLONE_FILES = 0x400,
 	LINUX_CLONE_SIGHAND = 0x800,
+	LINUX_CLONE_VFORK = 0x4000,
 	LINUX_CLONE_THREAD = 0x10000,
 	LINUX_CLONE_SYSVSEM = 0x40000,
 	LINUX_CLONE_SETTLS = 0x80000,
@@ -209,8 +210,10 @@ enum
 
 /**
  * clone(), for a new thread of the calling process: the flags that share
- * everything must all be given. Not yet: a new process that shares some
- * things with its parent.
+ * everything must all be given. The one other use is that of
+ * posix_spawn(): a new process that ends with SIGCHLD (17), while the
+ * caller waits until it has started a program (fork_and_wait()). Not yet:
+ * any other new process that shares some things with its parent.
  */
 int sys_linux_clone( SysCallRegs_s *psRegs )
 {
@@ -223,6 +226,10 @@ int sys_linux_clone( SysCallRegs_s *psRegs )
 	int *pnChildTid = ( int * )psRegs->edi;
 	uint8 *pThreadData = CURRENT_THREAD->tr_pThreadData;
 
+	if ( nFlags == ( LINUX_CLONE_VM | LINUX_CLONE_VFORK | 17 ) && nStack != 0 )
+	{
+		return ( fork_and_wait( psRegs, nStack ) );
+	}
 	if ( ( nFlags & nShared ) != nShared || ( nFlags & ~nKnown ) != 0 || nStack == 0 )
 	{
 		printk( "clone(): flags %x are not implemented\n", nFlags );
@@ -239,6 +246,69 @@ int sys_linux_clone( SysCallRegs_s *psRegs )
 		pThreadData = ( uint8 * )sDesc.base_addr;
 	}
 	return ( clone_thread( psRegs, nStack, pThreadData, ( nFlags & LINUX_CLONE_PARENT_SETTID ) ? pnParentTid : NULL, ( nFlags & LINUX_CLONE_CHILD_CLEARTID ) ? pnChildTid : NULL ) );
+}
+
+/**
+ * pipe2(): pipe() with O_CLOEXEC and O_NONBLOCK for both ends.
+ */
+static int sys_pipe2( int *pnFiles, int nFlags )
+{
+	int anFiles[2];
+	int nError;
+	int i;
+
+	if ( ( nFlags & ~( LINUX_O_CLOEXEC | O_NONBLOCK ) ) != 0 )
+	{
+		printk( "pipe2(): flags %x are not implemented\n", nFlags );
+		return ( -EINVAL );
+	}
+	nError = create_pipe( false, anFiles );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	for ( i = 0; i < 2; ++i )
+	{
+		if ( nFlags & LINUX_O_CLOEXEC )
+		{
+			sys_fcntl( anFiles[i], F_SETFD, FD_CLOEXEC );
+		}
+		if ( nFlags & O_NONBLOCK )
+		{
+			sys_fcntl( anFiles[i], F_SETFL, O_NONBLOCK );
+		}
+	}
+	if ( memcpy_to_user( pnFiles, anFiles, sizeof( anFiles ) ) < 0 )
+	{
+		sys_close( anFiles[0] );
+		sys_close( anFiles[1] );
+		return ( -EFAULT );
+	}
+	return ( 0 );
+}
+
+/**
+ * dup3(): dup2() that refuses the same file twice and takes O_CLOEXEC.
+ */
+static int sys_dup3( int nSrc, int nDst, int nFlags )
+{
+	int nFile;
+
+	if ( nSrc == nDst || ( nFlags & ~LINUX_O_CLOEXEC ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	nFile = sys_dup2( nSrc, nDst );
+	if ( nFile >= 0 && ( nFlags & LINUX_O_CLOEXEC ) )
+	{
+		sys_fcntl( nFile, F_SETFD, FD_CLOEXEC );
+	}
+	return ( nFile );
+}
+
+int sys_linux_vfork( SysCallRegs_s *psRegs )
+{
+	return ( fork_and_wait( psRegs, 0 ) );
 }
 
 /**
@@ -415,6 +485,7 @@ static int sys_linux_open( const char *pzPath, int nLinuxFlags, int nPerms )
  */
 extern void _sys_Fork( void );
 extern void _sys_linux_clone( void );
+extern void _sys_linux_vfork( void );
 extern void _sys_execve( void );
 extern void _sys_linux_sigreturn( void );
 extern void _sys_linux_rt_sigreturn( void );
@@ -1850,6 +1921,7 @@ static const void *const g_apLinuxCalls[] = {
 	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
 	[120] = _sys_linux_clone,
+	[190] = _sys_linux_vfork,
 	[122] = sys_uname,
 	[125] = sys_linux_mprotect,
 	[132] = sys_getpgid,
@@ -1912,6 +1984,8 @@ static const void *const g_apLinuxCalls[] = {
 	[309] = sys_linux_ppoll,
 	[320] = sys_utimensat,
 	[340] = sys_prlimit64,
+	[330] = sys_dup3,
+	[331] = sys_pipe2,
 	[353] = sys_linux_renameat2,
 	[359] = sys_linux_socket,
 	/* membarrier(): musl then signals each thread itself (dlopen() of a

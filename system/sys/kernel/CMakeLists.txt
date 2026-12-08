@@ -335,6 +335,7 @@ if(SYLLABLE_USERLAND)
     add_musl_test(poll)
     add_musl_test(memory)
     add_musl_test(threads)
+    add_musl_test(spawn)
 
     # hello.c again, as a static position-independent program.
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
@@ -477,6 +478,8 @@ if(SYLLABLE_USERLAND)
         COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
         COMMAND cp -a ${toybox_dir}/bin/. ${image_dir}/root/bin
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
+        # system() and popen() run /bin/sh
+        COMMAND ${CMAKE_COMMAND} -E create_symlink bash ${image_dir}/root/bin/sh
         COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root

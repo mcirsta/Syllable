@@ -137,6 +137,7 @@ int do_exit( int nErrorCode )
 
 	if ( atomic_dec_and_test( &psProc->pr_nLivingThreadCount ) )	/* Last out closing the door    */
 	{
+		end_exec_wait( psProc );
 		IoContext_s *psIOCtx;
 		DR_ThreadDied_s sAppMsg;
 		port_id hAppServerPort = get_app_server_port();
@@ -354,6 +355,7 @@ static Process_s *alloc_process( MemContext_s *psMemSeg )
 	}
 
 	psProc->pr_nHeapArea = -1;
+	psProc->pr_hExecWait = -1;
 	psProc->tc_hProcID = -1;
 
 	psProc->pr_hPGroupID = -1;
@@ -478,10 +480,34 @@ thread_id create_idle_thread( const char *Name )
  * SEE ALSO:
  ****************************************************************************/
 
-thread_id sys_Fork( SysCallRegs_s *psRegs )
+/**
+ * Lets the parent of a process go on, if it waits in fork_and_wait() for
+ * this process to start a program or to end.
+ */
+void end_exec_wait( Process_s *psProc )
 {
-	/* fork() of the Linux-shaped calls has no arguments */
-	const char *const pzName = CURRENT_PROC->pr_bLinuxCalls ? NULL : ( const char * )psRegs->ebx;
+	sem_id hExecWait = psProc->pr_hExecWait;
+
+	if ( hExecWait >= 0 )
+	{
+		psProc->pr_hExecWait = -1;
+		unlock_semaphore( hExecWait );
+	}
+}
+
+/**
+ * Makes a new process that is a copy of the caller.
+ * \param psRegs the registers of the caller's system call.
+ * \param pzName the name of the new process, or NULL for the caller's.
+ * \param nStack the stack pointer of the new process, or 0 for the
+ *     caller's.
+ * \param bWaitForExec do not return in the caller before the new process
+ *     has started a program or has ended.
+ * \return the id of the new process, or a negative error code.
+ */
+static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nStack, bool bWaitForExec )
+{
+	sem_id hExecWait = -1;
 	Thread_s *psParentThread;
 	Thread_s *psNewThread;
 	Process_s *psProc;
@@ -498,6 +524,14 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
 	hParentID = psParent->tc_hProcID;
 	
 
+	if ( bWaitForExec )
+	{
+		hExecWait = create_semaphore( "exec_wait", 0, 0 );
+		if ( hExecWait < 0 )
+		{
+			return ( hExecWait );
+		}
+	}
 	psMemSeg = clone_mem_context( psParent->tc_psMemSeg );
 
 	if ( psMemSeg == NULL )
@@ -570,6 +604,7 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
 	psProc->pr_nSession = psParent->pr_nSession;
 
 	psProc->pr_psFirstThread = psNewThread;
+	psProc->pr_hExecWait = hExecWait;
 
 	if ( pzName != NULL )
 	{
@@ -658,6 +693,10 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
 	psNewThread->tr_pESP -= sizeof( SysCallRegs_s );
 	memcpy( psNewThread->tr_pESP, psRegs, sizeof( SysCallRegs_s ) );
 	( ( SysCallRegs_s * ) psNewThread->tr_pESP )->eax = 0;
+	if ( nStack != 0 )
+	{
+		( ( SysCallRegs_s * ) psNewThread->tr_pESP )->oldesp = nStack;
+	}
 
 
 	psNewThread->tr_pEIP = exit_from_sys_call;
@@ -703,7 +742,14 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
 		shrink_caches( 65536 );
 		goto again;
 	}
-
+	if ( hExecWait >= 0 )
+	{
+		if ( hNewThread >= 0 )
+		{
+			lock_semaphore_ex( hExecWait, 1, SEM_NOSIG, INFINITE_TIMEOUT );
+		}
+		delete_semaphore( hExecWait );
+	}
 	return ( hNewThread );
       error6:
 	exit_free_semaphores( psProc );
@@ -717,5 +763,31 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
       error2:
 	delete_mem_context( psMemSeg );
       error1:
+	if ( hExecWait >= 0 )
+	{
+		delete_semaphore( hExecWait );
+	}
 	return ( nError );
+}
+
+thread_id sys_Fork( SysCallRegs_s *psRegs )
+{
+	/* fork() of the Linux-shaped calls has no arguments */
+	const char *const pzName = CURRENT_PROC->pr_bLinuxCalls ? NULL : ( const char * )psRegs->ebx;
+
+	return ( do_fork( psRegs, pzName, 0, false ) );
+}
+
+/**
+ * vfork(), and clone() as posix_spawn() uses it: a new process, and the
+ * caller sleeps until that process has started a program or has ended.
+ * On Linux the new process runs in the memory of the caller until then.
+ * Here it has a copy, as after fork(): what it writes to memory the caller
+ * never sees.
+ * \param nStack the stack pointer of the new process, or 0 for the
+ *     caller's.
+ */
+thread_id fork_and_wait( SysCallRegs_s *psRegs, uint32 nStack )
+{
+	return ( do_fork( psRegs, NULL, nStack, true ) );
 }

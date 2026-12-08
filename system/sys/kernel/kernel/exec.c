@@ -613,6 +613,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 		put_cpu_flags( nFlg );
 
 		kfree( pzPath );
+		end_exec_wait( psProc );
 
 #ifdef __PROFILE_EXEC
 		nTime9 = read_pentium_clock();

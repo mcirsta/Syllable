@@ -232,6 +232,7 @@ int put_fd( File_s *psFile );
 int sys_open( const char *pzName, int nFlags, ... );
 int sys_close( int nFileDesc );
 int sys_pipe( int *pnFiles );
+int create_pipe( bool bKernel, int *pnFiles );
 int sys_dup2( int nSrc, int nDst );
 
 int extended_open( bool bKernel, Inode_s *psRoot, const char *pzPath, Inode_s **ppsParent, int nFlags, int nPerms );
