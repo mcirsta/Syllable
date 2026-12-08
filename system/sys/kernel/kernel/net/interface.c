@@ -26,6 +26,7 @@
 #include <kernel/semaphore.h>
 #include <kernel/kdebug.h>
 #include <kernel/image.h>
+#include <kernel/bootmodules.h>
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
 #include <kernel/if.h>
@@ -986,7 +987,7 @@ static int ioc_get_if_param( int nCommand, struct ifreq *psConf )
 	/* Acquire interface */
 	psInterface = find_interface( sConf.ifr_name );
 	if ( psInterface == NULL )
-		return -ENOENT;
+		return -ENODEV;
 
 	nError = 0;
 
@@ -1088,7 +1089,7 @@ static int ioc_set_if_param( int nCommand, struct ifreq *psConf )
 	/* Acquire interface */
 	psInterface = find_interface( sConf.ifr_name );
 	if ( psInterface == NULL )
-		return -ENOENT;
+		return -ENODEV;
 
 	switch ( nCommand )
 	{
@@ -1214,7 +1215,7 @@ int netif_ioctl( int nCmd, void *pBuf )
 
 		if ( psInterface == NULL )
 		{
-			nError = -ENOENT;
+			nError = -ENODEV;
 			break;
 		}
 
@@ -1321,7 +1322,33 @@ void load_interface_drivers( void )
 
 	strcat( zPath, "system/drivers/net/if" );
 
-	iterate_directory( zPath, false, load_interface_driver, NULL );
+	if ( iterate_directory( zPath, false, load_interface_driver, NULL ) < 0 )
+	{
+		/* No such directory on the disk: the interface drivers that came
+		 * as boot modules are then the ones there are.
+		 */
+		int i;
+
+		for ( i = 0; i < get_boot_module_count(); ++i )
+		{
+			const char *pzName = strstr( get_boot_module( i )->bm_pzModuleArgs, "/drivers/net/if/" );
+			int nLength = strlen( zPath );
+			int j;
+
+			if ( pzName == NULL )
+			{
+				continue;
+			}
+			pzName += strlen( "/drivers/net/if" );
+			for ( j = 0; pzName[j] != '\0' && pzName[j] != ' ' && nLength + j < sizeof( zPath ) - 1; ++j )
+			{
+				zPath[nLength + j] = pzName[j];
+			}
+			zPath[nLength + j] = '\0';
+			load_interface_driver( zPath, NULL, NULL );
+			zPath[nLength] = '\0';
+		}
+	}
 }
 
 /**

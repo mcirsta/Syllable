@@ -959,7 +959,7 @@ static int udp_rem_select( Socket_s *psSocket, SelectRequest_s *psReq )
 static int udp_setsockopt( bool bKernel, Socket_s *psSocket, int nProtocol, int nOptName, const void *pOptVal, int nOptLen )
 {
 	UDPEndPoint_s *psUDPCtrl = psSocket->sk_psUDPEndP;
-	int nError = -ENOSYS;
+	int nError = -ENOPROTOOPT;
 
 	switch( nOptName )
 	{
