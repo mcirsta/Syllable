@@ -269,3 +269,5 @@ What is left: items 1, 3, 35, 41, 63 and 65.
 - **A test that proved nothing:** `image_test` looked for `640` and `1000000` after typing `chmod 640` and `touch -d @1000000`, and found them in the echo of the typed line. On `ramfs` both commands failed unnoticed. The check now looks for text that only the answer holds.
 
 What is left: items 1, 3, 41, 63, 65 and 66.
+
+**posix_spawn, system, popen, vfork (2026-12-08).** musl starts programs with `clone( CLONE_VM | CLONE_VFORK | SIGCHLD )`, which the kernel refused. Owner's decision: it makes a copy of the caller, as `fork` does, on the stack that the call names, and the caller sleeps until the new process has started its program or has ended (item 6 has what that leaves out). `vfork` (190) is the same without a stack. `pipe2` (331) and `dup3` (330) came with it, since musl asks for them first. The image has `/bin/sh`, a link to bash, for `system` and `popen`. `spawn_test` tries all of it.

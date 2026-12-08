@@ -13,7 +13,7 @@ Numbers are never reused.
 
 ## With the shell on the serial console
 
-- **1. Calls nothing asked for yet.** Still missing: `lchown`, `getrandom`, `times`, `alarm`, `setitimer`, `dup3`, `pipe2`. The kernel has no hard links: `link` and `linkat` answer `EPERM`, as Linux does for a file system without them. `copy_file_range` answers `ENOSYS`, and programs then read and write themselves.
+- **1. Calls nothing asked for yet.** Still missing: `lchown`, `getrandom`, `times`, `alarm`, `setitimer`. The kernel has no hard links: `link` and `linkat` answer `EPERM`, as Linux does for a file system without them. `copy_file_range` answers `ENOSYS`, and programs then read and write themselves.
 - **3. Calls relative to a directory: what is left.** `renameat2` takes no flags (no exchange, no refusal to replace). Times are kept in seconds, so `utimensat` drops the nanoseconds. `files_test` tries the calls and their error paths, on `tmpfs` only; `fchownat` and `utimensat` on a link itself (`AT_SYMLINK_NOFOLLOW`) are untried.
 
 - **41. One test for new programs still runs on the released image:** `processes_test`, which starts a program of the release on purpose; it stays while the old interface does, with the test hook in the changed `init.sh` of the release. `serial_test` is now part of `image_test`.
@@ -27,7 +27,7 @@ Numbers are never reused.
 
 ## With threads
 
-- **6. `clone` makes threads only.** `posix_spawn`, `system` and `popen` of musl use `clone` with `CLONE_VM | CLONE_VFORK`: a new process on the parent's memory until it calls `execve`. The kernel has no process that shares another's memory; the call is refused with a line in the kernel log.
+- **6. `vfork` and the `clone` of `posix_spawn` copy the memory.** Owner's decision (2026-12-08): the new process gets a copy of the caller's memory, as after `fork`, and the caller sleeps until it has started a program or has ended (`fork_and_wait()` in `kernel/fork.c`). On Linux the two share the memory until then, so there a parent sees what the child wrote; here it does not, and every spawn pays for a copy of the page tables. Sharing would need a memory context that two processes can hold. The sleeping caller takes no signals, not even a kill. `clone` with any other flags than those of a thread or of `posix_spawn` is still refused, with a line in the kernel log.
 - **8. A signal sent to a process goes to its first thread only**, not to any thread that does not block it. The actions of signals are kept per thread and copied to all threads of a Linux program when one is set.
 - **11. Not safe between threads:** `brk`, and `open` with `O_CLOEXEC` (the flag is set after the file is open).
 - **12. The `%gs` entry number differs between processors.** The descriptor is one per processor in a shared table. Schedule() reloads `%gs`, so a running thread is correct, but a fixed entry number needs a descriptor table per processor. Tests run on one processor.
