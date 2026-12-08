@@ -13,10 +13,10 @@
 %rename cpp_options old_cpp_options
 
 *cpp_options:
--nostdinc -isystem @MUSL_PREFIX@/include -isystem include%s %(old_cpp_options)
+-nostdinc -isystem @MUSL_PREFIX@/include -isystem @SYLLABLE_KERNEL_HEADERS@ -isystem include%s %(old_cpp_options)
 
 *cc1:
-%(cc1_cpu) -nostdinc -isystem @MUSL_PREFIX@/include -isystem include%s %{!fPIC:%{!fpic:%{!fPIE:%{!fpie:-fno-pie}}}}
+%(cc1_cpu) -nostdinc -isystem @MUSL_PREFIX@/include -isystem @SYLLABLE_KERNEL_HEADERS@ -isystem include%s %{!fPIC:%{!fpic:%{!fPIE:%{!fpie:-fno-pie}}}}
 
 *link_libgcc:
 -L@MUSL_PREFIX@/lib -L .%s

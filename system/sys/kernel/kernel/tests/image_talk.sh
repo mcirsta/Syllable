@@ -88,11 +88,17 @@ say 'echo one two | sed s/one/three/ | tr a-z A-Z | grep -c THREE; uname -s\n'
 expect "1"
 expect "Syllable"
 
+# the terminal as stty sees it
+say 'stty -a\n'
+expect "ospeed 115200 baud; rows 25; columns 80"
+expect "erase = ^?"
+expect "isig icanon iexten echo"
+
 # links, modes and times, which toybox sets by calls relative to a directory
-say 'cd /tmp && echo x > f && ln -s f l && readlink l && chmod 640 f && stat -c %%a f && touch -d @1000000 f && stat -c %%Y f; cd /\n'
+say 'cd /tmp && echo x > f && ln -s f l && readlink l && chmod 640 f && stat -c "mode %%a" f && touch -d @1000000 f && stat -c "time %%Y" f; cd /\n'
 expect "f"
-expect "640"
-expect "1000000"
+expect "mode 640"
+expect "time 1000000"
 say 'cd /tmp && mkdir d && mv f d/ && [ -e d/f ] && [ ! -e f ] && rm l d/f && rmdir d && ls | wc -l; cd /\n'
 expect "0"
 

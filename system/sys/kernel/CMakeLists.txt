@@ -279,6 +279,8 @@ if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE)
 endif()
 set(SYLLABLE_IMAGE_ROOT ${CMAKE_CURRENT_BINARY_DIR}/image/root)
 set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
+# Our own <linux/...> headers, on the include path of both specs files.
+set(SYLLABLE_KERNEL_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/headers)
 set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
 # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
 # With MUSL_TEST_RELEASED set the test runs on the released system instead
