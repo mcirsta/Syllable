@@ -17,8 +17,8 @@ answer in time: 1 ours 1
 - no route
 Kernel IP routing table
 Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
-127.0.0.0       *               255.0.0.0       U     0      0        0 -
-10.0.2.0        *               255.255.255.240 U     0      0        0 -
+127.0.0.0       *               255.0.0.0       U     0      0        0 loopback
+10.0.2.0        *               255.255.255.240 U     0      0        0 eth0
 webhost: 0 10.0.2.100
 connect: -1 Network unreachable
 - a gateway for everything
@@ -26,8 +26,8 @@ route add: 0
 Kernel IP routing table
 Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
 0.0.0.0         10.0.2.2        0.0.0.0         UG    0      0        0 -
-127.0.0.0       *               255.0.0.0       U     0      0        0 -
-10.0.2.0        *               255.255.255.240 U     0      0        0 -
+127.0.0.0       *               255.0.0.0       U     0      0        0 loopback
+10.0.2.0        *               255.255.255.240 U     0      0        0 eth0
 webhost: 0 10.0.2.100
 connect: 0 No error information
 request: 42 of 42
@@ -37,8 +37,8 @@ wget: 0
 route del: 0
 Kernel IP routing table
 Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
-127.0.0.0       *               255.0.0.0       U     0      0        0 -
-10.0.2.0        *               255.255.255.240 U     0      0        0 -
+127.0.0.0       *               255.0.0.0       U     0      0        0 loopback
+10.0.2.0        *               255.255.255.240 U     0      0        0 eth0
 webhost: 0 10.0.2.100
 connect: -1 Network unreachable
 - a gateway for one network
@@ -46,8 +46,8 @@ route add: 0
 Kernel IP routing table
 Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
 10.0.2.96       10.0.2.2        255.255.255.224 UG    5      0        0 -
-127.0.0.0       *               255.0.0.0       U     0      0        0 -
-10.0.2.0        *               255.255.255.240 U     0      0        0 -
+127.0.0.0       *               255.0.0.0       U     0      0        0 loopback
+10.0.2.0        *               255.255.255.240 U     0      0        0 eth0
 webhost: 0 10.0.2.100
 connect: 0 No error information
 request: 42 of 42

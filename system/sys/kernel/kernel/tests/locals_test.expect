@@ -8,7 +8,7 @@ who is at the other end: 0 size 12 this process 1 user 0 group 0
 shutdown: 0 end of data: 0 the other way: 5 5
 the other end closed: read 0 send -1 Broken pipe signals 0 write -1 Broken pipe signals 1
 a pair of internet sockets: -1 Address family not supported by protocol
-a local socket for datagrams: -1 Socket type not supported
+a local socket for packets in sequence: -1 Socket type not supported
 connect to no such path: -1 No such file or directory
 listen without a name: -1 Invalid argument
 bind: 0 stat: 0 is a socket 1 open: -1 No such device or address
@@ -30,6 +30,22 @@ bind to a name that is no path: 0 again: -1 Address in use listen: 0
  its name: 0 the listener's 1
  read: 5 hello write: 6
  much data: 200000 bytes, sum 599400, last read 0, the other end: status 0
+a pair for datagrams: 0 send: 3 5 the next has: 3 poll: 1 in 1 out 1
+ read into two bytes: 2 on peek: 5 three read: 5 three nothing more: -1 Resource temporarily unavailable
+ who is at the other end: 0 this process 1
+ the other end closed: send -1 Connection refused, again -1 Socket not connected, signals 1
+sockets for datagrams: 1 send to nobody: -1 Socket not connected, to no such path: -1 No such file or directory
+ bind: 0 listen: -1 Not supported
+ from a socket without a name: sendto 7 recvfrom 7 no name size of the address 0
+ from one with a name: sendto 4 recvfrom 4 name the sender's address 1 answer: 6 6 answer
+ connect: 0 write: 9 read: 9 connected the other's name: 0 1 who it is: 0 0 -1 -1
+ connect back: 0 a third sends: -1 Operation not permitted connects: -1 Operation not permitted
+ a stream socket connects to it: -1 Protocol wrong type for socket, a datagram to a stream socket: -1 Protocol wrong type for socket
+ a datagram of 20000 bytes: -1 Message too large, of 16384: 16384 16384
+ the receiver holds 32: Resource temporarily unavailable, read in order: 33, the one that waited: status 0
+ shutdown: 0 read: 0 send to it: -1 Broken pipe signals 1
+ send to a closed one: -1 Connection refused
+if_nametoindex: 1 if_indextoname: loopback
 the number of the loopback interface: 0 1, its name: 0 loopback, of no interface: -1 No such device
 done
 exit status 0

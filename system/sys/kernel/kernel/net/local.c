@@ -19,9 +19,9 @@
 
 /*
  * Sockets of the family AF_UNIX: connections between programs on this
- * machine. Only streams (SOCK_STREAM).
+ * machine, as streams (SOCK_STREAM) or as datagrams (SOCK_DGRAM).
  *
- * A socket that listens has a name: a path, or, as in Linux, bytes that
+ * A socket that others reach has a name: a path, or, as in Linux, bytes that
  * start with a zero and are no path ("abstract"). bind() to a path makes
  * a node of the type socket in the file system, which must be able to
  * hold one (tmpfs is). The node is only the name: connect() finds the
@@ -30,6 +30,10 @@
  *
  * Each end of a connection has a buffer for what it has not yet read;
  * the other end writes into it.
+ *
+ * A datagram socket has a list of the datagrams it has not yet read.
+ * connect() gives it the socket that it sends to, and from then on it
+ * receives from that one only.
  */
 
 #include <kernel/types.h>
@@ -58,7 +62,8 @@ int sys_close( int nFile );
 enum
 {
 	LOCAL_PATH_MAX = 108,		/* the room for a name in an address */
-	LOCAL_BUFFER_SIZE = 16384,	/* what an end holds unread */
+	LOCAL_BUFFER_SIZE = 16384,	/* what an end holds unread; the most a datagram holds */
+	LOCAL_GRAM_MAX = 32,		/* the datagrams a socket holds unread */
 	LOCAL_BACKLOG_MAX = 128
 };
 
@@ -83,11 +88,25 @@ typedef struct
 	char ln_acBytes[LOCAL_PATH_MAX + 1];
 } LocalName_s;
 
+typedef struct _LocalGram LocalGram_s;
+struct _LocalGram
+{
+	LocalGram_s *lg_psNext;
+	LocalName_s lg_sFrom;		/* the name the sender had */
+	int lg_nSize;
+	uint8 lg_anData[];
+};
+
 typedef struct _LocalEnd LocalEnd_s;
 struct _LocalEnd
 {
 	LocalEnd_s *le_psNextBound;	/* in the list of the sockets with a name */
+	LocalEnd_s *le_psNextGramEnd;	/* in the list of the datagram sockets */
 	LocalEnd_s *le_psPeer;		/* the other end; NULL once it is closed */
+	bool le_bDatagram;
+	bool le_bPeerGone;		/* of a datagram socket: the one it sent to was closed */
+	LocalGram_s *le_psFirstGram;	/* datagrams not yet read; le_nCount is their bytes */
+	int le_nGrams;
 	LocalEnd_s *le_psFirstWaiting;	/* of a listener: connections not yet accepted */
 	LocalEnd_s *le_psNextWaiting;
 	int le_nWaiting;
@@ -118,10 +137,19 @@ struct _LocalEnd
 
 static sem_id g_hLocalLock = -1;	/* all local sockets */
 static LocalEnd_s *g_psFirstBound = NULL;
+static LocalEnd_s *g_psFirstGramEnd = NULL;
 static SocketOps_s g_sLocalOperations;
+static SocketOps_s g_sLocalGramOperations;
 
 static void local_free_end( LocalEnd_s *psEnd )
 {
+	while ( psEnd->le_psFirstGram != NULL )
+	{
+		LocalGram_s *psGram = psEnd->le_psFirstGram;
+
+		psEnd->le_psFirstGram = psGram->lg_psNext;
+		kfree( psGram );
+	}
 	if ( psEnd->le_hReadQueue >= 0 )
 	{
 		delete_semaphore( psEnd->le_hReadQueue );
@@ -187,8 +215,18 @@ static void local_wake_writers( LocalEnd_s *psEnd )
 	local_wake( psEnd->le_hWriteQueue, psEnd->le_psFirstWriteSelReq );
 }
 
+/** No room for one more datagram. */
+static bool local_gram_full( LocalEnd_s *psEnd )
+{
+	return ( psEnd->le_nGrams >= LOCAL_GRAM_MAX || psEnd->le_nCount >= LOCAL_BUFFER_SIZE );
+}
+
 static bool local_can_read( LocalEnd_s *psEnd )
 {
+	if ( psEnd->le_bDatagram )
+	{
+		return ( psEnd->le_nGrams > 0 || psEnd->le_bReadShut );
+	}
 	if ( psEnd->le_bListening )
 	{
 		return ( psEnd->le_nWaiting > 0 );
@@ -199,6 +237,10 @@ static bool local_can_read( LocalEnd_s *psEnd )
 
 static bool local_can_write( LocalEnd_s *psEnd )
 {
+	if ( psEnd->le_bDatagram )
+	{
+		return ( psEnd->le_psPeer == NULL || local_gram_full( psEnd->le_psPeer ) == false );
+	}
 	/* a write that will fail does not wait either */
 	return ( psEnd->le_bConnected && ( psEnd->le_bWriteShut || psEnd->le_psPeer == NULL || psEnd->le_psPeer->le_bReadShut || psEnd->le_psPeer->le_nCount < LOCAL_BUFFER_SIZE ) );
 }
@@ -417,6 +459,10 @@ static int local_connect( Socket_s *psSocket, const struct sockaddr *psAddress, 
 	else if ( psEnd->le_bListening )
 	{
 		nError = -EINVAL;
+	}
+	else if ( psListener != NULL && psListener->le_bDatagram )
+	{
+		nError = -EPROTOTYPE;
 	}
 	else if ( psListener == NULL || psListener->le_bListening == false )
 	{
@@ -674,6 +720,290 @@ static ssize_t local_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, in
 	return ( nError );
 }
 
+/**
+ * Wakes all who wait to send a datagram: they wait at their own socket,
+ * whichever socket they send to. g_hLocalLock is held.
+ */
+static void local_wake_gram_writers( void )
+{
+	LocalEnd_s *psEnd;
+
+	for ( psEnd = g_psFirstGramEnd; psEnd != NULL; psEnd = psEnd->le_psNextGramEnd )
+	{
+		local_wake( psEnd->le_hWriteQueue, local_can_write( psEnd ) ? psEnd->le_psFirstWriteSelReq : NULL );
+	}
+}
+
+/** Looks up the address of a datagram socket: the name, and the node of a path. */
+static int local_gram_address( const struct sockaddr *psAddress, int nAddressSize, LocalName_s *psName, struct stat *psStat )
+{
+	int nError = local_get_name( psAddress, nAddressSize, psName );
+
+	memset( psStat, 0, sizeof( *psStat ) );
+	if ( nError >= 0 && psName->ln_acBytes[0] != '\0' )
+	{
+		nError = stat( psName->ln_acBytes, psStat );
+		if ( nError >= 0 && S_ISSOCK( psStat->st_mode ) == false )
+		{
+			nError = -ECONNREFUSED;
+		}
+	}
+	return ( nError );
+}
+
+/**
+ * Whether one datagram socket may send to another. A socket that
+ * connect() gave another one takes datagrams from that one only.
+ * g_hLocalLock is held.
+ */
+static int local_gram_may_send( LocalEnd_s *psEnd, LocalEnd_s *psTarget )
+{
+	if ( psTarget == NULL )
+	{
+		return ( -ECONNREFUSED );
+	}
+	if ( psTarget->le_bDatagram == false )
+	{
+		return ( -EPROTOTYPE );
+	}
+	if ( psTarget->le_psPeer != NULL && psTarget->le_psPeer != psEnd )
+	{
+		return ( -EPERM );
+	}
+	return ( 0 );
+}
+
+/** connect() of a datagram socket: sets where it sends to. It can be called again. */
+static int local_gram_connect( Socket_s *psSocket, const struct sockaddr *psAddress, int nAddressSize )
+{
+	LocalEnd_s *psEnd = psSocket->sk_pData;
+	LocalEnd_s *psTarget;
+	LocalName_s sName;
+	struct stat sStat;
+	int nError = local_gram_address( psAddress, nAddressSize, &sName, &sStat );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	LOCK( g_hLocalLock );
+	psTarget = local_find_bound( &sName, sStat.st_dev, sStat.st_ino );
+	nError = local_gram_may_send( psEnd, psTarget );
+	if ( nError >= 0 )
+	{
+		psEnd->le_psPeer = psTarget;
+		psEnd->le_bPeerGone = false;
+	}
+	UNLOCK( g_hLocalLock );
+	return ( nError );
+}
+
+static ssize_t local_gram_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags )
+{
+	LocalEnd_s *psEnd = psSocket->sk_pData;
+	LocalGram_s *psGram;
+	int nSize = 0;
+	int nError;
+	int i;
+
+	for ( ;; )
+	{
+		LOCK( g_hLocalLock );
+		psGram = psEnd->le_psFirstGram;
+		if ( psGram != NULL )
+		{
+			break;
+		}
+		if ( psEnd->le_bReadShut )
+		{
+			UNLOCK( g_hLocalLock );
+			return ( 0 );
+		}
+		if ( psEnd->le_bNonBlock || ( nFlags & MSG_DONTWAIT ) != 0 )
+		{
+			UNLOCK( g_hLocalLock );
+			return ( -EWOULDBLOCK );
+		}
+		nError = unlock_and_suspend( psEnd->le_hReadQueue, g_hLocalLock );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+	}
+	/* what does not fit is lost */
+	for ( i = 0; i < psMsg->msg_iovlen && nSize < psGram->lg_nSize; ++i )
+	{
+		int nPart = min( ( int )psMsg->msg_iov[i].iov_len, psGram->lg_nSize - nSize );
+
+		memcpy( psMsg->msg_iov[i].iov_base, psGram->lg_anData + nSize, nPart );
+		nSize += nPart;
+	}
+	if ( psMsg->msg_name != NULL && psGram->lg_sFrom.ln_nSize > 0 )
+	{
+		/* a sender without a name leaves the address alone */
+		int nNameSize = psMsg->msg_namelen;
+
+		local_put_name( &psGram->lg_sFrom, psMsg->msg_name, &nNameSize );
+		psMsg->msg_namelen = nNameSize;
+	}
+	if ( ( nFlags & MSG_PEEK ) == 0 )
+	{
+		bool bWasFull = local_gram_full( psEnd );
+
+		psEnd->le_psFirstGram = psGram->lg_psNext;
+		psEnd->le_nGrams--;
+		psEnd->le_nCount -= psGram->lg_nSize;
+		kfree( psGram );
+		if ( bWasFull )
+		{
+			local_wake_gram_writers();
+		}
+	}
+	UNLOCK( g_hLocalLock );
+	return ( nSize );
+}
+
+/**
+ * Sends one datagram, to the address that comes with it or to the socket
+ * that connect() set. Waits while the receiver holds all it can.
+ */
+static ssize_t local_gram_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, int nFlags )
+{
+	LocalEnd_s *psEnd = psSocket->sk_pData;
+	LocalEnd_s *psTarget;
+	LocalGram_s *psGram;
+	LocalGram_s **ppsTmp;
+	LocalName_s sName;
+	struct stat sStat;
+	int nSize = 0;
+	int nError = 0;
+	int i;
+
+	for ( i = 0; i < psMsg->msg_iovlen; ++i )
+	{
+		if ( psMsg->msg_iov[i].iov_len > LOCAL_BUFFER_SIZE - nSize )
+		{
+			return ( -EMSGSIZE );
+		}
+		nSize += psMsg->msg_iov[i].iov_len;
+	}
+	if ( psMsg->msg_name != NULL )
+	{
+		nError = local_gram_address( psMsg->msg_name, psMsg->msg_namelen, &sName, &sStat );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+	}
+	psGram = kmalloc( sizeof( LocalGram_s ) + nSize, MEMF_KERNEL );
+	if ( psGram == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	psGram->lg_psNext = NULL;
+	psGram->lg_nSize = 0;
+	for ( i = 0; i < psMsg->msg_iovlen; ++i )
+	{
+		memcpy( psGram->lg_anData + psGram->lg_nSize, psMsg->msg_iov[i].iov_base, psMsg->msg_iov[i].iov_len );
+		psGram->lg_nSize += psMsg->msg_iov[i].iov_len;
+	}
+
+	LOCK( g_hLocalLock );
+	for ( ;; )
+	{
+		/* looked up each time round: the receiver may be closed while this waits */
+		if ( psEnd->le_bWriteShut )
+		{
+			nError = -EPIPE;
+			break;
+		}
+		if ( psMsg->msg_name != NULL )
+		{
+			psTarget = local_find_bound( &sName, sStat.st_dev, sStat.st_ino );
+		}
+		else
+		{
+			psTarget = psEnd->le_psPeer;
+			if ( psTarget == NULL && psEnd->le_bPeerGone == false )
+			{
+				nError = -ENOTCONN;
+				break;
+			}
+			psEnd->le_bPeerGone = false;
+		}
+		nError = local_gram_may_send( psEnd, psTarget );
+		if ( nError < 0 )
+		{
+			break;
+		}
+		if ( psTarget->le_bReadShut )
+		{
+			nError = -EPIPE;
+			break;
+		}
+		if ( local_gram_full( psTarget ) == false )
+		{
+			psGram->lg_sFrom = psEnd->le_sName;
+			for ( ppsTmp = &psTarget->le_psFirstGram; *ppsTmp != NULL; ppsTmp = &( *ppsTmp )->lg_psNext )
+				/* EMPTY */ ;
+			*ppsTmp = psGram;
+			psTarget->le_nGrams++;
+			psTarget->le_nCount += nSize;
+			local_wake_readers( psTarget );
+			break;
+		}
+		if ( psEnd->le_bNonBlock || ( nFlags & MSG_DONTWAIT ) != 0 )
+		{
+			nError = -EWOULDBLOCK;
+			break;
+		}
+		nError = unlock_and_suspend( psEnd->le_hWriteQueue, g_hLocalLock );
+		LOCK( g_hLocalLock );
+		if ( nError < 0 )
+		{
+			break;
+		}
+	}
+	UNLOCK( g_hLocalLock );
+
+	if ( nError < 0 )
+	{
+		kfree( psGram );
+		return ( nError );
+	}
+	return ( nSize );
+}
+
+/** nMask: 1 to end reading, 2 to end writing, 3 for both. */
+static int local_gram_shutdown( Socket_s *psSocket, uint32 nMask )
+{
+	LocalEnd_s *psEnd = psSocket->sk_pData;
+
+	LOCK( g_hLocalLock );
+	if ( ( nMask & 1 ) != 0 )
+	{
+		psEnd->le_bReadShut = true;
+	}
+	if ( ( nMask & 2 ) != 0 )
+	{
+		psEnd->le_bWriteShut = true;
+	}
+	local_wake_readers( psEnd );
+	local_wake_gram_writers();
+	UNLOCK( g_hLocalLock );
+	return ( 0 );
+}
+
+static int local_gram_listen( Socket_s *psSocket, int nBacklog )
+{
+	return ( -EOPNOTSUPP );
+}
+
+static int local_gram_accept( Socket_s *psSocket, struct sockaddr *psAddress, int *pnSize )
+{
+	return ( -EOPNOTSUPP );
+}
+
 /** nMask: 1 to end reading, 2 to end writing, 3 for both. */
 static int local_shutdown( Socket_s *psSocket, uint32 nMask )
 {
@@ -723,7 +1053,15 @@ static int local_getpeername( Socket_s *psSocket, struct sockaddr *psName, int *
 	int nError = -ENOTCONN;
 
 	LOCK( g_hLocalLock );
-	if ( psEnd->le_bConnected )
+	if ( psEnd->le_bDatagram )
+	{
+		if ( psEnd->le_psPeer != NULL )
+		{
+			local_put_name( &psEnd->le_psPeer->le_sName, psName, pnNameLen );
+			nError = 0;
+		}
+	}
+	else if ( psEnd->le_bConnected )
 	{
 		local_put_name( &psEnd->le_sPeerName, psName, pnNameLen );
 		nError = 0;
@@ -826,7 +1164,8 @@ static int local_getsockopt( bool bFromKernel, Socket_s *psSocket, int nProtocol
 	case SO_PEERCRED:
 		LOCK( g_hLocalLock );
 		sCred = psEnd->le_sPeerCred;
-		nValue = psEnd->le_bConnected;
+		/* a datagram socket always has an answer: nobody, unless it is one of a pair */
+		nValue = psEnd->le_bConnected || psEnd->le_bDatagram;
 		UNLOCK( g_hLocalLock );
 		if ( nValue == 0 )
 		{
@@ -861,6 +1200,11 @@ static int local_ioctl( Socket_s *psSocket, int nCmd, void *pBuffer, bool bFromK
 	}
 	LOCK( g_hLocalLock );
 	nCount = psEnd->le_nCount;
+	if ( psEnd->le_bDatagram )
+	{
+		/* as in Linux: the size of the next datagram */
+		nCount = ( psEnd->le_psFirstGram != NULL ) ? psEnd->le_psFirstGram->lg_nSize : 0;
+	}
 	UNLOCK( g_hLocalLock );
 	if ( bFromKernel )
 	{
@@ -886,7 +1230,31 @@ static int local_close( Socket_s *psSocket )
 		psEnd->le_psFirstWaiting = psWaiting->le_psNextWaiting;
 		local_drop_end( psWaiting );
 	}
-	local_drop_end( psEnd );
+	if ( psEnd->le_bDatagram )
+	{
+		LocalEnd_s **ppsTmp = &g_psFirstGramEnd;
+
+		while ( *ppsTmp != NULL )
+		{
+			if ( *ppsTmp == psEnd )
+			{
+				*ppsTmp = psEnd->le_psNextGramEnd;
+				continue;
+			}
+			if ( ( *ppsTmp )->le_psPeer == psEnd )
+			{
+				( *ppsTmp )->le_psPeer = NULL;
+				( *ppsTmp )->le_bPeerGone = true;
+			}
+			ppsTmp = &( *ppsTmp )->le_psNextGramEnd;
+		}
+		local_free_end( psEnd );
+		local_wake_gram_writers();
+	}
+	else
+	{
+		local_drop_end( psEnd );
+	}
 	psSocket->sk_pData = NULL;
 	UNLOCK( g_hLocalLock );
 	return ( 0 );
@@ -894,7 +1262,9 @@ static int local_close( Socket_s *psSocket )
 
 int local_open( Socket_s *psSocket )
 {
-	if ( psSocket->sk_nType != SOCK_STREAM )
+	LocalEnd_s *psEnd;
+
+	if ( psSocket->sk_nType != SOCK_STREAM && psSocket->sk_nType != SOCK_DGRAM )
 	{
 		return ( -ESOCKTNOSUPPORT );
 	}
@@ -902,12 +1272,24 @@ int local_open( Socket_s *psSocket )
 	{
 		return ( -EPROTONOSUPPORT );
 	}
-	psSocket->sk_pData = local_alloc_end( false );
-	if ( psSocket->sk_pData == NULL )
+	psEnd = local_alloc_end( false );
+	if ( psEnd == NULL )
 	{
 		return ( -ENOMEM );
 	}
+	psSocket->sk_pData = psEnd;
 	psSocket->sk_psOps = &g_sLocalOperations;
+	if ( psSocket->sk_nType == SOCK_DGRAM )
+	{
+		psSocket->sk_psOps = &g_sLocalGramOperations;
+		psEnd->le_bDatagram = true;
+		psEnd->le_sPeerCred.lc_nUser = -1;
+		psEnd->le_sPeerCred.lc_nGroup = -1;
+		LOCK( g_hLocalLock );
+		psEnd->le_psNextGramEnd = g_psFirstGramEnd;
+		g_psFirstGramEnd = psEnd;
+		UNLOCK( g_hLocalLock );
+	}
 	return ( 0 );
 }
 
@@ -927,9 +1309,12 @@ int local_socketpair( int nType, int *pnFiles )
 		if ( pnFiles[i] >= 0 )
 		{
 			apsEnd[i] = apsSocket[i]->sk_pData;
-			apsEnd[i]->le_pBuffer = kmalloc( LOCAL_BUFFER_SIZE, MEMF_KERNEL );
+			if ( nType == SOCK_STREAM )
+			{
+				apsEnd[i]->le_pBuffer = kmalloc( LOCAL_BUFFER_SIZE, MEMF_KERNEL );
+			}
 		}
-		if ( pnFiles[i] < 0 || apsEnd[i]->le_pBuffer == NULL )
+		if ( pnFiles[i] < 0 || ( nType == SOCK_STREAM && apsEnd[i]->le_pBuffer == NULL ) )
 		{
 			int nError = ( pnFiles[i] < 0 ) ? pnFiles[i] : -ENOMEM;
 
@@ -944,7 +1329,15 @@ int local_socketpair( int nType, int *pnFiles )
 		}
 	}
 	LOCK( g_hLocalLock );
-	local_join( apsEnd[0], apsEnd[1] );
+	if ( nType == SOCK_STREAM )
+	{
+		local_join( apsEnd[0], apsEnd[1] );
+	}
+	else
+	{
+		apsEnd[0]->le_psPeer = apsEnd[1];
+		apsEnd[1]->le_psPeer = apsEnd[0];
+	}
 	local_get_cred( &apsEnd[0]->le_sCred );
 	apsEnd[0]->le_sPeerCred = apsEnd[0]->le_sCred;
 	apsEnd[1]->le_sCred = apsEnd[0]->le_sCred;
@@ -967,6 +1360,26 @@ static SocketOps_s g_sLocalOperations = {
 	local_rem_select,
 	local_listen,
 	local_accept,
+	local_setsockopt,
+	local_getsockopt,
+	local_set_fflags,
+	local_ioctl
+};
+
+static SocketOps_s g_sLocalGramOperations = {
+	local_open,
+	local_close,
+	local_gram_shutdown,
+	local_bind,
+	local_gram_connect,
+	local_getsockname,
+	local_getpeername,
+	local_gram_recvmsg,
+	local_gram_sendmsg,
+	local_add_select,
+	local_rem_select,
+	local_gram_listen,
+	local_gram_accept,
 	local_setsockopt,
 	local_getsockopt,
 	local_set_fflags,

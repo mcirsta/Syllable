@@ -1,5 +1,5 @@
 /* Local sockets (AF_UNIX): pairs, sockets with a path in /tmp, which is
- * tmpfs, and sockets with an abstract name. Runs on our own image.
+ * tmpfs, sockets with an abstract name, and datagrams. Runs on our own image.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -107,8 +107,8 @@ static void pairs( void )
 	nResult = socketpair( AF_INET, SOCK_STREAM, 0, anFiles );
 	printf( "a pair of internet sockets: %d %s\n", nResult, strerror( errno ) );
 	errno = 0;
-	nResult = socket( AF_UNIX, SOCK_DGRAM, 0 );
-	printf( "a local socket for datagrams: %d %s\n", nResult < 0 ? -1 : 0, strerror( errno ) );
+	nResult = socket( AF_UNIX, SOCK_SEQPACKET, 0 );
+	printf( "a local socket for packets in sequence: %d %s\n", nResult < 0 ? -1 : 0, strerror( errno ) );
 	if ( nResult >= 0 )
 	{
 		close( nResult );
@@ -285,14 +285,224 @@ static void abstract_names( void )
 	close( nOther );
 }
 
-/* What if_nametoindex() and if_indextoname() of the C library ask, on a
- * socket of the kind there is: the C library takes a datagram socket.
- */
+static int abstract_address( struct sockaddr_un *psAddress, const char *pzName )
+{
+	memset( psAddress, 0, sizeof( *psAddress ) );
+	psAddress->sun_family = AF_UNIX;
+	memcpy( psAddress->sun_path + 1, pzName, strlen( pzName ) );
+	return ( offsetof( struct sockaddr_un, sun_path ) + 1 + strlen( pzName ) );
+}
+
+static void datagram_pair( void )
+{
+	struct ucred sCred;
+	struct pollfd sPoll;
+	socklen_t nSize;
+	char zText[32];
+	int anFiles[2] = { -1, -1 };
+	int nResult = socketpair( AF_UNIX, SOCK_DGRAM, 0, anFiles );
+	int nCount = -1;
+
+	printf( "a pair for datagrams: %d", nResult );
+	nResult = send( anFiles[0], "one", 3, 0 );
+	printf( " send: %d", nResult );
+	nResult = send( anFiles[0], "three", 5, 0 );
+	ioctl( anFiles[1], FIONREAD, &nCount );
+	printf( " %d the next has: %d", nResult, nCount );
+	sPoll.fd = anFiles[1];
+	sPoll.events = POLLIN | POLLOUT;
+	nResult = poll( &sPoll, 1, 0 );
+	printf( " poll: %d in %d out %d\n", nResult, ( sPoll.revents & POLLIN ) != 0, ( sPoll.revents & POLLOUT ) != 0 );
+
+	memset( zText, 0, sizeof( zText ) );
+	nResult = recv( anFiles[1], zText, 2, 0 );
+	printf( " read into two bytes: %d %s", nResult, zText );
+	memset( zText, 0, sizeof( zText ) );
+	nResult = recv( anFiles[1], zText, sizeof( zText ) - 1, MSG_PEEK );
+	printf( " peek: %d %s", nResult, zText );
+	nResult = recv( anFiles[1], zText, sizeof( zText ) - 1, 0 );
+	printf( " read: %d %s", nResult, zText );
+	errno = 0;
+	nResult = recv( anFiles[1], zText, sizeof( zText ), MSG_DONTWAIT );
+	printf( " nothing more: %d %s\n", nResult, strerror( errno ) );
+
+	nSize = sizeof( sCred );
+	memset( &sCred, -1, sizeof( sCred ) );
+	nResult = getsockopt( anFiles[0], SOL_SOCKET, SO_PEERCRED, &sCred, &nSize );
+	printf( " who is at the other end: %d this process %d\n", nResult, sCred.pid == getpid() );
+
+	close( anFiles[1] );
+	errno = 0;
+	nResult = send( anFiles[0], "x", 1, 0 );
+	printf( " the other end closed: send %d %s", nResult, strerror( errno ) );
+	errno = 0;
+	nResult = send( anFiles[0], "x", 1, 0 );
+	printf( ", again %d %s, signals %d\n", nResult, strerror( errno ), g_nPipeSignals );
+	close( anFiles[0] );
+}
+
+#define GRAM_PATH "/tmp/gram.socket"
+
+static void datagrams( void )
+{
+	struct sockaddr_un sTo;
+	struct sockaddr_un sFromName;
+	struct sockaddr_un sFrom;
+	struct sockaddr_un sOther;
+	struct ucred sCred;
+	socklen_t nSize;
+	char acBig[20000];
+	char zText[32];
+	int nToSize = path_address( &sTo, GRAM_PATH );
+	int nFromNameSize = abstract_address( &sFromName, "from" );
+	int nOtherSize;
+	int nReceiver = socket( AF_UNIX, SOCK_DGRAM, 0 );
+	int nSender = socket( AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0 );
+	int nThird = socket( AF_UNIX, SOCK_DGRAM, 0 );
+	int nStream = socket( AF_UNIX, SOCK_STREAM, 0 );
+	int nStatus = -1;
+	int nResult;
+	int nCount;
+	pid_t nChild;
+
+	printf( "sockets for datagrams: %d", nReceiver >= 0 && nSender >= 0 && nThird >= 0 );
+	errno = 0;
+	nResult = send( nSender, "x", 1, 0 );
+	printf( " send to nobody: %d %s", nResult, strerror( errno ) );
+	errno = 0;
+	nResult = sendto( nSender, "x", 1, 0, ( struct sockaddr * )&sTo, nToSize );
+	printf( ", to no such path: %d %s\n", nResult, strerror( errno ) );
+
+	nResult = bind( nReceiver, ( struct sockaddr * )&sTo, nToSize );
+	printf( " bind: %d", nResult );
+	errno = 0;
+	nResult = listen( nReceiver, 5 );
+	printf( " listen: %d %s\n", nResult, strerror( errno ) );
+
+	nResult = sendto( nSender, "no name", 7, 0, ( struct sockaddr * )&sTo, nToSize );
+	nSize = sizeof( sFrom );
+	memset( zText, 0, sizeof( zText ) );
+	printf( " from a socket without a name: sendto %d", nResult );
+	nResult = recvfrom( nReceiver, zText, sizeof( zText ) - 1, 0, ( struct sockaddr * )&sFrom, &nSize );
+	printf( " recvfrom %d %s size of the address %d\n", nResult, zText, ( int )nSize );
+
+	bind( nSender, ( struct sockaddr * )&sFromName, nFromNameSize );
+	nResult = sendto( nSender, "name", 4, 0, ( struct sockaddr * )&sTo, nToSize );
+	nSize = sizeof( sFrom );
+	memset( &sFrom, 0, sizeof( sFrom ) );
+	memset( zText, 0, sizeof( zText ) );
+	printf( " from one with a name: sendto %d", nResult );
+	nResult = recvfrom( nReceiver, zText, sizeof( zText ) - 1, 0, ( struct sockaddr * )&sFrom, &nSize );
+	printf( " recvfrom %d %s the sender's address %d", nResult, zText, ( int )nSize == nFromNameSize && memcmp( &sFrom, &sFromName, nFromNameSize ) == 0 );
+	nResult = sendto( nReceiver, "answer", 6, 0, ( struct sockaddr * )&sFrom, nSize );
+	memset( zText, 0, sizeof( zText ) );
+	printf( " answer: %d", nResult );
+	nResult = recv( nSender, zText, sizeof( zText ) - 1, 0 );
+	printf( " %d %s\n", nResult, zText );
+
+	nResult = connect( nSender, ( struct sockaddr * )&sTo, nToSize );
+	printf( " connect: %d", nResult );
+	nResult = write( nSender, "connected", 9 );
+	memset( zText, 0, sizeof( zText ) );
+	printf( " write: %d", nResult );
+	nResult = read( nReceiver, zText, sizeof( zText ) - 1 );
+	printf( " read: %d %s", nResult, zText );
+	nSize = sizeof( sFrom );
+	memset( &sFrom, 0, sizeof( sFrom ) );
+	nResult = getpeername( nSender, ( struct sockaddr * )&sFrom, &nSize );
+	printf( " the other's name: %d %d", nResult, ( int )nSize == nToSize && memcmp( &sFrom, &sTo, nToSize ) == 0 );
+	nSize = sizeof( sCred );
+	memset( &sCred, 1, sizeof( sCred ) );
+	nResult = getsockopt( nSender, SOL_SOCKET, SO_PEERCRED, &sCred, &nSize );
+	printf( " who it is: %d %d %d %d\n", nResult, ( int )sCred.pid, ( int )sCred.uid, ( int )sCred.gid );
+
+	/* a socket that has another one as its other end takes datagrams from that one only */
+	nResult = connect( nReceiver, ( struct sockaddr * )&sFromName, nFromNameSize );
+	printf( " connect back: %d", nResult );
+	errno = 0;
+	nResult = sendto( nThird, "x", 1, 0, ( struct sockaddr * )&sTo, nToSize );
+	printf( " a third sends: %d %s", nResult, strerror( errno ) );
+	errno = 0;
+	nResult = connect( nThird, ( struct sockaddr * )&sTo, nToSize );
+	printf( " connects: %d %s\n", nResult, strerror( errno ) );
+
+	errno = 0;
+	nResult = connect( nStream, ( struct sockaddr * )&sTo, nToSize );
+	printf( " a stream socket connects to it: %d %s", nResult, strerror( errno ) );
+	nOtherSize = abstract_address( &sOther, "stream" );
+	bind( nStream, ( struct sockaddr * )&sOther, nOtherSize );
+	errno = 0;
+	nResult = sendto( nThird, "x", 1, 0, ( struct sockaddr * )&sOther, nOtherSize );
+	printf( ", a datagram to a stream socket: %d %s\n", nResult, strerror( errno ) );
+	close( nStream );
+
+	memset( acBig, 0, sizeof( acBig ) );
+	errno = 0;
+	nResult = send( nSender, acBig, sizeof( acBig ), 0 );
+	printf( " a datagram of %d bytes: %d %s", ( int )sizeof( acBig ), nResult, strerror( errno ) );
+	nResult = send( nSender, acBig, 16384, 0 );
+	printf( ", of 16384: %d", nResult );
+	nResult = recv( nReceiver, acBig, sizeof( acBig ), 0 );
+	printf( " %d\n", nResult );
+
+	/* as many as the receiver holds; one more waits until there is room */
+	for ( nCount = 0; nCount < 1000; ++nCount )
+	{
+		errno = 0;
+		if ( send( nSender, &nCount, sizeof( nCount ), MSG_DONTWAIT ) < 0 )
+		{
+			break;
+		}
+	}
+	printf( " the receiver holds %d: %s", nCount, strerror( errno ) );
+	fflush( stdout );
+	nChild = fork();
+	if ( nChild == 0 )
+	{
+		_exit( ( send( nSender, &nCount, sizeof( nCount ), 0 ) == sizeof( nCount ) ) ? 0 : 20 );
+	}
+	for ( nCount = 0; nCount < 1000; ++nCount )
+	{
+		int nValue = -1;
+
+		if ( nCount == 32 )
+		{
+			waitpid( nChild, &nStatus, 0 );
+		}
+		if ( recv( nReceiver, &nValue, sizeof( nValue ), ( nCount >= 32 ) ? MSG_DONTWAIT : 0 ) != sizeof( nValue ) || nValue != nCount )
+		{
+			break;
+		}
+	}
+	printf( ", read in order: %d, the one that waited: status %d\n", nCount, WEXITSTATUS( nStatus ) );
+
+	nResult = shutdown( nReceiver, SHUT_RD );
+	printf( " shutdown: %d", nResult );
+	nResult = recv( nReceiver, zText, sizeof( zText ), 0 );
+	printf( " read: %d", nResult );
+	errno = 0;
+	nResult = send( nSender, "x", 1, 0 );
+	printf( " send to it: %d %s signals %d\n", nResult, strerror( errno ), g_nPipeSignals );
+
+	close( nReceiver );
+	errno = 0;
+	nResult = sendto( nThird, "x", 1, 0, ( struct sockaddr * )&sTo, nToSize );
+	printf( " send to a closed one: %d %s\n", nResult, strerror( errno ) );
+	unlink( GRAM_PATH );
+	close( nSender );
+	close( nThird );
+}
+
+/* What if_nametoindex() and if_indextoname() of the C library ask. */
 static void interface_numbers( void )
 {
 	struct ifreq sRequest;
+	char zName[IF_NAMESIZE] = "";
 	int nSocket = socket( AF_UNIX, SOCK_STREAM, 0 );
 	int nResult;
+
+	printf( "if_nametoindex: %u", if_nametoindex( "loopback" ) );
+	printf( " if_indextoname: %s\n", if_indextoname( 1, zName ) != NULL ? zName : "none" );
 
 	memset( &sRequest, 0, sizeof( sRequest ) );
 	strcpy( sRequest.ifr_name, "loopback" );
@@ -314,6 +524,8 @@ int main( void )
 	pairs();
 	paths();
 	abstract_names();
+	datagram_pair();
+	datagrams();
 	interface_numbers();
 	printf( "done\n" );
 	return ( 0 );
