@@ -264,14 +264,19 @@ endif()
 # Programs linked against our musl (github.com/mcirsta/musl, installed
 # under MUSL_PREFIX) use the Linux-shaped system calls.
 # tools/musl-gcc.specs.in makes gcc build static ones. They are tested on
-# an image of our own, which needs bash (SYLLABLE_BASH_SOURCE, from
-# tools/fetch-bash.sh): a CD with the image and, in /test, the program.
+# an image of our own, which needs bash and toybox (SYLLABLE_BASH_SOURCE
+# and SYLLABLE_TOYBOX_SOURCE, from tools/fetch-bash.sh and
+# tools/fetch-toybox.sh): a CD with the image and, in /test, the program.
 # add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
 # as the start-up script of that CD and the output must contain the text of
 # <name>_test.expect.
 set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
 set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
 option(SYLLABLE_BASH_FULL "Build bash with all its default features" OFF)
+set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
+if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE)
+    set(SYLLABLE_USERLAND yes)
+endif()
 set(SYLLABLE_IMAGE_ROOT ${CMAKE_CURRENT_BINARY_DIR}/image/root)
 set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
 set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
@@ -315,7 +320,7 @@ function(add_musl_test name)
     add_custom_target(${name} ALL DEPENDS ${program})
     add_musl_program_test(${name} ${program})
 endfunction()
-if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
+if(SYLLABLE_USERLAND)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc.specs.in ${MUSL_SPECS} @ONLY)
     add_musl_test(hello)
     add_musl_test(files)
@@ -384,7 +389,7 @@ endif()
 # programmable completion, coprocesses and a few more.
 # SYLLABLE_BASH_FULL=ON builds what bash's configure enables by default.
 # Sizes are in docs/milestone-1.md.
-if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
+if(SYLLABLE_USERLAND)
     if(SYLLABLE_BASH_FULL)
         set(bash_features "")
     else()
@@ -424,9 +429,6 @@ if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
     set(bash_dir ${CMAKE_CURRENT_BINARY_DIR}/bash)
     set(bash_depends ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS})
     add_bash(bash ${bash_dir} ${MUSL_CC})
-    # bash_script.sh uses programs of the released system: our image has
-    # no tools yet.
-    set(MUSL_TEST_RELEASED yes)
     add_musl_program_test(bash ${bash_dir}/bash ${tests}/bash_script.sh)
 
     # The same bash linked with libc.so, on the same script.
@@ -434,15 +436,35 @@ if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
     add_bash(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic ${MUSL_DYNAMIC_CC} -no-pie)
     set(MUSL_TEST_EXPECT bash)
     add_musl_program_test(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
-        ${tests}/bash_script.sh ${MUSL_PREFIX}/lib/libc.so ${tests}/loader_setup.sh)
+        ${tests}/bash_script.sh)
     unset(MUSL_TEST_EXPECT)
-    unset(MUSL_TEST_RELEASED)
+
+    # toybox, unchanged from upstream (tools/fetch-toybox.sh): the tools
+    # for files and text, one program with a link for each command.
+    # tools/toybox.config lists the commands. It builds in its source
+    # directory, so that is copied.
+    set(toybox_dir ${CMAKE_CURRENT_BINARY_DIR}/toybox)
+    set(toybox_config ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/toybox.config)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-cc.in ${CMAKE_CURRENT_BINARY_DIR}/musl-cc @ONLY
+        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+    add_custom_command(OUTPUT ${toybox_dir}/bin/toybox
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${toybox_dir}/build ${toybox_dir}/bin
+        COMMAND cp -a ${SYLLABLE_TOYBOX_SOURCE} ${toybox_dir}/build
+        COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_CURRENT_BINARY_DIR}/musl-cc HOSTCC=${CMAKE_C_COMPILER}
+                PREFIX=${toybox_dir}/bin
+                sh -c "cd ${toybox_dir}/build && make allnoconfig KCONFIG_ALLCONFIG=${toybox_config} > ../make.log 2>&1 && make install_flat >> ../make.log 2>&1"
+        DEPENDS ${toybox_config} ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+                ${CMAKE_CURRENT_BINARY_DIR}/musl-cc
+        COMMENT "Building toybox against musl (log: ${toybox_dir}/make.log)"
+        VERBATIM)
+    add_custom_target(toybox ALL DEPENDS ${toybox_dir}/bin/toybox)
 
     # An image of our own: a CD with init, the dynamically linked bash,
-    # libc.so, which is also the loader, and hello as a first program.
+    # toybox, libc.so, which is also the loader, and hello as a first program.
     # Nothing of the released system is on it. image_test boots it and
-    # types at the bash that init starts on the first serial port. The
-    # tests above boot a copy with their own files added.
+    # types at the bash that init starts on the first serial port, which
+    # must behave as a terminal. The tests above boot a copy with their
+    # own files added.
     set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
     set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
     add_custom_command(OUTPUT ${image_dir}/syllable.iso
@@ -451,12 +473,13 @@ if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
+        COMMAND cp -a ${toybox_dir}/bin/. ${image_dir}/root/bin
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
         COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${tests}/hello.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
-                ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
+                ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${MUSL_SPECS} ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
@@ -466,27 +489,7 @@ if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE)
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
         -DIMAGE=${image_dir}/syllable.iso
+        -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
         -P ${tests}/image_test.cmake)
-
-    # bash on the first serial port of the released system, typed at
-    # through QEMU. console gives bash the port as its terminal.
-    if(SYLLABLE_DISK)
-    set(console ${CMAKE_CURRENT_BINARY_DIR}/serial_test/console)
-    add_custom_command(OUTPUT ${console}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/serial_test
-        COMMAND ${MUSL_CC} -O2 -Wall -o ${console} ${tests}/console.c
-        DEPENDS ${tests}/console.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
-        VERBATIM)
-    add_custom_target(console ALL DEPENDS ${console})
-    add_test(NAME serial_test COMMAND ${CMAKE_COMMAND}
-        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        "-DMODULES=${RELEASE_MODULES}"
-        -DDISK=${SYLLABLE_DISK}
-        -DBASH=${bash_dir}/bash
-        -DCONSOLE=${console}
-        -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
-        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/serial_test
-        -P ${tests}/serial_test.cmake)
-    endif()
 endif()

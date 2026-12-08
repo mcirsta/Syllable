@@ -6,7 +6,8 @@ file(MAKE_DIRECTORY ${WORK})
 set(log ${WORK}/kernel.log)
 file(REMOVE ${log})
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/image_talk.sh ${WORK}
+    COMMAND ${CMAKE_COMMAND} -E env BASH_EDITING=${EDITING}
+            sh ${CMAKE_CURRENT_LIST_DIR}/image_talk.sh ${WORK}
             qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "rootfs=iso9660 root=@boot disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"

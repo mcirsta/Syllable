@@ -6,7 +6,8 @@
 #
 # QEMU's first serial port is put on a pair of pipes in WORK, the second
 # (the kernel log) goes to WORK/kernel.log. What the guest wrote is kept in
-# WORK/test.out. Exit status 0 if every answer came.
+# WORK/test.out. Exit status 0 if every answer came. With BASH_EDITING set
+# in the environment, line editing is tried too.
 work=$1
 shift
 out=$work/test.out
@@ -74,9 +75,42 @@ say 'hello a b; echo status$?\n'
 expect "argv=hello a b"
 expect "status7"
 
+# the tools: toybox, by the links to it
+say 'ls /bin/toybox /sbin; cat /etc/motd\n'
+expect "/bin/toybox"
+expect "init"
+expect "Syllable"
+say 'cd /tmp && mkdir -p a/b && echo text > a/b/f && cp a/b/f g && mv g h && ls -l h | wc -l && cat h && rm -r a h && ls | wc -l; cd /\n'
+expect "1"
+expect "text"
+expect "0"
+say 'echo one two | sed s/one/three/ | tr a-z A-Z | grep -c THREE; uname -s\n'
+expect "1"
+expect "Syllable"
+
+# links, modes and times, which toybox sets by calls relative to a directory
+say 'cd /tmp && echo x > f && ln -s f l && readlink l && chmod 640 f && stat -c %%a f && touch -d @1000000 f && stat -c %%Y f; cd /\n'
+expect "f"
+expect "640"
+expect "1000000"
+say 'cd /tmp && mkdir d && mv f d/ && [ -e d/f ] && [ ! -e f ] && rm l d/f && rmdir d && ls | wc -l; cd /\n'
+expect "0"
+
 # files in memory
 say 'echo kept$((1+1)) > /tmp/file && read line < /tmp/file && echo $line\n'
 expect "kept2"
+
+# the port is a terminal
+say '[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo term$((1+1))\n'
+expect "term2"
+
+# the erase key
+say 'echo abX\177c$((1+1))\n'
+expect "abc2"
+
+# the terminal by its other name
+say 'echo devtty$((3+3)) > /dev/tty\n'
+expect "devtty6"
 
 # the interrupt key ends a loop
 say 'while :; do :; done\n'
@@ -84,6 +118,28 @@ sleep 1
 say '\003'
 say 'echo after $?\n'
 expect "after 130"
+
+# the suspend key stops a program, and the shell has it as a job
+say 'sleep 30\n'
+sleep 1
+say '\032'
+expect "Stopped"
+say 'kill %%1; wait; echo jobs$((1+1))\n'
+expect "jobs2"
+
+# a job in the background
+say 'sleep 1 & wait; echo background$((2+2))\n'
+expect "background4"
+
+# line editing, which only the full bash has: to the start of the line,
+# and the line before this one again
+if [ -n "$BASH_EDITING" ]
+then
+	say 'cho edit$((2+2))\001e\n'
+	expect "edit4"
+	say '\020\n'
+	expect "edit4"
+fi
 
 # end of file ends the shell, and init starts another
 say 'echo $$ > /tmp/first\n'

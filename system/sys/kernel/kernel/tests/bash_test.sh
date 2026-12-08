@@ -1,5 +1,5 @@
-# Runs inside Syllable, from the test hook (docs/milestone-1.md), in the
-# shell of the released system. It starts our bash on bash_script.sh.
+# Runs on our own image, as its start-up script (musl_test.cmake), in the
+# bash of the image. It starts the bash under test on bash_script.sh.
 # musl_test.cmake checks the output against bash_test.expect.
 echo "TEST BEGIN"
 /test/bash /test/bash_script.sh

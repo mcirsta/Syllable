@@ -61,7 +61,7 @@ static void make_places( void )
 		closedir( pDir );
 	}
 	/* files that do not outlive the session, in memory */
-	if ( mkdir( "/tmp", 0777 ) < 0 || mount( "", "/tmp", "tmpfs", 0, NULL ) < 0 )
+	if ( mkdir( "/tmp", 0777 ) < 0 || mount( "", "/tmp", "ramfs", 0, NULL ) < 0 )
 	{
 		printf( "init: /tmp: %s\n", strerror( errno ) );
 	}

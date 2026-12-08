@@ -161,7 +161,7 @@ Rebuilding the userland is milestone 2. The C library is musl (owner's decision,
 - where musl needs something the kernel lacks (thread-local storage, thread primitives), the kernel gains proper support for it; no hacks or workarounds in the library;
 - a custom allocator when a program needs one, not before.
 
-State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `poll_test`; `memory_test`; `threads_test`; `serial_test`; `dynamic_test`, the one that is not static; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
+State on 2026-12-06: static programs linked against our unchanged musl run on Syllable (`hello_test`; `bash_test`; `pty_test`; `poll_test`; `memory_test`; `threads_test`; `image_test`; `dynamic_test`, the one that is not static; `files_test` for memory, files and directories; `processes_test` for `fork`, `execve`, waiting and pipes, including starting a program of the released system; `signals_test` for handlers, the signal mask, `sigsuspend`, a caught memory fault, an alternate stack, a child ended by a signal and what `execve` keeps).
 
 - **Building musl** on the build host: in an empty directory, `~/musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 --prefix=$HOME/musl-i386 --syslibdir=$HOME/musl-i386/lib`, then `make` and `make install`. That installs the static library and `libc.so`, which is also the loader. Give the kernel build `-DMUSL_PREFIX=$HOME/musl-i386` to get these tests. A new one is `kernel/tests/NAME.c`, `NAME_test.sh` (runs in the guest), `NAME_test.expect` (the output wanted) and `add_musl_test(NAME)` in `CMakeLists.txt`.
 - **Load address.** User programs live at 0x80000000 and above. A program linked at a fixed address needs `-Wl,-Ttext-segment=0x80000000`.
@@ -252,3 +252,11 @@ What is left: items 39, 41 and 63.
 
 - **`init`** runs `/etc/rc` with bash before it starts the shell on the console, if the file is there, and makes a link in the root for every directory of the boot file system, so `/test` needs no line of its own.
 - **Still on the released system:** `bash_test`, `bash_dynamic_test`, `serial_test` and `processes_test` (item 41).
+
+**Tools: toybox (2026-12-08).** Owner's decision: the tools for files and text are toybox, not the GNU packages the released Syllable had (BusyBox and the suckless tools were the other candidates). toybox 0.8.15, unchanged, is one program of 130 KB with a link for each of its 46 commands that we build (`tools/toybox.config`); the image is 2.3 MB. `tools/fetch-toybox.sh DIR` fetches and checks the source; `-DSYLLABLE_TOYBOX_SOURCE=DIR/toybox-0.8.15` adds it to the build, and the image and its tests now need it as they need bash.
+
+- **Calls relative to a directory** are what toybox uses throughout: `mkdirat` (296), `fchownat` (298), `unlinkat` (301), `renameat` (302), `symlinkat` (304), `readlinkat` (305), `fchmodat` (306), `faccessat` (307), `utimensat` (320, and 412 with 64-bit time), `renameat2` (353), `fchmodat2` (452), and `faccessat2` now with a directory. The functions of the file system behind them take the directory (`kernel/vfs/vfs.c`); the old calls use the same functions.
+- **The bash tests and the terminal test moved to our image.** `bash_test` and `bash_dynamic_test` run the script they always ran, with toybox for its `mkdir`, `rm` and `/bin/echo`. What `serial_test` typed is now typed by `image_test`; `serial_test`, `console.c` and `loader_setup.sh` are gone. Only `processes_test` still boots the released system among the tests for new programs.
+- **Bugs fixed on the way:** `ramfs` wrote at the start of a file that was opened for appending; `chmod` lost a reference to the file when it failed.
+
+What is left: items 1, 3, 35, 41, 63 and 65.
