@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <kernel/random.h>
 #include <kernel/types.h>
 #include <kernel/irq.h>
 #include <kernel/kdebug.h>
@@ -210,6 +211,7 @@ static int copy_strings_to_stack( ArgCopy_s *psNode, uint32 **ppnVector, char **
 static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCount, ArgCopy_s *psEnv, int nEnvCount, LinuxProgram_s *psProgram )
 {
 	Process_s *psProc = CURRENT_PROC;
+	uint8 anRandom[16];
 	uint32 anAuxVec[] = {
 		AT_PHDR, psProgram->lp_nHeaders,
 		AT_PHENT, psProgram->lp_nHeaderSize,
@@ -223,6 +225,8 @@ static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCoun
 		AT_EGID, psProc->pr_nEGID,
 		/* the C library then does not trust the environment */
 		AT_SECURE, psProc->pr_nUID != psProc->pr_nEUID || psProc->pr_nGID != psProc->pr_nEGID,
+		/* 16 random bytes at the top of the stack, for the C library's guard of the stack */
+		AT_RANDOM, ( uint32 )pnStack - sizeof( anRandom ),
 		AT_NULL, 0
 	};
 	uint32 nArgCountWord = nArgCount;
@@ -241,7 +245,12 @@ static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCoun
 	{
 		nStringSize += psNode->nBufSize;
 	}
-	pStrings = ( char * )pnStack - ( ( nStringSize + 3 ) & ~3 );
+	get_random_bytes( anRandom, sizeof( anRandom ) );
+	if ( memcpy_to_user( ( char * )pnStack - sizeof( anRandom ), anRandom, sizeof( anRandom ) ) < 0 )
+	{
+		return ( NULL );
+	}
+	pStrings = ( char * )pnStack - sizeof( anRandom ) - ( ( nStringSize + 3 ) & ~3 );
 	pnVector = ( uint32 * )pStrings - ( 1 + nArgCount + 1 + nEnvCount + 1 ) - sizeof( anAuxVec ) / sizeof( uint32 );
 	pnEntry = pnVector;
 

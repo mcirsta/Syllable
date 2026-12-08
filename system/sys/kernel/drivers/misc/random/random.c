@@ -24,14 +24,8 @@ static int random_close( void* node, void* cookie )
 
 static int random_read( void* node, void* cookie, off_t pos, void* buf, size_t length )
 {
-	int* buffer = (int*)buf;
-	int count = length / sizeof(int);
-	int n;
-
-	for( n = 0;  n < count;  n++, buffer++ )
-		*buffer = rand();
-
-	return( count * sizeof(int) );
+	get_random_bytes( buf, length );
+	return( length );
 }
 
 
@@ -45,15 +39,26 @@ DeviceOperations_s random_ops =
 };
 
 static int random_node = -1;
+static int urandom_node = -1;
 
 status_t device_init( int device_id )
 {
 	random_node = create_device_node( device_id, -1, "random", &random_ops, NULL );
+	if( random_node < 0 )
+		return( random_node );
 
-	return( ( random_node < 0 ) ? random_node : 0 );
+	/* the same numbers under the other name programs look for */
+	urandom_node = create_device_node( device_id, -1, "urandom", &random_ops, NULL );
+	if( urandom_node < 0 )
+	{
+		delete_device_node( random_node );
+		return( urandom_node );
+	}
+	return( 0 );
 }
 
 status_t device_uninit( int device_id )
 {
+	delete_device_node( urandom_node );
 	return( delete_device_node( random_node ) );
 }

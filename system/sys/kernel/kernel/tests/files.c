@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/auxv.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -125,6 +127,59 @@ static void relative_calls( void )
 	close( nFile );
 	close( nDir );
 	printf( "cleanup: %d %d\n", nResult, rmdir( "/tmp/at" ) );
+}
+
+static int all_zero( const unsigned char *pData, int nSize )
+{
+	int i;
+
+	for ( i = 0; i < nSize; ++i )
+	{
+		if ( pData[i] != 0 )
+		{
+			return ( 0 );
+		}
+	}
+	return ( 1 );
+}
+
+/* Random numbers: getrandom(), the devices, and the bytes a program is started with. */
+static void random_numbers( void )
+{
+	static const char *const apzDevices[] = { "/dev/random", "/dev/urandom" };
+	unsigned char anFirst[300];
+	unsigned char anSecond[300];
+	unsigned char *pnStart = ( unsigned char * )getauxval( AT_RANDOM );
+	int nResult;
+	int nFile;
+	int i;
+
+	memset( anFirst, 0, sizeof( anFirst ) );
+	memset( anSecond, 0, sizeof( anSecond ) );
+	nResult = getrandom( anFirst, sizeof( anFirst ), 0 );
+	printf( "getrandom: %d", nResult );
+	nResult = getrandom( anSecond, sizeof( anSecond ), GRND_NONBLOCK );
+	/* every part of a long answer is filled, and no two answers are the same */
+	printf( " %d filled %d %d differ %d", nResult, !all_zero( anFirst, 16 ), !all_zero( anFirst + 284, 16 ), memcmp( anFirst, anSecond, sizeof( anFirst ) ) != 0 );
+	memset( anFirst, 0, sizeof( anFirst ) );
+	nResult = getrandom( anFirst, 5, 0 );
+	printf( " short %d untouched %d\n", nResult, all_zero( anFirst + 5, 16 ) );
+	errno = 0;
+	nResult = getrandom( anFirst, 16, 0x100 );
+	printf( "getrandom with a wrong flag: %d %s\n", nResult, strerror( errno ) );
+	errno = 0;
+	nResult = getrandom( ( void * )4, 16, 0 );
+	printf( "getrandom to nowhere: %d %s\n", nResult, strerror( errno ) );
+
+	for ( i = 0; i < 2; ++i )
+	{
+		memset( anFirst, 0, sizeof( anFirst ) );
+		nFile = open( apzDevices[i], O_RDONLY );
+		nResult = ( nFile >= 0 ) ? read( nFile, anFirst, 23 ) : -1;
+		printf( "%s: %d filled %d untouched %d\n", apzDevices[i], nResult, !all_zero( anFirst, 23 ), all_zero( anFirst + 23, 16 ) );
+		close( nFile );
+	}
+	printf( "start-up bytes: %d\n", pnStart != NULL && !all_zero( pnStart, 16 ) );
 }
 
 static int compare_names( const void *pA, const void *pB )
@@ -243,6 +298,7 @@ int main( int argc, char **argv )
 	unlink( "/tmp/files_test" );
 
 	relative_calls();
+	random_numbers();
 
 	/* a device */
 	hFile = fopen( "/dev/zero", "r" );

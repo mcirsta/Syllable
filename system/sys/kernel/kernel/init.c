@@ -17,6 +17,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <kernel/random.h>
 #include <kernel/config.h>
 #include <kernel/resources.h>
 #include <kernel/multiboot.h>
@@ -849,6 +850,7 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 	pRealMemBase += 65536;
 	
 	init_cpuid();
+	init_random();
 	init_descriptors();
 	init_interrupt_table();
 	init_irq_controller();

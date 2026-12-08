@@ -24,5 +24,9 @@
 
 void seed(int32 seed_val);
 uint32 rand(void);
+void get_random_bytes( void *pBuffer, size_t nSize );
+void add_randomness( const void *pData, size_t nSize );
+void add_interrupt_randomness( int nIrqNum );
+void init_random( void );
 
 #endif /* __F_KERNEL_RANDOM_H__ */

@@ -516,6 +516,8 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	// Randomness
 	KSYMBOL( seed ),
 	KSYMBOL( rand ),
+	KSYMBOL( get_random_bytes ),
+	KSYMBOL( add_randomness ),
 
 	// Configuration file access 
 	KSYMBOL( write_kernel_config_entry_header ),

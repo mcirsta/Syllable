@@ -24,6 +24,7 @@
  * this table grows until it is the only one.
  */
 
+#include <kernel/random.h>
 #include <kernel/types.h>
 #include <kernel/irq.h>
 #include <kernel/kdebug.h>
@@ -1353,6 +1354,35 @@ static int sys_prlimit64( pid_t hPid, int nResource, const struct linux_rlimit64
 }
 
 /**
+ * getrandom(): random numbers fit for keys. The generator never waits, so
+ * the flags (GRND_NONBLOCK, GRND_RANDOM, GRND_INSECURE) change nothing.
+ */
+static int sys_getrandom( void *pBuffer, size_t nSize, unsigned int nFlags )
+{
+	uint8 anPart[256];
+	size_t nDone;
+	int nError = 0;
+
+	if ( ( nFlags & ~7 ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( nSize > 0x1ffffff )
+	{
+		nSize = 0x1ffffff;	/* as on Linux: the caller asks again for the rest */
+	}
+	for ( nDone = 0; nDone < nSize && nError >= 0; nDone += sizeof( anPart ) )
+	{
+		size_t nPart = ( nSize - nDone < sizeof( anPart ) ) ? nSize - nDone : sizeof( anPart );
+
+		get_random_bytes( anPart, nPart );
+		nError = memcpy_to_user( ( uint8 * )pBuffer + nDone, anPart, nPart );
+	}
+	memset( anPart, 0, sizeof( anPart ) );
+	return ( ( nError < 0 ) ? -EFAULT : ( int )nSize );
+}
+
+/**
  * lchown(): chown() of a link itself.
  */
 static int sys_lchown( const char *pzPath, uid_t nUID, gid_t nGID )
@@ -2022,6 +2052,7 @@ static const void *const g_apLinuxCalls[] = {
 	[330] = sys_dup3,
 	[331] = sys_pipe2,
 	[353] = sys_linux_renameat2,
+	[355] = sys_getrandom,
 	[359] = sys_linux_socket,
 	/* membarrier(): musl then signals each thread itself (dlopen() of a
 	 * library with thread-local data). */

@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <kernel/random.h>
 #include <kernel/types.h>
 #include <kernel/irq.h>
 #include <kernel/isa_io.h>
@@ -275,6 +276,8 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 	
 	if( get_processor_id() != g_nBootCPU )
 		printk( "Error: Got hardware interrupt on non boot cpu!\n" );
+
+	add_interrupt_randomness( nIrqNum );
 	
 	
 	if ( NULL != g_psIrqHandlerLists[nIrqNum] )
