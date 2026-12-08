@@ -238,14 +238,18 @@ static int rfs_write( void* pVolume, void* pNode, void* pCookie, off_t nPos, con
     FileNode_s* psNode = pNode;
     int		nError;
 
+    LOCK( psVolume->rv_hMutex );
+    if ( (uintptr_t)pCookie & O_APPEND ) {
+	nPos = psNode->fn_nSize;
+    }
     if ( nPos + nLen > RFS_MAX_FILESIZE ) {
-	return( -EFBIG );
+	nError = -EFBIG;
+	goto error;
     }
     if ( nPos < 0 ) {
-	return( -EINVAL );
+	nError = -EINVAL;
+	goto error;
     }
-    
-    LOCK( psVolume->rv_hMutex );
     if ( nPos + nLen > psNode->fn_nSize || psNode->fn_pBuffer == NULL ) {
 	void* pBuffer = kmalloc( nPos + nLen, MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
 	if ( pBuffer == NULL ) {
@@ -346,8 +350,12 @@ static int rfs_rstat( void* pVolume, void* pNode, struct stat* psStat )
  * SEE ALSO:
  ****************************************************************************/
 
+/* The cookie of an open file is the mode it was opened with: rfs_write()
+ * looks at O_APPEND.
+ */
 static int rfs_open( void* pVolume, void* pNode, int nMode, void** ppCookie )
 {
+    *ppCookie = (void*)(uintptr_t)nMode;
     return( 0 );
 }
 
@@ -580,7 +588,7 @@ static int rfs_create( void* pVolume, void* pParent, const char* pzName, int nNa
     psNode = rfs_create_node( psParent, pzName, nNameLen, S_IFREG | (nPerms & 0777) );
     if ( NULL != psNode ) {
 	*pnInodeNum = psNode->fn_nInodeNum;
-	ppCookie = NULL;
+	*ppCookie = (void*)(uintptr_t)nMode;
     } else {
 	nError = -ENOMEM;
     }
