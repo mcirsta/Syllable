@@ -1,0 +1,19 @@
+TEST BEGIN
+ifconfig: 0
+list of interfaces: 0: loopback eth0
+address: 0 10.0.2.15
+mask: 0 255.255.255.0
+flags: 0 up 1 running 1 loopback 0
+hardware address: 0 52:54:00:12:34:56
+no such interface: -1 No such device
+question to the name server: 27
+answer in time: 1 ours 1
+webhost: 0 10.0.2.100
+connect: 0
+request: 42 of 42
+end of answer: 0, first line: HTTP/1.1 200 OK, body: hello
+done
+exit status 0
+hello
+wget: 0
+TEST END

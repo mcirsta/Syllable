@@ -45,6 +45,7 @@
 #include <posix/resource.h>
 #include <kernel/signal.h>
 #include <posix/errno.h>
+#include <net/sockios.h>
 #include <posix/uio.h>
 #include <posix/fcntl.h>
 #include <posix/dirent.h>
@@ -1515,6 +1516,42 @@ static void set_socket_flags( int nFile, int nFlags )
  * socket(). There are no local sockets (AF_UNIX); asking for one is also
  * how the C library learns that no name service daemon runs.
  */
+/* The calls that set up the network have numbers of their own in this
+ * kernel, which the programs of the old interface use. Those of Linux are
+ * turned into them here; the interface calls have the same last byte.
+ */
+enum
+{
+	LINUX_SIOCADDRT = 0x890B,
+	LINUX_SIOCDELRT = 0x890C,
+	LINUX_SIOCGIFCONF = 0x8912,
+	LINUX_SIOCGIFFLAGS = 0x8913,
+	LINUX_SIOCSIFTXQLEN = 0x8943
+};
+
+static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
+{
+	switch ( nCmd )
+	{
+	case LINUX_SIOCADDRT:
+		nCmd = SIOCADDRT;
+		break;
+	case LINUX_SIOCDELRT:
+		nCmd = SIOCDELRT;
+		break;
+	case LINUX_SIOCGIFCONF:
+		nCmd = SIOCGIFCONF;
+		break;
+	default:
+		if ( nCmd >= LINUX_SIOCGIFFLAGS && nCmd <= LINUX_SIOCSIFTXQLEN )
+		{
+			nCmd = SIO_FIRST_IF | ( nCmd & 0xff );
+		}
+		break;
+	}
+	return ( sys_ioctl( nFile, nCmd, pBuffer ) );
+}
+
 static int sys_linux_socket( int nFamily, int nType, int nProtocol )
 {
 	int nFile;
@@ -2415,7 +2452,7 @@ static const void *const g_apLinuxCalls[] = {
 	[42] = sys_pipe,
 	[43] = sys_times,
 	[45] = sys_brk,
-	[54] = sys_ioctl,
+	[54] = sys_linux_ioctl,
 	[57] = sys_setpgid,
 	[60] = sys_umask,
 	[63] = sys_dup2,

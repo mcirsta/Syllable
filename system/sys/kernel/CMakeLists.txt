@@ -283,6 +283,8 @@ set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
 set(SYLLABLE_KERNEL_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/headers)
 set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
 # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
+# MUSL_TEST_HARDWARE is more arguments for QEMU and MUSL_TEST_HOSTS a file
+# for /etc/hosts.
 # With MUSL_TEST_RELEASED set the test runs on the released system instead
 # (SYLLABLE_DISK, from its test hook), for what needs programs of the
 # release; there is no such test without that disk.
@@ -307,6 +309,8 @@ function(add_musl_program_test name program)
         -DEXPECT=${tests}/${expect}_test.expect
         -DPROGRAM=${program}
         "-DEXTRA=${ARGN}"
+        "-DHARDWARE=${MUSL_TEST_HARDWARE}"
+        "-DHOSTS=${MUSL_TEST_HOSTS}"
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}_test
         -DSECONDS=150
         -P ${tests}/musl_test.cmake)
@@ -337,6 +341,14 @@ if(SYLLABLE_USERLAND)
     add_musl_test(threads)
     add_musl_test(spawn)
     add_musl_test(sockets)
+    # with a network card; QEMU answers for the web server
+    set(MUSL_TEST_HARDWARE -netdev
+        "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"
+        -device rtl8139,netdev=net0)
+    set(MUSL_TEST_HOSTS ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_hosts)
+    add_musl_test(internet)
+    unset(MUSL_TEST_HARDWARE)
+    unset(MUSL_TEST_HOSTS)
 
     # hello.c again, as a static position-independent program.
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)

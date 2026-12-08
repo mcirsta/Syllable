@@ -1,7 +1,8 @@
 # Runs SCRIPT in a guest. The script runs PROGRAM, linked against our musl,
 # which uses the Linux-shaped system calls. The output must contain the text
 # of the file EXPECT. The files in the list EXTRA, if any, are put beside
-# the program, in /test.
+# the program, in /test. HARDWARE, if set, is more arguments for QEMU, and
+# HOSTS a file that becomes /etc/hosts.
 #
 # With IMAGE_ROOT, the files of our own image (kernel/CMakeLists.txt), the
 # guest is that image: a CD is written with those files, the test's files
@@ -17,6 +18,9 @@ if(IMAGE_ROOT)
     file(COPY ${IMAGE_ROOT}/ DESTINATION ${WORK}/cd)
     set(files ${WORK}/cd/test)
     file(WRITE ${WORK}/cd/etc/rc "exec > /dev/misc/com/1 2>&1\n. /test/test.sh\n")
+    if(HOSTS)
+        configure_file(${HOSTS} ${WORK}/cd/etc/hosts COPYONLY)
+    endif()
     set(guest -append "rootfs=iso9660 root=@boot disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
               -cdrom ${WORK}/test.iso)
 else()
@@ -47,7 +51,8 @@ execute_process(
             -initrd "${MODULES}"
             ${guest}
             -display none -vga std -serial file:${out} -serial file:${log}
-            -no-reboot -m 512)
+            -no-reboot -m 512
+            ${HARDWARE})
 file(READ ${log} text)
 if(text MATCHES "[Pp]anic|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
     message(FATAL_ERROR "The kernel log reports a failure:\n${text}")
