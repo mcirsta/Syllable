@@ -1,0 +1,37 @@
+TEST BEGIN
+socketpair: 0 close-on-exec 1 1
+poll of an empty one: 1 in 0 out 1
+nothing to read: -1 Resource temporarily unavailable
+write: 7 waiting: 7 peek: 7 one way read: 3 one read: 4  way
+send: 8 read: 8 and back
+who is at the other end: 0 size 12 this process 1 user 0 group 0
+shutdown: 0 end of data: 0 the other way: 5 5
+the other end closed: read 0 send -1 Broken pipe signals 0 write -1 Broken pipe signals 1
+a pair of internet sockets: -1 Address family not supported by protocol
+a local socket for datagrams: -1 Socket type not supported
+connect to no such path: -1 No such file or directory
+listen without a name: -1 Invalid argument
+bind: 0 stat: 0 is a socket 1 open: -1 No such device or address
+bind to the same path: -1 Address in use
+connect before listen: -1 Connection refused
+listen: 0
+ nobody yet: poll 0 accept -1 Resource temporarily unavailable
+ accept4: 1 from family 1 size 2 close-on-exec 1
+ its name: 0 the listener's 1
+ read: 5 hello write: 6
+ much data: 200000 bytes, sum 599400, last read 0, the other end: status 0
+connect when nobody listens any more: -1 Connection refused
+unlink: 0 stat: -1 No such file or directory
+connect to a directory: -1 Connection refused
+bind on the CD: -1 Permission denied
+bind to a name that is no path: 0 again: -1 Address in use listen: 0
+ nobody yet: poll 0 accept -1 Resource temporarily unavailable
+ accept4: 1 from family 1 size 2 close-on-exec 1
+ its name: 0 the listener's 1
+ read: 5 hello write: 6
+ much data: 200000 bytes, sum 599400, last read 0, the other end: status 0
+the number of the loopback interface: 0 1, its name: 0 loopback, of no interface: -1 No such device
+done
+exit status 0
+total 0
+TEST END

@@ -225,11 +225,11 @@ static void failures( void )
 	int nResult;
 
 	errno = 0;
-	nResult = socket( AF_UNIX, SOCK_STREAM, 0 );
-	printf( "local socket: %d %s\n", nResult, strerror( errno ) );
+	nResult = socket( AF_INET6, SOCK_STREAM, 0 );
+	printf( "socket of a family there is not: %d %s\n", nResult, strerror( errno ) );
 	errno = 0;
-	nResult = socketpair( AF_UNIX, SOCK_STREAM, 0, anPair );
-	printf( "socketpair: %d %s\n", nResult, strerror( errno ) );
+	nResult = socketpair( AF_INET, SOCK_STREAM, 0, anPair );
+	printf( "pair of internet sockets: %d %s\n", nResult, strerror( errno ) );
 	errno = 0;
 	nResult = bind( 0, ( struct sockaddr * )&sAddress, sizeof( sAddress ) );
 	printf( "bind of a file: %d %s\n", nResult, strerror( errno ) );

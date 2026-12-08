@@ -84,6 +84,7 @@ struct msghdr
 /*#define MSG_CTRUNC	8	- We need to support this for BSD oddments */
 #define MSG_PROXY		16	/* Supply or ask second address. */
 #define MSG_DONTWAIT	0x40	/* Do not wait, this once. */
+#define MSG_NOSIGNAL	0x4000	/* No SIGPIPE when the other end is gone. */
 
 /* IP options */
 #define IP_TOS				1
@@ -198,6 +199,11 @@ int socket(int nFamily, int nType, int nProtocol);
 
 int netlink_open(Socket_s * psSocket);
 int init_netlink(void);
+
+int local_open(Socket_s * psSocket);
+int local_socketpair(int nType, int *pnFiles);
+int init_local(void);
+
 int bind(int nFile, const struct sockaddr *psAddr, int nAddrSize);
 int getsockname(int fd, struct sockaddr *addr, int *size);
 int getpeername(int fd, struct sockaddr *addr, int *size);

@@ -15,8 +15,8 @@ datagram bind: 0 port chosen 1
 sendto: 8 recvfrom: 8 datagram from loopback 1 port 1
 nothing to receive: -1 Resource temporarily unavailable
 answer: 6 6 answer
-local socket: -1 Address family not supported by protocol
-socketpair: -1 Address family not supported by protocol
+socket of a family there is not: -1 Address family not supported by protocol
+pair of internet sockets: -1 Address family not supported by protocol
 bind of a file: -1 Not a socket
 bind of nothing: -1 Bad file descriptor
 address from nowhere: -1 Bad address

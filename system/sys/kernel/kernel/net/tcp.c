@@ -917,7 +917,8 @@ static ssize_t tcp_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, int 
 	if ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SDONE )
 	{
 		printk( "tcp_sendmsg() attempt to send to a shutdown socket\n" );
-		sys_kill( sys_get_thread_id( NULL ), SIGPIPE );
+		if ( ( nFlags & MSG_NOSIGNAL ) == 0 )
+			sys_kill( sys_get_thread_id( NULL ), SIGPIPE );
 		UNLOCK( psTCPCtrl->tcb_hMutex );
 		return ( -EPIPE );
 	}
@@ -1049,7 +1050,8 @@ static ssize_t tcp_sendmsg( Socket_s *psSocket, const struct msghdr *psMsg, int 
 				if ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SDONE )
 				{
 					printk( "tcp_sendmsg() attempt to send to a shutdown socket\n" );
-					sys_kill( sys_get_thread_id( NULL ), SIGPIPE );
+					if ( ( nFlags & MSG_NOSIGNAL ) == 0 )
+			sys_kill( sys_get_thread_id( NULL ), SIGPIPE );
 					UNLOCK( psTCPCtrl->tcb_hMutex );
 					put_area( psArea );
 					return ( -EPIPE );

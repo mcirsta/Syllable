@@ -1151,6 +1151,48 @@ static int ioc_set_if_param( int nCommand, struct ifreq *psConf )
  * Dispatches ioctl requests for network interfaces (accessed through a
  * socket).
  */
+/**
+ * \par Description:
+ * SIOCGIFINDEX gives the number of the interface with a name, SIOCGIFNAME
+ * the name of the interface with a number. The numbers start at 1; netlink
+ * gives the same ones.
+ */
+static int ioc_get_if_number( int nCommand, struct ifreq *psConf )
+{
+	struct ifreq sConf;
+	NetInterface_s *psInterface;
+
+	if ( memcpy_from_user( &sConf, psConf, sizeof( sConf ) ) < 0 )
+		return -EFAULT;
+
+	if ( nCommand == SIOCGIFINDEX )
+	{
+		sConf.ifr_name[sizeof( sConf.ifr_name ) - 1] = '\0';
+		psInterface = find_interface( sConf.ifr_name );
+	}
+	else
+	{
+		psInterface = get_net_interface( sConf.ifr_ifindex - 1 );
+	}
+
+	if ( psInterface == NULL )
+		return -ENODEV;
+
+	if ( nCommand == SIOCGIFINDEX )
+	{
+		sConf.ifr_ifindex = psInterface->ni_nIndex + 1;
+	}
+	else
+	{
+		memset( sConf.ifr_name, 0, sizeof( sConf.ifr_name ) );
+		strncpy( sConf.ifr_name, psInterface->ni_zName, sizeof( sConf.ifr_name ) - 1 );
+	}
+
+	release_net_interface( psInterface );
+
+	return ( memcpy_to_user( psConf, &sConf, sizeof( sConf ) ) < 0 ) ? -EFAULT : 0;
+}
+
 int netif_ioctl( int nCmd, void *pBuf )
 {
 	NetInterface_s *psInterface;
@@ -1178,6 +1220,12 @@ int netif_ioctl( int nCmd, void *pBuf )
 		/* Get interface list */
 	case SIOCGIFCONF:
 		nError = get_interface_list( ( struct ifconf * )pBuf );
+		break;
+
+		/* Name for number, number for name */
+	case SIOCGIFNAME:
+	case SIOCGIFINDEX:
+		nError = ioc_get_if_number( nCmd, ( struct ifreq * )pBuf );
 		break;
 
 		/* Inspect interface parameters */

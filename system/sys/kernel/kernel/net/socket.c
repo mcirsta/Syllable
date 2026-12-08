@@ -71,12 +71,12 @@ int create_socket( bool bKernel, int nFamily, int nType, int nProtocol, bool bIn
 	int nError = 0;
 
 	kerndbg( KERN_DEBUG_LOW, "CREATE_SOCKET(): called with nType: %d, nProtocol: %d\n", nType, nProtocol );
-	if ( nFamily != AF_INET && nFamily != AF_NETLINK )
+	if ( nFamily != AF_INET && nFamily != AF_NETLINK && nFamily != AF_UNIX )
 	{
 		return ( -EAFNOSUPPORT );
 	}
 	// If the protocol isn't specified we'll set the default for the socket type
-	if ( nProtocol == 0 && nFamily != AF_NETLINK )
+	if ( nProtocol == 0 && nFamily == AF_INET )
 	{
 		switch ( nType )
 		{
@@ -116,6 +116,10 @@ int create_socket( bool bKernel, int nFamily, int nType, int nProtocol, bool bIn
 		if ( nFamily == AF_NETLINK )
 		{
 			nError = netlink_open( psSocket );
+		}
+		else if ( nFamily == AF_UNIX )
+		{
+			nError = local_open( psSocket );
 		}
 		else if ( nType == SOCK_RAW )
 		{
@@ -546,6 +550,7 @@ int do_getsockopt( bool bKernel, int nFile, int nLevel, int nOptName, void *pOpt
 				case SO_ERROR:
 				case SO_SNDBUF:
 				case SO_RCVBUF:
+				case SO_PEERCRED:
 				{
 					if( psSocket->sk_psOps->getsockopt != NULL )
 						nError = psSocket->sk_psOps->getsockopt( bKernel, psSocket, nLevel, nOptName, pOptVal, nOptLen );
@@ -764,13 +769,6 @@ int do_connect( bool bKernel, int nFile, const struct sockaddr *psAddr, int nAdd
 	Socket_s *psSocket;
 	int nError;
 
-	if ( psInAddr->sin_family != AF_INET )
-	{
-		kerndbg( KERN_WARNING, "sys_connect() unknown family %04x\n", psInAddr->sin_family );
-		nError = -EAFNOSUPPORT;
-		goto error1;
-	}
-
 	psFile = get_fd( bKernel, nFile );
 
 	if ( psFile == NULL )
@@ -784,6 +782,12 @@ int do_connect( bool bKernel, int nFile, const struct sockaddr *psAddr, int nAdd
 	if ( psSocket == NULL )
 	{
 		nError = -ENOTSOCK;
+		goto error2;
+	}
+
+	if ( psInAddr->sin_family != psSocket->sk_nFamily )
+	{
+		nError = -EAFNOSUPPORT;
 		goto error2;
 	}
 
@@ -843,13 +847,6 @@ static int do_bind( bool bKernel, int nFile, const struct sockaddr *psAddr, int 
 	Socket_s *psSocket;
 	int nError;
 
-	if ( psInAddr->sin_family != AF_INET )
-	{
-		kerndbg( KERN_WARNING, "sys_bind() unknown family %04x\n", psInAddr->sin_family );
-		nError = -EAFNOSUPPORT;
-		goto error1;
-	}
-
 	psFile = get_fd( bKernel, nFile );
 
 	if ( psFile == NULL )
@@ -863,6 +860,12 @@ static int do_bind( bool bKernel, int nFile, const struct sockaddr *psAddr, int 
 	if ( psSocket == NULL )
 	{
 		nError = -ENOTSOCK;
+		goto error2;
+	}
+
+	if ( psInAddr->sin_family != psSocket->sk_nFamily )
+	{
+		nError = -EAFNOSUPPORT;
 		goto error2;
 	}
 

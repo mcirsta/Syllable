@@ -1520,8 +1520,10 @@ enum
 {
 	LINUX_SIOCADDRT = 0x890B,
 	LINUX_SIOCDELRT = 0x890C,
+	LINUX_SIOCGIFNAME = 0x8910,
 	LINUX_SIOCGIFCONF = 0x8912,
 	LINUX_SIOCGIFFLAGS = 0x8913,
+	LINUX_SIOCGIFINDEX = 0x8933,
 	LINUX_SIOCSIFTXQLEN = 0x8943
 };
 
@@ -1538,6 +1540,12 @@ static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
 	case LINUX_SIOCGIFCONF:
 		nCmd = SIOCGIFCONF;
 		break;
+	case LINUX_SIOCGIFNAME:
+		nCmd = SIOCGIFNAME;
+		break;
+	case LINUX_SIOCGIFINDEX:
+		nCmd = SIOCGIFINDEX;
+		break;
 	default:
 		if ( nCmd >= LINUX_SIOCGIFFLAGS && nCmd <= LINUX_SIOCSIFTXQLEN )
 		{
@@ -1548,18 +1556,11 @@ static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
 	return ( sys_ioctl( nFile, nCmd, pBuffer ) );
 }
 
-/**
- * socket(). There are no local sockets (AF_UNIX); asking for one is also
- * how the C library learns that no name service daemon runs.
- */
+/** socket() */
 static int sys_linux_socket( int nFamily, int nType, int nProtocol )
 {
 	int nFile;
 
-	if ( nFamily == LINUX_AF_UNIX )
-	{
-		return ( -EAFNOSUPPORT );
-	}
 	if ( ( nType & ~( LINUX_SOCK_TYPE | LINUX_SOCK_NONBLOCK | LINUX_SOCK_CLOEXEC ) ) != 0 )
 	{
 		return ( -EINVAL );
@@ -1572,10 +1573,38 @@ static int sys_linux_socket( int nFamily, int nType, int nProtocol )
 	return ( nFile );
 }
 
-/** socketpair(): only local sockets come in pairs, and there are none. */
-static int sys_socketpair( int nFamily, int nType, int nProtocol, int *pnFiles )
+/** socketpair(): only local sockets come in pairs. */
+static int sys_socketpair( int nFamily, int nType, int nProtocol, int *pnUserFiles )
 {
-	return ( -EAFNOSUPPORT );
+	int anFiles[2];
+	int nError;
+
+	if ( nFamily != AF_UNIX )
+	{
+		return ( -EAFNOSUPPORT );
+	}
+	if ( ( nType & ~( LINUX_SOCK_TYPE | LINUX_SOCK_NONBLOCK | LINUX_SOCK_CLOEXEC ) ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( nProtocol != 0 && nProtocol != AF_UNIX )
+	{
+		return ( -EPROTONOSUPPORT );
+	}
+	nError = local_socketpair( nType & LINUX_SOCK_TYPE, anFiles );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( memcpy_to_user( pnUserFiles, anFiles, sizeof( anFiles ) ) < 0 )
+	{
+		sys_close( anFiles[0] );
+		sys_close( anFiles[1] );
+		return ( -EFAULT );
+	}
+	set_socket_flags( anFiles[0], nType );
+	set_socket_flags( anFiles[1], nType );
+	return ( 0 );
 }
 
 /** Copies an address that a program gives. */
@@ -1684,8 +1713,8 @@ static int sys_linux_getpeername( int nFile, void *pUserAddress, int *pnUserSize
  */
 static int get_message_flags( int nLinuxFlags, int *pnFlags )
 {
-	*pnFlags = nLinuxFlags & ( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | MSG_DONTWAIT );
-	if ( ( nLinuxFlags & ~( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | MSG_DONTWAIT | LINUX_MSG_NOSIGNAL ) ) != 0 )
+	*pnFlags = nLinuxFlags;
+	if ( ( nLinuxFlags & ~( MSG_OOB | MSG_PEEK | MSG_DONTROUTE | MSG_DONTWAIT | MSG_NOSIGNAL ) ) != 0 )
 	{
 		printk( "send or receive: flags %x are not implemented\n", nLinuxFlags );
 		return ( -EINVAL );
@@ -1899,9 +1928,10 @@ static int sys_linux_recvmsg( int nFile, struct msghdr *psUserMsg, int nLinuxFla
 	return ( nResult );
 }
 
-/** getsockopt(). Every option the kernel has is one int. */
+/** getsockopt(). Every option the kernel has is one int, but SO_PEERCRED, which is three. */
 static int sys_linux_getsockopt( int nFile, int nLevel, int nOptName, void *pOptVal, int *pnUserSize )
 {
+	int nValueSize = ( nLevel == SOL_SOCKET && nOptName == SO_PEERCRED ) ? 3 * sizeof( int ) : sizeof( int );
 	int nSize;
 	int nError;
 
@@ -1909,18 +1939,18 @@ static int sys_linux_getsockopt( int nFile, int nLevel, int nOptName, void *pOpt
 	{
 		return ( -EFAULT );
 	}
-	if ( nSize < ( int )sizeof( int ) )
+	if ( nSize < nValueSize )
 	{
 		return ( -EINVAL );
 	}
-	if ( verify_mem_area( pOptVal, sizeof( int ), true ) < 0 )
+	if ( verify_mem_area( pOptVal, nValueSize, true ) < 0 )
 	{
 		return ( -EFAULT );
 	}
-	nError = sys_getsockopt( nFile, nLevel, nOptName, pOptVal, sizeof( int ) );
+	nError = sys_getsockopt( nFile, nLevel, nOptName, pOptVal, nValueSize );
 	if ( nError >= 0 )
 	{
-		nSize = sizeof( int );
+		nSize = nValueSize;
 		if ( memcpy_to_user( pnUserSize, &nSize, sizeof( nSize ) ) < 0 )
 		{
 			return ( -EFAULT );
