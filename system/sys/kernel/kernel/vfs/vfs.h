@@ -253,6 +253,15 @@ void put_inode( Inode_s *psInode );
 
 int sys_based_open( int nRootFD, const char *a_pzPath, int nFlags, ... );
 int stat_at( int nDir, const char *pzPath, bool bFollowSymlink, struct stat *psStat );
+int sys_mkdirat( int nDir, const char *a_pzPath, mode_t nMode );
+int sys_unlinkat( int nDir, const char *a_pzPath, bool bDirectory );
+int sys_symlinkat( const char *a_pzTarget, int nDir, const char *a_pzPath );
+int sys_readlinkat( int nDir, const char *a_pzPath, char *pzBuffer, size_t nBufSize );
+int sys_renameat( int nOldDir, const char *a_pzOldName, int nNewDir, const char *a_pzNewName );
+int sys_fchmodat( int nDir, const char *a_pzPath, mode_t nMode );
+int sys_fchownat( int nDir, const char *a_pzPath, uid_t nUID, gid_t nGID, bool bFollowSymlink );
+int sys_faccessat( int nDir, const char *a_pzPath, int nMode );
+int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, time_t nAccess, time_t nModify );
 int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode, bool bFollowMount, bool bFollowSymlink );
 
 status_t get_dirname( Inode_s *psInode, char *pzPath, size_t nBufSize );

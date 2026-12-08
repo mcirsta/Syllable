@@ -1637,18 +1637,153 @@ static int sys_linux_ppoll_time64( struct linux_pollfd *pasFds, unsigned int nCo
 }
 
 /**
- * faccessat2(), for a path that is absolute or relative to the current
- * directory. access() of the kernel checks with the effective ids, with or
- * without AT_EACCESS.
+ * faccessat2(). access() of the kernel tells only whether the file is
+ * there, with or without AT_EACCESS.
  */
 static int sys_faccessat2( int nDir, const char *pzPath, int nMode, int nFlags )
 {
-	if ( nDir != LINUX_AT_FDCWD || ( nFlags & ~LINUX_AT_EACCESS ) != 0 )
+	if ( ( nFlags & ~LINUX_AT_EACCESS ) != 0 )
 	{
-		printk( "faccessat2(): directory %d, flags %x are not implemented\n", nDir, nFlags );
+		printk( "faccessat2(): flags %x are not implemented\n", nFlags );
 		return ( -ENOSYS );
 	}
-	return ( sys_access( pzPath, nMode ) );
+	return ( sys_faccessat( nDir, pzPath, nMode ) );
+}
+
+/*
+ * The calls that take a directory to start from. The functions of the
+ * file system take AT_FDCWD as it is: any negative number is the current
+ * directory.
+ */
+enum
+{
+	LINUX_AT_REMOVEDIR = 0x200,
+	LINUX_UTIME_NOW = 0x3fffffff,
+	LINUX_UTIME_OMIT = 0x3ffffffe
+};
+
+static int sys_linux_unlinkat( int nDir, const char *pzPath, int nFlags )
+{
+	if ( ( nFlags & ~LINUX_AT_REMOVEDIR ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	return ( sys_unlinkat( nDir, pzPath, ( nFlags & LINUX_AT_REMOVEDIR ) != 0 ) );
+}
+
+/* renameat2(): the kernel cannot exchange two files or refuse to replace one */
+static int sys_linux_renameat2( int nOldDir, const char *pzOldName, int nNewDir, const char *pzNewName, uint32 nFlags )
+{
+	if ( nFlags != 0 )
+	{
+		return ( -EINVAL );
+	}
+	return ( sys_renameat( nOldDir, pzOldName, nNewDir, pzNewName ) );
+}
+
+/* fchmodat2(): a symbolic link has no mode of its own, as on Linux */
+static int sys_linux_fchmodat2( int nDir, const char *pzPath, mode_t nMode, int nFlags )
+{
+	if ( ( nFlags & ~LINUX_AT_SYMLINK_NOFOLLOW ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW )
+	{
+		return ( -EOPNOTSUPP );
+	}
+	return ( sys_fchmodat( nDir, pzPath, nMode ) );
+}
+
+static int sys_linux_fchownat( int nDir, const char *pzPath, uid_t nUID, gid_t nGID, int nFlags )
+{
+	if ( ( nFlags & ~LINUX_AT_SYMLINK_NOFOLLOW ) != 0 )
+	{
+		printk( "fchownat(): flags %x are not implemented\n", nFlags );
+		return ( -ENOSYS );
+	}
+	return ( sys_fchownat( nDir, pzPath, nUID, nGID, ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW ) == 0 ) );
+}
+
+/* The kernel keeps the times of a file in seconds. */
+static int linux_utimens( int nDir, const char *pzPath, const struct linux_timespec64 *pasTimes, int nFlags )
+{
+	time_t nNow = get_real_time() / 1000000;
+	time_t nAccess = nNow;
+	time_t nModify = nNow;
+	int nWhat = WSTAT_ATIME | WSTAT_MTIME;
+
+	if ( ( nFlags & ~LINUX_AT_SYMLINK_NOFOLLOW ) != 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( pasTimes != NULL )
+	{
+		if ( pasTimes[0].tv_nsec == LINUX_UTIME_OMIT )
+		{
+			nWhat &= ~WSTAT_ATIME;
+		}
+		else if ( pasTimes[0].tv_nsec != LINUX_UTIME_NOW )
+		{
+			nAccess = pasTimes[0].tv_sec;
+		}
+		if ( pasTimes[1].tv_nsec == LINUX_UTIME_OMIT )
+		{
+			nWhat &= ~WSTAT_MTIME;
+		}
+		else if ( pasTimes[1].tv_nsec != LINUX_UTIME_NOW )
+		{
+			nModify = pasTimes[1].tv_sec;
+		}
+	}
+	if ( nWhat == 0 )
+	{
+		return ( 0 );
+	}
+	return ( utime_at( nDir, pzPath, ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW ) == 0, nWhat, nAccess, nModify ) );
+}
+
+/* utimensat() with 64-bit times. Without a path it is for the open file nDir. */
+static int sys_utimensat64( int nDir, const char *pzPath, const struct linux_timespec64 *pasUserTimes, int nFlags )
+{
+	struct linux_timespec64 asTimes[2];
+
+	if ( pasUserTimes != NULL && memcpy_from_user( asTimes, pasUserTimes, sizeof( asTimes ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( linux_utimens( nDir, pzPath, ( pasUserTimes != NULL ) ? asTimes : NULL, nFlags ) );
+}
+
+/* utimensat() with 32-bit times: seconds and nanoseconds, twice */
+static int sys_utimensat( int nDir, const char *pzPath, const int32 *pasUserTimes, int nFlags )
+{
+	int32 anShort[4];
+	struct linux_timespec64 asTimes[2];
+	int i;
+
+	if ( pasUserTimes != NULL )
+	{
+		if ( memcpy_from_user( anShort, pasUserTimes, sizeof( anShort ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		for ( i = 0; i < 2; ++i )
+		{
+			asTimes[i].tv_sec = anShort[i * 2];
+			asTimes[i].tv_nsec = anShort[i * 2 + 1];
+		}
+	}
+	return ( linux_utimens( nDir, pzPath, ( pasUserTimes != NULL ) ? asTimes : NULL, nFlags ) );
+}
+
+/* link() and linkat(): no file system of ours has hard links, and the
+ * kernel has no call for them. Linux answers the same for such a file
+ * system.
+ */
+static int linux_no_links( void )
+{
+	return ( -EPERM );
 }
 
 /* mount(): the kernel's call takes the same arguments. Linux's flags are
@@ -1677,6 +1812,7 @@ static const void *const g_apLinuxCalls[] = {
 	[4] = sys_write,
 	[5] = sys_linux_open,
 	[6] = sys_close,
+	[9] = linux_no_links,
 	[10] = sys_unlink,
 	[11] = _sys_execve,
 	[12] = sys_chdir,
@@ -1758,21 +1894,36 @@ static const void *const g_apLinuxCalls[] = {
 	[258] = sys_set_tid_address,
 	[267] = sys_clock_nanosleep,
 	[295] = sys_linux_openat,
+	[296] = sys_mkdirat,
+	[298] = sys_linux_fchownat,
+	[301] = sys_linux_unlinkat,
+	[302] = sys_renameat,
+	[303] = linux_no_links,
+	[304] = sys_symlinkat,
+	[305] = sys_readlinkat,
+	[306] = sys_fchmodat,
+	[307] = sys_faccessat,
 	[308] = sys_linux_pselect6,
 	[309] = sys_linux_ppoll,
+	[320] = sys_utimensat,
 	[340] = sys_prlimit64,
+	[353] = sys_linux_renameat2,
 	[359] = sys_linux_socket,
 	/* membarrier(): musl then signals each thread itself (dlopen() of a
 	 * library with thread-local data). */
 	[375] = linux_nosys,
+	/* copy_file_range(): programs then read and write themselves */
+	[377] = linux_nosys,
 	[383] = sys_statx,
 	[403] = sys_clock_gettime64,
 	[406] = sys_clock_getres64,
 	[407] = sys_clock_nanosleep64,
+	[412] = sys_utimensat64,
 	[413] = sys_linux_pselect6_time64,
 	[414] = sys_linux_ppoll_time64,
 	[422] = sys_linux_futex_time64,
 	[439] = sys_faccessat2,
+	[452] = sys_linux_fchmodat2,
 };
 
 /**

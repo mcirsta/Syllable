@@ -2134,7 +2134,7 @@ static bool remove_trailing_slashes( char *pzName )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_rename( const char *a_pzOldName, const char *a_pzNewName )
+static int rename_at( Inode_s *psOldRoot, const char *a_pzOldName, Inode_s *psNewRoot, const char *a_pzNewName )
 {
 	Inode_s *psOldDir;
 	Inode_s *psNewDir;
@@ -2165,14 +2165,14 @@ int sys_rename( const char *a_pzOldName, const char *a_pzNewName )
 	bMustBeDir = remove_trailing_slashes( pzNewPath );
 	bMustBeDir = remove_trailing_slashes( pzOldPath ) || bMustBeDir;
 
-	nError = lookup_parent_inode( NULL, pzOldPath, &pzOldName, &nOldLen, &psOldDir );
+	nError = lookup_parent_inode( psOldRoot, pzOldPath, &pzOldName, &nOldLen, &psOldDir );
 
 	if ( nError < 0 )
 	{
 		goto error3;
 	}
 
-	nError = lookup_parent_inode( NULL, pzNewPath, &pzNewName, &nNewLen, &psNewDir );
+	nError = lookup_parent_inode( psNewRoot, pzNewPath, &pzNewName, &nNewLen, &psNewDir );
 
 	if ( nError < 0 )
 	{
@@ -2206,6 +2206,11 @@ int sys_rename( const char *a_pzOldName, const char *a_pzNewName )
 	kfree( pzOldPath );
       error1:
 	return ( nError );
+}
+
+int sys_rename( const char *a_pzOldName, const char *a_pzNewName )
+{
+	return ( rename_at( NULL, a_pzOldName, NULL, a_pzNewName ) );
 }
 
 /*****************************************************************************
@@ -3309,46 +3314,7 @@ int sys_utime( const char *a_pzPath, const struct utimbuf *psBuf )
 
 int sys_chmod( const char *a_pzPath, const mode_t nMode )
 {
-	Process_s *psProc = CURRENT_PROC;
-	Inode_s *psInode;
-	struct stat sStat;
-	int nError;
-	char *pzPath;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_chmod() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	nError = get_named_inode( NULL, pzPath, &psInode, true, true );
-	kfree( pzPath );
-
-	if ( nError < 0 )
-	{
-		goto error1;
-	}
-
-	nError = cfs_rstat( psInode, &sStat, true );
-	if ( nError < 0 )
-	{
-		goto error1;
-	}
-
-	if ( psProc->pr_nFSUID != sStat.st_uid && is_in_group( sStat.st_gid ) == false && is_root( true ) == false )
-	{
-		nError = -EPERM;
-		goto error1;
-	}
-
-	sStat.st_mode = nMode & S_IALLUGO;
-
-	nError = cfs_wstat( psInode, &sStat, WSTAT_MODE );
-
-	put_inode( psInode );
-      error1:
-	return ( nError );
+	return ( sys_fchmodat( -1, a_pzPath, nMode ) );
 }
 
 /*****************************************************************************
@@ -5159,33 +5125,7 @@ int sys_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psEx
 
 int sys_access( const char *a_pzPath, int nMode )
 {
-	Inode_s *psInode;
-	int nError;
-	char *pzPath;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_access() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	nError = get_named_inode( NULL, pzPath, &psInode, true, true );
-	kfree( pzPath );
-
-	if ( nError >= 0 )
-	{
-		put_inode( psInode );
-	}
-
-	if ( nError >= 0 )
-	{
-		return ( 0 );
-	}
-	else
-	{
-		return ( nError );
-	}
+	return ( sys_faccessat( -1, a_pzPath, nMode ) );
 }
 
 void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset )
@@ -5725,4 +5665,276 @@ void init_vfs( void )
 	init_flock();
 	nwatch_init();
 	register_debug_cmd( "mode_msk", "mode_msk mode - if true stat() will merge 0777 into mode", dbg_set_mask_mode );
+}
+
+/*****************************************************************************
+ * Calls on a path that is relative to an open directory, as the *at()
+ * calls of Linux. nDir is the directory, or negative for the current
+ * directory; an absolute path does not look at it.
+ ****************************************************************************/
+
+/* Copies the path from the caller and finds the directory it starts in:
+ * NULL for the current one. end_path() gives both back.
+ */
+static int start_path( int nDir, const char *a_pzPath, char **ppzPath, Inode_s **ppsDir )
+{
+	File_s *psFile;
+	int nError;
+
+	*ppsDir = NULL;
+	nError = strndup_from_user( a_pzPath, PATH_MAX, ppzPath );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( nDir < 0 || ( *ppzPath )[0] == '/' )
+	{
+		return ( 0 );
+	}
+	psFile = get_fd( false, nDir );
+	if ( psFile == NULL )
+	{
+		kfree( *ppzPath );
+		return ( -EBADF );
+	}
+	if ( psFile->f_nType != FDT_DIR )
+	{
+		put_fd( psFile );
+		kfree( *ppzPath );
+		return ( -ENOTDIR );
+	}
+	*ppsDir = psFile->f_psInode;
+	atomic_inc( &( *ppsDir )->i_nCount );
+	put_fd( psFile );
+	return ( 0 );
+}
+
+static void end_path( char *pzPath, Inode_s *psDir )
+{
+	if ( psDir != NULL )
+	{
+		put_inode( psDir );
+	}
+	kfree( pzPath );
+}
+
+int sys_mkdirat( int nDir, const char *a_pzPath, mode_t nMode )
+{
+	Inode_s *psDir;
+	char *pzPath;
+	int nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+
+	if ( nError >= 0 )
+	{
+		nError = do_mkdir( psDir, pzPath, nMode );
+		end_path( pzPath, psDir );
+	}
+	return ( nError );
+}
+
+/** Removes a file, or with bDirectory an empty directory. */
+int sys_unlinkat( int nDir, const char *a_pzPath, bool bDirectory )
+{
+	Inode_s *psDir;
+	char *pzPath;
+	int nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+
+	if ( nError >= 0 )
+	{
+		nError = ( bDirectory ) ? do_rmdir( psDir, pzPath ) : do_unlink( psDir, pzPath );
+		end_path( pzPath, psDir );
+	}
+	return ( nError );
+}
+
+/** Makes the link a_pzPath, which holds a_pzTarget. */
+int sys_symlinkat( const char *a_pzTarget, int nDir, const char *a_pzPath )
+{
+	Inode_s *psDir;
+	char *pzTarget;
+	char *pzPath;
+	int nError = strndup_from_user( a_pzTarget, PATH_MAX, &pzTarget );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+	if ( nError >= 0 )
+	{
+		nError = do_symlink( psDir, pzTarget, pzPath );
+		end_path( pzPath, psDir );
+	}
+	kfree( pzTarget );
+	return ( nError );
+}
+
+int sys_readlinkat( int nDir, const char *a_pzPath, char *pzBuffer, size_t nBufSize )
+{
+	Inode_s *psDir;
+	Inode_s *psInode;
+	char *pzPath;
+	int nError;
+
+	if ( verify_mem_area( pzBuffer, nBufSize, true ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = get_named_inode( psDir, pzPath, &psInode, true, false );
+	if ( nError >= 0 )
+	{
+		nError = cfs_readlink( psInode, pzBuffer, nBufSize );
+		put_inode( psInode );
+	}
+	end_path( pzPath, psDir );
+	return ( nError );
+}
+
+int sys_renameat( int nOldDir, const char *a_pzOldName, int nNewDir, const char *a_pzNewName )
+{
+	Inode_s *psOldDir;
+	Inode_s *psNewDir;
+	char *pzOldPath;
+	char *pzNewPath;
+	int nError = start_path( nOldDir, a_pzOldName, &pzOldPath, &psOldDir );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = start_path( nNewDir, a_pzNewName, &pzNewPath, &psNewDir );
+	if ( nError >= 0 )
+	{
+		nError = rename_at( psOldDir, a_pzOldName, psNewDir, a_pzNewName );
+		end_path( pzNewPath, psNewDir );
+	}
+	end_path( pzOldPath, psOldDir );
+	return ( nError );
+}
+
+int sys_fchmodat( int nDir, const char *a_pzPath, mode_t nMode )
+{
+	Process_s *psProc = CURRENT_PROC;
+	Inode_s *psDir;
+	Inode_s *psInode;
+	struct stat sStat;
+	char *pzPath;
+	int nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = get_named_inode( psDir, pzPath, &psInode, true, true );
+	end_path( pzPath, psDir );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = cfs_rstat( psInode, &sStat, true );
+	if ( nError >= 0 && psProc->pr_nFSUID != sStat.st_uid && is_in_group( sStat.st_gid ) == false && is_root( true ) == false )
+	{
+		nError = -EPERM;
+	}
+	if ( nError >= 0 )
+	{
+		sStat.st_mode = nMode & S_IALLUGO;
+		nError = cfs_wstat( psInode, &sStat, WSTAT_MODE );
+	}
+	put_inode( psInode );
+	return ( nError );
+}
+
+int sys_fchownat( int nDir, const char *a_pzPath, uid_t nUID, gid_t nGID, bool bFollowSymlink )
+{
+	Inode_s *psDir;
+	Inode_s *psInode;
+	char *pzPath;
+	int nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = get_named_inode( psDir, pzPath, &psInode, true, bFollowSymlink );
+	end_path( pzPath, psDir );
+	if ( nError >= 0 )
+	{
+		nError = chown_inode( psInode, nUID, nGID );
+		put_inode( psInode );
+	}
+	return ( nError );
+}
+
+/** As access() always was: tells only whether the file is there. */
+int sys_faccessat( int nDir, const char *a_pzPath, int nMode )
+{
+	Inode_s *psDir;
+	Inode_s *psInode;
+	char *pzPath;
+	int nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = get_named_inode( psDir, pzPath, &psInode, true, true );
+	end_path( pzPath, psDir );
+	if ( nError >= 0 )
+	{
+		put_inode( psInode );
+		nError = 0;
+	}
+	return ( nError );
+}
+
+/**
+ * Sets the times of a file: of a_pzPath, or of the file open as nDir if
+ * that is NULL.
+ * \param nWhat WSTAT_ATIME and WSTAT_MTIME for the times to set.
+ */
+int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, time_t nAccess, time_t nModify )
+{
+	Inode_s *psDir;
+	Inode_s *psInode;
+	struct stat sStat;
+	char *pzPath;
+	int nError;
+
+	if ( a_pzPath == NULL )
+	{
+		File_s *psFile = get_fd( false, nDir );
+
+		if ( psFile == NULL )
+		{
+			return ( -EBADF );
+		}
+		psInode = psFile->f_psInode;
+		atomic_inc( &psInode->i_nCount );
+		put_fd( psFile );
+	}
+	else
+	{
+		nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		nError = get_named_inode( psDir, pzPath, &psInode, true, bFollowSymlink );
+		end_path( pzPath, psDir );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+	}
+	sStat.st_atime = nAccess;
+	sStat.st_mtime = nModify;
+	nError = cfs_wstat( psInode, &sStat, nWhat & ( WSTAT_ATIME | WSTAT_MTIME ) );
+	put_inode( psInode );
+	return ( nError );
 }
