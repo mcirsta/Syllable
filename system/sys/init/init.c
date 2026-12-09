@@ -5,7 +5,10 @@
  * /boot/sbin/init with its output going to the kernel log. The root
  * directory is kept by the kernel and holds only directories and links, so
  * the usual places, named as on Linux, are made links into the boot file
- * system: one for each directory it has. The start-up script /etc/rc is
+ * system: one for each directory it has. /tmp and /run are in memory;
+ * /run holds what the running system writes for others to read, such as
+ * /run/resolv.conf, the name servers, which /etc/resolv.conf is a link to.
+ * The start-up script /etc/rc is
  * run if there is one. A shell is then kept running on the console, which
  * is the first serial port: there is no other terminal before the display
  * server runs.
@@ -33,11 +36,13 @@
 
 static void make_places( void )
 {
+	static const char *const apzMemory[] = { "/tmp", "/run" };
 	char zTarget[NAME_MAX + 8];
 	char zLink[NAME_MAX + 8];
 	struct dirent *psEntry;
 	struct stat sStat;
 	DIR *pDir = opendir( "/boot" );
+	size_t i;
 
 	if ( pDir == NULL )
 	{
@@ -61,9 +66,12 @@ static void make_places( void )
 		closedir( pDir );
 	}
 	/* files that do not outlive the session, in memory */
-	if ( mkdir( "/tmp", 0777 ) < 0 || mount( "", "/tmp", "tmpfs", 0, NULL ) < 0 )
+	for ( i = 0; i < sizeof( apzMemory ) / sizeof( apzMemory[0] ); ++i )
 	{
-		printf( "init: /tmp: %s\n", strerror( errno ) );
+		if ( mkdir( apzMemory[i], 0777 ) < 0 || mount( "", apzMemory[i], "tmpfs", 0, NULL ) < 0 )
+		{
+			printf( "init: %s: %s\n", apzMemory[i], strerror( errno ) );
+		}
 	}
 }
 

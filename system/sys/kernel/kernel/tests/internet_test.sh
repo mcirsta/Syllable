@@ -7,6 +7,11 @@ ifconfig eth0 10.0.2.15 netmask 255.255.255.240 up
 echo "ifconfig: $?"
 /test/internet interfaces
 /test/internet names
+cat /etc/resolv.conf
+echo "no name server yet: $?"
+echo "nameserver 10.0.2.15" > /run/resolv.conf
+cat /etc/resolv.conf
+/test/internet lookup
 echo "- no route"
 route -n
 /test/internet web

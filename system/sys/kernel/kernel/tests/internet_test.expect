@@ -14,6 +14,15 @@ getifaddrs: 0
 if_nameindex: 1: 1 loopback 2 eth0
 question to the name server: 27
 answer in time: 1 ours 1
+cat: /etc/resolv.conf: No such file or directory
+no name server yet: 1
+nameserver 10.0.2.15
+a name server of our own: 0
+ named.test: 0 10.1.2.3
+ named.test: 0 10.1.2.3
+ nothere.test: -2 Name does not resolve
+ webhost: 0 10.0.2.100
+ gethostbyname: 10.1.2.3
 - no route
 Kernel IP routing table
 Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
