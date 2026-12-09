@@ -1789,10 +1789,17 @@ static int do_mount( const char *pzDevName, const char *pzDirName, const char *p
 	return ( 0 );
       error5:
 	g_psFirstVolume = psVol->v_psNext;
-	release_fs( psDesc );
       error4:
 	delete_semaphore( psVol->v_hMutex );
 	UNLOCK( g_hInodeHashSem );
+	/* Not with the inode lock held: this may unload the driver, and a
+	 * thread that loads or unloads a driver holds the image lock while it
+	 * waits for the inode lock.
+	 */
+	if ( psDesc != NULL )
+	{
+		release_fs( psDesc );
+	}
       error3:
 	kfree( psVol );
       error2:
