@@ -14,7 +14,8 @@ Everything runs in Arch WSL (`~/syllable` source, `~/build-kernel` build tree, N
 3. **Address not named?** It is in a driver. The fault report lists the areas: find the `ro_<driver>` range that holds the address, subtract the start, and look it up in `~/build-kernel/modules/<driver>` with `nm -n` or `objdump -d`. An address in no area means the driver was unloaded while a thread was still in it.
 4. **Kernel code around an address:** `objdump -d ~/build-kernel/kernel/kernel.so --start-address=0x... --stop-address=0x...`.
 5. **gdb:** `guest-run.sh -g ...` makes QEMU wait; `gdb ~/build-kernel/kernel/kernel.so -ex 'target remote :1234'`.
-6. **Timing-dependent faults** often show only under load: run `ctest -j8` in `~/build-kernel`, more than once.
+6. **A boot that stops with no fault** is usually threads waiting for each other. Give QEMU `-chardev socket,id=dbg,path=SOCK,server=on,wait=off,logfile=LOG -serial chardev:dbg` in place of `-serial file:LOG` and type into the socket, a byte at a time: an empty line, then `ps` (what each thread waits for) and `ls_sem` (the owner of each semaphore). `help` lists the rest.
+7. **Timing-dependent faults** often show only under load: run `ctest -j8` in `~/build-kernel`, more than once.
 
 ## Facts that save time
 
