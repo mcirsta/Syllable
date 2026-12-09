@@ -103,7 +103,8 @@ int send_packet( Route_s *psRoute, ipaddr_t pDstAddress, PacketBuf_s *psPkt )
 	NetInterface_s *psInterface;
 	int nError;
 
-	if ( IP_SAMEADDR( psRoute->rt_anNetAddr, pDstAddress ) )
+	/* the address of the interface itself: a route has only that of its network */
+	if ( IP_SAMEADDR( psRoute->rt_psInterface->ni_anIpAddr, pDstAddress ) )
 	{
 		/* Use loopback interface instead of route interface */
 		psInterface = get_net_interface( g_nLoopbackInterface );
