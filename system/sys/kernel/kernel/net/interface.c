@@ -29,6 +29,7 @@
 #include <kernel/bootmodules.h>
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
+#include <kernel/time.h>
 #include <kernel/if.h>
 #include <kernel/if_arp.h>
 #include <kernel/if_ether.h>
@@ -625,26 +626,42 @@ static int set_interface_params( NetInterface_s *psIf, ipaddr_p anIpAddr, ipaddr
 	if ( psIf == NULL )
 		return -EINVAL;
 
-	/* Must first obtain list mutex exclusively to prevent a race between
-	 * rt_interface_changed and RWL_UPGRADE.
-	 */
-	if ( ( nError = RWL_LOCK_RW( g_hIfListMutex ) ) < 0 )
+	for ( ;; )
 	{
-		kerndbg( KERN_FATAL, "set_interface_address(): Unable to lock interface list (%d).\n", nError );
+		/* Must first obtain list mutex exclusively to prevent a race between
+		 * rt_interface_changed and RWL_UPGRADE.
+		 */
+		if ( ( nError = RWL_LOCK_RW( g_hIfListMutex ) ) < 0 )
+		{
+			kerndbg( KERN_FATAL, "set_interface_address(): Unable to lock interface list (%d).\n", nError );
 
-		return nError;
+			return nError;
+		}
+
+		/* Notify routing code and driver to release references to this interface */
+		rt_release_interface( psIf );
+		if ( psIf->ni_psOps->ni_release != NULL )
+			psIf->ni_psOps->ni_release( psIf->ni_pInterface );
+
+		/* Upgrade interface lock to a write lock */
+		nError = RWL_TRY_UPGRADE( psIf->ni_hMutex );
+		if ( nError != -ETIME )
+			break;
+
+		/* Another thread still holds the interface: one that sends through
+		 * it, for one. It needs the list to let go of it (see
+		 * release_net_interface()), so it is not waited for with the list
+		 * locked.
+		 */
+		RWL_UNLOCK_RW( g_hIfListMutex );
+		snooze( 1000 );
 	}
 
-	/* Notify routing code and driver to release references to this interface */
-	rt_release_interface( psIf );
-	if ( psIf->ni_psOps->ni_release != NULL )
-		psIf->ni_psOps->ni_release( psIf->ni_pInterface );
-
-	/* Upgrade interface lock to a write lock */
-	if ( ( nError = RWL_UPGRADE( psIf->ni_hMutex ) ) < 0 )
+	if ( nError < 0 )
 	{
 		kerndbg( KERN_FATAL, "set_interface_address(): Unable to upgrade interface lock (%d).\n", nError );
 
+		RWL_UNLOCK_RW( g_hIfListMutex );
 		return nError;
 	}
 
