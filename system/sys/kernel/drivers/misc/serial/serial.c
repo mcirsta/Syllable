@@ -716,7 +716,9 @@ error3:
 error2:
     g_bRunInputThread = false;
     delete_semaphore( g_hRecvWaitQueue );	// ends the wait of the thread
-    sys_wait_for_thread( g_hInputThread );
+    g_hRecvWaitQueue = -1;
+      // A signal ends the wait too: the thread must be gone before the driver is
+    while ( sys_wait_for_thread( g_hInputThread ) == -EINTR );
 error1:
     for ( i = 0 ; i < NUM_PORTS ; ++i ) {
 	if ( g_asPorts[i].sp_psTty != NULL ) {
@@ -725,7 +727,9 @@ error1:
 	}
     }
     delete_semaphore( g_hOpenMutex );
-    delete_semaphore( g_hRecvWaitQueue );
+    if ( g_hRecvWaitQueue >= 0 ) {
+	delete_semaphore( g_hRecvWaitQueue );
+    }
     delete_semaphore( g_hStartQueue );
     return( nError );
 }
@@ -746,7 +750,7 @@ status_t device_uninit( int nDeviceID )
 
     g_bRunInputThread = false;
     delete_semaphore( g_hRecvWaitQueue );	// ends the wait of the thread
-    sys_wait_for_thread( g_hInputThread );
+    while ( sys_wait_for_thread( g_hInputThread ) == -EINTR );
 
     for ( i = 0 ; i < NUM_PORTS ; ++i ) {
 	tty_delete( g_asPorts[i].sp_psTty );
