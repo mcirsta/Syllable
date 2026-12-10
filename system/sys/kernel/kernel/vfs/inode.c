@@ -2170,10 +2170,14 @@ void shutdown_vfs( void )
 				}
 				
 				psVol->v_bUnmounted = true;
+				/* Both expect the inode lock, and let go of it around
+				 * each call of the driver, as in sys_unmount(). */
+				LOCK( g_hInodeHashSem );
 				flush_volume_inodes( psVol );
 		
 				atomic_set( &psVol->v_psMountPoint->i_psMount->i_nCount, 0 );
 				umount_flush_inode( psVol->v_psMountPoint->i_psMount );
+				UNLOCK( g_hInodeHashSem );
 				
 				put_inode( psVol->v_psMountPoint );	// release the mount point
 				psVol->v_psMountPoint->i_psMount = NULL;		
