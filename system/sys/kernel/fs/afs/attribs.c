@@ -560,6 +560,13 @@ static int afs_do_remove_attr( AfsVolume_s * psVolume, AfsInode_s * psInode, con
 		}
 		afs_put_inode( psVolume, psAttrInode, true );
 	}
+	else if( nError >= 0 )
+	{
+		/* It was in the inode's own block, which is so written: without
+		 * this the attribute was back after the next mount.
+		 */
+		afs_do_write_inode( psVolume, psInode );
+	}
       done:
 	if( psAttrDirInode != NULL )
 	{
