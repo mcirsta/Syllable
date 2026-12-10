@@ -998,6 +998,7 @@ int sys_getitimer( int nWhich, struct kernel_itimerval *psValue );
 int sys_fchown( int nFile, uid_t nUID, gid_t nGID );
 int sys_access( const char *pzPath, int nMode );
 int sys_sync( void );
+int sys_unmount( const char *pzPath, bool bForce );
 int sys_reboot( void );
 int sys_apm_poweroff( void );
 int sys_fsync( int nFile );
@@ -2490,16 +2491,30 @@ static int linux_no_links( void )
 }
 
 /* mount(): the kernel's call takes the same arguments. Linux's flags are
- * not known to the file systems, so none is taken.
+ * not known to the file systems, so none is taken but MS_SILENT, which asks
+ * for nothing: toybox mount always sets it.
  */
 static int sys_linux_mount( const char *pzDevice, const char *pzDir, const char *pzFileSystem, uint32 nFlags, const void *pData )
 {
-	if ( nFlags != 0 )
+	if ( ( nFlags & ~0x8000 /* MS_SILENT */ ) != 0 )
 	{
 		printk( "mount(): flags %x are not implemented\n", nFlags );
 		return ( -ENOSYS );
 	}
 	return ( sys_mount( pzDevice, pzDir, pzFileSystem, 0, pData ) );
+}
+
+/* umount2(): MNT_FORCE is the kernel's own "force"; the other flags of
+ * Linux have nothing here.
+ */
+static int sys_linux_umount2( const char *pzPath, int nFlags )
+{
+	if ( ( nFlags & ~1 /* MNT_FORCE */ ) != 0 )
+	{
+		printk( "umount2(): flags %x are not implemented\n", nFlags );
+		return ( -EINVAL );
+	}
+	return ( sys_unmount( pzPath, ( nFlags & 1 ) != 0 ) );
 }
 
 static int linux_nosys( void )
@@ -2533,6 +2548,7 @@ static const void *const g_apLinuxCalls[] = {
 	[41] = sys_dup,
 	[42] = sys_pipe,
 	[43] = sys_times,
+	[52] = sys_linux_umount2,
 	[45] = sys_brk,
 	[54] = sys_linux_ioctl,
 	[57] = sys_setpgid,
@@ -2653,19 +2669,43 @@ static const void *const g_apLinuxCalls[] = {
 	[452] = sys_linux_fchmodat2,
 };
 
+/* The calls that Linux does not have. Their numbers start where Linux's own
+ * will not come, and they have a table of their own so that the numbers
+ * between cost nothing. The C library has their functions in src/syllable.
+ * A number, once given, is never changed.
+ */
+static const void *const g_apSyllableCalls[] = {
+	[0] = sys_initialize_fs,	/* 4096 */
+};
+
+/* The number of a call is its table, in the bits from 12 up, and its place
+ * in that table, in the 12 bits below.
+ */
+static const struct
+{
+	const void *const *ct_apCalls;
+	uint32 ct_nCount;
+} g_asCallTables[] = {
+	{ g_apLinuxCalls, sizeof( g_apLinuxCalls ) / sizeof( g_apLinuxCalls[0] ) },
+	{ g_apSyllableCalls, sizeof( g_apSyllableCalls ) / sizeof( g_apSyllableCalls[0] ) },
+};
+
 /**
  * Called from SysCallEntry. Returns NULL if the calling process uses the old
  * native calls, else the function for the call.
  */
 const void *get_linux_call( uint32 nNumber )
 {
+	uint32 nTable = nNumber >> 12;
+	uint32 nIndex = nNumber & 4095;
+
 	if ( CURRENT_PROC->pr_bLinuxCalls == false )
 	{
 		return ( NULL );
 	}
-	if ( nNumber < sizeof( g_apLinuxCalls ) / sizeof( g_apLinuxCalls[0] ) && g_apLinuxCalls[nNumber] != NULL )
+	if ( nTable < sizeof( g_asCallTables ) / sizeof( g_asCallTables[0] ) && nIndex < g_asCallTables[nTable].ct_nCount && g_asCallTables[nTable].ct_apCalls[nIndex] != NULL )
 	{
-		return ( g_apLinuxCalls[nNumber] );
+		return ( g_asCallTables[nTable].ct_apCalls[nIndex] );
 	}
 	printk( "Unimplemented system call %d\n", nNumber );
 	return ( linux_nosys );
