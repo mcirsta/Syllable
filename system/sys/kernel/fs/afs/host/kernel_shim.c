@@ -91,7 +91,10 @@ int __kfree( void *pBlock )
 	return( 0 );
 }
 
-#define MAX_AREAS 16
+/* The driver keeps what is in the journal in areas of 128 blocks each, and
+ * the journal is 2048 blocks: 16 were not enough for a tree of 2000 files.
+ */
+#define MAX_AREAS 64
 static void *g_apAreas[MAX_AREAS];
 
 area_id create_area( const char *pzName, void **ppAddress, size_t nSize, size_t nMaxSize, flags_t nProtection, flags_t nLockMode )
