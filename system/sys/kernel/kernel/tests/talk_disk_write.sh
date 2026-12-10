@@ -21,9 +21,11 @@ expect "rating int32 4 875770417"
 say 'attr note large raw "$(printf %%2000s x)" && attr note large int32 7 && attr note | grep large; cd /; sync\n'
 expect "large int32 4 7"
 # A file's name is kept in its inode: the new one after a rename into another
-# directory, and none when attributes leave no room for a long one. fsck.afs
+# directory, and a long one in an inode that attributes have filled, of which
+# one then moves to the directory of attributes. fsck.afs
 # compares each with the directory afterwards.
-say 'cd /boot/home && echo x > first && mkdir sub && mv first sub/second && echo y > full && attr full pad raw "$(printf %%700s x)" && mv full $(printf %%0200d 7) && mv sub sub2 && getfattr -d sub2/second | grep -c . ; echo named$((1+1)); cd /; sync\n'
+say 'cd /boot/home && echo x > first && mkdir sub && mv first sub/second && echo y > full && attr full pad raw "$(printf %%700s x)" && mv full $(printf %%0200d 7) && echo pad$(getfattr -n user.pad --only-values $(printf %%0200d 7) | wc -c) && mv sub sub2 && getfattr -d sub2/second | grep -c . ; echo named$((1+1)); cd /; sync\n'
+expect "pad700"
 expect "named2"
 # Indexes and a query. An index holds the values written after it was made,
 # so the rating that note got above is in none. The files are found through
@@ -51,3 +53,8 @@ expect "count40" 60
 # removed and one whose value changes
 say 'cd /boot/q && mv deep/f3 moved && mv deep deep2 && rm deep2/f6 && attr deep2/f9 rating int32 1 && query /boot "rating == 0" | tr "\\n" " "; echo end; cd /; sync\n'
 expect "/boot/q/moved end"
+# an index of floats, and one of more files than a node of its tree holds
+say 'cd /boot && index create /boot weight float && index create /boot n int32 && for i in 1 2 3 4 5; do echo > q/w$i; attr q/w$i weight float $i.25; done; query /boot "weight > 2.5 && weight <= 4.25" | sort | tr "\\n" " "; echo end; cd /\n'
+expect "/boot/q/w3 /boot/q/w4 end" 30
+say 'mkdir /boot/big; for i in 0 1 2 3 4 5; do for j in 0 1 2 3 4 5 6 7 8 9; do for k in 0 1 2 3 4 5 6 7 8 9; do echo > /boot/big/$i$j$k; attr /boot/big/$i$j$k n int32 $((i+j+k)); done; done; done; echo count$(query /boot "n >= 20" | wc -l) all$(query /boot "n >= 0" | sort -u | wc -l); sync\n'
+expect "count20 all600" 240

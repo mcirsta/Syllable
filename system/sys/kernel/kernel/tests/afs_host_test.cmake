@@ -94,6 +94,21 @@ check(bad.img 4)
 if(NOT output MATCHES "is named 'motd' in directory [0-9]+ and says it is named 'Xotd'")
     message(FATAL_ERROR "fsck.afs of a wrong name in an inode:\n${output}")
 endif()
+# A file without its name in the inode, as an older volume has them, gets
+# it from fsck.afs -r. Made here by turning the name into an attribute.
+damage(bad.img "printf '\\0\\0\\0\\0' | dd of=bad.img bs=1 conv=notrunc seek=$(( $(LC_ALL=C grep -boaP '\\x04\\x00nmotd' test.img | awk -F'[^0-9]' '{n=$1} END{print n}') - 6 ))")
+check(bad.img 0)
+if(NOT output MATCHES "\n1 of them do not have their name in the inode")
+    message(FATAL_ERROR "fsck.afs of a file without its name in the inode:\n${output}")
+endif()
+check(bad.img 1 -r)
+if(NOT output MATCHES "\n1 files were given their name in the inode")
+    message(FATAL_ERROR "fsck.afs -r of a file without its name in the inode:\n${output}")
+endif()
+check(bad.img 0)
+if(output MATCHES "name in the inode")
+    message(FATAL_ERROR "fsck.afs after -r gave a file its name:\n${output}")
+endif()
 
 # a tree of some 2000 files, which fills the journal more than once
 file(MAKE_DIRECTORY ${WORK}/many)
@@ -149,3 +164,19 @@ run("mkfs.afs" works ${MKFS} -s 4M ${WORK}/small.img)
 run("afscp put on a full volume" fails ${AFSCP} ${WORK}/small.img put ${WORK}/big /big)
 run("afscp ls after a full volume" works ${AFSCP} ${WORK}/small.img ls /)
 run("afscp of something that is no volume" fails ${AFSCP} ${WORK}/big ls /)
+
+# The attributes of files and directories go in and come out with them, as
+# the host's user.NAME, when the file system of the build tree keeps such:
+# one that fits in the inode and one that does not.
+file(MAKE_DIRECTORY ${WORK}/attrs/dir)
+file(WRITE ${WORK}/attrs/dir/file "text\n")
+execute_process(COMMAND python3 -I -c "import os,sys; os.setxattr(sys.argv[1]+'/dir/file','user.author',b'Marius'); os.setxattr(sys.argv[1]+'/dir/file','user.big',b'x'*3000); os.setxattr(sys.argv[1]+'/dir','user.of_dir',b'1')" ${WORK}/attrs
+    RESULT_VARIABLE result ERROR_QUIET)
+if(NOT result EQUAL 0)
+    message("afs_host_test: no extended attributes in ${WORK}, the copying of attributes is not tested")
+else()
+    run("mkfs.afs of files with attributes" works ${MKFS} -s 16M -d ${WORK}/attrs ${WORK}/attrs.img)
+    check(attrs.img 0)
+    run("afscp get of files with attributes" works ${AFSCP} ${WORK}/attrs.img get / ${WORK}/attrs.read)
+    run("The attributes that afscp read are not those mkfs.afs was given" works python3 -I -c "import os,sys; r=sys.argv[1]; assert sorted(os.listxattr(r+'/dir/file'))==['user.author','user.big'], os.listxattr(r+'/dir/file'); assert os.getxattr(r+'/dir/file','user.author')==b'Marius'; assert os.getxattr(r+'/dir/file','user.big')==b'x'*3000; assert os.getxattr(r+'/dir','user.of_dir')==b'1'" ${WORK}/attrs.read)
+endif()

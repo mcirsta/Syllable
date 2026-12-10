@@ -43,13 +43,39 @@ execute_process(COMMAND ${FSCK} ${WORK}/disk.img
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "fsck.afs on the disk after the two starts:\n${output}")
 endif()
-# Every file has its name in its inode, the renamed ones the new name, but
-# for the one whose inode was full of attributes when it got a long name.
-# The indexes hold what the first start left: three of eight files each and
-# one of forty.
-if(NOT output MATCHES "\n64 values in the indexes")
+# The indexes hold what the two starts left: three of eight files each, one
+# of forty and one of five.
+if(NOT output MATCHES "\n69 values in the indexes")
     message(FATAL_ERROR "The indexes after the two starts:\n${output}")
 endif()
-if(NOT output MATCHES "\n1 of them do not have their name in the inode")
+# The first start gave note a rating and a title before there were indexes
+# of them: fsck.afs -r puts the two values in, and the volume is sound.
+execute_process(COMMAND ${FSCK} -r ${WORK}/disk.img
+    RESULT_VARIABLE result OUTPUT_VARIABLE filled ERROR_VARIABLE filled)
+if(NOT result EQUAL 1 OR NOT filled MATCHES "\n2 values were added to the indexes")
+    message(FATAL_ERROR "fsck.afs -r on the disk after the two starts (${result}):\n${filled}")
+endif()
+execute_process(COMMAND ${FSCK} ${WORK}/disk.img
+    RESULT_VARIABLE result OUTPUT_VARIABLE filled ERROR_VARIABLE filled)
+if(NOT result EQUAL 0 OR NOT filled MATCHES "\n71 values in the indexes")
+    message(FATAL_ERROR "fsck.afs on the disk after -r filled the indexes (${result}):\n${filled}")
+endif()
+# Every file has its name in its inode, the renamed ones the new name.
+if(output MATCHES "name in the inode")
     message(FATAL_ERROR "The names in the inodes after the two starts:\n${output}")
+endif()
+
+# A damaged index is found: a key of the index of titles, name4 before
+# name5, becomes nameX, which is not where it belongs and not what the file
+# has. (The last place the keys are found: the journal may have the node.)
+file(COPY_FILE ${WORK}/disk.img ${WORK}/bad.img)
+execute_process(COMMAND sh -c "printf X | dd of=bad.img bs=1 conv=notrunc seek=$(( $(LC_ALL=C grep -boaP 'name4[\\x00-\\xff]{8}name5' disk.img | awk -F'[^0-9]' '{n=$1} END{print n}') + 4 ))"
+    WORKING_DIRECTORY ${WORK} RESULT_VARIABLE result ERROR_QUIET)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Could not damage the index")
+endif()
+execute_process(COMMAND ${FSCK} ${WORK}/bad.img
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
+if(NOT result EQUAL 4 OR NOT output MATCHES "Index 'title'")
+    message(FATAL_ERROR "fsck.afs on a damaged index (${result}):\n${output}")
 endif()

@@ -12,12 +12,17 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #include "host.h"
 #include "host_io.h"
 
 int g_bVerbose = 0;
+
+/* Where the volume starts in the image: for what the driver reads and
+ * writes. */
+long long g_nVolumeBase = 0;
 
 int host_open( const char *pzPath, int bWrite )
 {
@@ -33,17 +38,17 @@ long long host_size( int nFile )
 {
 	struct stat sStat;
 
-	return( ( fstat( nFile, &sStat ) < 0 ) ? -1 : sStat.st_size );
+	return( ( fstat( nFile, &sStat ) < 0 ) ? -1 : sStat.st_size - g_nVolumeBase );
 }
 
 int host_pread( int nFile, void *pBuffer, unsigned nSize, long long nPos )
 {
-	return( ( pread( nFile, pBuffer, nSize, nPos ) == ( ssize_t )nSize ) ? 0 : -1 );
+	return( ( pread( nFile, pBuffer, nSize, nPos + g_nVolumeBase ) == ( ssize_t )nSize ) ? 0 : -1 );
 }
 
 int host_pwrite( int nFile, const void *pBuffer, unsigned nSize, long long nPos )
 {
-	return( ( pwrite( nFile, pBuffer, nSize, nPos ) == ( ssize_t )nSize ) ? 0 : -1 );
+	return( ( pwrite( nFile, pBuffer, nSize, nPos + g_nVolumeBase ) == ( ssize_t )nSize ) ? 0 : -1 );
 }
 
 void *host_alloc( unsigned nSize )
@@ -87,6 +92,85 @@ static int failed( const char *pzWhat, const char *pzPath, int nError )
 {
 	fprintf( stderr, "%s %s: %s\n", pzWhat, pzPath, ( nError < 0 ) ? afsh_error( nError ) : strerror( errno ) );
 	return( -1 );
+}
+
+static char g_zAttrNames[65536];
+static char g_anAttrValue[65536];
+
+/* The attributes of a file or directory go with it: on the host they are
+ * the extended attributes user.NAME, in the volume the attributes NAME.
+ * The host has no types for them, so one that goes in has none and the
+ * type of one that comes out is lost. Not those of links, which have no
+ * such attributes on the host.
+ */
+static int copy_attrs_in( const char *pzFrom, const char *pzTo )
+{
+	ssize_t nSize = llistxattr( pzFrom, g_zAttrNames, sizeof( g_zAttrNames ) );
+	char *pzName;
+
+	if( nSize < 0 )
+	{
+		/* a file system without them has none */
+		return( ( errno == ENOTSUP || errno == ENOSYS ) ? 0 : failed( "Cannot read the attributes of", pzFrom, 0 ) );
+	}
+	for( pzName = g_zAttrNames; pzName < g_zAttrNames + nSize; pzName += strlen( pzName ) + 1 )
+	{
+		ssize_t nLen;
+		int nError;
+
+		if( strncmp( pzName, "user.", 5 ) != 0 || pzName[5] == '\0' )
+		{
+			continue;
+		}
+		nLen = lgetxattr( pzFrom, pzName, g_anAttrValue, sizeof( g_anAttrValue ) );
+		if( nLen < 0 )
+		{
+			return( failed( "Cannot read an attribute of", pzFrom, 0 ) );
+		}
+		nError = afsh_set_attr( pzTo, pzName + 5, g_anAttrValue, nLen );
+		if( nError < 0 )
+		{
+			return( failed( "Cannot write an attribute of", pzTo, nError ) );
+		}
+	}
+	return( 0 );
+}
+
+static int copy_attrs_out( const char *pzFrom, const char *pzTo )
+{
+	static int bSaid = 0;
+	char zName[300];
+	int nSize = afsh_list_attrs( pzFrom, g_zAttrNames, sizeof( g_zAttrNames ) );
+	char *pzName;
+
+	if( nSize < 0 )
+	{
+		return( failed( "Cannot read the attributes of", pzFrom, nSize ) );
+	}
+	for( pzName = g_zAttrNames; pzName < g_zAttrNames + nSize; pzName += strlen( pzName ) + 1 )
+	{
+		int nLen = afsh_get_attr( pzFrom, pzName, g_anAttrValue, sizeof( g_anAttrValue ) );
+
+		if( nLen < 0 )
+		{
+			return( failed( "Cannot read an attribute of", pzFrom, nLen ) );
+		}
+		snprintf( zName, sizeof( zName ), "user.%.255s", pzName );
+		if( lsetxattr( pzTo, zName, g_anAttrValue, nLen, 0 ) < 0 )
+		{
+			if( errno != ENOTSUP && errno != ENOSYS && errno != EPERM )
+			{
+				return( failed( "Cannot write an attribute of", pzTo, 0 ) );
+			}
+			if( bSaid == 0 )
+			{
+				fprintf( stderr, "%s: the attributes of the files are left out, the file system does not take them\n", pzTo );
+				bSaid = 1;
+			}
+			break;
+		}
+	}
+	return( 0 );
 }
 
 /* Copies a file, a link or a directory with all that is in it to the
@@ -189,6 +273,10 @@ int copy_in( const char *pzFrom, const char *pzTo )
 	{
 		fprintf( stderr, "%s is not a file, a link or a directory: left out\n", pzFrom );
 		return( 0 );
+	}
+	if( copy_attrs_in( pzFrom, pzTo ) < 0 )
+	{
+		return( -1 );
 	}
 	/* after what is in a directory, which changes its time */
 	nError = afsh_set( pzTo, sStat.st_mode & 07777, sStat.st_mtime );
@@ -319,6 +407,10 @@ int copy_out( const char *pzFrom, const char *pzTo )
 	{
 		fprintf( stderr, "%s is not a file, a link or a directory: left out\n", pzFrom );
 		return( 0 );
+	}
+	if( copy_attrs_out( pzFrom, pzTo ) < 0 )
+	{
+		return( -1 );
 	}
 	if( chmod( pzTo, sStat.nMode & 07777 ) < 0 )
 	{

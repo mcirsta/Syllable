@@ -93,6 +93,7 @@ static off_t g_nFiles;
 static char g_zIndexName[B_MAX_KEY_SIZE];	/* the attribute of the index that is walked */
 static int g_nIndexNameSize;
 static off_t g_nIndexKeys;
+static int g_nIndexes;
 static off_t g_nUnnamed;	/* files in a directory without their name in the inode */
 static const char *g_pEntryName;	/* the name of the entry that check_inode() is called for */
 static int g_nEntryNameSize;
@@ -407,6 +408,7 @@ static void check_entry( Tree_s * psTree, const char *pKey, int nSize, bvalue_t 
 		check_inode( nValue, psTree->nInode, K_ATTR, psTree->nNesting + 1 );
 		return;
 	case K_INDEX_DIR:
+		g_nIndexes++;
 		g_nIndexNameSize = nSize;
 		memcpy( g_zIndexName, pKey, nSize );
 		check_inode( nValue, psTree->nInode, K_INDEX, psTree->nNesting + 1 );
@@ -920,8 +922,10 @@ static bool read_journal( void )
  * not, and with bRepair that is put right.
  * 4: something else is wrong, and nothing was changed. 8: the volume
  * could not be checked. The volume starts nBase bytes into the image.
+ * *pbUnnamed: files are without their name in the inode. *pbIndexes: the
+ * volume has indexes. afsh_fill() is for those.
  */
-int afsh_check( const char *pzImage, long long nBase, int bRepair )
+int afsh_check( const char *pzImage, long long nBase, int bRepair, int *pbUnnamed, int *pbIndexes )
 {
 	AfsSuperBlock_s *psSuper = g_psSuper;
 	uint32 *pnBitmap = NULL;
@@ -1063,6 +1067,8 @@ int afsh_check( const char *pzImage, long long nBase, int bRepair )
 		nResult = 1;
 	}
       done:
+	*pbUnnamed = g_nUnnamed != 0;
+	*pbIndexes = g_nIndexes != 0;
 	host_close( g_nFile );
 	return( nResult );
 }

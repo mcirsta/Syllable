@@ -258,7 +258,8 @@ static int afs_load_index( AfsVolume_s * psVolume, const char *pzName, int nName
  * \param pValue		The value
  * \param nSize		Size of the value
  * \param bAdd		The file has the value (true), or has it no more (false)
- * \return 0 on success, negative error code on failure
+ * \return 1 when the value was added and the index did not have it, else 0 on
+ *	   success, negative error code on failure
  * \sa
  *****************************************************************************/
 int afs_index_update( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen, int nType, const void *pValue, int nSize, bool bAdd )
@@ -290,6 +291,10 @@ int afs_index_update( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *
 			if( nError == -EEXIST )
 			{
 				nError = 0;
+			}
+			else if( nError >= 0 )
+			{
+				nError = 1;
 			}
 		}
 		else

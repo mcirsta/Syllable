@@ -22,5 +22,10 @@ expect "title string 5 Hello"
 expect "when int64 8 1000000000000"
 # and so are the indexes, with what they hold
 say 'index ls /boot | sort | tr "\\n" " "; echo end; query /boot "rating == 1" | sort | tr "\\n" " "; echo end\n'
-expect "price double rating int32 title string end"
+expect "n int32 price double rating int32 title string weight float end"
 expect "/boot/q/deep2/f1 /boot/q/deep2/f4 /boot/q/deep2/f7 /boot/q/deep2/f9 end"
+# the large index is all there, and goes with the blocks it took
+say 'echo all$(query /boot "n >= 0" | sort -u | wc -l); index rm /boot n && rm -r /boot/big; index ls /boot | sort | tr "\\n" " "; echo end; query /boot "n >= 0" || echo noindex$((1+1)); sync\n'
+expect "all600" 60
+expect "price double rating int32 title string weight float end" 60
+expect "noindex2"

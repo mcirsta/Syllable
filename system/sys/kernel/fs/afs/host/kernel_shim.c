@@ -1124,3 +1124,249 @@ int afsh_readlink( const char *pzPath, char *pzBuffer, unsigned nSize )
 	}
 	return( nError );
 }
+
+/*** Attributes ***/
+
+int afsh_set_attr( const char *pzPath, const char *pzName, const void *pValue, unsigned nSize )
+{
+	ino_t nInode;
+	void *pNode;
+	int nError = walk( pzPath, &nInode, NULL, NULL );
+
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	nError = get_vnode( FS_ID, nInode, &pNode );
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	nError = g_psOps->write_attr( g_pVolume, pNode, pzName, strlen( pzName ), O_TRUNC, ATTR_TYPE_NONE, pValue, 0, nSize );
+	put_vnode( FS_ID, nInode );
+	return( ( nError < 0 ) ? nError : 0 );
+}
+
+int afsh_list_attrs( const char *pzPath, char *pzNames, unsigned nSize )
+{
+	struct kernel_dirent sEntry;
+	ino_t nInode;
+	void *pNode;
+	void *pCookie;
+	int nNamesSize = 0;
+	int nError = walk( pzPath, &nInode, NULL, NULL );
+
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	nError = get_vnode( FS_ID, nInode, &pNode );
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	nError = g_psOps->open_attrdir( g_pVolume, pNode, &pCookie );
+	if( nError >= 0 )
+	{
+		while( ( nError = g_psOps->read_attrdir( g_pVolume, pNode, pCookie, &sEntry, sizeof( sEntry ) ) ) > 0 )
+		{
+			if( nNamesSize + sEntry.d_namlen + 1 > nSize )
+			{
+				nError = -E2BIG;
+				break;
+			}
+			memcpy( pzNames + nNamesSize, sEntry.d_name, sEntry.d_namlen + 1 );
+			nNamesSize += sEntry.d_namlen + 1;
+		}
+		g_psOps->close_attrdir( g_pVolume, pNode, pCookie );
+	}
+	put_vnode( FS_ID, nInode );
+	return( ( nError < 0 ) ? nError : nNamesSize );
+}
+
+int afsh_get_attr( const char *pzPath, const char *pzName, void *pValue, unsigned nSize )
+{
+	struct attr_info sInfo;
+	ino_t nInode;
+	void *pNode;
+	int nError = walk( pzPath, &nInode, NULL, NULL );
+
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	nError = get_vnode( FS_ID, nInode, &pNode );
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	nError = g_psOps->stat_attr( g_pVolume, pNode, pzName, strlen( pzName ), &sInfo );
+	if( nError >= 0 )
+	{
+		nError = ( sInfo.ai_size > nSize ) ? -E2BIG : g_psOps->read_attr( g_pVolume, pNode, pzName, strlen( pzName ), sInfo.ai_type, pValue, 0, sInfo.ai_size );
+	}
+	put_vnode( FS_ID, nInode );
+	return( nError );
+}
+
+/*** What a volume can be given afterwards, for fsck.afs -r ***/
+
+static char g_zAttrNames[65536];
+
+/* One file: its name into the inode when that has none, and with bIndexes
+ * the values of its attributes into their indexes. pzName is NULL for the
+ * root.
+ */
+static int fill_file( ino_t nInode, const char *pzName, int nNameLen, int bIndexes, bool *pbDir, long long *pnNames, long long *pnValues )
+{
+	AfsVolume_s *psVolume = g_pVolume;
+	AfsVNode_s *psVnode;
+	AfsInode_s *psInode;
+	char anValue[B_MAX_KEY_SIZE];
+	int nNamesSize = 0;
+	bool bName;
+	int nError;
+
+	nError = get_vnode( FS_ID, nInode, ( void ** )&psVnode );
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	psInode = psVnode->vn_psInode;
+	*pbDir = S_ISDIR( psInode->ai_nMode );
+	bName = pzName != NULL && afs_get_inode_name( psVolume, psInode, anValue, sizeof( anValue ) ) == -ENOENT;
+	if( bIndexes )
+	{
+		struct kernel_dirent sEntry;
+		void *pCookie;
+
+		nError = afs_open_attrdir( psVolume, psVnode, &pCookie );
+		if( nError >= 0 )
+		{
+			while( ( nError = afs_read_attrdir( psVolume, psVnode, pCookie, &sEntry, sizeof( sEntry ) ) ) > 0 )
+			{
+				if( nNamesSize + sEntry.d_namlen + 1 > sizeof( g_zAttrNames ) )
+				{
+					nError = -E2BIG;
+					break;
+				}
+				memcpy( g_zAttrNames + nNamesSize, sEntry.d_name, sEntry.d_namlen + 1 );
+				nNamesSize += sEntry.d_namlen + 1;
+			}
+			afs_close_attrdir( psVolume, psVnode, pCookie );
+		}
+	}
+	if( nError >= 0 && ( bName || nNamesSize != 0 ) )
+	{
+		nError = afs_begin_transaction( psVolume );
+		if( nError >= 0 )
+		{
+			int nPos;
+
+			AFS_LOCK( psVnode );
+			if( bName )
+			{
+				afs_set_inode_name( psVolume, psInode, pzName, nNameLen );
+				if( afs_get_inode_name( psVolume, psInode, anValue, sizeof( anValue ) ) >= 0 )
+				{
+					( *pnNames )++;
+				}
+			}
+			for( nPos = 0; nPos < nNamesSize && nError >= 0; nPos += strlen( g_zAttrNames + nPos ) + 1 )
+			{
+				const int nLen = strlen( g_zAttrNames + nPos );
+				int nType;
+				int nSize = afs_get_attr_value( psVolume, psInode, g_zAttrNames + nPos, nLen, &nType, anValue, sizeof( anValue ) );
+
+				if( nSize >= 0 )
+				{
+					nError = afs_index_update( psVolume, psInode, g_zAttrNames + nPos, nLen, nType, anValue, nSize, true );
+					if( nError > 0 )
+					{
+						( *pnValues )++;
+					}
+				}
+			}
+			if( bName )
+			{
+				afs_do_write_inode( psVolume, psInode );
+			}
+			AFS_UNLOCK( psVnode );
+			afs_end_transaction( psVolume, true );
+		}
+	}
+	put_vnode( FS_ID, nInode );
+	return( ( nError < 0 ) ? nError : 0 );
+}
+
+static int fill_dir( ino_t nDir, int nDepth, int bIndexes, long long *pnNames, long long *pnValues )
+{
+	struct kernel_dirent *psEntry;
+	void *pDir;
+	void *pCookie;
+	int nPos = 0;
+	int nError;
+
+	if( nDepth > 256 )
+	{
+		return( -ELOOP );
+	}
+	psEntry = host_alloc( sizeof( *psEntry ) );
+	if( psEntry == NULL )
+	{
+		return( -ENOMEM );
+	}
+	nError = get_vnode( FS_ID, nDir, &pDir );
+	if( nError < 0 )
+	{
+		host_free( psEntry );
+		return( nError );
+	}
+	nError = g_psOps->open( g_pVolume, pDir, O_RDONLY, &pCookie );
+	if( nError >= 0 )
+	{
+		while( ( nError = g_psOps->readdir( g_pVolume, pDir, pCookie, nPos, psEntry, sizeof( *psEntry ) ) ) > 0 )
+		{
+			ino_t nInode;
+			bool bDir;
+
+			nPos++;
+			if( strcmp( psEntry->d_name, "." ) == 0 || strcmp( psEntry->d_name, ".." ) == 0 )
+			{
+				continue;
+			}
+			nError = g_psOps->locate_inode( g_pVolume, pDir, psEntry->d_name, psEntry->d_namlen, &nInode );
+			if( nError >= 0 )
+			{
+				nError = fill_file( nInode, psEntry->d_name, psEntry->d_namlen, bIndexes, &bDir, pnNames, pnValues );
+			}
+			if( nError >= 0 && bDir )
+			{
+				nError = fill_dir( nInode, nDepth + 1, bIndexes, pnNames, pnValues );
+			}
+			if( nError < 0 )
+			{
+				break;
+			}
+		}
+		g_psOps->close( g_pVolume, pDir, pCookie );
+	}
+	put_vnode( FS_ID, nDir );
+	host_free( psEntry );
+	return( nError );
+}
+
+int afsh_fill( int bIndexes, long long *pnNames, long long *pnValues )
+{
+	bool bDir;
+	int nError;
+
+	*pnNames = 0;
+	*pnValues = 0;
+	nError = fill_file( g_nRootInode, NULL, 0, bIndexes, &bDir, pnNames, pnValues );
+	if( nError >= 0 )
+	{
+		nError = fill_dir( g_nRootInode, 0, bIndexes, pnNames, pnValues );
+	}
+	return( nError );
+}

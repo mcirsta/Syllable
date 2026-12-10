@@ -49,12 +49,21 @@ int afsh_close( void );
 int afsh_stat( const char *pzPath, struct afsh_stat *psStat );
 int afsh_set( const char *pzPath, int nMode, long long nMTime );
 int afsh_readlink( const char *pzPath, char *pzBuffer, unsigned nSize );
+/* Attributes, as bytes: one that is written has no type, and the type of
+ * one that is read is not given. */
+int afsh_set_attr( const char *pzPath, const char *pzName, const void *pValue, unsigned nSize );
+int afsh_list_attrs( const char *pzPath, char *pzNames, unsigned nSize );	/* names with their zeros: their size */
+int afsh_get_attr( const char *pzPath, const char *pzName, void *pValue, unsigned nSize );	/* the size */
 int afsh_opendir( const char *pzPath );
 int afsh_readdir( char *pzName, unsigned nSize );	/* 1: a name, 0: no more */
 int afsh_closedir( void );
 const char *afsh_error( int nError );
 
 /* The check of a volume, which is not the driver's code (check.c). */
-int afsh_check( const char *pzImage, long long nBase, int bRepair );
+int afsh_check( const char *pzImage, long long nBase, int bRepair, int *pbUnnamed, int *pbIndexes );
+/* On the mounted volume: gives each file that is without it its name in the
+ * inode, and with bIndexes puts into the indexes the values that files
+ * have and the indexes do not. Counts what it added. */
+int afsh_fill( int bIndexes, long long *pnNames, long long *pnValues );
 
 #endif
