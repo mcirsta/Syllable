@@ -566,28 +566,61 @@ if(SYLLABLE_USERLAND)
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/afs_host_test
         -P ${tests}/afs_host_test.cmake)
 
-    # The same system on a disk that can be written, ${image_dir}/syllable.img,
+    # The same system on a volume that can be written, ${image_dir}/root.afs,
     # made by mkfs.afs. own_disk_test starts the system from a copy of it. The
-    # kernel and the drivers are not on the disk; to start it:
+    # kernel and the drivers are not on it; to start it:
     #   qemu-system-i386 -kernel kernel/kernel.so -initrd "$(cat release_modules.txt)"
-    #     -append "rootfs=afs root=/dev/disk/ata/hda/raw" -drive file=image/syllable.img,format=raw
-    add_custom_command(OUTPUT ${image_dir}/syllable.img
-        COMMAND ${host_dir}/mkfs.afs -s 128M -d ${image_dir}/root ${image_dir}/syllable.img
+    #     -append "rootfs=afs root=/dev/disk/ata/hda/raw" -drive file=image/root.afs,format=raw
+    add_custom_command(OUTPUT ${image_dir}/root.afs
+        COMMAND ${host_dir}/mkfs.afs -s 128M -d ${image_dir}/root ${image_dir}/root.afs
         DEPENDS ${image_dir}/syllable.iso ${host_dir}/mkfs.afs
-        COMMENT "Writing our own system to a disk, ${image_dir}/syllable.img"
+        COMMENT "Writing our own system to an afs volume, ${image_dir}/root.afs"
         VERBATIM)
-    add_custom_target(disk_image ALL DEPENDS ${image_dir}/syllable.img)
+    add_custom_target(root_volume ALL DEPENDS ${image_dir}/root.afs)
+
+    # The disk that starts by itself, ${image_dir}/syllable.img: that volume
+    # as the second partition, and a first one of FAT with the boot loader
+    # Limine, the kernel and the drivers (tools/make-disk.sh). To start it:
+    #   qemu-system-i386 -drive file=image/syllable.img,format=raw -serial stdio
+    # Made when the build host has Limine and the tools for FAT.
+    find_program(LIMINE limine)
+    find_program(MCOPY mcopy)
+    find_program(MKFS_FAT mkfs.fat)
+    find_program(SFDISK sfdisk)
+    if(LIMINE AND MCOPY AND MKFS_FAT AND SFDISK)
+        set(module_files "")
+        foreach(driver ${REBUILT_DRIVERS})
+            string(REGEX REPLACE ":.*" "" name ${driver})
+            list(APPEND module_files ${CMAKE_BINARY_DIR}/modules/${name})
+        endforeach()
+        add_custom_command(OUTPUT ${image_dir}/syllable.img
+            COMMAND sh ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh ${image_dir}/syllable.img
+                    ${image_dir}/root.afs ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+                    ${CMAKE_BINARY_DIR}/release_modules.txt
+            DEPENDS ${image_dir}/root.afs kernel ${module_files}
+                    ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh
+            COMMENT "Making the disk that starts by itself, ${image_dir}/syllable.img"
+            VERBATIM)
+        add_custom_target(disk_image ALL DEPENDS ${image_dir}/syllable.img)
+        # The disk starts with nothing given to QEMU but the disk.
+        add_test(NAME boot_disk_test COMMAND ${CMAKE_COMMAND}
+            -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs -DAFSCP=${host_dir}/afscp
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot_disk_test
+            -P ${tests}/boot_disk_test.cmake)
+    else()
+        message(STATUS "No limine, mtools, dosfstools or sfdisk: the disk that starts by itself is not made")
+    endif()
     add_test(NAME own_disk_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
-        -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs
+        -DDISK=${image_dir}/root.afs -DFSCK=${host_dir}/fsck.afs
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/own_disk_test
         -P ${tests}/own_disk_test.cmake)
     # The power is cut while the system writes to the disk.
     add_test(NAME power_cut_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
-        -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs
+        -DDISK=${image_dir}/root.afs -DFSCK=${host_dir}/fsck.afs
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/power_cut_test
         -P ${tests}/power_cut_test.cmake)
     # The system puts itself on a disk, as an installer will.

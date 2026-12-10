@@ -23,7 +23,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso
+        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso limine mtools dosfstools
       - uses: actions/checkout@v7
       # bash and toybox as downloaded, so that their servers are asked
       # only when the versions change
