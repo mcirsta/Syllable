@@ -520,4 +520,12 @@ if(SYLLABLE_USERLAND)
         -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
         -P ${tests}/image_test.cmake)
+    # The same system on a disk that can be written: the CD writes the disk,
+    # and the system is started from it.
+    add_test(NAME own_disk_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DIMAGE_ROOT=${image_dir}/root
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/own_disk_test
+        -P ${tests}/own_disk_test.cmake)
 endif()

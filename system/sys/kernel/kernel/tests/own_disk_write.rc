@@ -1,0 +1,11 @@
+# The start-up script of the CD that own_disk_test.cmake boots: it puts the
+# system that runs, which is our own image, on the first disk.
+exec > /dev/misc/com/1 2>&1
+disk=/dev/disk/ata/hda/raw
+format $disk afs Syllable &&
+mkdir /run/disk &&
+mount -t afs $disk /run/disk &&
+cp -a /boot/. /run/disk &&
+rm /run/disk/etc/rc &&
+umount /run/disk &&
+echo "the disk is written"
