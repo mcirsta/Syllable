@@ -100,6 +100,89 @@ void _start( void )
 		fail( "keycmp_test: unaligned double keys\n" );
 	}
 
+	/* The keys of an index: a value and then the number of an inode. Each
+	 * table is in ascending order.
+	 */
+	{
+		static const struct
+		{
+			int32 nValue;
+			int64 nInode;
+		} __attribute__ ( ( packed ) ) asInt32[] = { { -0x7fffffff - 1, 5 }, { -1, 9 }, { 0, -3 }, { 0, 1 }, { 0, 2 }, { 7, 0 }, { 0x7fffffff, 1 } };
+		static const struct
+		{
+			int64 nValue;
+			int64 nInode;
+		} __attribute__ ( ( packed ) ) asInt64[] = { { -0x7fffffffffffffffLL - 1, 0 }, { -5000000000LL, 3 }, { 0, 1 }, { 5000000000LL, 0 }, { 5000000000LL, 1 } };
+		static const struct
+		{
+			double vValue;
+			int64 nInode;
+		} __attribute__ ( ( packed ) ) asDouble[] = { { -2.5, 7 }, { -0.5, 1 }, { 0.5, 1 }, { 0.5, 2 }, { 3.5, 0 } };
+		static const struct
+		{
+			const char *pzValue;
+			int nSize;
+			int64 nInode;
+		} asString[] = { { "", 0, 5 }, { "a", 1, 1 }, { "a", 1, 2 }, { "ab", 2, 0 }, { "b", 1, 0 }, { "\xc3\xa9", 2, 0 } };
+		uint8 anKey1[32];
+		uint8 anKey2[32];
+
+		for( i = 0; i < COUNT( asInt32 ); ++i )
+		{
+			for( j = 0; j < COUNT( asInt32 ); ++j )
+			{
+				int nOrder = afs_cmp_index_keys( e_KeyTypeInt32, &asInt32[i], 12, &asInt32[j], 12 );
+
+				if( ( i == j ) ? ( nOrder != 0 ) : ( i < j ) ? ( nOrder >= 0 ) : ( nOrder <= 0 ) )
+				{
+					fail( "keycmp_test: wrong order for a pair of int32 keys of an index\n" );
+				}
+			}
+		}
+		for( i = 0; i < COUNT( asInt64 ); ++i )
+		{
+			for( j = 0; j < COUNT( asInt64 ); ++j )
+			{
+				int nOrder = afs_cmp_index_keys( e_KeyTypeInt64, &asInt64[i], 16, &asInt64[j], 16 );
+
+				if( ( i == j ) ? ( nOrder != 0 ) : ( i < j ) ? ( nOrder >= 0 ) : ( nOrder <= 0 ) )
+				{
+					fail( "keycmp_test: wrong order for a pair of int64 keys of an index\n" );
+				}
+			}
+		}
+		for( i = 0; i < COUNT( asDouble ); ++i )
+		{
+			for( j = 0; j < COUNT( asDouble ); ++j )
+			{
+				int nOrder = afs_cmp_index_keys( e_KeyTypeDouble, &asDouble[i], 16, &asDouble[j], 16 );
+
+				if( ( i == j ) ? ( nOrder != 0 ) : ( i < j ) ? ( nOrder >= 0 ) : ( nOrder <= 0 ) )
+				{
+					fail( "keycmp_test: wrong order for a pair of double keys of an index\n" );
+				}
+			}
+		}
+		for( i = 0; i < COUNT( asString ); ++i )
+		{
+			for( j = 0; j < COUNT( asString ); ++j )
+			{
+				int nOrder;
+
+				memcpy( anKey1, asString[i].pzValue, asString[i].nSize );
+				memcpy( anKey1 + asString[i].nSize, &asString[i].nInode, 8 );
+				memcpy( anKey2, asString[j].pzValue, asString[j].nSize );
+				memcpy( anKey2 + asString[j].nSize, &asString[j].nInode, 8 );
+				nOrder = afs_cmp_index_keys( e_KeyTypeIndexString, anKey1, asString[i].nSize + 8, anKey2, asString[j].nSize + 8 );
+				if( ( i == j ) ? ( nOrder != 0 ) : ( i < j ) ? ( nOrder >= 0 ) : ( nOrder <= 0 ) )
+				{
+					fail( "keycmp_test: wrong order for a pair of string keys of an index\n" );
+				}
+			}
+		}
+	}
+
 	for( ;; )
 	{
 		linux_syscall( 1, 0, 0, 0 );

@@ -973,9 +973,8 @@ bool bt_will_key_fit( const BNode_s *psNode, int nKeySize )
  * \par Description:
  * Compare the two given keys of the given type for ordering.  If they are equal,
  * return 0. If they pKey1 is less than pKey2, return a negative number.  Otherwise,
- * return a positive number.  For integer types, just subtract pKey2 from pKey1.
- * For floats, compare the bit patterns (see keycmp.c), and return 0 on equality,
- * -1 on less, or 1 on greater.  For strings, subtract each octet of pKey2 from pKey1, and, if they are
+ * return a positive number.  The other types than strings are the keys of an index
+ * (see keycmp.c).  For strings, subtract each octet of pKey2 from pKey1, and, if they are
  * the same up to them minimum length of the two keys, return the difference in the
  * sizes.  Else, return the difference.
  * \par Note:
@@ -1013,13 +1012,12 @@ static int bt_cmp_keys( int nType, const void *pKey1, int nKey1Size, const void 
 			return( nRes );
 		}
 	case e_KeyTypeInt32:
-		return( *( ( int32 * )pKey1 ) - *( ( int32 * )pKey2 ) );
 	case e_KeyTypeInt64:
-		return( *( ( int64 * )pKey1 ) - *( ( int64 * )pKey2 ) );
 	case e_KeyTypeFloat:
-		return( bt_cmp_float_keys( pKey1, pKey2 ) );
 	case e_KeyTypeDouble:
-		return( bt_cmp_double_keys( pKey1, pKey2 ) );
+	case e_KeyTypeIndexString:
+		/* an index: the value and then the inode that has it (keycmp.c) */
+		return( afs_cmp_index_keys( nType, pKey1, nKey1Size, pKey2, nKey2Size ) );
 	default:
 		printk( "Error : bt_cmp_keys() called with invalid type %d\n", nType );
 		return( 0 );

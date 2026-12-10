@@ -41,7 +41,8 @@ enum
 	e_KeyTypeInt64,
 	e_KeyTypeFloat,
 	e_KeyTypeDouble,
-	e_KeyTypeString
+	e_KeyTypeString,
+	e_KeyTypeIndexString	/* an index of strings; a directory is e_KeyTypeString */
 };
 
 #define B_MAX_KEY_SIZE	256
@@ -316,6 +317,7 @@ status_t bt_add_key_to_node( AfsVolume_s * psVolume, AfsInode_s * psInode, BTran
 /* Some debug functions */
 /* keycmp.c */
 int bt_cmp_float_keys( const void *pKey1, const void *pKey2 );
+int afs_cmp_index_keys( int nType, const void *pKey1, int nKey1Size, const void *pKey2, int nKey2Size );
 int bt_cmp_double_keys( const void *pKey1, const void *pKey2 );
 
 int bt_list_tree( AfsVolume_s * psVolume, AfsInode_s * psInode );

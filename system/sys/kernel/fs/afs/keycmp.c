@@ -95,3 +95,98 @@ int bt_cmp_double_keys( const void *pKey1, const void *pKey2 )
 	}
 	return( ( nVal1 < nVal2 ) ? -1 : 1 );
 }
+
+/** Compare two keys of an index
+ * \par Description:
+ * A key of an index is the value of an attribute followed by the number
+ * of the inode that has it, as an int64: the tree takes a key once, and
+ * many files have the same value. The keys are ordered by the value, and
+ * those of one value by the inode number. The value is an int32, an int64,
+ * a float or a double, or for e_KeyTypeIndexString bytes, which are
+ * ordered as unsigned.
+ * \par Note:
+ * All trees keyed on something else than e_KeyTypeString are indexes.
+ * \par Warning:
+ * \param nType		The type of the keys (e_KeyType*)
+ * \param pKey1		The first key to compare
+ * \param nKey1Size	The size of the first key in octets
+ * \param pKey2		The second key to compare
+ * \param nKey2Size	The size of the second key in octets
+ * \return 0 on equality, negative if pKey1 is less than pKey2, positive otherwise
+ * \sa
+ ****************************************************************************/
+int afs_cmp_index_keys( int nType, const void *pKey1, int nKey1Size, const void *pKey2, int nKey2Size )
+{
+	const uint8 *pnKey1 = pKey1;
+	const uint8 *pnKey2 = pKey2;
+	const int nSize1 = nKey1Size - 8;
+	const int nSize2 = nKey2Size - 8;
+	int nFixed = 0;
+	int nRes = 0;
+	int64 nInode1;
+	int64 nInode2;
+	int i;
+
+	switch( nType )
+	{
+	case e_KeyTypeInt32:
+	case e_KeyTypeFloat:
+		nFixed = 4;
+		break;
+	case e_KeyTypeInt64:
+	case e_KeyTypeDouble:
+		nFixed = 8;
+		break;
+	}
+	/* no index has such a key */
+	if( nSize1 < 0 || nSize2 < 0 || ( nFixed != 0 && ( nSize1 != nFixed || nSize2 != nFixed ) ) )
+	{
+		return( nKey1Size - nKey2Size );
+	}
+	switch( nType )
+	{
+	case e_KeyTypeInt32:
+		{
+			int32 nVal1;
+			int32 nVal2;
+
+			memcpy( &nVal1, pKey1, 4 );
+			memcpy( &nVal2, pKey2, 4 );
+			nRes = ( nVal1 < nVal2 ) ? -1 : ( nVal1 > nVal2 );
+			break;
+		}
+	case e_KeyTypeInt64:
+		{
+			int64 nVal1;
+			int64 nVal2;
+
+			memcpy( &nVal1, pKey1, 8 );
+			memcpy( &nVal2, pKey2, 8 );
+			nRes = ( nVal1 < nVal2 ) ? -1 : ( nVal1 > nVal2 );
+			break;
+		}
+	case e_KeyTypeFloat:
+		nRes = bt_cmp_float_keys( pKey1, pKey2 );
+		break;
+	case e_KeyTypeDouble:
+		nRes = bt_cmp_double_keys( pKey1, pKey2 );
+		break;
+	default:
+		for( i = 0; i < nSize1 && i < nSize2 && nRes == 0; ++i )
+		{
+			nRes = ( int )pnKey1[i] - ( int )pnKey2[i];
+		}
+		if( nRes == 0 )
+		{
+			nRes = nSize1 - nSize2;
+		}
+		break;
+	}
+	if( nRes != 0 )
+	{
+		return( nRes );
+	}
+	memcpy( &nInode1, pnKey1 + nSize1, 8 );
+	memcpy( &nInode2, pnKey2 + nSize2, 8 );
+	return( ( nInode1 < nInode2 ) ? -1 : ( nInode1 > nInode2 ) );
+}
