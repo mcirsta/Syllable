@@ -45,6 +45,9 @@ struct _Semaphore
 	int ss_nDeadLockDetectRun;
 	Semaphore_s *ss_psNext;	/* Next in process */
 	Semaphore_s *ss_psPrev;	/* Previous in process */
+#ifdef __LOCK_ORDER_CHECK__
+	int ss_nLockClass;	/* For lockorder.c, 0: not checked */
+#endif
 //  int32               ss_anLockers[16];
 //  int         ss_nLockBufPos;
 };

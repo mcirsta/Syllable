@@ -32,6 +32,9 @@
 #include <inc/scheduler.h>
 #include <inc/sysbase.h>
 #include <inc/smp.h>
+#ifdef __LOCK_ORDER_CHECK__
+#include <inc/lockorder.h>
+#endif
 
 /* Selective debugging level overrides */
 #ifdef KERNEL_DEBUG_SEMA
@@ -496,6 +499,12 @@ static sem_id do_create_semaphore( bool bKernel, const char *pzName, int nCount,
 	psSema->ss_zName[OS_NAME_LENGTH - 1] = '\0';
 	psSema->ss_nFlags = nFlags;
 	psSema->ss_hOwner = ( bKernel ) ? -1 : CURRENT_PROC->tc_hProcID;
+#ifdef __LOCK_ORDER_CHECK__
+	if ( bKernel && ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1 )
+	{
+		psSema->ss_nLockClass = lockorder_class( psSema->ss_zName );
+	}
+#endif
 
 	/* Try to insert into the appropriate semaphore context */
       again:
@@ -612,6 +621,19 @@ static status_t do_delete_semaphore( sem_id hSema )
 	psSema = get_semaphore_by_handle( -1, hSema );
 	if ( psSema != NULL )
 	{
+#ifdef __LOCK_ORDER_CHECK__
+		if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING )
+		{
+			int nCount;
+
+			/* A lock that is deleted while it is held, as tmpfs does with
+			 * the lock of an inode, is not held after that. */
+			for ( nCount = psSema->ss_lNestCount; nCount < 1; ++nCount )
+			{
+				lockorder_put( psSema->ss_nLockClass );
+			}
+		}
+#endif
 		remove_semaphore( hSema );
 	}
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
@@ -1154,6 +1176,25 @@ void release_thread_semaphores( thread_id hThreadId )
 }
 
 
+#ifdef __LOCK_ORDER_CHECK__
+/* Tells the lock order checker that the caller is about to wait for hSema. */
+static void lockorder_want_sema( sem_id hSema )
+{
+	Semaphore_s *psSema;
+	int nClass = 0;
+	int nFlg;
+
+	nFlg = spinlock_disable( &g_sSemListSpinLock );
+	psSema = get_semaphore_by_handle( -1, hSema );
+	if ( psSema != NULL && ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING )
+	{
+		nClass = psSema->ss_nLockClass;
+	}
+	spinunlock_enable( &g_sSemListSpinLock, nFlg );
+	lockorder_want( nClass );
+}
+#endif
+
 static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
 {
 	Thread_s *psMyThread = CURRENT_THREAD;
@@ -1169,6 +1210,12 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 //      trace_stack( 0, NULL );
 		return ( -EINVAL );
 	}
+#ifdef __LOCK_ORDER_CHECK__
+	if ( nTimeOut != 0 )
+	{
+		lockorder_want_sema( hSema );
+	}
+#endif
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
@@ -1209,6 +1256,9 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 			psSema->ss_lNestCount -= nCount;
 			psSema->ss_hHolder = hMyThread;
 			nError = 0;
+#ifdef __LOCK_ORDER_CHECK__
+			lockorder_got( psSema->ss_nLockClass );
+#endif
 
 #ifdef __DETECT_DEADLOCK
 			if ( ( psSema->ss_nFlags & SEM_RECURSIVE ) && INFINITE_TIMEOUT == nTimeOut )
@@ -1423,6 +1473,9 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 		printk( "Error : lock_mutex() attempt to lock semaphore 0\n" );
 		return ( -EINVAL );
 	}
+#ifdef __LOCK_ORDER_CHECK__
+	lockorder_want_sema( hSema );
+#endif
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 	psSema = get_semaphore_by_handle( -1, hSema );
@@ -1483,6 +1536,9 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 	if ( nError == 0 )
 	{
 		psSema->ss_lNestCount--;
+#ifdef __LOCK_ORDER_CHECK__
+		lockorder_got( psSema->ss_nLockClass );
+#endif
 	}
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 	return ( nError );
@@ -1526,6 +1582,9 @@ status_t unlock_mutex( sem_id hSema )
 	}
 
 	psSema->ss_lNestCount++;
+#ifdef __LOCK_ORDER_CHECK__
+	lockorder_put( psSema->ss_nLockClass );
+#endif
 
 	if ( psSema->ss_lNestCount > 0 )
 	{
@@ -1693,6 +1752,9 @@ static status_t do_unlock_semaphore_ex( bool bKernel, sem_id hSema, int nCount )
 	}
 
 	psSema->ss_lNestCount += nCount;
+#ifdef __LOCK_ORDER_CHECK__
+	lockorder_put( psSema->ss_nLockClass );
+#endif
 
 	if ( psSema->ss_lNestCount > 0 )
 	{

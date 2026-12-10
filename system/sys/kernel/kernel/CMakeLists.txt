@@ -10,6 +10,16 @@ file(MAKE_DIRECTORY ${GEN_DIR}/objs)
 add_library(kernel_flags INTERFACE)
 target_link_libraries(kernel_flags INTERFACE kernel_cflags)
 target_compile_definitions(kernel_flags INTERFACE __BUILD_KERNEL__)
+
+# The lock order checker (lockorder.c): reports locks that are taken in two
+# orders. For looking for faults, not for a kernel that is used: every lock
+# costs more, and the call paths it prints need frame pointers.
+option(SYLLABLE_LOCK_ORDER "Check the order in which the kernel takes its locks" OFF)
+if(SYLLABLE_LOCK_ORDER)
+    target_compile_definitions(kernel_flags INTERFACE __LOCK_ORDER_CHECK__)
+    target_compile_options(kernel_flags INTERFACE -fno-omit-frame-pointer)
+    set(LOCK_ORDER_SOURCES lockorder.c)
+endif()
 target_include_directories(kernel_flags INTERFACE ${CMAKE_CURRENT_SOURCE_DIR} ${GEN_DIR})
 
 # SMP startup code: real-mode binary, included by smp.c as a hex list.
@@ -27,7 +37,7 @@ set_source_files_properties(${ASM_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-x;assembler-with-cpp")
 
 add_library(kernel_objs OBJECT
-    ${ASM_SOURCES}
+    ${ASM_SOURCES} ${LOCK_ORDER_SOURCES}
     cpuid.c descriptors.c kernel.c dbconsole.c ksyms.c init.c fork.c
     debug.c timer.c process.c threads.c sema.c msgport.c memory.c strace.c
     smp.c apic.c udelay.c fault.c exec.c linux_calls.c pci.c pgroup.c kmalloc.c swap.c dma.c

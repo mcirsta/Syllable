@@ -143,6 +143,11 @@ struct _Thread
 	WaitQueue_s *tr_psTermWaitList;	/* Threads waiting for us to die */
 
 	int tr_hBlockSema;	/* The semaphore we wait's for, or -1   */
+#ifdef __LOCK_ORDER_CHECK__
+	uint8 tr_anHeldLocks[16];	/* For lockorder.c: the classes of the locks held */
+	int tr_nHeldLocks;
+	bool tr_bLockOrderBusy;
+#endif
 #if 0
 	int tr_ahObtainedSemas[256];
 	int tr_nDeadLockDetectRun;
