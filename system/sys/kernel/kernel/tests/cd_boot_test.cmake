@@ -48,6 +48,6 @@ foreach(line "Mount boot FS: @boot iso9660"
         message(FATAL_ERROR "'${line}' is missing from the boot log:\n${text}")
     endif()
 endforeach()
-if(text MATCHES "[Pp]anic|Assertion failure|Could not find symbol|Unknown relocation|Invalid pagefault|Killed by signal|Failed to load boot shell")
+if(text MATCHES "[Pp]anic|Lock order:|Assertion failure|Could not find symbol|Unknown relocation|Invalid pagefault|Killed by signal|Failed to load boot shell")
     message(FATAL_ERROR "The boot log reports a failure:\n${text}")
 endif()

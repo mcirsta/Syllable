@@ -20,6 +20,6 @@ foreach(line "Boot from CPU #0" "Start init thread" "Enable interrupts"
         message(FATAL_ERROR "'${line}' is missing from the boot log:\n${log}")
     endif()
 endforeach()
-if(log MATCHES "[Pp]anic|Assertion failure|failed to initialize|Could not find symbol|Unknown relocation")
+if(log MATCHES "[Pp]anic|Lock order:|Assertion failure|failed to initialize|Could not find symbol|Unknown relocation")
     message(FATAL_ERROR "The boot log reports a failure:\n${log}")
 endif()

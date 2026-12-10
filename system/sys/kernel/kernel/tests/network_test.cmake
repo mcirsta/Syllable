@@ -40,7 +40,7 @@ execute_process(
             -no-reboot -m 512
             ${hardware})
 file(READ ${log} text)
-if(text MATCHES "[Pp]anic|Assertion failure|Invalid pagefault|already claimed|Killed by signal")
+if(text MATCHES "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal")
     message(FATAL_ERROR "The kernel log reports a failure:\n${text}")
 endif()
 

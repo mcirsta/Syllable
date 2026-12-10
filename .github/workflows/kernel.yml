@@ -2,6 +2,10 @@
 # image, and runs the tests that need no released Syllable image: the kernel
 # library tests, the QEMU boot test and the tests of programs on our image.
 # Arch Linux, as on the build host (docs/milestone-1.md).
+#
+# Two jobs at the same time: the kernel as it is used, and the kernel with
+# the lock order checker (kernel/lockorder.c), where a test fails when locks
+# are taken in two orders.
 name: kernel
 
 on:
@@ -10,6 +14,11 @@ on:
 
 jobs:
   build-and-boot:
+    strategy:
+      fail-fast: false
+      matrix:
+        lock_order: ['OFF', 'ON']
+    name: ${{ matrix.lock_order == 'ON' && 'with the lock order checker' || 'build and boot' }}
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -35,6 +44,7 @@ jobs:
           -DMUSL_PREFIX=$PWD/deps/musl-i386
           -DSYLLABLE_BASH_SOURCE=$PWD/deps/bash-5.3
           -DSYLLABLE_TOYBOX_SOURCE=$PWD/deps/toybox-0.8.15
+          -DSYLLABLE_LOCK_ORDER=${{ matrix.lock_order }}
       - name: Build
         run: cmake --build build
       - name: Test
@@ -43,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: logs
+          name: ${{ matrix.lock_order == 'ON' && 'logs-lock-order' || 'logs' }}
           path: |
             build/*.log
             build/*_test/test.out

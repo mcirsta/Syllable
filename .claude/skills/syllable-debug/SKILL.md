@@ -16,7 +16,7 @@ Everything runs in Arch WSL (`~/syllable` source, `~/build-kernel` build tree, N
 5. **gdb:** `guest-run.sh -g ...` makes QEMU wait; `gdb ~/build-kernel/kernel/kernel.so -ex 'target remote :1234'`.
 6. **A test that stops with no fault** is usually threads waiting for each other. `run_qemu.sh` (the tests and `guest-run.sh` use it) then types `ps` and `ls_sem` at the kernel debugger: the end of the kernel log has what each thread waits for and the owner of each semaphore. Find a thread that waits for a semaphore whose owner waits too.
 7. **Timing-dependent faults** show only under load: `~/syllable/tools/repeat-tests.sh RUNS` runs all tests at once RUNS times and keeps the files of each that failed in `~/build-kernel/failed`.
-8. **Locks taken in two orders:** build a second tree with `-DSYLLABLE_LOCK_ORDER=ON` (`~/build-lockorder`), run the tests there and `grep -a "Lock order:"` in the logs. A report gives the call paths of both orders; name kernel addresses with `addr2line -f -e kernel/kernel.so`. No meeting of the threads is needed, but each report must be read: the two orders may never meet.
+8. **Locks taken in two orders:** `~/syllable/tools/check-lock-order.sh` builds a second tree with `-DSYLLABLE_LOCK_ORDER=ON` (`~/build-lockorder`) and runs all tests there; a test that got a report fails, and CI does the same in a second job. In the log a report starts with `Lock order:`. It gives the call paths of both orders; name kernel addresses with `addr2line -f -e kernel/kernel.so`. No meeting of the threads is needed, but each report must be read: the two orders may never meet.
 
 ## Facts that save time
 
