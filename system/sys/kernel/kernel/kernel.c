@@ -587,6 +587,7 @@ void hard_reset( void )
 static void shut_down_system( void )
 {
 	thread_id hThread;
+	int nKeep;
 	int i;
 
 	write_kernel_config();
@@ -619,7 +620,25 @@ static void shut_down_system( void )
 		}
 	}
 
-	snooze( 1000000 );
+	/* A process is gone when it has been waited for: its program files
+	 * stay mapped until then, and the init thread, which waits for the
+	 * ones whose parent ended first, closes them. The file systems are
+	 * not unmounted before that. Left are the kernel, the init thread
+	 * and this process.
+	 */
+	nKeep = 2;
+	if ( CURRENT_PROC != get_thread_by_handle( 0 )->tr_psProcess && CURRENT_PROC != get_thread_by_handle( 1 )->tr_psProcess )
+	{
+		nKeep++;
+	}
+	for ( i = 0; i < 1000 && atomic_read( &g_sSysBase.ex_nProcessCount ) > nKeep; ++i )
+	{
+		snooze( 10000 );
+	}
+	if ( atomic_read( &g_sSysBase.ex_nProcessCount ) > nKeep )
+	{
+		printk( "Warning: %d processes did not end\n", atomic_read( &g_sSysBase.ex_nProcessCount ) - nKeep );
+	}
 
 	printk( "Flush block cache()\n" );
 	flush_block_cache();
