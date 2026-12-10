@@ -2932,11 +2932,13 @@ static int afs_rename( void *pVolume, void *pOldDir, const char *pzOldName, int 
 	nOldDateStamp = psInode->ai_nModifiedTime;
 	psInode->ai_nModifiedTime = get_real_time();
 	psInode->ai_sParent = psNewDir->ai_sInodeNum;
+	afs_set_inode_name( psVolume, psInode, pzNewName, nNewNameLen );
 	nError = afs_do_write_inode( psVolume, psInode );
 	if( nError < 0 )
 	{
 		psInode->ai_nModifiedTime = nOldDateStamp;
 		psInode->ai_sParent = psOldDir->ai_sInodeNum;
+		afs_set_inode_name( psVolume, psInode, pzOldName, nOldNameLen );
 		goto error;
 	}
 	nError = afs_end_transaction( psVolume, true );

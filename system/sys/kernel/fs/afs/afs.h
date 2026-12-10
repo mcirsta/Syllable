@@ -263,6 +263,13 @@ typedef struct
 	uint16 sd_nDataSize;
 } AfsSmallData_s;
 
+/* The entry of this type holds the name the file has in its directory, so
+ * that a path is found from an inode without reading directories. It is no
+ * attribute and the attribute calls do not see it. A file made before
+ * there was such an entry, or whose inode had no room for it, has none.
+ */
+#define AFS_SD_TYPE_NAME	0x656d616e
+
 #define SD_DATA( sd )(((char*)((sd)+1)) + (sd)->sd_nNameSize)
 #define SD_SIZE( sd )(sizeof(*(sd)) + (sd)->sd_nNameSize + (sd)->sd_nDataSize)
 #define NEXT_SD( sd )((AfsSmallData_s*)(((char*)((sd)+1)) + (sd)->sd_nNameSize + (sd)->sd_nDataSize))
@@ -376,6 +383,7 @@ int afs_stat_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen,
 int afs_write_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen, int nFlags, int nType, const void *pBuffer, off_t nPos, size_t nLen );
 int afs_read_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen, int nType, void *pBuffer, off_t nPos, size_t nLen );
 int afs_delete_file_attribs( AfsVolume_s * psVolume, AfsInode_s * psInode, bool bNoLock );
+void afs_set_inode_name( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen );
 
 
 int afs_open_indexdir( void *pVolume, void **pCookie );

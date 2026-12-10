@@ -82,6 +82,19 @@ foreach(case "there is no inode there:printf '\\000' | dd of=bad.img bs=1 seek=2
     run("fsck.afs -r changed a volume it cannot repair" works cmp ${WORK}/bad.before ${WORK}/bad.img)
 endforeach()
 
+# A file has its name in its inode too. No file of the tree is without it,
+# and one that differs from the name in the directory is found.
+check(test.img 0)
+if(output MATCHES "name in the inode")
+    message(FATAL_ERROR "mkfs.afs left files without their name in the inode:\n${output}")
+endif()
+# (the last place it is found: the journal has the inode as well)
+damage(bad.img "printf X | dd of=bad.img bs=1 conv=notrunc seek=$(( $(LC_ALL=C grep -boaP '\\x04\\x00nmotd' test.img | awk -F'[^0-9]' '{n=$1} END{print n}') + 3 ))")
+check(bad.img 4)
+if(NOT output MATCHES "is named 'motd' in directory [0-9]+ and says it is named 'Xotd'")
+    message(FATAL_ERROR "fsck.afs of a wrong name in an inode:\n${output}")
+endif()
+
 # a tree of some 2000 files, which fills the journal more than once
 file(MAKE_DIRECTORY ${WORK}/many)
 foreach(copy RANGE 1 30)

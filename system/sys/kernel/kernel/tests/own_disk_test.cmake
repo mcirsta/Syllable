@@ -43,3 +43,8 @@ execute_process(COMMAND ${FSCK} ${WORK}/disk.img
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "fsck.afs on the disk after the two starts:\n${output}")
 endif()
+# Every file has its name in its inode, the renamed ones the new name, but
+# for the one whose inode was full of attributes when it got a long name.
+if(NOT output MATCHES "\n1 of them do not have their name in the inode")
+    message(FATAL_ERROR "The names in the inodes after the two starts:\n${output}")
+endif()

@@ -90,6 +90,9 @@ static int g_nReplayCount;
 static int g_nFaults;
 static bool g_bLogMoved;
 static off_t g_nFiles;
+static off_t g_nUnnamed;	/* files in a directory without their name in the inode */
+static const char *g_pEntryName;	/* the name of the entry that check_inode() is called for */
+static int g_nEntryNameSize;
 static off_t g_nDirs;
 
 static void check_inode( off_t nInode, off_t nParent, int nKind, int nNesting );
@@ -394,6 +397,8 @@ static void check_entry( Tree_s * psTree, const char *pKey, int nSize, bvalue_t 
 			break;
 		}
 	}
+	g_pEntryName = pKey;
+	g_nEntryNameSize = nSize;
 	check_inode( nValue, psTree->nInode, K_PLAIN, psTree->nNesting + 1 );
 }
 
@@ -606,8 +611,16 @@ static void check_inode( off_t nInode, off_t nParent, int nKind, int nNesting )
 	char *pEnd;
 	BlockList_s sBlocks;
 	bool bTree;
+	bool bNamed = false;
+	char zEntryName[B_MAX_KEY_SIZE];
+	int nEntryNameSize = 0;
 	int nLinks;
 
+	if( nKind == K_PLAIN && g_nEntryNameSize <= B_MAX_KEY_SIZE )
+	{
+		nEntryNameSize = g_nEntryNameSize;
+		memcpy( zEntryName, g_pEntryName, nEntryNameSize );
+	}
 	if( nNesting > MAX_NESTING )
 	{
 		fault( "Inode %Ld is more than %d directories deep\n", nInode, MAX_NESTING );
@@ -687,7 +700,24 @@ static void check_inode( off_t nInode, off_t nParent, int nKind, int nNesting )
 			fault( "Inode %Ld has an attribute that does not end inside it\n", nInode );
 			break;
 		}
+		/* the name the file has in its directory, kept in the inode too */
+		if( psEntry->sd_nType == AFS_SD_TYPE_NAME )
+		{
+			if( bNamed )
+			{
+				fault( "Inode %Ld has its name in it twice\n", nInode );
+			}
+			else if( nKind == K_PLAIN && ( psEntry->sd_nDataSize != nEntryNameSize || memcmp( SD_DATA( psEntry ), zEntryName, nEntryNameSize ) != 0 ) )
+			{
+				fault( "Inode %Ld is named '%.*s' in directory %Ld and says it is named '%.*s'\n", nInode, nEntryNameSize, zEntryName, nParent, ( int )psEntry->sd_nDataSize, SD_DATA( psEntry ) );
+			}
+			bNamed = true;
+		}
 		psEntry = NEXT_SD( psEntry );
+	}
+	if( nKind == K_PLAIN && bNamed == false )
+	{
+		g_nUnnamed++;
 	}
 
 	sBlocks.pnBlocks = NULL;
@@ -950,6 +980,10 @@ int afsh_check( const char *pzImage, long long nBase, int bRepair )
 		say( "... and %d more\n", g_nFaults - MAX_SHOWN );
 	}
 	say( "%Ld files, %Ld directories, %Ld of %Ld blocks in use\n", g_nFiles, g_nDirs, nUsed, g_nNumBlocks );
+	if( g_nUnnamed != 0 )
+	{
+		say( "%Ld of them do not have their name in the inode\n", g_nUnnamed );
+	}
 	if( g_nFaults != 0 )
 	{
 		nResult = 4;

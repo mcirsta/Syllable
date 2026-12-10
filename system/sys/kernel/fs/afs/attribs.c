@@ -145,7 +145,7 @@ static int afs_sd_create_attribute( char *pInode, int nBlockSize, int nType, con
 	{
 		nTotSize += SD_SIZE( psEntry );
 
-		if( psEntry->sd_nNameSize == nNameLen && strncmp( ( char * )( psEntry + 1 ), pzName, nNameLen ) == 0 )
+		if( psEntry->sd_nType != AFS_SD_TYPE_NAME && psEntry->sd_nNameSize == nNameLen && strncmp( ( char * )( psEntry + 1 ), pzName, nNameLen ) == 0 )
 		{
 			if( nSize + nPos <= psEntry->sd_nDataSize )
 			{
@@ -236,7 +236,7 @@ static AfsSmallData_s *afs_sd_find_entry( char *pInode, int nBlockSize, const ch
 	for( psEntry = ( AfsSmallData_s * ) pInode; ( ( char * )psEntry ) < ( pInode + nBlockSize ) && 0 != psEntry->sd_nNameSize; psEntry = NEXT_SD( psEntry ) )
 	{
 //    printk( "afs_sd_find_entry() scan %s\n", SD_DATA( psEntry ) );
-		if( psEntry->sd_nNameSize == nNameLen && strncmp( ( char * )( psEntry + 1 ), pzName, nNameLen ) == 0 )
+		if( psEntry->sd_nType != AFS_SD_TYPE_NAME && psEntry->sd_nNameSize == nNameLen && strncmp( ( char * )( psEntry + 1 ), pzName, nNameLen ) == 0 )
 		{
 //      printk( "afs_sd_find_entry() found %s\n", SD_DATA( psEntry ) );
 			return( psEntry );
@@ -417,6 +417,12 @@ int afs_read_attrdir( void *pVolume, void *pNode, void *pCookie, struct kernel_d
 			}
 			psEntry = NEXT_SD( psEntry );
 		}
+		/* the file's name is no attribute */
+		while( ( ( uint32 )psEntry ) < ( ( ( uint32 )psInode ) + nBlockSize ) && 0 != psEntry->sd_nNameSize && psEntry->sd_nType == AFS_SD_TYPE_NAME )
+		{
+			psEntry = NEXT_SD( psEntry );
+			psIterator->aa_nPos++;
+		}
 		if( ( ( uint32 )psEntry ) < ( ( ( uint32 )psInode ) + nBlockSize ) && 0 != psEntry->sd_nNameSize )
 		{
 			memcpy( psBuffer->d_name, psEntry + 1, psEntry->sd_nNameSize );
@@ -496,6 +502,58 @@ int afs_read_attrdir( void *pVolume, void *pNode, void *pCookie, struct kernel_d
  * \return 0 on success, negative error code on failure
  * \sa
  *****************************************************************************/
+/** Keep the name of a file in its inode
+ * \par Description:
+ * Sets the entry of the inode's small data that holds the name the file
+ * has in its directory (AFS_SD_TYPE_NAME). The entry is left out when the
+ * small data has no room for it: the name is then found in the directory.
+ * \par Note:
+ * Changes the inode in memory only: the caller writes it.
+ * \par Warning:
+ * \param psVolume	AFS filesystem pointer
+ * \param psInode	AFS Inode of the file
+ * \param pzName		The name
+ * \param nNameLen	Length of pzName
+ * \sa
+ *****************************************************************************/
+void afs_set_inode_name( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen )
+{
+	char *pArea = ( char * )( psInode + 1 );
+	const int nAreaSize = psVolume->av_psSuperBlock->as_nBlockSize - sizeof( AfsInode_s );
+	AfsSmallData_s *psEntry;
+	AfsSmallData_s *psOld = NULL;
+	int nTotSize = 0;
+
+	for( psEntry = ( AfsSmallData_s * ) pArea; ( ( char * )psEntry ) < ( pArea + nAreaSize ) && 0 != psEntry->sd_nNameSize; psEntry = NEXT_SD( psEntry ) )
+	{
+		if( psEntry->sd_nType == AFS_SD_TYPE_NAME && psOld == NULL )
+		{
+			psOld = psEntry;
+		}
+		else
+		{
+			nTotSize += SD_SIZE( psEntry );
+		}
+	}
+	if( psOld != NULL )
+	{
+		const int nOldSize = SD_SIZE( psOld );
+		const int nMoveSize = ( ( char * )psEntry ) - ( ( char * )NEXT_SD( psOld ) );
+
+		memmove( psOld, NEXT_SD( psOld ), nMoveSize );
+		memset( ( ( char * )psOld ) + nMoveSize, 0, nOldSize );
+	}
+	if( nTotSize + sizeof( AfsSmallData_s ) + 1 + nNameLen <= nAreaSize )
+	{
+		psEntry = ( AfsSmallData_s * ) ( pArea + nTotSize );
+		psEntry->sd_nType = AFS_SD_TYPE_NAME;
+		psEntry->sd_nNameSize = 1;
+		psEntry->sd_nDataSize = nNameLen;
+		*( ( char * )( psEntry + 1 ) ) = 'n';
+		memcpy( SD_DATA( psEntry ), pzName, nNameLen );
+	}
+}
+
 static int afs_do_remove_attr( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen )
 {
 	const int nBlockSize = psVolume->av_psSuperBlock->as_nBlockSize;

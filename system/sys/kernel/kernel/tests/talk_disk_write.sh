@@ -20,3 +20,8 @@ expect "rating int32 4 875770417"
 # an attribute that is too large for the inode gets another type
 say 'attr note large raw "$(printf %%2000s x)" && attr note large int32 7 && attr note | grep large; cd /; sync\n'
 expect "large int32 4 7"
+# A file's name is kept in its inode: the new one after a rename into another
+# directory, and none when attributes leave no room for a long one. fsck.afs
+# compares each with the directory afterwards.
+say 'cd /boot/home && echo x > first && mkdir sub && mv first sub/second && echo y > full && attr full pad raw "$(printf %%700s x)" && mv full $(printf %%0200d 7) && mv sub sub2 && getfattr -d sub2/second | grep -c . ; echo named$((1+1)); cd /; sync\n'
+expect "named2"

@@ -263,6 +263,14 @@ int afs_create_inode( AfsVolume_s * psVolume, AfsInode_s * psParent, int nMode, 
 	if( psParent != NULL )
 	{
 		psInode->ai_sParent = psParent->ai_sInodeNum;
+		/* a file in a directory has its name in the inode too; an
+		 * attribute and an index have not. The root has the flag of
+		 * the directories that hold those, as mkfs made it.
+		 */
+		if( ( psParent->ai_nFlags & INF_ATTRIBUTES ) == 0 || afs_run_to_num( psSuperBlock, &psParent->ai_sInodeNum ) == afs_run_to_num( psSuperBlock, &psSuperBlock->as_sRootDir ) )
+		{
+			afs_set_inode_name( psVolume, psInode, pzName, nNameLen );
+		}
 	}
 
 	if( psParent != NULL )
