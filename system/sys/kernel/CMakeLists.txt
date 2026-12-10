@@ -520,6 +520,48 @@ if(SYLLABLE_USERLAND)
         -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
         -P ${tests}/image_test.cmake)
+    # The afs tools for the build host, mkfs.afs and afscp (fs/afs/host): the
+    # afs driver's own sources with kernel_shim.c in place of the kernel,
+    # built as kernel code into one object. Only its afsh_* names are left
+    # global, so that open() and the like in it do not meet the C library's
+    # when it is linked into a program.
+    set(afs_dir ${CMAKE_CURRENT_SOURCE_DIR}/fs/afs)
+    set(host_dir ${CMAKE_CURRENT_BINARY_DIR}/host)
+    add_library(afs_host_objs OBJECT
+        ${afs_dir}/afs.c ${afs_dir}/balloc.c ${afs_dir}/afs_inode.c
+        ${afs_dir}/attribs.c ${afs_dir}/index.c ${afs_dir}/journal.c
+        ${afs_dir}/stream.c ${afs_dir}/btree.c ${afs_dir}/bt_delete.c
+        ${afs_dir}/keycmp.c ${afs_dir}/host/kernel_shim.c
+        kernel/lib/vsprintf.c kernel/lib/ct_flags.c kernel/lib/ct_upper.c)
+    target_link_libraries(afs_host_objs PRIVATE kernel_cflags)
+    target_compile_definitions(afs_host_objs PRIVATE __LOADABLE__)
+    add_custom_command(OUTPUT ${host_dir}/afs_host.o
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${host_dir}
+        COMMAND ${CMAKE_LINKER} -r -m elf_i386 -o ${host_dir}/afs_host.o $<TARGET_OBJECTS:afs_host_objs>
+        COMMAND ${CMAKE_OBJCOPY} -w -G afsh_* ${host_dir}/afs_host.o
+        DEPENDS afs_host_objs $<TARGET_OBJECTS:afs_host_objs>
+        COMMAND_EXPAND_LISTS VERBATIM)
+    # The kernel code calls with a stack aligned to 4 bytes.
+    foreach(tool mkfs.afs:mkfs_afs.c afscp:afscp.c)
+        string(REPLACE ":" ";" tool ${tool})
+        list(GET tool 0 name)
+        list(GET tool 1 source)
+        add_custom_command(OUTPUT ${host_dir}/${name}
+            COMMAND ${MUSL_CC} -static -O2 -Wall -mincoming-stack-boundary=2
+                    -o ${host_dir}/${name} ${afs_dir}/host/${source}
+                    ${afs_dir}/host/host_io.c ${host_dir}/afs_host.o
+            DEPENDS ${afs_dir}/host/${source} ${afs_dir}/host/host_io.c
+                    ${afs_dir}/host/host_io.h ${afs_dir}/host/host.h
+                    ${host_dir}/afs_host.o ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+            VERBATIM)
+    endforeach()
+    add_custom_target(afs_host_tools ALL DEPENDS ${host_dir}/mkfs.afs ${host_dir}/afscp)
+    add_test(NAME afs_host_test COMMAND ${CMAKE_COMMAND}
+        -DMKFS=${host_dir}/mkfs.afs -DAFSCP=${host_dir}/afscp
+        -DTREE=${image_dir}/root
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/afs_host_test
+        -P ${tests}/afs_host_test.cmake)
+
     # The same system on a disk that can be written, ${image_dir}/syllable.img:
     # the CD is booted in QEMU with an empty disk and writes it
     # (init/make_disk.cmake). The kernel and the drivers only run that; they
