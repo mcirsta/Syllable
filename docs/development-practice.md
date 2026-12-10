@@ -18,3 +18,4 @@
    - Workflows are requested per task (for example by saying "ultracode"), not left on as a standing default.
 9. **Test what matters.** QEMU boot plus serial-log checks in CI, plus the budgets from [lightweight-policy.md](lightweight-policy.md). Unit tests only where they pay off (ELF relocations, on-disk filesystem structures, ring buffers).
 10. **Keep the owner able to understand it.** Explain subsystems and point to the code rather than generating around it.
+11. **Debugging aids stay out of the normal build.** A checker, a tracer or extra logging is a CMake option that is off by default, and all of its code and data is behind the one macro that the option defines, so the kernel that is used contains none of it. Tools that only the tests use change nothing in the kernel.
