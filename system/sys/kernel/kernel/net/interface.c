@@ -172,7 +172,7 @@ int release_net_interface( NetInterface_s *psInterface )
 		 */
 		if ( ( nError = RWL_TRY_UPGRADE( psInterface->ni_hMutex ) ) < 0 )
 		{
-			if ( nError == -ETIME )
+			if ( nError == -EWOULDBLOCK || nError == -EBUSY )
 			{
 				/* We are not the only ones interested in this. */
 				nError = 0;
@@ -645,7 +645,7 @@ static int set_interface_params( NetInterface_s *psIf, ipaddr_p anIpAddr, ipaddr
 
 		/* Upgrade interface lock to a write lock */
 		nError = RWL_TRY_UPGRADE( psIf->ni_hMutex );
-		if ( nError != -ETIME )
+		if ( nError != -EWOULDBLOCK && nError != -EBUSY )
 			break;
 
 		/* Another thread still holds the interface: one that sends through

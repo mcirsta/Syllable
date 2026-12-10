@@ -663,7 +663,7 @@ void ip_release_route( Route_s *psRoute )
 
 	if ( ( nError = RWL_TRY_UPGRADE( psRoute->rt_hMutex ) ) < 0 )
 	{
-		if ( nError == -ETIME || nError == -EBUSY )
+		if ( nError == -EWOULDBLOCK || nError == -EBUSY )
 		{
 			/* There are others yet to release */
 			/* Release our read-only lock (decrease reference count) */
