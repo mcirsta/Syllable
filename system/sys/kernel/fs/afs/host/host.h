@@ -23,8 +23,7 @@ void host_exit( int nCode );
 
 /* From the shim, for the program. One volume and, of each kind, one open
  * file and one open directory at a time. Paths start at the volume's root
- * and links in them are not followed. The volume is always mounted for
- * writing: the driver writes to one that is mounted read-only too.
+ * and links in them are not followed.
  */
 struct afsh_stat
 {
@@ -36,7 +35,7 @@ struct afsh_stat
 };
 
 int afsh_format( const char *pzImage, const char *pzName );
-int afsh_mount( const char *pzImage );
+int afsh_mount( const char *pzImage, int bReadOnly );
 int afsh_unmount( void );
 void afsh_owner( int nUid, int nGid );	/* of what is made from here on */
 int afsh_mkdir( const char *pzPath, int nMode );

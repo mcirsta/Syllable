@@ -19,7 +19,17 @@ function(run what expect)
 endfunction()
 
 run("mkfs.afs" works ${MKFS} -s 16M -L Test -d ${TREE} ${WORK}/test.img)
+# ls and get mount read-only: the image need not be writable and stays as it is
+file(COPY_FILE ${WORK}/test.img ${WORK}/before.img)
+file(CHMOD ${WORK}/test.img PERMISSIONS OWNER_READ)
+run("afscp ls of an image that cannot be written" works ${AFSCP} ${WORK}/test.img ls /bin)
 run("afscp get" works ${AFSCP} ${WORK}/test.img get / ${WORK}/read)
+if(output MATCHES "rror|PANIC|WARNING")
+    message(FATAL_ERROR "afscp get of an image that cannot be written wrote:\n${output}")
+endif()
+run("afscp put on an image that cannot be written" fails ${AFSCP} ${WORK}/test.img put ${WORK}/before.img /x)
+run("afscp ls and get changed the image" works cmp ${WORK}/before.img ${WORK}/test.img)
+file(CHMOD ${WORK}/test.img PERMISSIONS OWNER_READ OWNER_WRITE)
 run("What afscp read is not what mkfs.afs was given" works
     diff -r --no-dereference ${TREE} ${WORK}/read)
 

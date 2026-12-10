@@ -8,7 +8,8 @@
  * PATH is on the volume. put and get copy a file, a link or a directory
  * with all that is in it; what they make must not be there yet, unless it
  * is a directory. What put makes is owned by root. -v shows what the driver
- * logs. The image must be writable for ls and get too.
+ * logs. ls and get mount the volume read-only and do not write to the
+ * image.
  */
 #include <stdio.h>
 #include <string.h>
@@ -47,7 +48,7 @@ int main( int argc, char **argv )
 	{
 		return( usage() );
 	}
-	nError = afsh_mount( pzImage );
+	nError = afsh_mount( pzImage, bWrite == 0 );
 	if( nError < 0 )
 	{
 		fprintf( stderr, "Cannot mount %s: %s\n", pzImage, afsh_error( nError ) );

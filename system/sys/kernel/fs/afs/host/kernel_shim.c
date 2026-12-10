@@ -724,7 +724,7 @@ int afsh_format( const char *pzImage, const char *pzName )
 	return( g_psOps->initialize( pzImage, pzName, NULL, 0 ) );
 }
 
-int afsh_mount( const char *pzImage )
+int afsh_mount( const char *pzImage, int bReadOnly )
 {
 	void *pRoot;
 	void *pVolume;
@@ -734,7 +734,7 @@ int afsh_mount( const char *pzImage )
 	{
 		return( nError );
 	}
-	nError = g_psOps->mount( FS_ID, pzImage, 0, NULL, 0, &pVolume, &g_nRootInode );
+	nError = g_psOps->mount( FS_ID, pzImage, bReadOnly ? MNTF_READONLY : 0, NULL, 0, &pVolume, &g_nRootInode );
 	if( nError < 0 )
 	{
 		return( nError );

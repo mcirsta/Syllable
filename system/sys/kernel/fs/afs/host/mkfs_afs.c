@@ -93,7 +93,7 @@ int main( int argc, char **argv )
 	{
 		int nResult;
 
-		nError = afsh_mount( argv[optind] );
+		nError = afsh_mount( argv[optind], 0 );
 		if( nError < 0 )
 		{
 			fprintf( stderr, "Cannot mount %s: %s\n", argv[optind], afsh_error( nError ) );
