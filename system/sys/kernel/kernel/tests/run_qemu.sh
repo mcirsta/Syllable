@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs a command (QEMU) until PATTERN shows in FILE, or for SECONDS at most,
-# and then stops it. With an empty PATTERN it runs for SECONDS.
+# and then stops it. With an empty PATTERN it runs for SECONDS. A PATTERN
+# "@LIST" names a file of lines: the command runs until FILE has the text of
+# every one of them, in any order.
 #
 #   run_qemu.sh FILE PATTERN SECONDS LOG command...
 #
@@ -24,11 +26,28 @@ cat "$pipe.out" > /dev/null &
 reader=$!
 exec 3> "$pipe.in"
 
+# is what is waited for in FILE?
+seen()
+{
+	case $pattern in
+	@*)
+		while IFS= read -r line
+		do
+			grep -a -q -F -- "$line" "$file" 2> /dev/null || return 1
+		done < "${pattern#@}"
+		return 0
+		;;
+	*)
+		grep -a -q -- "$pattern" "$file" 2> /dev/null
+		;;
+	esac
+}
+
 found=0
 [ -z "$pattern" ] && found=1
 while [ "$seconds" -gt 0 ] && kill -0 $pid 2> /dev/null
 do
-	if [ -n "$pattern" ] && grep -a -q -- "$pattern" "$file" 2> /dev/null
+	if [ -n "$pattern" ] && seen
 	then
 		found=1
 		# let the lines that follow at once arrive too

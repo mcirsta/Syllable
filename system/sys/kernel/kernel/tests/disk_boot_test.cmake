@@ -9,8 +9,10 @@
 # REBUILT_DRIVERS), so this also checks that they can be stopped. The image
 # was installed without these network cards, so the boot script stops at a
 # "network configuration has changed" dialog; the end of the script is
-# checked only without HARDWARE. With it, the test ends when the media
-# server has tried the sound card, which is the last thing the boot does.
+# checked only without HARDWARE.
+#
+# The test ends when every expected line is in the log, in whatever order
+# they came.
 #
 # docs/milestone-1.md describes how the image is made.
 set(lines "Mount boot FS: /dev/disk/ata/hda/0 afs"
@@ -21,7 +23,6 @@ set(lines "Mount boot FS: /dev/disk/ata/hda/0 afs"
           "IMPS2 mouse detected."
           "Registrar running")
 set(hardware "")
-set(last "")
 if(HARDWARE)
     set(stick ${LOG}.stick.img)
     if(NOT EXISTS ${stick})
@@ -49,17 +50,18 @@ if(HARDWARE)
         "EtherExpress Pro100 82559ER"
         "Create node: net/eth/tulip-0"
         "found es1370 at io"
-        "Codec mask 1")
-    set(last "es1370_release")
+        "Codec mask 1"
+        # the media server has tried the sound card
+        "es1370_release")
 else()
     list(APPEND lines "boot shell finished")
-    # the last line of the boot: the test ends when it shows
-    set(last "boot shell finished")
 endif()
 
 file(REMOVE ${LOG})
+string(REPLACE ";" "\n" wanted "${lines}")
+file(WRITE ${LOG}.lines "${wanted}\n")
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} "${last}" ${SECONDS} ${LOG}
+    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} @${LOG}.lines ${SECONDS} ${LOG}
             qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=1 debug_baudrate=115200 debug_plaintext=true"
