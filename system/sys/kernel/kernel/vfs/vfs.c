@@ -6009,3 +6009,60 @@ int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, ti
 	put_inode( psInode );
 	return ( nError );
 }
+
+/** Find the files of a volume by their attributes
+ * \par Description:
+ * The file system of the volume that pzVolume is on writes the paths of
+ * the files that the query finds to pBuffer, each with its zero, and
+ * leaves in psCursor where the next call goes on (see struct query_term in
+ * <kernel/fs_attribs.h>).
+ * \return the size of the paths, 0 when there are no more, or a negative
+ *	   error code
+ *****************************************************************************/
+int sys_query( const char *pzVolume, const struct query_term *pasTerms, int nCount, struct query_cursor *psCursor, char *pBuffer, size_t nSize )
+{
+	Inode_s *psInode;
+	Inode_s *psRoot;
+	char *pzPrefix;
+	int nPrefixLen;
+	int nError;
+
+	nError = get_named_inode( NULL, pzVolume, &psInode, true, true );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( psInode->i_psOperations->query == NULL || psInode->i_psVolume == NULL || psInode->i_psVolume->v_psMountPoint == NULL || psInode->i_psVolume->v_psMountPoint->i_psMount == NULL )
+	{
+		put_inode( psInode );
+		return ( -ENOSYS );
+	}
+	pzPrefix = kmalloc( PATH_MAX, MEMF_KERNEL | MEMF_OKTOFAILHACK );
+	if ( pzPrefix == NULL )
+	{
+		put_inode( psInode );
+		return ( -ENOMEM );
+	}
+	/* where the volume is mounted, which the paths start with */
+	psRoot = psInode->i_psVolume->v_psMountPoint->i_psMount;
+	atomic_inc( &psRoot->i_nCount );
+	nPrefixLen = get_dirname( psRoot, pzPrefix, PATH_MAX );
+	put_inode( psRoot );
+	if ( nPrefixLen < 0 )
+	{
+		nError = nPrefixLen;
+	}
+	else
+	{
+		if ( nPrefixLen == 1 && pzPrefix[0] == '/' )
+		{
+			nPrefixLen = 0;
+		}
+		LOCK_INODE_RO( psInode );
+		nError = psInode->i_psOperations->query( psInode->i_psVolume->v_pFSData, pasTerms, nCount, psCursor, pzPrefix, nPrefixLen, pBuffer, nSize );
+		UNLOCK_INODE_RO( psInode );
+	}
+	kfree( pzPrefix );
+	put_inode( psInode );
+	return ( nError );
+}

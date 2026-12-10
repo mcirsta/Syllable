@@ -211,6 +211,7 @@ typedef struct
 #define	INF_USED	    0x00000001
 #define	INF_ATTRIBUTES	    0x00000002
 #define	INF_LOGGED	    0x00000004
+#define	INF_INDEX	    0x00000008	/* An index: a tree of the values an attribute has */
 
 #define	INF_PERMANENT_MASK  0x0000ffff
 
@@ -383,6 +384,10 @@ int afs_stat_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen,
 int afs_write_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen, int nFlags, int nType, const void *pBuffer, off_t nPos, size_t nLen );
 int afs_read_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen, int nType, void *pBuffer, off_t nPos, size_t nLen );
 int afs_delete_file_attribs( AfsVolume_s * psVolume, AfsInode_s * psInode, bool bNoLock );
+int afs_index_update( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen, int nType, const void *pValue, int nSize, bool bAdd );
+int afs_get_attr_value( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen, int *pnType, void *pBuffer, int nBufSize );
+int afs_get_inode_name( AfsVolume_s * psVolume, AfsInode_s * psInode, char *pzBuffer, int nBufSize );
+int afs_query( void *pVolume, const struct query_term *pasTerms, int nCount, struct query_cursor *psCursor, const char *pzPrefix, int nPrefixLen, char *pBuffer, size_t nSize );
 void afs_set_inode_name( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen );
 
 

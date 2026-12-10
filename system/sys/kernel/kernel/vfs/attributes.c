@@ -742,3 +742,42 @@ int sys_stat_index( const char *pzVolume, const char *pzName, struct index_info 
 
 	return ( nError );
 }
+
+/** The names of the indexes of a volume, for the Linux-shaped calls
+ * \par Description:
+ * Writes the name of each index of the volume that pzVolume is on to
+ * pzList, each with its zero, as Linux's listxattr() does the names of
+ * attributes. With nSize 0 nothing is written.
+ * \return the number of bytes of the names, or a negative error code
+ *****************************************************************************/
+int sys_list_indexes( const char *pzVolume, char *pzList, size_t nSize )
+{
+	struct kernel_dirent sEntry;
+	int nTotal = 0;
+	int nError;
+	int nDir = sys_open_indexdir( pzVolume );
+
+	if ( nDir < 0 )
+	{
+		return ( nDir );
+	}
+	while ( ( nError = do_read_indexdir( false, nDir, &sEntry, sizeof( sEntry ) ) ) == 1 )
+	{
+		if ( nSize != 0 )
+		{
+			if ( nTotal + sEntry.d_namlen + 1 > nSize )
+			{
+				nError = -ERANGE;
+				break;
+			}
+			if ( memcpy_to_user( pzList + nTotal, sEntry.d_name, sEntry.d_namlen ) < 0 || memcpy_to_user( pzList + nTotal + sEntry.d_namlen, "", 1 ) < 0 )
+			{
+				nError = -EFAULT;
+				break;
+			}
+		}
+		nTotal += sEntry.d_namlen + 1;
+	}
+	sys_close( nDir );
+	return ( ( nError < 0 ) ? nError : nTotal );
+}

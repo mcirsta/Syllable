@@ -20,3 +20,7 @@ expect "large int32 4 7"
 expect "rating int32 4 875770417"
 expect "title string 5 Hello"
 expect "when int64 8 1000000000000"
+# and so are the indexes, with what they hold
+say 'index ls /boot | sort | tr "\\n" " "; echo end; query /boot "rating == 1" | sort | tr "\\n" " "; echo end\n'
+expect "price double rating int32 title string end"
+expect "/boot/q/deep2/f1 /boot/q/deep2/f4 /boot/q/deep2/f7 /boot/q/deep2/f9 end"

@@ -109,7 +109,7 @@ int afs_validate_inode( const AfsVolume_s * psVolume, const AfsInode_s * psInode
 	}
 
 
-	if( S_ISDIR( psInode->ai_nMode ) && psInode->ai_nIndexType != e_KeyTypeString )
+	if( S_ISDIR( psInode->ai_nMode ) && psInode->ai_nIndexType != e_KeyTypeString && ( psInode->ai_nFlags & INF_INDEX ) == 0 )
 	{
 		printk( "Inode %Ld is a directory, but is not keyed on strings(%d)\n", nInoNum, psInode->ai_nIndexType );
 		nError = -EINVAL;

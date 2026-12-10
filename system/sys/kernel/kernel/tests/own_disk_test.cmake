@@ -45,6 +45,11 @@ if(NOT result EQUAL 0)
 endif()
 # Every file has its name in its inode, the renamed ones the new name, but
 # for the one whose inode was full of attributes when it got a long name.
+# The indexes hold what the first start left: three of eight files each and
+# one of forty.
+if(NOT output MATCHES "\n64 values in the indexes")
+    message(FATAL_ERROR "The indexes after the two starts:\n${output}")
+endif()
 if(NOT output MATCHES "\n1 of them do not have their name in the inode")
     message(FATAL_ERROR "The names in the inodes after the two starts:\n${output}")
 endif()

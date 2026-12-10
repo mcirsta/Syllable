@@ -554,6 +554,107 @@ void afs_set_inode_name( AfsVolume_s * psVolume, AfsInode_s * psInode, const cha
 	}
 }
 
+/* The type and the whole value of an attribute, when the value is of at
+ * most nBufSize bytes. Returns the size of the value, or a negative error.
+ * The caller has the lock of the file.
+ */
+int afs_get_attr_value( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen, int *pnType, void *pBuffer, int nBufSize )
+{
+	const int nSDSize = psVolume->av_psSuperBlock->as_nBlockSize - sizeof( AfsInode_s );
+	AfsSmallData_s *psEntry;
+	AfsInode_s *psAttrDirInode;
+	AfsInode_s *psAttrInode;
+	int nError;
+
+	psEntry = afs_sd_find_entry( ( char * )( psInode + 1 ), nSDSize, pzName, nNameLen );
+	if( NULL != psEntry )
+	{
+		if( psEntry->sd_nDataSize > nBufSize )
+		{
+			return( -E2BIG );
+		}
+		*pnType = psEntry->sd_nType;
+		memcpy( pBuffer, SD_DATA( psEntry ), psEntry->sd_nDataSize );
+		return( psEntry->sd_nDataSize );
+	}
+	if( psInode->ai_sAttribDir.len == 0 )
+	{
+		return( -ENOENT );
+	}
+	nError = afs_do_read_inode( psVolume, &psInode->ai_sAttribDir, &psAttrDirInode );
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	nError = afs_load_attr_inode( psVolume, psAttrDirInode, pzName, nNameLen, &psAttrInode );
+	afs_put_inode( psVolume, psAttrDirInode, false );
+	if( nError < 0 )
+	{
+		return( nError );
+	}
+	if( psAttrInode->ai_sData.ds_nSize > nBufSize )
+	{
+		nError = -E2BIG;
+	}
+	else
+	{
+		*pnType = psAttrInode->ai_nIndexType;
+		nError = afs_read_pos( psVolume, psAttrInode, pBuffer, 0, psAttrInode->ai_sData.ds_nSize, false );
+	}
+	afs_put_inode( psVolume, psAttrInode, false );
+	return( nError );
+}
+
+/* Adds the value that an attribute has to its index, or takes it out
+ * before the attribute changes. The caller has the lock of the file and a
+ * transaction.
+ */
+static void afs_index_attr( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen, bool bAdd )
+{
+	char anValue[B_MAX_KEY_SIZE];
+	int nType;
+	int nSize = afs_get_attr_value( psVolume, psInode, pzName, nNameLen, &nType, anValue, sizeof( anValue ) );
+
+	if( nSize >= 0 )
+	{
+		afs_index_update( psVolume, psInode, pzName, nNameLen, nType, anValue, nSize, bAdd );
+	}
+}
+
+/** Get the name of a file from its inode
+ * \par Description:
+ * Copies the name that the inode's small data holds (AFS_SD_TYPE_NAME,
+ * see afs_set_inode_name()) to pzBuffer, without a zero after it.
+ * \par Note:
+ * \par Warning:
+ * \param psVolume	AFS filesystem pointer
+ * \param psInode	AFS Inode of the file
+ * \param pzBuffer	Where the name goes
+ * \param nBufSize	Size of pzBuffer
+ * \return The length of the name, -ENOENT when the inode has none
+ * \sa
+ *****************************************************************************/
+int afs_get_inode_name( AfsVolume_s * psVolume, AfsInode_s * psInode, char *pzBuffer, int nBufSize )
+{
+	char *pArea = ( char * )( psInode + 1 );
+	const int nAreaSize = psVolume->av_psSuperBlock->as_nBlockSize - sizeof( AfsInode_s );
+	AfsSmallData_s *psEntry;
+
+	for( psEntry = ( AfsSmallData_s * ) pArea; ( ( char * )psEntry ) < ( pArea + nAreaSize ) && 0 != psEntry->sd_nNameSize; psEntry = NEXT_SD( psEntry ) )
+	{
+		if( psEntry->sd_nType == AFS_SD_TYPE_NAME )
+		{
+			if( psEntry->sd_nDataSize > nBufSize )
+			{
+				return( -ENAMETOOLONG );
+			}
+			memcpy( pzBuffer, SD_DATA( psEntry ), psEntry->sd_nDataSize );
+			return( psEntry->sd_nDataSize );
+		}
+	}
+	return( -ENOENT );
+}
+
 static int afs_do_remove_attr( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pzName, int nNameLen )
 {
 	const int nBlockSize = psVolume->av_psSuperBlock->as_nBlockSize;
@@ -666,7 +767,12 @@ int afs_remove_attr( void *pVolume, void *pNode, const char *pzName, int nNameLe
 	}
 
 	AFS_LOCK( psVnode );
+	afs_index_attr( psVolume, psInode, pzName, nNameLen, false );
 	nError = afs_do_remove_attr( psVolume, psInode, pzName, nNameLen );
+	if( nError < 0 )
+	{
+		afs_index_attr( psVolume, psInode, pzName, nNameLen, true );
+	}
 
 	afs_end_transaction( psVolume, true );
 
@@ -698,6 +804,21 @@ int afs_delete_file_attribs( AfsVolume_s * psVolume, AfsInode_s * psInode, bool 
 	int i;
 	int nError;
 
+	/* the file is in no index any more: first the attributes that are
+	 * in the inode, which go with it
+	 */
+	{
+		char *pEnd = ( ( char * )psInode ) + psVolume->av_psSuperBlock->as_nBlockSize;
+		AfsSmallData_s *psEntry;
+
+		for( psEntry = ( AfsSmallData_s * ) ( psInode + 1 ); ( ( char * )psEntry ) < pEnd && 0 != psEntry->sd_nNameSize; psEntry = NEXT_SD( psEntry ) )
+		{
+			if( psEntry->sd_nType != AFS_SD_TYPE_NAME )
+			{
+				afs_index_update( psVolume, psInode, ( char * )( psEntry + 1 ), psEntry->sd_nNameSize, psEntry->sd_nType, SD_DATA( psEntry ), psEntry->sd_nDataSize, false );
+			}
+		}
+	}
 	if( psInode->ai_sAttribDir.len == 0 )
 	{
 		return( 0 );
@@ -723,6 +844,7 @@ int afs_delete_file_attribs( AfsVolume_s * psVolume, AfsInode_s * psInode, bool 
 		zBuffer[sIterator.bi_nKeySize] = '\0';
 
 //    printk( "afs_delete_file_attribs() delete %s\n", zBuffer );
+		afs_index_attr( psVolume, psInode, sIterator.bi_anKey, sIterator.bi_nKeySize, false );
 		nError = afs_do_remove_attr( psVolume, psInode, sIterator.bi_anKey, sIterator.bi_nKeySize );
 
 		if( nError < 0 )
@@ -988,6 +1110,7 @@ int afs_write_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen
 	}
 
 	AFS_LOCK( psVnode );
+	afs_index_attr( psVolume, psInode, pzName, nNameLen, false );
 
 	if( psInode->ai_sAttribDir.len != 0 )
 	{
@@ -1080,6 +1203,8 @@ int afs_write_attr( void *pVolume, void *pNode, const char *pzName, int nNameLen
 		bInodeDirty = true;
 	}
       done:
+	/* the index of the attribute gets the value that it has now */
+	afs_index_attr( psVolume, psInode, pzName, nNameLen, true );
 	if( NULL != psAttrDirInode )
 	{
 		afs_put_inode( psVolume, psAttrDirInode, true );

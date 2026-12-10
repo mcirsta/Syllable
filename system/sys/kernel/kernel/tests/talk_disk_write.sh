@@ -25,3 +25,29 @@ expect "large int32 4 7"
 # compares each with the directory afterwards.
 say 'cd /boot/home && echo x > first && mkdir sub && mv first sub/second && echo y > full && attr full pad raw "$(printf %%700s x)" && mv full $(printf %%0200d 7) && mv sub sub2 && getfattr -d sub2/second | grep -c . ; echo named$((1+1)); cd /; sync\n'
 expect "named2"
+# Indexes and a query. An index holds the values written after it was made,
+# so the rating that note got above is in none. The files are found through
+# an index, with && and ||, by whole numbers of both sizes, doubles and
+# strings, and their paths come from the names in the inodes.
+say 'cd /boot && index create /boot rating int32 && index create /boot title string && index create /boot price double && index create /boot gone int32 && index rm /boot gone && mkdir -p q/deep && for i in 1 2 3 4 5 6 7 8 9; do echo $i > q/deep/f$i; attr q/deep/f$i rating int32 $((i%%3)); attr q/deep/f$i title string name$i; attr q/deep/f$i size int64 $i; attr q/deep/f$i price double $((i-5)).5; done; index ls /boot | sort | tr "\\n" " "; echo end; cd /\n'
+expect "price double rating int32 title string end" 60
+say 'query /boot "rating == 0" | sort | tr "\\n" " "; echo end\n'
+expect "/boot/q/deep/f3 /boot/q/deep/f6 /boot/q/deep/f9 end"
+say 'query /boot "rating <= 0 && size >= 6" | sort | tr "\\n" " "; echo end\n'
+expect "/boot/q/deep/f6 /boot/q/deep/f9 end"
+say 'query /boot/bin "title == name4 || rating == 2 && title != name5 || title >= name8" | sort | tr "\\n" " "; echo end\n'
+expect "/boot/q/deep/f2 /boot/q/deep/f4 /boot/q/deep/f8 /boot/q/deep/f9 end"
+say 'query /boot "price < -2" | sort | tr "\\n" " "; echo end; query /boot "price > 2.75 && price <= 4.5" | sort | tr "\\n" " "; echo end\n'
+expect "/boot/q/deep/f1 /boot/q/deep/f2 /boot/q/deep/f3 end"
+expect "/boot/q/deep/f8 /boot/q/deep/f9 end"
+say 'echo none: $(query /boot "rating > 100") end; query /boot "size == 3" || echo noindex$((1+1))\n'
+expect "none: end"
+expect "noindex2"
+# more files than one walk of the index takes, with paths that do not fit
+# in one call
+say 'd=/boot/q/$(printf %%0200d 1); mkdir $d && for i in 0 1 2 3; do for j in 0 1 2 3 4 5 6 7 8 9; do echo > $d/t$i$j; attr $d/t$i$j rating int32 50; done; done; echo count$(query /boot "rating == 50" | sort -u | wc -l)\n'
+expect "count40" 60
+# a file that is moved, one in a directory that is renamed, one that is
+# removed and one whose value changes
+say 'cd /boot/q && mv deep/f3 moved && mv deep deep2 && rm deep2/f6 && attr deep2/f9 rating int32 1 && query /boot "rating == 0" | tr "\\n" " "; echo end; cd /; sync\n'
+expect "/boot/q/moved end"

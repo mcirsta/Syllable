@@ -90,6 +90,9 @@ static int g_nReplayCount;
 static int g_nFaults;
 static bool g_bLogMoved;
 static off_t g_nFiles;
+static char g_zIndexName[B_MAX_KEY_SIZE];	/* the attribute of the index that is walked */
+static int g_nIndexNameSize;
+static off_t g_nIndexKeys;
 static off_t g_nUnnamed;	/* files in a directory without their name in the inode */
 static const char *g_pEntryName;	/* the name of the entry that check_inode() is called for */
 static int g_nEntryNameSize;
@@ -319,32 +322,6 @@ static int compare_keys( int nType, const void *pKey1, int nSize1, const void *p
 {
 	switch ( nType )
 	{
-	case e_KeyTypeInt32:
-		{
-			int32 n1;
-			int32 n2;
-
-			if( nSize1 != 4 || nSize2 != 4 )
-			{
-				return( 0 );
-			}
-			memcpy( &n1, pKey1, 4 );
-			memcpy( &n2, pKey2, 4 );
-			return( ( n1 < n2 ) ? -1 : ( n1 > n2 ) );
-		}
-	case e_KeyTypeInt64:
-		{
-			int64 n1;
-			int64 n2;
-
-			if( nSize1 != 8 || nSize2 != 8 )
-			{
-				return( 0 );
-			}
-			memcpy( &n1, pKey1, 8 );
-			memcpy( &n2, pKey2, 8 );
-			return( ( n1 < n2 ) ? -1 : ( n1 > n2 ) );
-		}
 	case e_KeyTypeString:
 		{
 			/* as the driver orders them: by the bytes as signed chars */
@@ -363,7 +340,57 @@ static int compare_keys( int nType, const void *pKey1, int nSize1, const void *p
 			return( nSize1 - nSize2 );
 		}
 	}
-	return( 0 );	/* floats: not checked */
+	/* the keys of an index: as the driver orders them (keycmp.c) */
+	return( afs_cmp_index_keys( nType, pKey1, nSize1, pKey2, nSize2 ) );
+}
+
+/* A key of an index: the value of the attribute and the inode that has it.
+ * The file is looked at when it has the attribute in its inode; one that
+ * keeps it in its directory of attributes is not.
+ */
+static void check_index_key( Tree_s * psTree, const char *pKey, int nSize, bvalue_t nValue )
+{
+	const int nType = psTree->nKeyType;
+	const int nFixed = ( nType == e_KeyTypeInt32 || nType == e_KeyTypeFloat ) ? 12 : ( nType == e_KeyTypeIndexString ) ? 0 : 16;
+	AfsInode_s *psInode;
+	AfsSmallData_s *psEntry;
+	char *pEnd;
+
+	g_nIndexKeys++;
+	if( nSize < 8 || ( nFixed != 0 && nSize != nFixed ) || memcmp( pKey + nSize - 8, &nValue, 8 ) != 0 )
+	{
+		fault( "Index '%.*s' has a key of %d bytes for inode %Ld that is no value followed by that inode\n", g_nIndexNameSize, g_zIndexName, nSize, nValue );
+		return;
+	}
+	if( nValue < 0 || nValue >= g_nNumBlocks || GET( g_pnInodes, nValue ) == 0 )
+	{
+		fault( "Index '%.*s' names inode %Ld, and there is none\n", g_nIndexNameSize, g_zIndexName, nValue );
+		return;
+	}
+	psInode = host_alloc( g_nBlockSize );
+	if( psInode == NULL || read_block( nValue, psInode ) < 0 )
+	{
+		host_free( psInode );
+		return;
+	}
+	pEnd = ( char * )psInode + g_nBlockSize;
+	for( psEntry = ( AfsSmallData_s * ) ( psInode + 1 ); ( char * )( psEntry + 1 ) <= pEnd && psEntry->sd_nNameSize != 0 && ( char * )NEXT_SD( psEntry ) <= pEnd; psEntry = NEXT_SD( psEntry ) )
+	{
+		if( psEntry->sd_nType != AFS_SD_TYPE_NAME && psEntry->sd_nNameSize == g_nIndexNameSize && memcmp( psEntry + 1, g_zIndexName, g_nIndexNameSize ) == 0 )
+		{
+			if( ( ( psEntry->sd_nType == ATTR_TYPE_STRING ) ? e_KeyTypeIndexString : ( int )psEntry->sd_nType ) != nType || psEntry->sd_nDataSize != nSize - 8 || memcmp( SD_DATA( psEntry ), pKey, nSize - 8 ) != 0 )
+			{
+				fault( "Index '%.*s' has a value for inode %Ld that is not the one the file has\n", g_nIndexNameSize, g_zIndexName, nValue );
+			}
+			host_free( psInode );
+			return;
+		}
+	}
+	if( psInode->ai_sAttribDir.len == 0 )
+	{
+		fault( "Index '%.*s' has a value for inode %Ld, which has no such attribute\n", g_nIndexNameSize, g_zIndexName, nValue );
+	}
+	host_free( psInode );
 }
 
 /* What a key of a tree's leaf says. */
@@ -374,15 +401,14 @@ static void check_entry( Tree_s * psTree, const char *pKey, int nSize, bvalue_t 
 	switch ( psTree->nKind )
 	{
 	case K_INDEX:
-		if( nValue < 0 || nValue >= g_nNumBlocks || GET( g_pnInodes, nValue ) == 0 )
-		{
-			fault( "Index %Ld names inode %Ld, and there is none\n", psTree->nInode, nValue );
-		}
+		check_index_key( psTree, pKey, nSize, nValue );
 		return;
 	case K_ATTR_DIR:
 		check_inode( nValue, psTree->nInode, K_ATTR, psTree->nNesting + 1 );
 		return;
 	case K_INDEX_DIR:
+		g_nIndexNameSize = nSize;
+		memcpy( g_zIndexName, pKey, nSize );
 		check_inode( nValue, psTree->nInode, K_INDEX, psTree->nNesting + 1 );
 		return;
 	case K_DELETED_DIR:
@@ -507,8 +533,7 @@ static void walk_node( Tree_s * psTree, bvalue_t nValue, int nLevel )
 			if( psTree->bHavePrev )
 			{
 				nOrder = compare_keys( psTree->nKeyType, psTree->anPrevKey, psTree->nPrevSize, pKey, nSize );
-				/* an index may hold a key more than once */
-				if( nOrder > 0 || ( nOrder == 0 && psTree->nKind != K_INDEX && psTree->nKeyType == e_KeyTypeString ) )
+				if( nOrder >= 0 )
 				{
 					fault( "The tree of inode %Ld has a leaf at %Ld whose key %d is out of order\n", psTree->nInode, nValue, i );
 				}
@@ -547,6 +572,11 @@ static void check_tree( const AfsInode_s * psInode, off_t nInode, int nKind, int
 	psTree->nInode = nInode;
 	psTree->nKind = nKind;
 	psTree->nKeyType = psInode->ai_nIndexType;
+	if( ( nKind == K_INDEX ) ? ( ( psInode->ai_nFlags & INF_INDEX ) == 0 || psTree->nKeyType < e_KeyTypeInt32 || psTree->nKeyType > e_KeyTypeIndexString || psTree->nKeyType == e_KeyTypeString ) : ( psTree->nKeyType != e_KeyTypeString ) )
+	{
+		fault( "The tree of inode %Ld has keys of type %d, which is not what is expected there\n", nInode, psTree->nKeyType );
+		goto done;
+	}
 	psTree->nNesting = nNesting;
 	psTree->psBlocks = psBlocks;
 	psTree->nNodeCount = psInode->ai_sData.ds_nSize / B_NODE_SIZE;
@@ -980,6 +1010,10 @@ int afsh_check( const char *pzImage, long long nBase, int bRepair )
 		say( "... and %d more\n", g_nFaults - MAX_SHOWN );
 	}
 	say( "%Ld files, %Ld directories, %Ld of %Ld blocks in use\n", g_nFiles, g_nDirs, nUsed, g_nNumBlocks );
+	if( g_nIndexKeys != 0 )
+	{
+		say( "%Ld values in the indexes\n", g_nIndexKeys );
+	}
 	if( g_nUnnamed != 0 )
 	{
 		say( "%Ld of them do not have their name in the inode\n", g_nUnnamed );

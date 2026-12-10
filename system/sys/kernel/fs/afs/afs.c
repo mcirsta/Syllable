@@ -3219,7 +3219,8 @@ static FSOperations_s g_sOperations =
 	NULL,			// op_rename_index
 	afs_stat_index,		// op_stat_index
 	afsi_get_stream_blocks,	// op_get_file_blocks
-	afs_truncate		// op_truncate
+	afs_truncate,		// op_truncate
+	afs_query		// op_query
 };
 
 /** Initialize the AFS filesystem driver

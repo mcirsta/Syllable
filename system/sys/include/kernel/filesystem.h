@@ -156,6 +156,14 @@ typedef int op_get_file_blocks( void* pVolume, void* pNode, off_t nPos, int nBlo
 
 typedef int op_truncate( void* pVolume, void* pNode, off_t nLen );
 
+struct query_term;
+struct query_cursor;
+/* The paths of the files that a query finds, each after pzPrefix and with its
+ * zero, as many as fit in pBuffer: returns their size, 0 when there are no
+ * more. */
+typedef int op_query( void* pVolume, const struct query_term* pasTerms, int nCount, struct query_cursor* psCursor,
+		      const char* pzPrefix, int nPrefixLen, char* pBuffer, size_t nSize );
+
 typedef	struct
 {
     op_probe*		probe;
@@ -217,6 +225,7 @@ typedef	struct
     op_stat_index*	stat_index;
     op_get_file_blocks*	get_file_blocks;
     op_truncate*	truncate;		// API version 2
+    op_query*		query;
 } FSOperations_s;
 
 /* Current filesystem driver API version */

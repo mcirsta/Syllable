@@ -71,6 +71,11 @@ int sys_remove_attr( int nFile, const char *pzName );
 int sys_open_attrdir( int nFile );
 int sys_read_attrdir( int nFile, struct kernel_dirent *psBuffer, int nCount );
 int sys_close_attrdir( int nFile );
+int sys_create_index( const char *pzVolume, const char *pzName, int nType, int nFlags );
+int sys_remove_index( const char *pzVolume, const char *pzName );
+int sys_stat_index( const char *pzVolume, const char *pzName, struct index_info *psBuffer );
+int sys_list_indexes( const char *pzVolume, char *pzList, size_t nSize );
+int sys_query( const char *pzVolume, const struct query_term *pasTerms, int nCount, struct query_cursor *psCursor, char *pBuffer, size_t nSize );
 int sys_unlink( const char *a_pzPath );
 int sys_fcntl( int nFile, int nCmd, int nArg );
 int sys_lseek( int nFile, uint32 nOffLow, uint32 nOffHigh, int nMode, off_t *pnNewPos );
@@ -2732,6 +2737,29 @@ static int sys_syllable_write_attr( int nFile, const char *pzName, int nType, co
 	return ( ( nError < 0 ) ? nError : 0 );
 }
 
+/* create_index(): the index of the attributes of a name and a type on the
+ * volume that a path is on.
+ */
+static int sys_syllable_create_index( const char *pzVolume, const char *pzName, int nType )
+{
+	return ( sys_create_index( pzVolume, pzName, nType, 0 ) );
+}
+
+/* stat_index(): the type of the attributes an index is of, and its size */
+static int sys_syllable_stat_index( const char *pzVolume, const char *pzName, struct attr_info *psInfo )
+{
+	struct index_info sInfo;
+	int nError = sys_stat_index( pzVolume, pzName, &sInfo );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	psInfo->ai_size = sInfo.ii_size;
+	psInfo->ai_type = sInfo.ii_type;
+	return ( 0 );
+}
+
 static int linux_nosys( void )
 {
 	return ( -ENOSYS );
@@ -2905,6 +2933,11 @@ static const void *const g_apSyllableCalls[] = {
 	[0] = sys_initialize_fs,	/* 4096 */
 	[1] = sys_stat_attr,
 	[2] = sys_syllable_write_attr,
+	[3] = sys_syllable_create_index,
+	[4] = sys_remove_index,
+	[5] = sys_syllable_stat_index,
+	[6] = sys_list_indexes,
+	[7] = sys_query,
 };
 
 /* The number of a call is its table, in the bits from 12 up, and its place
