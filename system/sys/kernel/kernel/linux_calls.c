@@ -49,6 +49,7 @@
 #include <posix/uio.h>
 #include <posix/fcntl.h>
 #include <posix/dirent.h>
+#include <atheos/fs_attribs.h>
 #include <posix/limits.h>
 #include <macros.h>
 
@@ -63,6 +64,13 @@ ssize_t sys_readv( int nFile, const struct iovec *psVector, int nCount );
 ssize_t sys_writev( int nFile, const struct iovec *psVector, int nCount );
 int sys_open( const char *a_pzPath, int nFlags, ... );
 int sys_close( int nFile );
+int sys_stat_attr( int nFile, const char *pzName, struct attr_info *psBuffer );
+int sys_write_attr( WriteAttrParams_s * psParams );
+int sys_read_attr( WriteAttrParams_s * psParams );
+int sys_remove_attr( int nFile, const char *pzName );
+int sys_open_attrdir( int nFile );
+int sys_read_attrdir( int nFile, struct kernel_dirent *psBuffer, int nCount );
+int sys_close_attrdir( int nFile );
 int sys_unlink( const char *a_pzPath );
 int sys_fcntl( int nFile, int nCmd, int nArg );
 int sys_lseek( int nFile, uint32 nOffLow, uint32 nOffHigh, int nMode, off_t *pnNewPos );
@@ -2517,6 +2525,213 @@ static int sys_linux_umount2( const char *pzPath, int nFlags )
 	return ( sys_unmount( pzPath, ( nFlags & 1 ) != 0 ) );
 }
 
+/* Extended attributes are the file system's attributes: "user.NAME" is the
+ * attribute NAME, and there are no other kinds. Linux has no types. An
+ * attribute that is there keeps its type when it is written, and what is
+ * written must then be of that type's size; a new one has no type. The
+ * type is asked for and set with Syllable's own calls.
+ */
+static int linux_xattr_name( const char *pzName, const char **ppzAttr )
+{
+	if ( strncmp( pzName, "user.", 5 ) != 0 || pzName[5] == '\0' )
+	{
+		return ( -EOPNOTSUPP );
+	}
+	*ppzAttr = pzName + 5;
+	return ( 0 );
+}
+
+/* The kernel's errors for a file system without attributes and for an
+ * attribute that is not there, as Linux has them.
+ */
+static int linux_xattr_error( int nError )
+{
+	if ( nError == -ENOSYS )
+	{
+		return ( -EOPNOTSUPP );
+	}
+	return ( ( nError == -ENOENT ) ? -ENODATA : nError );
+}
+
+static int sys_linux_fsetxattr( int nFile, const char *pzName, const void *pValue, size_t nSize, int nFlags )
+{
+	static const uint8 anSizes[ATTR_TYPE_COUNT] = {[ATTR_TYPE_INT32] = 4,[ATTR_TYPE_INT64] = 8,[ATTR_TYPE_FLOAT] = 4,[ATTR_TYPE_DOUBLE] = 8 };
+	WriteAttrParams_s sParams;
+	struct attr_info sInfo;
+	const char *pzAttr;
+	int nType = ATTR_TYPE_NONE;
+	int nError = linux_xattr_name( pzName, &pzAttr );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( nFlags & ~3 )
+	{
+		return ( -EINVAL );
+	}
+	nError = sys_stat_attr( nFile, pzAttr, &sInfo );
+	if ( nError >= 0 )
+	{
+		if ( nFlags & 1 /* XATTR_CREATE */  )
+		{
+			return ( -EEXIST );
+		}
+		nType = sInfo.ai_type;
+		if ( nType < 0 || nType >= ATTR_TYPE_COUNT || ( anSizes[nType] != 0 && nSize != anSizes[nType] ) )
+		{
+			return ( -EINVAL );
+		}
+	}
+	else if ( nError != -ENOENT || ( nFlags & 2 /* XATTR_REPLACE */  ) )
+	{
+		return ( linux_xattr_error( nError ) );
+	}
+	sParams.wa_nFile = nFile;
+	sParams.wa_pzName = pzAttr;
+	sParams.wa_nFlags = O_TRUNC;
+	sParams.wa_nType = nType;
+	sParams.wa_pBuffer = ( void * )pValue;
+	sParams.wa_nPos = 0;
+	sParams.wa_nLen = nSize;
+	nError = sys_write_attr( &sParams );
+	return ( ( nError < 0 ) ? linux_xattr_error( nError ) : 0 );
+}
+
+static int sys_linux_fgetxattr( int nFile, const char *pzName, void *pValue, size_t nSize )
+{
+	WriteAttrParams_s sParams;
+	struct attr_info sInfo;
+	const char *pzAttr;
+	int nError = linux_xattr_name( pzName, &pzAttr );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = sys_stat_attr( nFile, pzAttr, &sInfo );
+	if ( nError < 0 )
+	{
+		return ( linux_xattr_error( nError ) );
+	}
+	if ( nSize == 0 )
+	{
+		return ( sInfo.ai_size );
+	}
+	if ( sInfo.ai_size > nSize )
+	{
+		return ( -ERANGE );
+	}
+	sParams.wa_nFile = nFile;
+	sParams.wa_pzName = pzAttr;
+	sParams.wa_nFlags = 0;
+	sParams.wa_nType = sInfo.ai_type;
+	sParams.wa_pBuffer = pValue;
+	sParams.wa_nPos = 0;
+	sParams.wa_nLen = sInfo.ai_size;
+	return ( linux_xattr_error( sys_read_attr( &sParams ) ) );
+}
+
+/* The names, each with its zero; with no room given, how much is needed. */
+static int sys_linux_flistxattr( int nFile, char *pzList, size_t nSize )
+{
+	struct kernel_dirent sEntry;
+	int nTotal = 0;
+	int nError;
+	int nDir = sys_open_attrdir( nFile );
+
+	if ( nDir < 0 )
+	{
+		return ( linux_xattr_error( nDir ) );
+	}
+	while ( ( nError = sys_read_attrdir( nDir, &sEntry, 1 ) ) == 1 )
+	{
+		int nLen = 5 + sEntry.d_namlen + 1;
+
+		if ( nSize != 0 )
+		{
+			if ( nTotal + nLen > nSize )
+			{
+				nError = -ERANGE;
+				break;
+			}
+			memcpy( pzList + nTotal, "user.", 5 );
+			memcpy( pzList + nTotal + 5, sEntry.d_name, sEntry.d_namlen );
+			pzList[nTotal + nLen - 1] = '\0';
+		}
+		nTotal += nLen;
+	}
+	sys_close_attrdir( nDir );
+	return ( ( nError < 0 ) ? nError : nTotal );
+}
+
+static int sys_linux_fremovexattr( int nFile, const char *pzName )
+{
+	const char *pzAttr;
+	int nError = linux_xattr_name( pzName, &pzAttr );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	return ( linux_xattr_error( sys_remove_attr( nFile, pzAttr ) ) );
+}
+
+/* The calls that take a path open the file for the time of the call; the
+ * "l" ones take a link itself.
+ */
+#define LINUX_XATTR_PATH( name, follow, declare, pass ) \
+static int sys_linux_##name declare \
+{ \
+	int nFile = sys_open( pzPath, O_RDONLY | ( follow ? 0 : O_NOTRAVERSE ) ); \
+	int nResult; \
+	if ( nFile < 0 ) \
+	{ \
+		return ( nFile ); \
+	} \
+	nResult = sys_linux_f##pass; \
+	sys_close( nFile ); \
+	return ( nResult ); \
+}
+
+LINUX_XATTR_PATH( setxattr, true, ( const char *pzPath, const char *pzName, const void *pValue, size_t nSize, int nFlags ), setxattr( nFile, pzName, pValue, nSize, nFlags ) )
+LINUX_XATTR_PATH( lsetxattr, false, ( const char *pzPath, const char *pzName, const void *pValue, size_t nSize, int nFlags ), setxattr( nFile, pzName, pValue, nSize, nFlags ) )
+LINUX_XATTR_PATH( getxattr, true, ( const char *pzPath, const char *pzName, void *pValue, size_t nSize ), getxattr( nFile, pzName, pValue, nSize ) )
+LINUX_XATTR_PATH( lgetxattr, false, ( const char *pzPath, const char *pzName, void *pValue, size_t nSize ), getxattr( nFile, pzName, pValue, nSize ) )
+LINUX_XATTR_PATH( listxattr, true, ( const char *pzPath, char *pzList, size_t nSize ), listxattr( nFile, pzList, nSize ) )
+LINUX_XATTR_PATH( llistxattr, false, ( const char *pzPath, char *pzList, size_t nSize ), listxattr( nFile, pzList, nSize ) )
+LINUX_XATTR_PATH( removexattr, true, ( const char *pzPath, const char *pzName ), removexattr( nFile, pzName ) )
+LINUX_XATTR_PATH( lremovexattr, false, ( const char *pzPath, const char *pzName ), removexattr( nFile, pzName ) )
+
+/* write_attr(): the whole value of an attribute, with a type. One that is
+ * there with another type is removed first: the file system keeps the type
+ * of an attribute it has.
+ */
+static int sys_syllable_write_attr( int nFile, const char *pzName, int nType, const void *pBuffer, size_t nLen )
+{
+	WriteAttrParams_s sParams;
+	struct attr_info sInfo;
+	int nError;
+
+	if ( sys_stat_attr( nFile, pzName, &sInfo ) >= 0 && sInfo.ai_type != nType )
+	{
+		nError = sys_remove_attr( nFile, pzName );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+	}
+	sParams.wa_nFile = nFile;
+	sParams.wa_pzName = pzName;
+	sParams.wa_nFlags = O_TRUNC;
+	sParams.wa_nType = nType;
+	sParams.wa_pBuffer = ( void * )pBuffer;
+	sParams.wa_nPos = 0;
+	sParams.wa_nLen = nLen;
+	nError = sys_write_attr( &sParams );
+	return ( ( nError < 0 ) ? nError : 0 );
+}
+
 static int linux_nosys( void )
 {
 	return ( -ENOSYS );
@@ -2613,6 +2828,18 @@ static const void *const g_apLinuxCalls[] = {
 	[220] = sys_getdents64,
 	[221] = sys_fcntl64,
 	[224] = sys_gettid,
+	[226] = sys_linux_setxattr,
+	[227] = sys_linux_lsetxattr,
+	[228] = sys_linux_fsetxattr,
+	[229] = sys_linux_getxattr,
+	[230] = sys_linux_lgetxattr,
+	[231] = sys_linux_fgetxattr,
+	[232] = sys_linux_listxattr,
+	[233] = sys_linux_llistxattr,
+	[234] = sys_linux_flistxattr,
+	[235] = sys_linux_removexattr,
+	[236] = sys_linux_lremovexattr,
+	[237] = sys_linux_fremovexattr,
 	[238] = sys_tkill,
 	[243] = sys_set_thread_area,
 	[240] = sys_linux_futex,
@@ -2676,6 +2903,8 @@ static const void *const g_apLinuxCalls[] = {
  */
 static const void *const g_apSyllableCalls[] = {
 	[0] = sys_initialize_fs,	/* 4096 */
+	[1] = sys_stat_attr,
+	[2] = sys_syllable_write_attr,
 };
 
 /* The number of a call is its table, in the bits from 12 up, and its place

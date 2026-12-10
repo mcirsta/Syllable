@@ -493,6 +493,7 @@ if(SYLLABLE_USERLAND)
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
+        COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/attr ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c
         COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
         COMMAND cp -a ${toybox_dir}/bin/. ${image_dir}/root/bin
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
@@ -504,7 +505,7 @@ if(SYLLABLE_USERLAND)
         # the name servers are written while the system runs: init makes /run
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run/resolv.conf ${image_dir}/root/etc/resolv.conf
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${tests}/hello.c
+        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
