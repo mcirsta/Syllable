@@ -186,7 +186,8 @@ static void save_trace( uint32 *pnTrace )
 	}
 	for ( i = 0; i < LO_TRACE; ++i )
 	{
-		if ( ( ( uint32 )pStack ) < 1024 * 1024 || ( ( uint32 )pStack + 8 ) >= ( g_sSysBase.ex_nTotalPageCount * PAGE_SIZE ) )
+		/* A driver built without frame pointers leaves anything here. */
+		if ( ( ( uint32 )pStack ) < 1024 * 1024 || ( ( uint32 )pStack ) >= ( g_sSysBase.ex_nTotalPageCount * PAGE_SIZE ) - 8 || ( ( ( uint32 )pStack ) & 3 ) != 0 )
 		{
 			break;
 		}
