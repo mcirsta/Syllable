@@ -849,7 +849,12 @@ static int afs_mount( kdev_t nFsID, const char *pzDevPath, uint32 nFlags, const 
 		psVolume->av_nBitmapStart = ( psSuperBlock->as_nBootLoaderSize * nBlockSize + AFS_SUPERBLOCK_SIZE + 1024 + nBlockSize - 1 ) / nBlockSize;
 	}
 	psVolume->av_nJournalSize = psSuperBlock->as_nLogSize;
-	psVolume->av_nLoggStart = psSuperBlock->as_nLogStart;
+	/* Where the journal is, and not as_nLogStart: that is where its
+	 * oldest entry is, which is not its first block when the volume was
+	 * not unmounted. Taken from there, the journal moved up the disk at
+	 * the next mount and was written over the blocks that follow it.
+	 */
+	psVolume->av_nLoggStart = afs_run_to_num( psSuperBlock, &psSuperBlock->as_sLogBlock );
 	psVolume->av_nLoggEnd = psVolume->av_nLoggStart + psVolume->av_nJournalSize - 1;
 	printk( "Log start: %Ld BitmapStart : %Ld\n", psVolume->av_nLoggStart, psVolume->av_nBitmapStart );
 
