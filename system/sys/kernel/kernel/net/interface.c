@@ -628,7 +628,16 @@ static int set_interface_params( NetInterface_s *psIf, ipaddr_p anIpAddr, ipaddr
 
 	for ( ;; )
 	{
-		/* Must first obtain list mutex exclusively to prevent a race between
+		/* Notify routing code and driver to release references to this interface.
+		 * Not with the list locked: they take the locks of the routing table
+		 * and of the driver, and a thread that holds one of those looks
+		 * interfaces up in the list.
+		 */
+		rt_release_interface( psIf );
+		if ( psIf->ni_psOps->ni_release != NULL )
+			psIf->ni_psOps->ni_release( psIf->ni_pInterface );
+
+		/* Must obtain list mutex exclusively to prevent a race between
 		 * rt_interface_changed and RWL_UPGRADE.
 		 */
 		if ( ( nError = RWL_LOCK_RW( g_hIfListMutex ) ) < 0 )
@@ -638,18 +647,14 @@ static int set_interface_params( NetInterface_s *psIf, ipaddr_p anIpAddr, ipaddr
 			return nError;
 		}
 
-		/* Notify routing code and driver to release references to this interface */
-		rt_release_interface( psIf );
-		if ( psIf->ni_psOps->ni_release != NULL )
-			psIf->ni_psOps->ni_release( psIf->ni_pInterface );
-
 		/* Upgrade interface lock to a write lock */
 		nError = RWL_TRY_UPGRADE( psIf->ni_hMutex );
 		if ( nError != -EWOULDBLOCK && nError != -EBUSY )
 			break;
 
 		/* Another thread still holds the interface: one that sends through
-		 * it, for one. It needs the list to let go of it (see
+		 * it, for one, or a route that was made since the routing code was
+		 * told. A thread needs the list to let go of the interface (see
 		 * release_net_interface()), so it is not waited for with the list
 		 * locked.
 		 */
