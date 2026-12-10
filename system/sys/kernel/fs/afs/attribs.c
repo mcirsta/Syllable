@@ -502,13 +502,61 @@ int afs_read_attrdir( void *pVolume, void *pNode, void *pCookie, struct kernel_d
  * \return 0 on success, negative error code on failure
  * \sa
  *****************************************************************************/
+static int afs_write_big_attr( AfsVolume_s * psVolume, AfsInode_s * psAttrInode, int nFlags, const void *pBuffer, off_t nPos, size_t nLen );
+
+/* Moves an attribute from the small data of an inode to the file's
+ * directory of attributes, which is made when there is none, so that the
+ * inode has room for something else. The caller has the lock of the file
+ * and a transaction, and writes the inode.
+ */
+static int afs_move_attr_out( AfsVolume_s * psVolume, AfsInode_s * psInode, AfsSmallData_s * psEntry )
+{
+	const int nSDSize = psVolume->av_psSuperBlock->as_nBlockSize - sizeof( AfsInode_s );
+	AfsInode_s *psAttrDirInode;
+	AfsInode_s *psAttrInode;
+	int nError;
+
+	if( psInode->ai_sAttribDir.len == 0 )
+	{
+		nError = afs_create_inode( psVolume, NULL, S_IFDIR | 0777, INF_LOGGED | INF_ATTRIBUTES, e_KeyTypeString, "", 0, &psAttrDirInode );
+		if( nError < 0 )
+		{
+			return( nError );
+		}
+		psInode->ai_sAttribDir = psAttrDirInode->ai_sInodeNum;
+	}
+	else
+	{
+		nError = afs_do_read_inode( psVolume, &psInode->ai_sAttribDir, &psAttrDirInode );
+		if( nError < 0 )
+		{
+			return( nError );
+		}
+	}
+	nError = afs_create_inode( psVolume, psAttrDirInode, S_IFREG | 0777, INF_LOGGED, psEntry->sd_nType, ( char * )( psEntry + 1 ), psEntry->sd_nNameSize, &psAttrInode );
+	if( nError >= 0 )
+	{
+		nError = afs_write_big_attr( psVolume, psAttrInode, 0, SD_DATA( psEntry ), 0, psEntry->sd_nDataSize );
+		afs_put_inode( psVolume, psAttrInode, true );
+		if( nError >= 0 )
+		{
+			nError = afs_sd_delete_entry( ( char * )( psInode + 1 ), nSDSize, ( char * )( psEntry + 1 ), psEntry->sd_nNameSize );
+		}
+	}
+	afs_put_inode( psVolume, psAttrDirInode, true );
+	return( nError );
+}
+
 /** Keep the name of a file in its inode
  * \par Description:
  * Sets the entry of the inode's small data that holds the name the file
- * has in its directory (AFS_SD_TYPE_NAME). The entry is left out when the
- * small data has no room for it: the name is then found in the directory.
+ * has in its directory (AFS_SD_TYPE_NAME). When the small data has no room
+ * for it, attributes are moved from there to the file's directory of
+ * attributes until it has. The entry is left out only if that fails: the
+ * name is then found in the directory.
  * \par Note:
- * Changes the inode in memory only: the caller writes it.
+ * The caller has the lock of the file and a transaction, and writes the
+ * inode.
  * \par Warning:
  * \param psVolume	AFS filesystem pointer
  * \param psInode	AFS Inode of the file
@@ -520,37 +568,55 @@ void afs_set_inode_name( AfsVolume_s * psVolume, AfsInode_s * psInode, const cha
 {
 	char *pArea = ( char * )( psInode + 1 );
 	const int nAreaSize = psVolume->av_psSuperBlock->as_nBlockSize - sizeof( AfsInode_s );
-	AfsSmallData_s *psEntry;
-	AfsSmallData_s *psOld = NULL;
-	int nTotSize = 0;
 
-	for( psEntry = ( AfsSmallData_s * ) pArea; ( ( char * )psEntry ) < ( pArea + nAreaSize ) && 0 != psEntry->sd_nNameSize; psEntry = NEXT_SD( psEntry ) )
+	for( ;; )
 	{
-		if( psEntry->sd_nType == AFS_SD_TYPE_NAME && psOld == NULL )
-		{
-			psOld = psEntry;
-		}
-		else
-		{
-			nTotSize += SD_SIZE( psEntry );
-		}
-	}
-	if( psOld != NULL )
-	{
-		const int nOldSize = SD_SIZE( psOld );
-		const int nMoveSize = ( ( char * )psEntry ) - ( ( char * )NEXT_SD( psOld ) );
+		AfsSmallData_s *psEntry;
+		AfsSmallData_s *psOld = NULL;
+		AfsSmallData_s *psAttr = NULL;
+		int nTotSize = 0;
 
-		memmove( psOld, NEXT_SD( psOld ), nMoveSize );
-		memset( ( ( char * )psOld ) + nMoveSize, 0, nOldSize );
-	}
-	if( nTotSize + sizeof( AfsSmallData_s ) + 1 + nNameLen <= nAreaSize )
-	{
-		psEntry = ( AfsSmallData_s * ) ( pArea + nTotSize );
-		psEntry->sd_nType = AFS_SD_TYPE_NAME;
-		psEntry->sd_nNameSize = 1;
-		psEntry->sd_nDataSize = nNameLen;
-		*( ( char * )( psEntry + 1 ) ) = 'n';
-		memcpy( SD_DATA( psEntry ), pzName, nNameLen );
+		for( psEntry = ( AfsSmallData_s * ) pArea; ( ( char * )psEntry ) < ( pArea + nAreaSize ) && 0 != psEntry->sd_nNameSize; psEntry = NEXT_SD( psEntry ) )
+		{
+			if( psEntry->sd_nType == AFS_SD_TYPE_NAME && psOld == NULL )
+			{
+				psOld = psEntry;
+			}
+			else
+			{
+				nTotSize += SD_SIZE( psEntry );
+				if( psAttr == NULL )
+				{
+					psAttr = psEntry;
+				}
+			}
+		}
+		if( psOld != NULL )
+		{
+			const int nOldSize = SD_SIZE( psOld );
+			const int nMoveSize = ( ( char * )psEntry ) - ( ( char * )NEXT_SD( psOld ) );
+
+			memmove( psOld, NEXT_SD( psOld ), nMoveSize );
+			memset( ( ( char * )psOld ) + nMoveSize, 0, nOldSize );
+			if( psAttr > psOld )
+			{
+				psAttr = ( AfsSmallData_s * ) ( ( ( char * )psAttr ) - nOldSize );
+			}
+		}
+		if( nTotSize + sizeof( AfsSmallData_s ) + 1 + nNameLen <= nAreaSize )
+		{
+			psEntry = ( AfsSmallData_s * ) ( pArea + nTotSize );
+			psEntry->sd_nType = AFS_SD_TYPE_NAME;
+			psEntry->sd_nNameSize = 1;
+			psEntry->sd_nDataSize = nNameLen;
+			*( ( char * )( psEntry + 1 ) ) = 'n';
+			memcpy( SD_DATA( psEntry ), pzName, nNameLen );
+			return;
+		}
+		if( psAttr == NULL || afs_move_attr_out( psVolume, psInode, psAttr ) < 0 )
+		{
+			return;
+		}
 	}
 }
 
