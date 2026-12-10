@@ -30,6 +30,7 @@
 #include <posix/errno.h>
 #include <macros.h>
 
+#include <kernel/ctype.h>
 #include <vfs/vfs.h>
 #include <inc/sysbase.h>
 
@@ -1102,7 +1103,7 @@ FileSysDesc_s *register_file_system( const char *pzName, FSOperations_s * psOps,
 static void release_fs( FileSysDesc_s *psDesc )
 {
 	FileSysDesc_s **ppsTmp;
-	char zPath[256];
+	int nNameLen;
 	int i;
 
 	if ( !atomic_dec_and_test( &psDesc->fs_nRefCount ) )
@@ -1115,12 +1116,21 @@ static void release_fs( FileSysDesc_s *psDesc )
 		return;
 	}
 
-	/* Do not unload bootmodule fs drivers */
+	/* Do not unload bootmodule fs drivers. The arguments of a module hold
+	 * the path of the driver, after the name of the file when the boot
+	 * loader puts that first (see init_boot_modules()).
+	 */
+	nNameLen = strlen( psDesc->fs_zName );
 	for ( i = 0; i < g_sSysBase.ex_nBootModuleCount; i++ )
 	{
-		strcpy( zPath, "/system/drivers/fs/" );
-		strcat( zPath, psDesc->fs_zName );
-		if ( !strcmp( zPath, g_sSysBase.ex_asBootModules[i].bm_pzModuleArgs ) )
+		const char *pzPath = strstr( g_sSysBase.ex_asBootModules[i].bm_pzModuleArgs, "/drivers/fs/" );
+
+		if ( pzPath == NULL )
+		{
+			continue;
+		}
+		pzPath += strlen( "/drivers/fs/" );
+		if ( strncmp( pzPath, psDesc->fs_zName, nNameLen ) == 0 && ( pzPath[nNameLen] == '\0' || isspace( pzPath[nNameLen] ) ) )
 		{
 			return;
 		}
