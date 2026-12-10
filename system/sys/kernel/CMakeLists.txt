@@ -520,12 +520,38 @@ if(SYLLABLE_USERLAND)
         -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
         -P ${tests}/image_test.cmake)
-    # The same system on a disk that can be written: the CD writes the disk,
-    # and the system is started from it.
-    add_test(NAME own_disk_test COMMAND ${CMAKE_COMMAND}
+    # The same system on a disk that can be written, ${image_dir}/syllable.img:
+    # the CD is booted in QEMU with an empty disk and writes it
+    # (init/make_disk.cmake). The kernel and the drivers only run that; they
+    # are not on the disk, so a change in them does not make it again.
+    set(init_dir ${CMAKE_CURRENT_SOURCE_DIR}/../init)
+    add_custom_command(OUTPUT ${image_dir}/syllable.img
+        COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
         -DIMAGE_ROOT=${image_dir}/root
+        -DRUN_QEMU=${tests}/run_qemu.sh
+        -DSIZE=128M
+        -DWORK=${image_dir}/disk
+        -DDISK=${image_dir}/syllable.img
+        -P ${init_dir}/make_disk.cmake
+        DEPENDS ${image_dir}/syllable.iso ${init_dir}/make_disk.cmake
+                ${init_dir}/disk_install.rc ${tests}/run_qemu.sh
+        COMMENT "Writing our own system to a disk, ${image_dir}/syllable.img"
+        VERBATIM)
+    add_custom_target(disk_image ALL DEPENDS ${image_dir}/syllable.img)
+    add_dependencies(disk_image kernel)
+    foreach(driver ${REBUILT_DRIVERS})
+        string(REGEX REPLACE ":.*" "" name ${driver})
+        if(TARGET ${name})
+            add_dependencies(disk_image ${name})
+        endif()
+    endforeach()
+    # own_disk_test starts the system from a copy of it.
+    add_test(NAME own_disk_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DDISK=${image_dir}/syllable.img
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/own_disk_test
         -P ${tests}/own_disk_test.cmake)
 endif()

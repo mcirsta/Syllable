@@ -1,4 +1,4 @@
-# The start-up script of the CD that own_disk_test.cmake boots: it puts the
+# The start-up script of the CD that make_disk.cmake boots: it puts the
 # system that runs, which is our own image, on the first disk.
 exec > /dev/misc/com/1 2>&1
 disk=/dev/disk/ata/hda/raw
