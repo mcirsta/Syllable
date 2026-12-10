@@ -1,7 +1,7 @@
 # Starts our own system from a disk that can be written. Nothing of the
 # released Syllable is used.
 #
-# DISK is the disk image that the build makes (init/make_disk.cmake). The
+# DISK is the disk image that the build makes with mkfs.afs. The
 # system is started from a copy of it twice: the first time files are
 # written, the second time they must be there. The kernel and the drivers
 # still come from QEMU, as boot modules.
