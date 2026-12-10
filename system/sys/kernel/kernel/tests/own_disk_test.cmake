@@ -37,3 +37,9 @@ foreach(step first:talk_disk_write.sh second:talk_disk_read.sh)
         message(FATAL_ERROR "The ${name} start from the disk: the kernel log reports a failure:\n${text}")
     endif()
 endforeach()
+
+execute_process(COMMAND ${FSCK} ${WORK}/disk.img
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "fsck.afs on the disk after the two starts:\n${output}")
+endif()

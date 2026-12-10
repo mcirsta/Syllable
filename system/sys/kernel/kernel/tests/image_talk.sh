@@ -2,7 +2,7 @@
 # Types at the bash that init starts on the first serial port of our own
 # system, and checks the answers. TALK is a file of say and expect lines
 # (see below) for what is typed between the first prompt and turning the
-# system off.
+# system off. It is read by this shell, and may do more than that.
 #
 #   image_talk.sh WORK TALK QEMU-COMMAND...
 #
@@ -59,8 +59,9 @@ expect "# " 150
 
 . "$talk"
 
-# the system turns itself off, and QEMU ends with it
-say 'poweroff -f\n'
+# the system turns itself off, and QEMU ends with it; a talk that stopped
+# QEMU itself, as a power cut, sets cut
+[ -z "$cut" ] && say 'poweroff -f\n'
 tries=150
 while [ -z "$failed" ] && kill -0 $qemu 2> /dev/null
 do

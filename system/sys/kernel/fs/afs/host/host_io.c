@@ -73,6 +73,11 @@ void host_message( const char *pzText )
 	}
 }
 
+void host_report( const char *pzText )
+{
+	fputs( pzText, stdout );
+}
+
 void host_exit( int nCode )
 {
 	exit( nCode );

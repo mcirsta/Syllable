@@ -1,7 +1,8 @@
 # The afs tools for the build host (fs/afs/host): mkfs.afs makes a volume in
-# a file from a directory (TREE), afscp reads it back and adds to it. No
-# QEMU: own_disk_test starts the system from such an image, and
-# disk_install_test reads with afscp what the kernel's afs wrote.
+# a file from a directory (TREE), afscp reads it back and adds to it, and
+# fsck.afs checks it. No QEMU: own_disk_test starts the system from such an
+# image, disk_install_test reads with afscp what the kernel's afs wrote, and
+# power_cut_test checks a volume that was not unmounted.
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 
@@ -18,7 +19,85 @@ function(run what expect)
     set(output "${output}${error}" PARENT_SCOPE)
 endfunction()
 
+# check NAME RESULT [TEXT]: what fsck.afs says of ${WORK}/NAME
+function(check name expected)
+    execute_process(COMMAND ${FSCK} ${ARGN} ${WORK}/${name}
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
+    if(NOT result EQUAL expected)
+        message(FATAL_ERROR "fsck.afs ${ARGN} ${name} ended with ${result}, not ${expected}:\n${output}")
+    endif()
+    set(output "${output}" PARENT_SCOPE)
+endfunction()
+
+# damage NAME COMMAND: a copy of test.img as NAME, with something written to it
+function(damage name command)
+    file(COPY_FILE ${WORK}/test.img ${WORK}/${name})
+    execute_process(COMMAND sh -c "${command}" WORKING_DIRECTORY ${WORK} RESULT_VARIABLE result ERROR_QUIET)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Could not damage ${name}")
+    endif()
+endfunction()
+
 run("mkfs.afs" works ${MKFS} -s 16M -L Test -d ${TREE} ${WORK}/test.img)
+check(test.img 0)
+
+# A volume of 16384 blocks of 1024 bytes: the bitmap is blocks 34 and 35, the
+# journal 36 to 2083, the root directory's inode block 2084, that of the
+# index directory 2085.
+#
+# What the bitmap and the count of used blocks have wrong is repaired, and
+# the volume is then what it was.
+foreach(case "the bitmap has a used block free:35076:\\357:in use and the bitmap has it free"
+             "the bitmap has a free block taken:36863:\\200:not in use and the bitmap has them taken"
+             "the count of used blocks is wrong:1082:\\001:The superblock counts")
+    string(REPLACE ":" ";" case "${case}")
+    list(GET case 0 what)
+    list(GET case 1 at)
+    list(GET case 2 byte)
+    list(GET case 3 text)
+    damage(bad.img "printf '${byte}' | dd of=bad.img bs=1 seek=${at} conv=notrunc")
+    check(bad.img 4)
+    if(NOT output MATCHES "${text}")
+        message(FATAL_ERROR "fsck.afs, ${what}:\n${output}")
+    endif()
+    check(bad.img 1 -r)
+    check(bad.img 0)
+    run("fsck.afs -r, ${what}: the volume is not what it was" works cmp ${WORK}/test.img ${WORK}/bad.img)
+endforeach()
+
+# Anything else is found and left alone: the root directory is no inode, and
+# the index directory's inode is a copy of the root's.
+foreach(case "there is no inode there:printf '\\000' | dd of=bad.img bs=1 seek=2134016 conv=notrunc"
+             "in use already:dd if=test.img of=bad.img bs=1024 skip=2084 seek=2085 count=1 conv=notrunc")
+    string(REPLACE ":" ";" case "${case}")
+    list(GET case 0 text)
+    list(GET case 1 command)
+    damage(bad.img "${command}")
+    file(COPY_FILE ${WORK}/bad.img ${WORK}/bad.before)
+    check(bad.img 4)
+    if(NOT output MATCHES "${text}")
+        message(FATAL_ERROR "fsck.afs did not say \"${text}\":\n${output}")
+    endif()
+    check(bad.img 4 -r)
+    run("fsck.afs -r changed a volume it cannot repair" works cmp ${WORK}/bad.before ${WORK}/bad.img)
+endforeach()
+
+# a tree of some 2000 files, which fills the journal more than once
+file(MAKE_DIRECTORY ${WORK}/many)
+foreach(copy RANGE 1 30)
+    execute_process(COMMAND cp -a ${TREE} ${WORK}/many/copy${copy})
+endforeach()
+run("mkfs.afs with many files" works ${MKFS} -s 128M -d ${WORK}/many ${WORK}/many.img)
+check(many.img 0)
+run("afscp get of many files" works ${AFSCP} ${WORK}/many.img get / ${WORK}/many.read)
+run("What afscp read of many files is not what mkfs.afs was given" works
+    diff -r --no-dereference ${WORK}/many ${WORK}/many.read)
+
+# a volume in a partition, and something that is no volume
+execute_process(COMMAND sh -c "head -c 4096 /dev/zero | cat - test.img > part.img" WORKING_DIRECTORY ${WORK})
+check(part.img 0 -o 4096)
+check(part.img 8)
+
 # ls and get mount read-only: the image need not be writable and stays as it
 # is. The comparison is what shows it when the test runs as root, which the
 # file's mode does not stop.

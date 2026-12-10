@@ -38,6 +38,11 @@ if(text MATCHES "${failure}")
     message(FATAL_ERROR "Writing the disk: the kernel log reports a failure:\n${text}")
 endif()
 
+execute_process(COMMAND ${FSCK} ${WORK}/disk.img
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "fsck.afs on the disk the system wrote:\n${output}")
+endif()
 execute_process(COMMAND ${AFSCP} ${WORK}/disk.img get / ${WORK}/read
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
 if(NOT result EQUAL 0)

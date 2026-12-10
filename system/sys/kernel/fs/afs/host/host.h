@@ -19,6 +19,7 @@ void *host_alloc( unsigned nSize );	/* zeroed */
 void host_free( void *pBlock );
 long long host_time( void );	/* microseconds since 1970 */
 void host_message( const char *pzText );	/* a line the driver logs */
+void host_report( const char *pzText );	/* a line of what fsck.afs found */
 void host_exit( int nCode );
 
 /* From the shim, for the program. One volume and, of each kind, one open
@@ -52,5 +53,8 @@ int afsh_opendir( const char *pzPath );
 int afsh_readdir( char *pzName, unsigned nSize );	/* 1: a name, 0: no more */
 int afsh_closedir( void );
 const char *afsh_error( int nError );
+
+/* The check of a volume, which is not the driver's code (check.c). */
+int afsh_check( const char *pzImage, long long nBase, int bRepair );
 
 #endif
