@@ -51,12 +51,12 @@ echo "TEST END"
 END
 xorriso -as mkisofs -quiet -R -o "$work/test.iso" "$work/cd" 2> /dev/null
 
-sh "$tools/../system/sys/kernel/kernel/tests/run_qemu.sh" "$work/test.out" "TEST END" "$seconds" \
+sh "$tools/../system/sys/kernel/kernel/tests/run_qemu.sh" "$work/test.out" "TEST END" "$seconds" "$work/kernel.log" \
 	qemu-system-i386 -kernel "$build/kernel/kernel.so" -initrd "$modules" \
 	-append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true" \
 	-drive "file=$disk,format=raw,if=ide,index=0" -snapshot \
 	-drive "file=$work/test.iso,media=cdrom,if=ide,index=1" \
-	-display none -vga std -serial "file:$work/test.out" -serial "file:$work/kernel.log" \
+	-display none -vga std -serial "file:$work/test.out" \
 	-no-reboot -m 512 $gdb "$@"
 
 tr -d '\r' < "$work/test.out"

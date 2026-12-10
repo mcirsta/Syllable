@@ -30,13 +30,13 @@ set(log ${WORK}/kernel.log)
 set(out ${WORK}/test.out)
 file(REMOVE ${log} ${out})
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS}
+    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS} ${log}
             qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true"
             -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
             -drive file=${WORK}/test.iso,media=cdrom,if=ide,index=1
-            -display none -vga std -serial file:${out} -serial file:${log}
+            -display none -vga std -serial file:${out}
             -no-reboot -m 512
             ${hardware})
 file(READ ${log} text)

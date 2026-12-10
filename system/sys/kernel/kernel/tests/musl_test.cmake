@@ -46,11 +46,11 @@ set(log ${WORK}/kernel.log)
 set(out ${WORK}/test.out)
 file(REMOVE ${log} ${out})
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS}
+    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS} ${log}
             qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             ${guest}
-            -display none -vga std -serial file:${out} -serial file:${log}
+            -display none -vga std -serial file:${out}
             -no-reboot -m 512
             ${HARDWARE})
 file(READ ${log} text)

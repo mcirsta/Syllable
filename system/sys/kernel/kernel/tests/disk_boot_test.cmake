@@ -9,7 +9,8 @@
 # REBUILT_DRIVERS), so this also checks that they can be stopped. The image
 # was installed without these network cards, so the boot script stops at a
 # "network configuration has changed" dialog; the end of the script is
-# checked only without HARDWARE.
+# checked only without HARDWARE. With it, the test ends when the media
+# server has tried the sound card, which is the last thing the boot does.
 #
 # docs/milestone-1.md describes how the image is made.
 set(lines "Mount boot FS: /dev/disk/ata/hda/0 afs"
@@ -49,6 +50,7 @@ if(HARDWARE)
         "Create node: net/eth/tulip-0"
         "found es1370 at io"
         "Codec mask 1")
+    set(last "es1370_release")
 else()
     list(APPEND lines "boot shell finished")
     # the last line of the boot: the test ends when it shows
@@ -57,12 +59,12 @@ endif()
 
 file(REMOVE ${LOG})
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} "${last}" ${SECONDS}
+    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} "${last}" ${SECONDS} ${LOG}
             qemu-system-i386 -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
-            -display none -vga std -serial file:${LOG} -no-reboot -m 512
+            -display none -vga std -no-reboot -m 512
             ${hardware})
 file(READ ${LOG} text)
 foreach(line IN LISTS lines)
