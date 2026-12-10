@@ -500,7 +500,7 @@ static sem_id do_create_semaphore( bool bKernel, const char *pzName, int nCount,
 	psSema->ss_nFlags = nFlags;
 	psSema->ss_hOwner = ( bKernel ) ? -1 : CURRENT_PROC->tc_hProcID;
 #ifdef __LOCK_ORDER_CHECK__
-	if ( bKernel && ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1 )
+	if ( bKernel && ( ( ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1 ) || ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK ) )
 	{
 		psSema->ss_nLockClass = lockorder_class( psSema->ss_zName );
 	}
@@ -631,6 +631,29 @@ static status_t do_delete_semaphore( sem_id hSema )
 			for ( nCount = psSema->ss_lNestCount; nCount < 1; ++nCount )
 			{
 				lockorder_put( psSema->ss_nLockClass );
+			}
+		}
+		else if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
+		{
+			RWHolder_s *psHolder;
+			int nCount;
+
+			/* The network code deletes the lock of an interface or a
+			 * route while it holds it. */
+			for ( psHolder = ( ( RWLock_s * ) psSema )->rw_psHolders; psHolder != NULL; psHolder = psHolder->rwh_psNext )
+			{
+				if ( psHolder->rwh_hThreadId != CURRENT_THREAD->tr_hThreadID )
+				{
+					continue;
+				}
+				for ( nCount = 0; nCount < psHolder->rwh_nReadCount; ++nCount )
+				{
+					lockorder_put( psSema->ss_nLockClass | LO_READ );
+				}
+				for ( nCount = 0; nCount < psHolder->rwh_nWriteCount; ++nCount )
+				{
+					lockorder_put( psSema->ss_nLockClass );
+				}
 			}
 		}
 #endif
@@ -3013,6 +3036,46 @@ status_t rwl_count_all_writers( sem_id hSema )
 	return do_rwlock_get_count( hSema, false, true );
 }
 
+#ifdef __LOCK_ORDER_CHECK__
+/* Tells the lock order checker that the caller is about to wait for the
+ * reader-writer lock hSema. Readers and writers are one class: a reader
+ * waits too when a writer waits.
+ */
+static void lockorder_want_rwlock( sem_id hSema, bool bWantShared )
+{
+	thread_id hMyThread = CURRENT_THREAD->tr_hThreadID;
+	Semaphore_s *psSema;
+	bool bUpgrade = false;
+	int nClass = 0;
+	int nFlg;
+
+	nFlg = spinlock_disable( &g_sSemListSpinLock );
+	psSema = get_semaphore_by_handle( -1, hSema );
+	if ( psSema != NULL && ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
+	{
+		RWHolder_s *psHolder;
+
+		nClass = psSema->ss_nLockClass;
+		for ( psHolder = ( ( RWLock_s * ) psSema )->rw_psHolders; psHolder != NULL; psHolder = psHolder->rwh_psNext )
+		{
+			if ( psHolder->rwh_hThreadId == hMyThread && psHolder->rwh_nWriteCount == 0 )
+			{
+				bUpgrade = ( bWantShared == false );
+			}
+		}
+	}
+	spinunlock_enable( &g_sSemListSpinLock, nFlg );
+	if ( bUpgrade )
+	{
+		lockorder_upgrade( nClass );
+	}
+	else
+	{
+		lockorder_want( nClass | ( bWantShared ? LO_READ : 0 ) );
+	}
+}
+#endif
+
 /**
  * \par Description:
  * Tries to lock the reader-writer lock hSema for shared or exclusive access.
@@ -3036,6 +3099,12 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 		kerndbg( KERN_WARNING, __FUNCTION__ "(): Attempt to lock rwlock 0\n" );
 		return ( -EINVAL );
 	}
+#ifdef __LOCK_ORDER_CHECK__
+	if ( nTimeOut != 0 )
+	{
+		lockorder_want_rwlock( hSema, bWantShared );
+	}
+#endif
 
 	/* Disable interrupts and acquire semaphore list lock */
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
@@ -3409,6 +3478,12 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 			/* If we give up, we'd better wake up the next wait node */
 			wake_up_queue( true, psRWLock->rw_psWaiters->rww_psWaitQueue, 0, true );
 		}
+#ifdef __LOCK_ORDER_CHECK__
+		if ( nError == 0 )
+		{
+			lockorder_got( psRWLock->rw_sSemaphore.ss_nLockClass | ( bWantShared ? LO_READ : 0 ) );
+		}
+#endif
 	}
 
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
@@ -3494,6 +3569,9 @@ status_t rwl_convert_to_anon( sem_id hSema )
 		return ( -EACCES );
 	}
 
+#ifdef __LOCK_ORDER_CHECK__
+	lockorder_put( psSema->ss_nLockClass | LO_READ );
+#endif
 	/* Check if upgrade is in progress */
 	if ( rwlock_add_thread_hold( psRWLock, -2, true ) < 0 )
 	{
@@ -3575,6 +3653,9 @@ status_t rwl_convert_from_anon( sem_id hSema )
 		return ( -ENOMEM );
 	}
 
+#ifdef __LOCK_ORDER_CHECK__
+	lockorder_got( psSema->ss_nLockClass | LO_READ );
+#endif
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 
 	return ( 0 );
@@ -3633,6 +3714,9 @@ static status_t do_rwlock_unlock( bool bIgnored, sem_id hSema, bool bShared )
 		return ( -EACCES );
 	}
 
+#ifdef __LOCK_ORDER_CHECK__
+	lockorder_put( psSema->ss_nLockClass | ( bShared ? LO_READ : 0 ) );
+#endif
 	/* Check if upgrade is in progress */
 	if ( psSema->ss_hHolder != -1 )
 	{

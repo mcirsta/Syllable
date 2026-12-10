@@ -144,7 +144,7 @@ struct _Thread
 
 	int tr_hBlockSema;	/* The semaphore we wait's for, or -1   */
 #ifdef __LOCK_ORDER_CHECK__
-	uint8 tr_anHeldLocks[16];	/* For lockorder.c: the classes of the locks held */
+	uint16 tr_anHeldLocks[16];	/* For lockorder.c: the locks held */
 	int tr_nHeldLocks;
 	bool tr_bLockOrderBusy;
 #endif

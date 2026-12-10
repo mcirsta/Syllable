@@ -23,9 +23,17 @@
  * order in which locks were taken, by any thread at any time, and reports
  * the first time a lock is wanted in an order that closes a circle.
  *
- * A lock is a kernel semaphore that was created with a count of 1. Locks
- * with the same name are one class; the order of two locks of one class is
- * not checked. Read-write locks are not checked.
+ * A lock is a kernel semaphore that was created with a count of 1, or a
+ * kernel read-write lock. Locks with the same name are one class; the order
+ * of two locks of one class is not checked.
+ *
+ * A read-write lock is two things to hold or to want: for reading and for
+ * writing. A reader makes nobody wait but a writer, and a reader waits only
+ * for a writer, one that holds the lock or one that waits for it. So two
+ * readers of a lock are no step in a circle, unless some thread was seen to
+ * wait for writing to a lock of that class. The network code holds read
+ * locks for as long as it uses an interface or a route, and writes only
+ * when it can at once: those are no reports.
  *
  * Built only with -DSYLLABLE_LOCK_ORDER=ON. A report is two call paths in
  * the kernel log, after a line that starts with "Lock order:". It says that
@@ -45,13 +53,17 @@
 #include <inc/lockorder.h>
 
 #define LO_CLASSES	160	/* names of locks */
-#define LO_EDGES	1024	/* orders seen: "B was wanted with A held" */
+#define LO_EDGES	2048	/* orders seen: "B was wanted with A held" */
 #define LO_TRACE	8	/* return addresses kept for each */
+
+/* A lock held or wanted: twice the class, and 1 for reading. */
+#define LO_NODE( nLock )	( ( ( nLock ) & 0xff ) * 2 + ( ( ( nLock ) & LO_READ ) ? 1 : 0 ) )
+#define LO_NODES		( LO_CLASSES * 2 )
 
 typedef struct
 {
-	uint8 le_nHeld;
-	uint8 le_nWanted;
+	uint16 le_nHeld;
+	uint16 le_nWanted;
 	uint32 le_anTrace[LO_TRACE];
 } LockEdge_s;
 
@@ -59,7 +71,8 @@ static char g_azClasses[LO_CLASSES][OS_NAME_LENGTH];
 static int g_nClasses = 1;	/* class 0: not checked */
 static LockEdge_s g_asEdges[LO_EDGES];
 static int g_nEdges = 0;
-static uint16 g_anEdge[LO_CLASSES][LO_CLASSES];	/* [held][wanted]: index + 1 into g_asEdges */
+static uint16 g_anEdge[LO_NODES][LO_NODES];	/* [held][wanted]: index + 1 into g_asEdges */
+static uint8 g_abWriteWaits[LO_CLASSES];	/* a thread may wait for writing to a lock of the class */
 
 SPIN_LOCK( g_sLockOrderLock, "lock_order_slock" );
 
@@ -98,10 +111,19 @@ int lockorder_class( const char *pzName )
 	return ( i );
 }
 
-/* Is there a way from nFrom to nTo through the orders seen? The way is
+/* Does a thread that wants nWanted wait for one that holds nHeld, a lock of
+ * the same class? */
+static bool lock_waits( int nWanted, int nHeld )
+{
+	return ( ( nWanted & 1 ) == 0 || ( nHeld & 1 ) == 0 || g_abWriteWaits[nWanted / 2] );
+}
+
+/* Does a thread that wants nFrom wait, through the orders seen, for one
+ * that wants a lock for which the holder of nTo makes it wait? The way is
  * left in pnPath as edge indices, last step first; returns its length. */
 static int find_path( int nFrom, int nTo, int *pnPath, uint8 *pbSeen, int nDepth )
 {
+	int nMode;
 	int i;
 
 	if ( nDepth >= LO_HELD )
@@ -109,32 +131,47 @@ static int find_path( int nFrom, int nTo, int *pnPath, uint8 *pbSeen, int nDepth
 		return ( 0 );
 	}
 	pbSeen[nFrom] = 1;
-	for ( i = 1; i < g_nClasses; ++i )
+	for ( nMode = 0; nMode < 2; ++nMode )
 	{
-		int nEdge = g_anEdge[nFrom][i];
-		int nLen;
+		int nHeld = ( nFrom & ~1 ) + nMode;
 
-		if ( nEdge == 0 )
+		if ( lock_waits( nFrom, nHeld ) == false )
 		{
 			continue;
 		}
-		if ( i == nTo )
+		for ( i = 2; i < g_nClasses * 2; ++i )
 		{
-			pnPath[0] = nEdge - 1;
-			return ( 1 );
-		}
-		if ( pbSeen[i] )
-		{
-			continue;
-		}
-		nLen = find_path( i, nTo, pnPath, pbSeen, nDepth + 1 );
-		if ( nLen > 0 )
-		{
-			pnPath[nLen] = nEdge - 1;
-			return ( nLen + 1 );
+			int nEdge = g_anEdge[nHeld][i];
+			int nLen;
+
+			if ( nEdge == 0 )
+			{
+				continue;
+			}
+			if ( i / 2 == nTo / 2 && lock_waits( i, nTo ) )
+			{
+				pnPath[0] = nEdge - 1;
+				return ( 1 );
+			}
+			if ( pbSeen[i] )
+			{
+				continue;
+			}
+			nLen = find_path( i, nTo, pnPath, pbSeen, nDepth + 1 );
+			if ( nLen > 0 )
+			{
+				pnPath[nLen] = nEdge - 1;
+				return ( nLen + 1 );
+			}
 		}
 	}
 	return ( 0 );
+}
+
+/* For the report. */
+static const char *lock_mode( int nNode )
+{
+	return ( ( nNode & 1 ) ? " (read)" : "" );
 }
 
 /* The return addresses on the stack of the caller, as trace_stack() finds them. */
@@ -158,9 +195,9 @@ static void save_trace( uint32 *pnTrace )
 	}
 }
 
-/** The current thread wants a lock of class nClass and may wait for it. */
-void lockorder_want( int nClass )
+static void want_lock( int nLock, bool bUpgrade )
 {
+	int nClass = LO_NODE( nLock );
 	Thread_s *psThread = CURRENT_THREAD;
 	static LockEdge_s asReport[LO_HELD + 1];	/* guarded by g_bReporting */
 	static bool g_bReporting = false;
@@ -168,13 +205,17 @@ void lockorder_want( int nClass )
 	int nFlg;
 	int i;
 
-	if ( nClass == 0 || psThread == NULL || psThread->tr_bLockOrderBusy )
+	if ( nClass < 2 || psThread == NULL || psThread->tr_bLockOrderBusy )
 	{
 		return;
 	}
-	for ( i = 0; i < psThread->tr_nHeldLocks && i < LO_HELD; ++i )
+	if ( ( nClass & 1 ) == 0 )
 	{
-		if ( psThread->tr_anHeldLocks[i] == nClass )
+		g_abWriteWaits[nClass / 2] = 1;
+	}
+	for ( i = 0; bUpgrade == false && i < psThread->tr_nHeldLocks && i < LO_HELD; ++i )
+	{
+		if ( psThread->tr_anHeldLocks[i] / 2 == nClass / 2 )
 		{
 			/* Taken again, or another lock of the same class: no new order. */
 			return;
@@ -188,11 +229,11 @@ void lockorder_want( int nClass )
 		int nHeld = psThread->tr_anHeldLocks[i];
 		LockEdge_s *psEdge;
 		int anPath[LO_HELD + 1];
-		uint8 abSeen[LO_CLASSES];
+		uint8 abSeen[LO_NODES];
 		int nLen;
 		int j;
 
-		if ( nHeld == nClass || g_anEdge[nHeld][nClass] != 0 || g_nEdges == LO_EDGES )
+		if ( nHeld / 2 == nClass / 2 || g_anEdge[nHeld][nClass] != 0 || g_nEdges == LO_EDGES )
 		{
 			continue;
 		}
@@ -222,14 +263,14 @@ void lockorder_want( int nClass )
 	{
 		int j;
 
-		printk( "Lock order: thread %s wants '%s' and holds '%s':\n", psThread->tr_zName, g_azClasses[asReport[0].le_nWanted], g_azClasses[asReport[0].le_nHeld] );
+		printk( "Lock order: thread %s wants '%s'%s and holds '%s'%s:\n", psThread->tr_zName, g_azClasses[asReport[0].le_nWanted / 2], lock_mode( asReport[0].le_nWanted ), g_azClasses[asReport[0].le_nHeld / 2], lock_mode( asReport[0].le_nHeld ) );
 		for ( j = 0; j < LO_TRACE && asReport[0].le_anTrace[j] != 0; ++j )
 		{
 			print_symbol( j, asReport[0].le_anTrace[j] );
 		}
 		for ( i = 1; i < nReport; ++i )
 		{
-			printk( "Lock order: before, '%s' was wanted with '%s' held:\n", g_azClasses[asReport[i].le_nWanted], g_azClasses[asReport[i].le_nHeld] );
+			printk( "Lock order: before, '%s'%s was wanted with '%s'%s held:\n", g_azClasses[asReport[i].le_nWanted / 2], lock_mode( asReport[i].le_nWanted ), g_azClasses[asReport[i].le_nHeld / 2], lock_mode( asReport[i].le_nHeld ) );
 			for ( j = 0; j < LO_TRACE && asReport[i].le_anTrace[j] != 0; ++j )
 			{
 				print_symbol( j, asReport[i].le_anTrace[j] );
@@ -241,12 +282,28 @@ void lockorder_want( int nClass )
 	psThread->tr_bLockOrderBusy = false;
 }
 
-/** The current thread got a lock of class nClass. */
-void lockorder_got( int nClass )
+/** The current thread wants the lock nLock and may wait for it. */
+void lockorder_want( int nLock )
+{
+	want_lock( nLock, false );
+}
+
+/** The current thread reads the read-write lock nLock and may wait to write
+ * to it. It then waits for the other readers with every other lock
+ * it holds, also those it took after this one.
+ */
+void lockorder_upgrade( int nLock )
+{
+	want_lock( nLock, true );
+}
+
+/** The current thread got the lock nLock. */
+void lockorder_got( int nLock )
 {
 	Thread_s *psThread = CURRENT_THREAD;
+	int nClass = LO_NODE( nLock );
 
-	if ( nClass == 0 || psThread == NULL )
+	if ( nClass < 2 || psThread == NULL )
 	{
 		return;
 	}
@@ -257,13 +314,14 @@ void lockorder_got( int nClass )
 	psThread->tr_nHeldLocks++;
 }
 
-/** The current thread let go of a lock of class nClass. */
-void lockorder_put( int nClass )
+/** The current thread let go of the lock nLock. */
+void lockorder_put( int nLock )
 {
 	Thread_s *psThread = CURRENT_THREAD;
+	int nClass = LO_NODE( nLock );
 	int i;
 
-	if ( nClass == 0 || psThread == NULL || psThread->tr_nHeldLocks == 0 )
+	if ( nClass < 2 || psThread == NULL || psThread->tr_nHeldLocks == 0 )
 	{
 		return;
 	}
