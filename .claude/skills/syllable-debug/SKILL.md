@@ -14,8 +14,9 @@ Everything runs in Arch WSL (`~/syllable` source, `~/build-kernel` build tree, N
 3. **Address not named?** It is in a driver. The fault report lists the areas: find the `ro_<driver>` range that holds the address, subtract the start, and look it up in `~/build-kernel/modules/<driver>` with `nm -n` or `objdump -d`. An address in no area means the driver was unloaded while a thread was still in it.
 4. **Kernel code around an address:** `objdump -d ~/build-kernel/kernel/kernel.so --start-address=0x... --stop-address=0x...`.
 5. **gdb:** `guest-run.sh -g ...` makes QEMU wait; `gdb ~/build-kernel/kernel/kernel.so -ex 'target remote :1234'`.
-6. **A boot that stops with no fault** is usually threads waiting for each other. Give QEMU `-chardev socket,id=dbg,path=SOCK,server=on,wait=off,logfile=LOG -serial chardev:dbg` in place of `-serial file:LOG` and type into the socket, a byte at a time: an empty line, then `ps` (what each thread waits for) and `ls_sem` (the owner of each semaphore). `help` lists the rest.
-7. **Timing-dependent faults** often show only under load: run `ctest -j8` in `~/build-kernel`, more than once.
+6. **A test that stops with no fault** is usually threads waiting for each other. `run_qemu.sh` (the tests and `guest-run.sh` use it) then types `ps` and `ls_sem` at the kernel debugger: the end of the kernel log has what each thread waits for and the owner of each semaphore. Find a thread that waits for a semaphore whose owner waits too.
+7. **Timing-dependent faults** show only under load: `~/syllable/tools/repeat-tests.sh RUNS` runs all tests at once RUNS times and keeps the files of each that failed in `~/build-kernel/failed`.
+8. **Locks taken in two orders:** build a second tree with `-DSYLLABLE_LOCK_ORDER=ON` (`~/build-lockorder`), run the tests there and `grep -a "Lock order:"` in the logs. A report gives the call paths of both orders; name kernel addresses with `addr2line -f -e kernel/kernel.so`. No meeting of the threads is needed, but each report must be read: the two orders may never meet.
 
 ## Facts that save time
 
