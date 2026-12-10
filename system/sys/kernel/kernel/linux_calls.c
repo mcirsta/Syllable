@@ -2490,18 +2490,18 @@ static int linux_no_links( void )
 	return ( -EPERM );
 }
 
-/* mount(): the kernel's call takes the same arguments. Linux's flags are
- * not known to the file systems, so none is taken but MS_SILENT, which asks
- * for nothing: toybox mount always sets it.
+/* mount(): the kernel's call takes the same arguments. Of Linux's flags the
+ * file systems know MS_RDONLY, as MNTF_READONLY. MS_SILENT asks for nothing:
+ * toybox mount always sets it. No other flag is taken.
  */
 static int sys_linux_mount( const char *pzDevice, const char *pzDir, const char *pzFileSystem, uint32 nFlags, const void *pData )
 {
-	if ( ( nFlags & ~0x8000 /* MS_SILENT */ ) != 0 )
+	if ( ( nFlags & ~( 0x8000 /* MS_SILENT */ | 1 /* MS_RDONLY */ ) ) != 0 )
 	{
 		printk( "mount(): flags %x are not implemented\n", nFlags );
 		return ( -ENOSYS );
 	}
-	return ( sys_mount( pzDevice, pzDir, pzFileSystem, 0, pData ) );
+	return ( sys_mount( pzDevice, pzDir, pzFileSystem, ( nFlags & 1 ) ? MNTF_READONLY : 0, pData ) );
 }
 
 /* umount2(): MNT_FORCE is the kernel's own "force"; the other flags of

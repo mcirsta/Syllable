@@ -8,4 +8,11 @@ mount -t afs $disk /run/disk &&
 cp -a /boot/. /run/disk &&
 rm /run/disk/etc/rc &&
 umount /run/disk &&
+# mounted read-only it can be read and not written, and nothing is written
+mount -o ro -t afs $disk /run/disk &&
+cat /run/disk/etc/motd > /dev/null &&
+ls -lR /run/disk > /dev/null &&
+! touch /run/disk/new 2> /dev/null &&
+! rm /run/disk/etc/motd 2> /dev/null &&
+umount /run/disk &&
 echo "the disk is written"

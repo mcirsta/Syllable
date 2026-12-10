@@ -569,6 +569,13 @@ static int afs_empty_delme_dir( AfsVolume_s * psVolume )
 	}
 
 #endif	/*  */
+	/* The files stay until the volume is mounted for writing. A
+	 * transaction, even one that changes nothing, writes the superblock.
+	 */
+	if( psVolume->av_nFlags & FS_IS_READONLY )
+	{
+		return ( 0 );
+	}
 		psSuperBlock = psVolume->av_psSuperBlock;
 	nError = afs_do_read_inode( psVolume, &psSuperBlock->as_sDeletedFiles, &psDeleteMe );
 	if( nError < 0 )
@@ -2130,6 +2137,11 @@ static int afs_close( void *pVolume, void *pNode, void *pCookie )
 	{
 		kfree( pCookie );
 	}
+	/* Nothing was written, so there are no blocks to give back. */
+	if( psVolume->av_nFlags & FS_IS_READONLY )
+	{
+		return ( 0 );
+	}
 	nError = afs_begin_transaction( psVolume );
 	if( nError < 0 )
 	{
@@ -2222,8 +2234,15 @@ static int afs_write_inode( void *pVolume, void *pNode )
 	AfsInode_s * psInode = psVnode->vn_psInode;
 	int nError = 0;
 
+	/* The inode leaves memory also when nothing of it can be written. */
 	if( psVolume->av_nFlags & FS_IS_READONLY )
-		return ( -EROFS );
+	{
+		kfree( psInode );
+		delete_semaphore( psVnode->vn_hMutex );
+		atomic_dec( &psVolume->av_nOpenFiles );
+		kfree( pNode );
+		return ( 0 );
+	}
 	nError = afs_begin_transaction( psVolume );
 	if( nError < 0 )
 	{
