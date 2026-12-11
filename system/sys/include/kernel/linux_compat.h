@@ -28,6 +28,7 @@
 #include <kernel/string.h>
 #include <posix/errno.h>
 #include <macros.h>
+#include <kernel/dma_map.h>
 
 /* Linux pre-C99 types */
 typedef int8		s8;
@@ -107,7 +108,17 @@ typedef uint32		dma_addr_t;
 #define put_unaligned(val, ptr) \
 	((void)( *(ptr) = (val) ))
 
-#define virt_to_phys(p)	((uint32)(p))
+/* The address a device is given. It is the same number for kmalloc()
+   memory only; 0 when the address is not memory of the kernel. A buffer
+   of more than a page is in one physical piece only when it came from
+   kmalloc() or alloc_dma_memory(): see <kernel/dma_map.h>. */
+static inline uint32 linux_virt_to_phys( const void *p )
+{
+	uint64 nAddress;
+
+	return ( get_kernel_physical_address( p, &nAddress ) == 0 ? ( uint32 )nAddress : 0 );
+}
+#define virt_to_phys(p)	linux_virt_to_phys( ( const void * )( uintptr_t )( p ) )
 #define virt_to_bus		virt_to_phys
 #define phys_to_virt(p) ((void*)(p))
 #define bus_to_virt 	phys_to_virt
