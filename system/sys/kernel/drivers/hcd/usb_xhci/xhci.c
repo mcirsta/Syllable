@@ -1858,50 +1858,83 @@ xhci_bus_address_device(USB_device_s *dev)
 	struct xhci_softc * const sc = xhci_bus2sc(dev->psBus);
 	USB_device_s * const rh = dev->psBus->psRootHUB;
 	struct xhci_slot *xs;
+	USB_device_s *d;
+	u_int ports[6];
+	u_int depth = 0;
+	u_int k;
+	uint32_t route = 0;
 	uint32_t *cp;
 	uint32_t v;
 	uint8_t slot;
 	u_int port;
+	u_int xspeed;
 	u_int mps;
 	usbd_status err;
 
 	if (dev == rh)
 		return 0;
 
-	if (dev->psParent != rh) {
-		printk("usb_xhci: a device behind a hub is not supported yet\n");
-		return -ENODEV;
+	/* the ports from the device up to the root hub */
+	for (d = dev; d != rh; d = d->psParent) {
+		USB_device_s * const hub = d->psParent;
+		int i;
+
+		if (hub == NULL || depth == __arraycount(ports))
+			return -ENODEV;
+		for (i = 0; i < hub->nMaxChild && i < 16; i++) {
+			if (hub->psChildren[i] == d)
+				break;
+		}
+		if (i == hub->nMaxChild || i == 16)
+			return -ENODEV;
+		ports[depth++] = i + 1;
 	}
-	for (port = 1; port <= sc->sc_rhports; port++) {
-		if (rh->psChildren[port - 1] == dev)
-			break;
-	}
+	port = ports[depth - 1];
 	if (port > sc->sc_rhports)
 		return -ENODEV;
+	/* 4.3.3: the port on each hub below the root hub, the nearest first */
+	for (k = 0; k + 1 < depth; k++)
+		route |= (ports[depth - 2 - k] > 15 ? 15 : ports[depth - 2 - k]) << (k * 4);
 
-	v = xhci_op_read_4(sc, XHCI_PORTSC(port));
-	/* the port knows the device's speed: the stack takes it from here */
-	switch (XHCI_PS_SPEED_GET(v)) {
-	case XHCI_PS_SPEED_SS:
-		dev->eSpeed = USB_SPEED_SUPER;
-		mps = 512;
-		break;
-	case XHCI_PS_SPEED_HS:
-		dev->eSpeed = USB_SPEED_HIGH;
-		mps = 64;
-		break;
-	case XHCI_PS_SPEED_FS:
-		dev->eSpeed = USB_SPEED_FULL;
-		mps = 8;
-		break;
-	case XHCI_PS_SPEED_LS:
-		dev->eSpeed = USB_SPEED_LOW;
-		mps = 8;
-		break;
-	default:
-		printk("usb_xhci: port %u: a device at an unknown speed\n", port);
-		return -ENODEV;
+	if (dev->psParent == rh) {
+		/* the port knows the device's speed: the stack takes it from here */
+		v = xhci_op_read_4(sc, XHCI_PORTSC(port));
+		xspeed = XHCI_PS_SPEED_GET(v);
+		switch (xspeed) {
+		case XHCI_PS_SPEED_SS:
+			dev->eSpeed = USB_SPEED_SUPER;
+			break;
+		case XHCI_PS_SPEED_HS:
+			dev->eSpeed = USB_SPEED_HIGH;
+			break;
+		case XHCI_PS_SPEED_FS:
+			dev->eSpeed = USB_SPEED_FULL;
+			break;
+		case XHCI_PS_SPEED_LS:
+			dev->eSpeed = USB_SPEED_LOW;
+			break;
+		default:
+			printk("usb_xhci: port %u: a device at an unknown speed\n", port);
+			return -ENODEV;
+		}
+	} else {
+		/* behind a hub: the stack's hub code found the speed */
+		switch (dev->eSpeed) {
+		case USB_SPEED_SUPER:
+			xspeed = XHCI_PS_SPEED_SS;
+			break;
+		case USB_SPEED_HIGH:
+			xspeed = XHCI_PS_SPEED_HS;
+			break;
+		case USB_SPEED_LOW:
+			xspeed = XHCI_PS_SPEED_LS;
+			break;
+		default:
+			xspeed = XHCI_PS_SPEED_FS;
+			break;
+		}
 	}
+	mps = xspeed == XHCI_PS_SPEED_SS ? 512 : xspeed == XHCI_PS_SPEED_HS ? 64 : 8;
 
 	err = xhci_enable_slot(sc, &slot);
 	if (err != USBD_NORMAL_COMPLETION)
@@ -1922,9 +1955,16 @@ xhci_bus_address_device(USB_device_s *dev)
 
 	cp = xhci_slot_get_icv(sc, xs, xhci_dci_to_ici(XHCI_DCI_SLOT));
 	cp[0] = htole32(XHCI_SCTX_0_CTX_NUM_SET(XHCI_DCI_EP_CONTROL) |
-	    XHCI_SCTX_0_SPEED_SET(XHCI_PS_SPEED_GET(v)));
+	    XHCI_SCTX_0_SPEED_SET(xspeed) | XHCI_SCTX_0_ROUTE_SET(route));
 	cp[1] = htole32(XHCI_SCTX_1_RH_PORT_SET(port));
-	cp[2] = htole32(XHCI_SCTX_2_IRQ_TARGET_SET(0));
+	v = XHCI_SCTX_2_IRQ_TARGET_SET(0);
+	/* a low or full speed device behind a USB 2 hub: that hub's TT */
+	if ((xspeed == XHCI_PS_SPEED_LS || xspeed == XHCI_PS_SPEED_FS) &&
+	    dev->psTT != NULL && dev->psTT->pHCPrivate != NULL)
+		v |= XHCI_SCTX_2_TT_HUB_SID_SET(
+		    ((struct xhci_slot *)dev->psTT->pHCPrivate)->xs_idx) |
+		    XHCI_SCTX_2_TT_PORT_NUM_SET(dev->nTTPort);
+	cp[2] = htole32(v);
 	cp[3] = htole32(0);
 
 	cp = xhci_slot_get_icv(sc, xs, xhci_dci_to_ici(XHCI_DCI_EP_CONTROL));
@@ -2438,6 +2478,27 @@ xhci_slot_flush(struct xhci_softc * const sc, struct xhci_slot * const xs,
 	}
 }
 
+/* A USB 3 endpoint is followed by its companion descriptor: its bursts */
+static void
+xhci_bus_companion(const USB_desc_endpoint_s *ep, u_int mps, u_int *maxb,
+    u_int *esit)
+{
+	const uint8_t *p = ep->pExtra;
+	int n = ep->nExtraLen;
+
+	while (p != NULL && n >= 2 && p[0] >= 2 && p[0] <= n) {
+		if (p[1] == 0x30 && p[0] >= 6) {
+			*maxb = p[2] > 15 ? 15 : p[2];
+			*esit = p[4] | (p[5] << 8);
+			if (*esit == 0)
+				*esit = mps * (*maxb + 1);
+			return;
+		}
+		n -= p[0];
+		p += p[0];
+	}
+}
+
 static u_int
 xhci_bus_ival(const USB_device_s *dev, const USB_desc_endpoint_s *ep)
 {
@@ -2502,6 +2563,8 @@ xhci_bus_configure_device(USB_device_s *dev)
 			const u_int mps = ep->nMaxPacketSize & 0x7ff;
 			const u_int burst = (ep->nMaxPacketSize >> 11) & 3;
 			u_int eptype;
+			u_int maxb = 0;
+			u_int esit = mps * (burst + 1);
 
 			dci = (ep->nEndpointAddress & 0xf) * 2 +
 			    ((ep->nEndpointAddress & USB_DIR_IN) ? 1 : 0);
@@ -2516,6 +2579,12 @@ xhci_bus_configure_device(USB_device_s *dev)
 				break;
 			default:	/* isochronous, control: not yet */
 				continue;
+			}
+			if (type == 3 && dev->eSpeed == USB_SPEED_HIGH)
+				maxb = burst;
+			if (dev->eSpeed == USB_SPEED_SUPER) {
+				esit = mps;
+				xhci_bus_companion(ep, mps, &maxb, &esit);
 			}
 			if (xhci_ring_init(sc, &rings[dci], XHCI_TRANSFER_RING_TRBS,
 			    XHCI_TRB_ALIGN) != USBD_NORMAL_COMPLETION) {
@@ -2533,13 +2602,12 @@ xhci_bus_configure_device(USB_device_s *dev)
 			cp[1] = htole32(XHCI_EPCTX_1_EPTYPE_SET(eptype) |
 			    XHCI_EPCTX_1_CERR_SET(3) |
 			    XHCI_EPCTX_1_MAXP_SIZE_SET(mps) |
-			    XHCI_EPCTX_1_MAXB_SET(type == 3 &&
-				dev->eSpeed == USB_SPEED_HIGH ? burst : 0));
+			    XHCI_EPCTX_1_MAXB_SET(maxb));
 			*(uint64_t *)(&cp[2]) = htole64(xhci_ring_trbp(rings[dci], 0) |
 			    XHCI_EPCTX_2_DCS_SET(1));
 			cp[4] = htole32(type == 3 ?
 			    XHCI_EPCTX_4_AVG_TRB_LEN_SET(mps) |
-			    XHCI_EPCTX_4_MAX_ESIT_PAYLOAD_SET(mps * (burst + 1)) :
+			    XHCI_EPCTX_4_MAX_ESIT_PAYLOAD_SET(esit) :
 			    XHCI_EPCTX_4_AVG_TRB_LEN_SET(3072));
 		}
 	}

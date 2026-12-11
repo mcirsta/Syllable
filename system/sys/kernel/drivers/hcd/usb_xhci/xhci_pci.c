@@ -84,6 +84,21 @@ static void xhci_pci_detach( struct xhci_softc *sc )
 	kfree( sc );
 }
 
+/*
+ * Intel chipsets that have EHCI as well start with their ports on EHCI.
+ * The ports the firmware lets the system move are moved to xHCI, which
+ * runs USB 2 devices too (NetBSD's xhci_pci_port_route()).
+ */
+static void xhci_pci_intel_route( PCI_Info_s *psInfo )
+{
+	uint32 nMask;
+
+	nMask = g_psPCIBus->read_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, PCI_XHCI_INTEL_USB3PRM, 4 );
+	g_psPCIBus->write_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, PCI_XHCI_INTEL_USB3_PSSEN, 4, nMask );
+	nMask = g_psPCIBus->read_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, PCI_XHCI_INTEL_USB2PRM, 4 );
+	g_psPCIBus->write_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, PCI_XHCI_INTEL_XUSB2PR, 4, nMask );
+}
+
 static status_t xhci_pci_attach( int nDeviceID, PCI_Info_s *psInfo )
 {
 	struct xhci_softc *sc;
@@ -150,6 +165,9 @@ static status_t xhci_pci_attach( int nDeviceID, PCI_Info_s *psInfo )
 		kfree( sc );
 		return ( -EIO );
 	}
+	if ( psInfo->nVendorID == 0x8086 )
+		xhci_pci_intel_route( psInfo );
+
 	sc->sc_softintr = create_deferred_work( xhci_softintr, sc );
 	sc->sc_irq_handle = request_irq( psInfo->u.h0.nInterruptLine, xhci_pci_interrupt, NULL, SA_SHIRQ, "usb_xhci", sc );
 	if ( sc->sc_softintr == NULL || sc->sc_irq_handle < 0 )
