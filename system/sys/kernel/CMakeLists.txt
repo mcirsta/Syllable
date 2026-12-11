@@ -597,7 +597,7 @@ if(SYLLABLE_USERLAND)
             COMMAND sh ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh ${image_dir}/syllable.img
                     ${image_dir}/root.afs ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
                     ${CMAKE_BINARY_DIR}/release_modules.txt
-            DEPENDS ${image_dir}/root.afs kernel ${module_files}
+            DEPENDS ${image_dir}/root.afs kernel ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so ${module_files}
                     ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh
             COMMENT "Making the disk that starts by itself, ${image_dir}/syllable.img"
             VERBATIM)
