@@ -17,6 +17,14 @@ expect "size2"
 keys 'echo k>/boot/typed'
 say 'while [ ! -f /boot/typed ]; do sleep 1; done; echo typed$((1+1))\n'
 expect "typed2"
+# A key that is held repeats: x, down for a second and a half, comes many
+# times.
+press 'echo '
+monitor "sendkey x 1500"
+sleep 2
+keys '>/boot/held'
+say 'while [ ! -f /boot/held ]; do sleep 1; done; read held < /boot/held; [ ${#held} -ge 10 ] && [ ${#held} -le 60 ] && echo repeated$((1+1))\n'
+expect "repeated2"
 # The terminal carries out escape sequences and answers a question: after
 # clearing the screen, going to line 5, column 10 and writing two
 # characters, it reports the cursor in column 12 of line 5.

@@ -76,9 +76,9 @@ monitor()
 	echo "$1" >&4
 }
 
-# keys TEXT: types TEXT on the keyboard of the machine, then the return key.
-# A key is held for a moment, and the next one comes after it is let go.
-keys()
+# press TEXT: types TEXT on the keyboard of the machine. A key is held for
+# a moment, and the next one comes after it is let go.
+press()
 {
 	text=$1
 	while [ -n "$text" ]
@@ -98,7 +98,12 @@ keys()
 		monitor "sendkey $key" || return 1
 		sleep 0.2
 	done
-	monitor "sendkey ret"
+}
+
+# keys TEXT: types TEXT and then the return key
+keys()
+{
+	press "$1" && monitor "sendkey ret"
 }
 
 expect "# " 150

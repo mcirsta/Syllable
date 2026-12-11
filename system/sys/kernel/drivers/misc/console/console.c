@@ -25,6 +25,13 @@
  *   programs --tty_write()--> terminal --con_tty_write()--> teken --> pixels
  *   programs <--tty_read()--- terminal <--tty_input()-- con_key() <-- keys
  *
+ * The keys come as "went down" and "went up" from a thread that reads the
+ * keyboard, through a queue, to the thread that turns them into
+ * characters. That thread also repeats a key that is held: a keyboard's
+ * driver passes on no repeats, and a USB keyboard makes none. It waits for
+ * the queue with a time limit while a key is down and without one
+ * otherwise, so nothing runs while no key is held.
+ *
  * teken (FreeBSD's terminal emulator) keeps the state of the terminal and
  * carries out the escape sequences; it calls back to put a character in a
  * cell, fill or copy cells and move the cursor. The cells are kept in
@@ -108,13 +115,24 @@ static int g_nRespondLen;
 static Tty_s *g_psTty;
 static int g_nDevNode;
 static sem_id g_hScreenMutex = -1;	/* teken and all of the above */
-static sem_id g_hOpenMutex = -1;	/* g_nKbdFile, g_hKbdThread */
+static sem_id g_hOpenMutex = -1;	/* g_nKbdFile and the two threads */
 static sem_id g_hStartQueue = -1;	/* writers wait here while the stop key holds the output */
 static SpinLock_s g_sStartLock = INIT_SPIN_LOCK( "console_start" );
 
 static int g_nKbdFile = -1;
-static thread_id g_hKbdThread = -1;
+static thread_id g_hKbdThread = -1;	/* reads g_nKbdFile into the queue */
+static thread_id g_hKeyThread = -1;	/* takes the keys from the queue */
 static bool g_bRunKbdThread;
+
+#define KEY_QUEUE_SIZE	64
+static uint8 g_anKeyQueue[KEY_QUEUE_SIZE];
+static int g_nKeyQueueIn;
+static int g_nKeyQueueOut;
+static SpinLock_s g_sKeyQueueLock = INIT_SPIN_LOCK( "console_keys" );
+static sem_id g_hKeyQueue = -1;		/* counts the keys in the queue */
+
+#define REPEAT_DELAY	500000LL	/* a held key repeats after this many microseconds */
+#define REPEAT_PERIOD	33000LL		/* and then every so many */
 
 /* The keys by the numbers that the keyboard driver gives (ps2.h): what a
  * key sends by itself and with shift. US layout. */
@@ -433,60 +451,70 @@ static const TtyOperations_s g_sTtyOperations = {
 	NULL
 };
 
+/* The keys that change what others send; only the key thread uses them */
+static bool bShift[2];
+static bool bCtrl[2];
+static bool bAlt[2];
+static bool bCapsLock;
+
 /*****************************************************************************
  * NAME:
  * DESC:
- *	A key went down or up: sends what it stands for to the terminal.
+ *	A key went down or up. Returns true for the keys that change what
+ *	others send, which send nothing themselves.
  * NOTE:
- *	The keyboard driver passes on no repeats of a key that is held.
  * SEE ALSO:
  ****************************************************************************/
 
-static void con_key( uint8 nCode )
+static bool con_modifier_key( uint8 nKey, bool bDown )
 {
-	static bool bShift[2];
-	static bool bCtrl[2];
-	static bool bAlt[2];
-	static bool bCapsLock;
-	bool bDown = ( nCode & KEY_UP_FLAG ) == 0;
-	uint8 nKey = nCode & ~KEY_UP_FLAG;
+	switch ( nKey )
+	{
+	case KEY_LSHIFT:
+		bShift[0] = bDown;
+		return ( true );
+	case KEY_RSHIFT:
+		bShift[1] = bDown;
+		return ( true );
+	case KEY_LCTRL:
+		bCtrl[0] = bDown;
+		return ( true );
+	case KEY_RCTRL:
+		bCtrl[1] = bDown;
+		return ( true );
+	case KEY_LALT:
+		bAlt[0] = bDown;
+		return ( true );
+	case KEY_RALT:
+		bAlt[1] = bDown;
+		return ( true );
+	case KEY_CAPS_LOCK:
+		if ( bDown )
+		{
+			bCapsLock = !bCapsLock;
+		}
+		return ( true );
+	}
+	return ( false );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	Sends what a key stands for to the terminal: when it goes down,
+ *	and again for each repeat.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void con_key( uint8 nKey )
+{
 	char anBuf[16];
 	int nLen = 0;
 	int nTeken = -1;
 	char nChar;
 	int i;
 
-	switch ( nKey )
-	{
-	case KEY_LSHIFT:
-		bShift[0] = bDown;
-		return;
-	case KEY_RSHIFT:
-		bShift[1] = bDown;
-		return;
-	case KEY_LCTRL:
-		bCtrl[0] = bDown;
-		return;
-	case KEY_RCTRL:
-		bCtrl[1] = bDown;
-		return;
-	case KEY_LALT:
-		bAlt[0] = bDown;
-		return;
-	case KEY_RALT:
-		bAlt[1] = bDown;
-		return;
-	case KEY_CAPS_LOCK:
-		if ( bDown )
-		{
-			bCapsLock = !bCapsLock;
-		}
-		return;
-	}
-	if ( bDown == false )
-	{
-		return;
-	}
 	if ( nKey == KEY_TAB && ( bShift[0] || bShift[1] ) )
 	{
 		nTeken = TKEY_BTAB;
@@ -569,7 +597,76 @@ static void con_key( uint8 nCode )
 /*****************************************************************************
  * NAME:
  * DESC:
- *	The thread that reads the keyboard, g_nKbdFile.
+ *	The thread that takes the keys from the queue, and repeats the last
+ *	key that went down for as long as it stays down.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static int con_key_thread( void *pData )
+{
+	uint8 nHeldKey = 0;
+	bigtime_t nTimeOut = INFINITE_TIMEOUT;
+
+	while ( g_bRunKbdThread )
+	{
+		int nError = lock_semaphore( g_hKeyQueue, 0, nTimeOut );
+		uint32 nFlg;
+		uint8 nCode;
+		uint8 nKey;
+
+		if ( nError == -ETIME )
+		{
+			con_key( nHeldKey );
+			nTimeOut = REPEAT_PERIOD;
+			continue;
+		}
+		if ( nError < 0 )
+		{
+			if ( nError == -EINTR )
+			{
+				continue;
+			}
+			break;
+		}
+		nFlg = spinlock_disable( &g_sKeyQueueLock );
+		if ( g_nKeyQueueOut == g_nKeyQueueIn )
+		{
+			/* woken to end, with nothing in the queue */
+			spinunlock_enable( &g_sKeyQueueLock, nFlg );
+			continue;
+		}
+		nCode = g_anKeyQueue[g_nKeyQueueOut++ % KEY_QUEUE_SIZE];
+		spinunlock_enable( &g_sKeyQueueLock, nFlg );
+
+		nKey = nCode & ~KEY_UP_FLAG;
+		if ( con_modifier_key( nKey, ( nCode & KEY_UP_FLAG ) == 0 ) )
+		{
+			continue;
+		}
+		if ( nCode & KEY_UP_FLAG )
+		{
+			if ( nKey == nHeldKey )
+			{
+				nHeldKey = 0;
+				nTimeOut = INFINITE_TIMEOUT;
+			}
+		}
+		else
+		{
+			con_key( nKey );
+			nHeldKey = nKey;
+			nTimeOut = REPEAT_DELAY;
+		}
+	}
+	return ( 0 );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The thread that reads the keyboard, g_nKbdFile, into the queue.
+ *	What does not fit is lost.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
@@ -593,9 +690,23 @@ static int con_kbd_thread( void *pData )
 		}
 		for ( i = 0; i < nBytes; ++i )
 		{
-			if ( anCodes[i] != 0 )
+			uint32 nFlg;
+			bool bQueued = false;
+
+			if ( anCodes[i] == 0 )
 			{
-				con_key( anCodes[i] );
+				continue;
+			}
+			nFlg = spinlock_disable( &g_sKeyQueueLock );
+			if ( g_nKeyQueueIn - g_nKeyQueueOut < KEY_QUEUE_SIZE )
+			{
+				g_anKeyQueue[g_nKeyQueueIn++ % KEY_QUEUE_SIZE] = anCodes[i];
+				bQueued = true;
+			}
+			spinunlock_enable( &g_sKeyQueueLock, nFlg );
+			if ( bQueued )
+			{
+				unlock_semaphore( g_hKeyQueue );
 			}
 		}
 	}
@@ -605,7 +716,7 @@ static int con_kbd_thread( void *pData )
 /*****************************************************************************
  * NAME:
  * DESC:
- *	The first open takes the keyboard and starts the thread that reads
+ *	The first open takes the keyboard and starts the two threads for
  *	it: the keyboard's driver need not be there when this one starts.
  *	Without a keyboard the terminal still shows its output, and the
  *	next open tries again.
@@ -628,18 +739,26 @@ static status_t con_open( void *pNode, uint32 nFlags, void **pCookie )
 			printk( "console: no keyboard (/dev/keybd: error %d)\n", g_nKbdFile );
 		}
 	}
-	if ( g_nKbdFile >= 0 && g_hKbdThread < 0 )
+	if ( g_nKbdFile >= 0 && g_hKeyThread < 0 )
 	{
 		g_bRunKbdThread = true;
+		g_hKeyThread = spawn_kernel_thread( "console_keys", con_key_thread, NORMAL_PRIORITY, 0, NULL );
+		if ( g_hKeyThread >= 0 )
+		{
+			wakeup_thread( g_hKeyThread, false );
+		}
+	}
+	if ( g_hKeyThread >= 0 && g_hKbdThread < 0 )
+	{
 		g_hKbdThread = spawn_kernel_thread( "console_kbd", con_kbd_thread, NORMAL_PRIORITY, 0, NULL );
 		if ( g_hKbdThread >= 0 )
 		{
 			wakeup_thread( g_hKbdThread, false );
 		}
-		else
-		{
-			printk( "console: no thread for the keyboard (error %d)\n", g_hKbdThread );
-		}
+	}
+	if ( g_nKbdFile >= 0 && ( g_hKeyThread < 0 || g_hKbdThread < 0 ) )
+	{
+		printk( "console: no threads for the keyboard\n" );
 	}
 	UNLOCK( g_hOpenMutex );
 	return ( 0 );
@@ -751,6 +870,11 @@ static void con_free( void )
 		delete_semaphore( g_hStartQueue );
 		g_hStartQueue = -1;
 	}
+	if ( g_hKeyQueue >= 0 )
+	{
+		delete_semaphore( g_hKeyQueue );
+		g_hKeyQueue = -1;
+	}
 }
 
 /*****************************************************************************
@@ -830,7 +954,8 @@ status_t device_init( int nDeviceID )
 	g_hScreenMutex = create_semaphore( "console_screen", 1, 0 );
 	g_hOpenMutex = create_semaphore( "console_open", 1, 0 );
 	g_hStartQueue = create_semaphore( "console_start_queue", 0, 0 );
-	if ( g_hScreenMutex < 0 || g_hOpenMutex < 0 || g_hStartQueue < 0 )
+	g_hKeyQueue = create_semaphore( "console_key_queue", 0, 0 );
+	if ( g_hScreenMutex < 0 || g_hOpenMutex < 0 || g_hStartQueue < 0 || g_hKeyQueue < 0 )
 	{
 		nError = -ENOMEM;
 		goto error;
@@ -887,14 +1012,20 @@ error:
 
 status_t device_uninit( int nDeviceID )
 {
+	g_bRunKbdThread = false;
 	if ( g_hKbdThread >= 0 )
 	{
 		/* A signal ends the thread's wait for a key. It ends this
 		   wait too: the thread must be gone before the driver is. */
-		g_bRunKbdThread = false;
 		sys_kill( g_hKbdThread, SIGTERM );
 		while ( sys_wait_for_thread( g_hKbdThread ) == -EINTR );
 		g_hKbdThread = -1;
+	}
+	if ( g_hKeyThread >= 0 )
+	{
+		unlock_semaphore( g_hKeyQueue );
+		while ( sys_wait_for_thread( g_hKeyThread ) == -EINTR );
+		g_hKeyThread = -1;
 	}
 	if ( g_nKbdFile >= 0 )
 	{
