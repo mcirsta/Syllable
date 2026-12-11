@@ -1452,6 +1452,7 @@ int usb_set_interface( USB_device_s* psDevice, int nIFNum, int nAlternate )
 {
 	USB_interface_s* psIF;
 	int nRet;
+	int nOld;
 
 	psIF = usb_ifnum_to_if( psDevice, nIFNum );
 	if( !psIF ) {
@@ -1467,17 +1468,30 @@ int usb_set_interface( USB_device_s* psDevice, int nIFNum, int nAlternate )
 		return( 0 );
 	}
 
+	/* a controller that keeps the endpoints hears of them first */
+	nOld = psIF->nActSetting;
+	if( psDevice->psBus->ConfigureDevice != NULL ) {
+		psIF->nActSetting = nAlternate;
+		if( ( nRet = psDevice->psBus->ConfigureDevice( psDevice ) ) < 0 ) {
+			psIF->nActSetting = nOld;
+			return( nRet );
+		}
+	}
+
 	if( ( nRet = usb_control_msg( psDevice, usb_sndctrlpipe( psDevice, 0 ),
 	    USB_REQ_SET_INTERFACE, USB_RECIP_INTERFACE, nAlternate,
-	    nIFNum, NULL, 0, 5 * 1000 * 1000 ) ) < 0 )
+	    nIFNum, NULL, 0, 5 * 1000 * 1000 ) ) < 0 ) {
+		if( psDevice->psBus->ConfigureDevice != NULL ) {
+			psIF->nActSetting = nOld;
+			psDevice->psBus->ConfigureDevice( psDevice );
+		}
 		return( nRet );
+	}
 
 	psIF->nActSetting = nAlternate;
 	psDevice->nToggle[0] = 0;	/* 9.1.1.5 says to do this */
 	psDevice->nToggle[1] = 0;
 	usb_set_maxpacket( psDevice );
-	if( psDevice->psBus->ConfigureDevice != NULL )
-		return( psDevice->psBus->ConfigureDevice( psDevice ) );
 	return( 0 );
 }
 
@@ -1485,6 +1499,7 @@ int usb_set_configuration( USB_device_s* psDevice, int nConfig )
 {
 	int i, nRet;
 	USB_desc_config_s* psConfig = NULL;
+	USB_desc_config_s* psOld;
 	
 	for( i=0; i < psDevice->sDeviceDesc.nNumConfigurations; i++ ) {
 		if( psDevice->psConfig[i].nConfigValue == nConfig ) {
@@ -1497,16 +1512,29 @@ int usb_set_configuration( USB_device_s* psDevice, int nConfig )
 		return( -EINVAL );
 	}
 
+	/* a controller that keeps the endpoints hears of them first */
+	psOld = psDevice->psActConfig;
+	if( psDevice->psBus->ConfigureDevice != NULL ) {
+		psDevice->psActConfig = psConfig;
+		if( ( nRet = psDevice->psBus->ConfigureDevice( psDevice ) ) < 0 ) {
+			psDevice->psActConfig = psOld;
+			return( nRet );
+		}
+	}
+
 	if( ( nRet = usb_control_msg( psDevice, usb_sndctrlpipe( psDevice, 0 ),
-	    USB_REQ_SET_CONFIGURATION, 0, nConfig, 0, NULL, 0, 4 * 1000 * 1000 ) ) < 0 )
+	    USB_REQ_SET_CONFIGURATION, 0, nConfig, 0, NULL, 0, 4 * 1000 * 1000 ) ) < 0 ) {
+		if( psDevice->psBus->ConfigureDevice != NULL ) {
+			psDevice->psActConfig = psOld;
+			psDevice->psBus->ConfigureDevice( psDevice );
+		}
 		return( nRet );
+	}
 
 	psDevice->psActConfig = psConfig;
 	psDevice->nToggle[0] = 0;
 	psDevice->nToggle[1] = 0;
 	usb_set_maxpacket( psDevice );
-	if( psDevice->psBus->ConfigureDevice != NULL )
-		return( psDevice->psBus->ConfigureDevice( psDevice ) );
 
 	return( 0 );
 }

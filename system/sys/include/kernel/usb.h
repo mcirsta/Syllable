@@ -105,9 +105,11 @@ struct USB_bus_driver_t
 	/* Optional: a controller that gives a new device its address itself
 	 * (xHCI) does it here, and SET_ADDRESS is not sent. */
 	int (*AddressDevice) ( struct USB_device_t* psDevice );
-	/* Optional: told when a configuration or an alternate setting has
-	 * been selected, for a controller that must know the endpoints in
-	 * use before they carry anything (xHCI). */
+	/* Optional: told when a configuration or an alternate setting is
+	 * about to be selected (psActConfig and nActSetting already name
+	 * it), for a controller that must know the endpoints in use before
+	 * the device does (xHCI). Told again of the old one if the device
+	 * refuses. */
 	int (*ConfigureDevice) ( struct USB_device_t* psDevice );
 	
 	void*		pHCPrivate;
