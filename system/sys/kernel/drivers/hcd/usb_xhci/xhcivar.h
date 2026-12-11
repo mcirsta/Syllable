@@ -35,6 +35,7 @@
 #include <kernel/dma_map.h>
 #include <kernel/deferred.h>
 #include <kernel/pci.h>
+#include <kernel/usb.h>
 #include <atheos/time.h>
 
 /* The driver's own results. The names are NetBSD's. */
@@ -46,7 +47,8 @@ typedef enum {
 	USBD_CANCELLED,
 	USBD_IOERROR,
 	USBD_STALLED,
-	USBD_TIMEOUT
+	USBD_TIMEOUT,
+	USBD_NO_ADDR
 } usbd_status;
 
 #define USBD_DEFAULT_TIMEOUT	5000	/* ms */
@@ -125,6 +127,7 @@ struct xhci_slot {
 	struct xhci_ring *xs_xr[XHCI_MAX_DCI + 1];
 					/* transfer rings */
 	u_int xs_idx;			/* slot index */
+	u_int xs_ep0_mps;		/* control endpoint's packet size */
 };
 
 struct xhci_softc {
@@ -133,6 +136,10 @@ struct xhci_softc {
 	int sc_irq_handle;
 	area_id sc_area;		/* the registers */
 	DeferredWork_s *sc_softintr;	/* reads the event ring */
+	USB_bus_driver_s *sc_usbbus;	/* the bus as Syllable's stack sees it */
+	USB_packet_s *sc_rh_packet;	/* root hub's status change packet */
+	uint32_t sc_rh_changed;		/* ports changed, bit n for port n */
+	int sc_rhports;			/* ports shown on the root hub */
 
 	bus_size_t sc_ios;
 	bus_space_tag_t sc_iot;
@@ -200,6 +207,10 @@ int	xhci_intr(void *);
 void	xhci_softintr(void *);
 int	xhci_detach(struct xhci_softc *, int);
 int	xhci_noop_command(struct xhci_softc * const);
+int xhci_bus_attach(struct xhci_softc * const);
+void xhci_bus_detach(struct xhci_softc * const);
+
+extern USB_bus_s *g_psBus;
 
 #define XHCI_TRANSFER_RING_TRBS 256
 

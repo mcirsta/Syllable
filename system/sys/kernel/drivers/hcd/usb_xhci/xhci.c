@@ -447,11 +447,15 @@ xhci_ep_get_dci(usb_endpoint_descriptor_t * const ed)
 	return epaddr * 2 + in;
 }
 
+#endif /* notyet */
+
 static inline u_int
 xhci_dci_to_ici(const u_int i)
 {
 	return i + 1;
 }
+
+#ifdef notyet
 
 static inline void *
 xhci_slot_get_dcv(struct xhci_softc * const sc, struct xhci_slot * const xs,
@@ -469,6 +473,8 @@ xhci_slot_get_dcp(struct xhci_softc * const sc, struct xhci_slot * const xs,
 }
 #endif /* unused */
 
+#endif /* notyet */
+
 static inline void *
 xhci_slot_get_icv(struct xhci_softc * const sc, struct xhci_slot * const xs,
     const u_int ici)
@@ -482,7 +488,6 @@ xhci_slot_get_icp(struct xhci_softc * const sc, struct xhci_slot * const xs,
 {
 	return DMAADDR(&xs->xs_ic_dma, sc->sc_ctxsz * ici);
 }
-#endif /* notyet */
 
 static inline struct xhci_trb *
 xhci_ring_trbv(struct xhci_ring * const xr, u_int idx)
@@ -577,6 +582,11 @@ xhci_rhport2ctlrport(struct xhci_softc * const sc, unsigned int bn,
 	return sc->sc_rhportmap[bn][rhport - 1];
 }
 #endif /* notyet */
+
+static void xhci_free_slot(struct xhci_softc *, struct xhci_slot *);
+static void xhci_set_dcba(struct xhci_softc * const, uint64_t, int);
+static void xhci_rh_port_changed(struct xhci_softc * const, u_int);
+static void xhci_rh_report(struct xhci_softc * const);
 
 int
 xhci_detach(struct xhci_softc *sc, int flags)
@@ -2033,11 +2043,10 @@ xhci_handle_event(struct xhci_softc * const sc,
 	case XHCI_TRB_EVENT_CMD_COMPLETE:
 		xhci_event_cmd(sc, trb);
 		break;
-#ifdef notyet
 	case XHCI_TRB_EVENT_PORT_STS_CHANGE:
-		xhci_rhpsc(sc, (uint32_t)((trb_0 >> 24) & 0xff));
+		xhci_rh_port_changed(sc, (uint32_t)((trb_0 >> 24) & 0xff));
+		xhci_rh_report(sc);
 		break;
-#endif
 	default:
 		break;
 	}
@@ -2705,8 +2714,6 @@ xhci_noop_command(struct xhci_softc * const sc)
 	    USBD_NORMAL_COMPLETION ? 0 : -EIO;
 }
 
-#ifdef notyet
-
 static usbd_status
 xhci_enable_slot(struct xhci_softc * const sc, uint8_t * const slotp)
 {
@@ -2729,12 +2736,16 @@ xhci_enable_slot(struct xhci_softc * const sc, uint8_t * const slotp)
 	return err;
 }
 
+#ifdef notyet
+
 /*
  * xHCI 4.6.4
  * Deallocate ring and device/input context DMA buffers, and disable_slot.
  * All endpoints in the slot should be stopped.
  * Should be called with sc_lock held.
  */
+#endif /* notyet */
+
 static usbd_status
 xhci_disable_slot(struct xhci_softc * const sc, uint8_t slot)
 {
@@ -2766,6 +2777,8 @@ xhci_disable_slot(struct xhci_softc * const sc, uint8_t slot)
 	return err;
 }
 
+#ifdef notyet
+
 /*
  * Set address of device and transition slot state from ENABLED to ADDRESSED
  * if Block Setaddress Request (BSR) is false.
@@ -2773,6 +2786,8 @@ xhci_disable_slot(struct xhci_softc * const sc, uint8_t slot)
  * see xHCI 1.1  4.5.3, 3.3.4
  * Should be called without sc_lock held.
  */
+#endif /* notyet */
+
 static usbd_status
 xhci_address_device(struct xhci_softc * const sc,
     uint64_t icp, uint8_t slot_id, bool bsr)
@@ -2802,6 +2817,8 @@ xhci_address_device(struct xhci_softc * const sc,
 
 	return err;
 }
+
+#ifdef notyet
 
 static usbd_status
 xhci_update_ep0_mps(struct xhci_softc * const sc,
@@ -2836,6 +2853,8 @@ xhci_update_ep0_mps(struct xhci_softc * const sc,
 	return err;
 }
 
+#endif /* notyet */
+
 static void
 xhci_set_dcba(struct xhci_softc * const sc, uint64_t dcba, int si)
 {
@@ -2850,14 +2869,17 @@ xhci_set_dcba(struct xhci_softc * const sc, uint64_t dcba, int si)
 	    BUS_DMASYNC_PREWRITE);
 }
 
+#ifdef notyet
+
 /*
  * Allocate device and input context DMA buffer, and
  * TRB DMA buffer for each endpoint.
  */
+#endif /* notyet */
+
 static usbd_status
-xhci_init_slot(struct usbd_device *dev, uint32_t slot)
+xhci_init_slot(struct xhci_softc * const sc, uint32_t slot)
 {
-	struct xhci_softc * const sc = XHCI_BUS2SC(dev->ud_bus);
 	struct xhci_slot *xs;
 
 	XHCIHIST_FUNC();
@@ -2910,6 +2932,8 @@ xhci_free_slot(struct xhci_softc *sc, struct xhci_slot *xs)
 	usb_freemem(&xs->xs_dc_dma);
 	xs->xs_idx = 0;
 }
+
+#ifdef notyet
 
 /*
  * Setup slot context, set Device Context Base Address, and issue
@@ -4182,3 +4206,563 @@ xhci_device_intr_close(struct usbd_pipe *pipe)
 	xhci_close_pipe(pipe);
 }
 #endif /* notyet */
+
+/*
+ * Syllable's USB stack.
+ *
+ * What follows is written for Syllable's stack and stands where the
+ * functions for NetBSD's stood (xhci_new_device, xhci_roothub_ctrl, the
+ * root_intr methods). The stack sees one bus with one root hub, whose
+ * port n is the controller's port n.
+ */
+
+USB_bus_s *g_psBus;
+
+/* Requests to a hub, as the stack sends them: type in the high byte */
+#define XHCI_RH_DEVICE_IN	0x8000
+#define XHCI_RH_DEVICE_OUT	0x0000
+#define XHCI_RH_HUB_IN		0xa000
+#define XHCI_RH_HUB_OUT		0x2000
+#define XHCI_RH_PORT_IN		0xa300
+#define XHCI_RH_PORT_OUT	0x2300
+
+/* Port features and status bits of the USB hub class */
+#define XHCI_RH_FEAT_ENABLE		1
+#define XHCI_RH_FEAT_RESET		4
+#define XHCI_RH_FEAT_POWER		8
+#define XHCI_RH_FEAT_C_CONNECTION	16
+#define XHCI_RH_FEAT_C_ENABLE		17
+#define XHCI_RH_FEAT_C_OVER_CURRENT	19
+#define XHCI_RH_FEAT_C_RESET		20
+
+#define XHCI_RH_STAT_CONNECTION		0x0001
+#define XHCI_RH_STAT_ENABLE		0x0002
+#define XHCI_RH_STAT_OVERCURRENT	0x0008
+#define XHCI_RH_STAT_RESET		0x0010
+#define XHCI_RH_STAT_POWER		0x0100
+#define XHCI_RH_STAT_LOW_SPEED		0x0200
+#define XHCI_RH_STAT_HIGH_SPEED		0x0400
+
+/* The stack's hub code has room for 16 ports */
+#define XHCI_RH_MAX_PORTS	16
+
+static const uint8_t xhci_rh_dev_descriptor[18] = {
+	0x12,		/* bLength */
+	0x01,		/* bDescriptorType: device */
+	0x00, 0x02,	/* bcdUSB: 2.0 */
+	0x09,		/* bDeviceClass: hub */
+	0x00,		/* bDeviceSubClass */
+	0x01,		/* bDeviceProtocol: one transaction translator */
+	0x08,		/* bMaxPacketSize0 */
+	0x00, 0x00,	/* idVendor */
+	0x00, 0x00,	/* idProduct */
+	0x00, 0x01,	/* bcdDevice */
+	0x03,		/* iManufacturer */
+	0x02,		/* iProduct */
+	0x01,		/* iSerialNumber */
+	0x01		/* bNumConfigurations */
+};
+
+static const uint8_t xhci_rh_config_descriptor[] = {
+	/* one configuration */
+	0x09,		/* bLength */
+	0x02,		/* bDescriptorType: configuration */
+	0x19, 0x00,	/* wTotalLength */
+	0x01,		/* bNumInterfaces */
+	0x01,		/* bConfigurationValue */
+	0x00,		/* iConfiguration */
+	0x40,		/* bmAttributes: self-powered */
+	0x00,		/* MaxPower */
+	/* one interface */
+	0x09,		/* bLength */
+	0x04,		/* bDescriptorType: interface */
+	0x00,		/* bInterfaceNumber */
+	0x00,		/* bAlternateSetting */
+	0x01,		/* bNumEndpoints */
+	0x09,		/* bInterfaceClass: hub */
+	0x00,		/* bInterfaceSubClass */
+	0x00,		/* bInterfaceProtocol */
+	0x00,		/* iInterface */
+	/* one endpoint: status change */
+	0x07,		/* bLength */
+	0x05,		/* bDescriptorType: endpoint */
+	0x81,		/* bEndpointAddress: in, 1 */
+	0x03,		/* bmAttributes: interrupt */
+	0x04, 0x00,	/* wMaxPacketSize */
+	0x0c		/* bInterval */
+};
+
+static inline struct xhci_softc *
+xhci_bus2sc(USB_bus_driver_s *bus)
+{
+	return bus->pHCPrivate;
+}
+
+/* Hand a packet back to the stack */
+static void
+xhci_packet_done(USB_packet_s *urb, int status, int len)
+{
+	urb->nStatus = status;
+	urb->nActualLength = len;
+	if (urb->pComplete != NULL)
+		urb->pComplete(urb);
+}
+
+/*
+ * The root hub's status change packet. The stack hands it over once and
+ * it stays here: it is completed each time a port has changed, without
+ * a timer. Called with sc_lock held.
+ */
+static void
+xhci_rh_report(struct xhci_softc * const sc)
+{
+	USB_packet_s * const urb = sc->sc_rh_packet;
+	int len = 1 + sc->sc_rhports / NBBY;
+	int i;
+
+	if (urb == NULL || sc->sc_rh_changed == 0)
+		return;
+
+	if (len > urb->nBufferLength)
+		len = urb->nBufferLength;
+	for (i = 0; i < len; i++)
+		urb->pBuffer[i] = sc->sc_rh_changed >> (i * NBBY);
+	sc->sc_rh_changed = 0;
+
+	xhci_packet_done(urb, 0, len);
+	urb->nStatus = -EINPROGRESS;
+}
+
+/* A port status change event. Called with sc_lock held. */
+static void
+xhci_rh_port_changed(struct xhci_softc * const sc, u_int port)
+{
+	if (port >= 1 && port <= sc->sc_rhports)
+		sc->sc_rh_changed |= 1 << port;
+}
+
+static int
+xhci_rh_intr(struct xhci_softc * const sc, USB_packet_s *urb)
+{
+	u_int port;
+
+	mutex_enter(&sc->sc_lock);
+	if (sc->sc_rh_packet != NULL) {
+		mutex_exit(&sc->sc_lock);
+		return -EBUSY;
+	}
+	urb->nStatus = -EINPROGRESS;
+	sc->sc_rh_packet = urb;
+
+	/* what changed before the stack asked, at the start for one */
+	for (port = 1; port <= sc->sc_rhports; port++) {
+		if (xhci_op_read_4(sc, XHCI_PORTSC(port)) &
+		    (XHCI_PS_CSC | XHCI_PS_PEC | XHCI_PS_OCC | XHCI_PS_PRC))
+			sc->sc_rh_changed |= 1 << port;
+	}
+	xhci_rh_report(sc);
+	mutex_exit(&sc->sc_lock);
+	return 0;
+}
+
+static int
+xhci_rh_control(struct xhci_softc * const sc, USB_packet_s *urb)
+{
+	const USB_request_s * const req = (USB_request_s *)urb->pSetupPacket;
+	const uint16_t type = (req->nRequestType << 8) | req->nRequest;
+	const uint16_t value = req->nValue;
+	const uint16_t index = req->nIndex;
+	const uint16_t wlen = req->nLength;
+	uint8_t * const buf = urb->pBuffer;
+	const uint8_t *src = NULL;
+	int status = 0;
+	int len = 0;
+	int port = 0;
+	uint32_t v = 0;
+	int i;
+
+	if (wlen > urb->nBufferLength) {
+		xhci_packet_done(urb, -EPIPE, 0);
+		return 0;
+	}
+
+	mutex_enter(&sc->sc_rhlock);
+
+	if (type == (XHCI_RH_PORT_IN | USB_REQ_GET_STATUS) ||
+	    type == (XHCI_RH_PORT_OUT | USB_REQ_SET_FEATURE) ||
+	    type == (XHCI_RH_PORT_OUT | USB_REQ_CLEAR_FEATURE)) {
+		if ((index & 0xff) < 1 || (index & 0xff) > sc->sc_rhports) {
+			mutex_exit(&sc->sc_rhlock);
+			xhci_packet_done(urb, -EPIPE, 0);
+			return 0;
+		}
+		port = XHCI_PORTSC(index & 0xff);
+		v = xhci_op_read_4(sc, port);
+	}
+
+	switch (type) {
+	case XHCI_RH_DEVICE_IN | USB_REQ_GET_STATUS:
+		buf[0] = 1;	/* self-powered */
+		buf[1] = 0;
+		len = 2;
+		break;
+	case XHCI_RH_DEVICE_IN | USB_REQ_GET_CONFIGURATION:
+		buf[0] = 1;
+		len = 1;
+		break;
+	case XHCI_RH_DEVICE_OUT | USB_REQ_SET_ADDRESS:
+	case XHCI_RH_DEVICE_OUT | USB_REQ_SET_CONFIGURATION:
+	case XHCI_RH_DEVICE_OUT | USB_REQ_CLEAR_FEATURE:
+	case XHCI_RH_DEVICE_OUT | USB_REQ_SET_FEATURE:
+		break;
+	case XHCI_RH_DEVICE_IN | USB_REQ_GET_DESCRIPTOR:
+		switch (value >> 8) {
+		case USB_DT_DEVICE:
+			src = xhci_rh_dev_descriptor;
+			len = sizeof(xhci_rh_dev_descriptor);
+			break;
+		case USB_DT_CONFIG:
+			src = xhci_rh_config_descriptor;
+			len = sizeof(xhci_rh_config_descriptor);
+			break;
+		case USB_DT_STRING:
+			len = g_psBus->root_hub_string(value & 0xff,
+			    sc->sc_pci.nDevice, "xHCI", buf, wlen);
+			if (len < 0)
+				status = -EPIPE;
+			break;
+		default:
+			status = -EPIPE;
+			break;
+		}
+		break;
+
+	/* Hub requests */
+	case XHCI_RH_HUB_IN | USB_REQ_GET_DESCRIPTOR:
+		i = 1 + sc->sc_rhports / NBBY;
+		len = 7 + 2 * i;
+		if (len > wlen)
+			len = wlen;
+		memset(buf, 0, len);
+		if (len >= 7) {
+			buf[0] = 7 + 2 * i;	/* bDescLength */
+			buf[1] = 0x29;		/* bDescriptorType: hub */
+			buf[2] = sc->sc_rhports;
+			buf[3] = 0x02;		/* power is not switched */
+			buf[5] = 10;		/* bPwrOn2PwrGood, in 2 ms */
+		}
+		for (i = 7 + i; i < len; i++)
+			buf[i] = 0xff;		/* PortPwrCtrlMask */
+		break;
+	case XHCI_RH_HUB_IN | USB_REQ_GET_STATUS:
+		memset(buf, 0, 4);
+		len = 4;
+		break;
+	case XHCI_RH_HUB_OUT | USB_REQ_CLEAR_FEATURE:
+	case XHCI_RH_HUB_OUT | USB_REQ_SET_FEATURE:
+		break;
+
+	case XHCI_RH_PORT_IN | USB_REQ_GET_STATUS:
+		i = 0;
+		if (v & XHCI_PS_CCS)	i |= XHCI_RH_STAT_CONNECTION;
+		if (v & XHCI_PS_PED)	i |= XHCI_RH_STAT_ENABLE;
+		if (v & XHCI_PS_OCA)	i |= XHCI_RH_STAT_OVERCURRENT;
+		if (v & XHCI_PS_PR)	i |= XHCI_RH_STAT_RESET;
+		if (v & XHCI_PS_PP)	i |= XHCI_RH_STAT_POWER;
+		if (XHCI_PS_SPEED_GET(v) == XHCI_PS_SPEED_LS)
+			i |= XHCI_RH_STAT_LOW_SPEED;
+		if (XHCI_PS_SPEED_GET(v) == XHCI_PS_SPEED_HS)
+			i |= XHCI_RH_STAT_HIGH_SPEED;
+		buf[0] = i;
+		buf[1] = i >> 8;
+		i = 0;
+		if (v & XHCI_PS_CSC)	i |= XHCI_RH_STAT_CONNECTION;
+		if (v & XHCI_PS_PEC)	i |= XHCI_RH_STAT_ENABLE;
+		if (v & XHCI_PS_OCC)	i |= XHCI_RH_STAT_OVERCURRENT;
+		if (v & XHCI_PS_PRC)	i |= XHCI_RH_STAT_RESET;
+		buf[2] = i;
+		buf[3] = i >> 8;
+		len = 4;
+		break;
+	case XHCI_RH_PORT_OUT | USB_REQ_SET_FEATURE:
+		v &= ~XHCI_PS_CLEAR;
+		switch (value) {
+		case XHCI_RH_FEAT_RESET:
+			/* the stack's hub code waits for the end of it */
+			xhci_op_write_4(sc, port, v | XHCI_PS_PR);
+			break;
+		case XHCI_RH_FEAT_POWER:
+			xhci_op_write_4(sc, port, v | XHCI_PS_PP);
+			break;
+		default:
+			break;
+		}
+		break;
+	case XHCI_RH_PORT_OUT | USB_REQ_CLEAR_FEATURE:
+		v &= ~XHCI_PS_CLEAR;
+		switch (value) {
+		case XHCI_RH_FEAT_ENABLE:
+			/* a 1 written to this bit disables the port */
+			xhci_op_write_4(sc, port, v | XHCI_PS_PED);
+			break;
+		case XHCI_RH_FEAT_POWER:
+			xhci_op_write_4(sc, port, v & ~XHCI_PS_PP);
+			break;
+		case XHCI_RH_FEAT_C_CONNECTION:
+			xhci_op_write_4(sc, port, v | XHCI_PS_CSC);
+			break;
+		case XHCI_RH_FEAT_C_ENABLE:
+			xhci_op_write_4(sc, port, v | XHCI_PS_PEC);
+			break;
+		case XHCI_RH_FEAT_C_OVER_CURRENT:
+			xhci_op_write_4(sc, port, v | XHCI_PS_OCC);
+			break;
+		case XHCI_RH_FEAT_C_RESET:
+			xhci_op_write_4(sc, port, v | XHCI_PS_PRC);
+			break;
+		default:
+			break;
+		}
+		break;
+	default:
+		status = -EPIPE;
+		break;
+	}
+
+	mutex_exit(&sc->sc_rhlock);
+
+	if (src != NULL) {
+		if (len > wlen)
+			len = wlen;
+		memcpy(buf, src, len);
+	}
+	xhci_packet_done(urb, status, status != 0 ? 0 : len);
+	return 0;
+}
+
+/*
+ * A new device: the controller gives it its address. The stack's own
+ * number for the device stays what the stack chose; the controller's is
+ * in the slot.
+ */
+static int
+xhci_bus_address_device(USB_device_s *dev)
+{
+	struct xhci_softc * const sc = xhci_bus2sc(dev->psBus);
+	USB_device_s * const rh = dev->psBus->psRootHUB;
+	struct xhci_slot *xs;
+	uint32_t *cp;
+	uint32_t v;
+	uint8_t slot;
+	u_int port;
+	u_int mps;
+	usbd_status err;
+
+	if (dev == rh)
+		return 0;
+
+	if (dev->psParent != rh) {
+		printk("usb_xhci: a device behind a hub is not supported yet\n");
+		return -ENODEV;
+	}
+	for (port = 1; port <= sc->sc_rhports; port++) {
+		if (rh->psChildren[port - 1] == dev)
+			break;
+	}
+	if (port > sc->sc_rhports)
+		return -ENODEV;
+
+	v = xhci_op_read_4(sc, XHCI_PORTSC(port));
+	switch (XHCI_PS_SPEED_GET(v)) {
+	case XHCI_PS_SPEED_HS:
+		mps = 64;
+		break;
+	case XHCI_PS_SPEED_FS:
+	case XHCI_PS_SPEED_LS:
+		mps = 8;
+		break;
+	default:
+		printk("usb_xhci: port %u: a device at USB 3 speed is not "
+		    "supported yet\n", port);
+		return -ENODEV;
+	}
+
+	err = xhci_enable_slot(sc, &slot);
+	if (err != USBD_NORMAL_COMPLETION)
+		return -EIO;
+	xs = &sc->sc_slots[slot];
+	err = xhci_init_slot(sc, slot);
+	if (err == USBD_NORMAL_COMPLETION)
+		err = xhci_ring_init(sc, &xs->xs_xr[XHCI_DCI_EP_CONTROL],
+		    XHCI_TRANSFER_RING_TRBS, XHCI_TRB_ALIGN);
+	if (err != USBD_NORMAL_COMPLETION)
+		goto bad;
+
+	/* 4.8.2, 6.2.3.2: the slot and the control endpoint */
+	cp = xhci_slot_get_icv(sc, xs, XHCI_ICI_INPUT_CONTROL);
+	cp[0] = htole32(0);
+	cp[1] = htole32(XHCI_INCTX_1_ADD_MASK(XHCI_DCI_SLOT) |
+	    XHCI_INCTX_1_ADD_MASK(XHCI_DCI_EP_CONTROL));
+
+	cp = xhci_slot_get_icv(sc, xs, xhci_dci_to_ici(XHCI_DCI_SLOT));
+	cp[0] = htole32(XHCI_SCTX_0_CTX_NUM_SET(XHCI_DCI_EP_CONTROL) |
+	    XHCI_SCTX_0_SPEED_SET(XHCI_PS_SPEED_GET(v)));
+	cp[1] = htole32(XHCI_SCTX_1_RH_PORT_SET(port));
+	cp[2] = htole32(XHCI_SCTX_2_IRQ_TARGET_SET(0));
+	cp[3] = htole32(0);
+
+	cp = xhci_slot_get_icv(sc, xs, xhci_dci_to_ici(XHCI_DCI_EP_CONTROL));
+	cp[0] = htole32(0);
+	cp[1] = htole32(XHCI_EPCTX_1_EPTYPE_SET(4) |	/* control */
+	    XHCI_EPCTX_1_CERR_SET(3) |
+	    XHCI_EPCTX_1_MAXP_SIZE_SET(mps));
+	*(uint64_t *)(&cp[2]) = htole64(
+	    xhci_ring_trbp(xs->xs_xr[XHCI_DCI_EP_CONTROL], 0) |
+	    XHCI_EPCTX_2_DCS_SET(1));
+	cp[4] = htole32(XHCI_EPCTX_4_AVG_TRB_LEN_SET(8));
+	usb_syncmem(&xs->xs_ic_dma, 0, sc->sc_pgsz, BUS_DMASYNC_PREWRITE);
+
+	xhci_set_dcba(sc, DMAADDR(&xs->xs_dc_dma, 0), slot);
+	err = xhci_address_device(sc, xhci_slot_get_icp(sc, xs, 0), slot,
+	    false);
+	if (err != USBD_NORMAL_COMPLETION)
+		goto bad;
+
+	xs->xs_ep0_mps = mps;
+	dev->pHCPrivate = xs;
+	kerndbg(KERN_DEBUG, "usb_xhci: port %u: device in slot %u\n", port,
+	    slot);
+	return 0;
+
+bad:
+	mutex_enter(&sc->sc_lock);
+	xhci_disable_slot(sc, slot);
+	mutex_exit(&sc->sc_lock);
+	return -EIO;
+}
+
+static int
+xhci_bus_add_device(USB_device_s *dev)
+{
+	dev->pHCPrivate = NULL;
+	return 0;
+}
+
+static int
+xhci_bus_remove_device(USB_device_s *dev)
+{
+	struct xhci_softc * const sc = xhci_bus2sc(dev->psBus);
+	struct xhci_slot * const xs = dev->pHCPrivate;
+
+	if (xs != NULL) {
+		dev->pHCPrivate = NULL;
+		mutex_enter(&sc->sc_lock);
+		xhci_disable_slot(sc, xs->xs_idx);
+		mutex_exit(&sc->sc_lock);
+	}
+	return 0;
+}
+
+/* Only isochronous transfers ask, and the driver has none. */
+static int
+xhci_bus_get_frame_number(USB_device_s *dev)
+{
+	return 0;
+}
+
+static int
+xhci_bus_submit_packet(USB_packet_s *urb)
+{
+	struct xhci_softc * const sc = xhci_bus2sc(urb->psDevice->psBus);
+
+	if (sc->sc_dying)
+		return -ENODEV;
+
+	if (urb->psDevice == urb->psDevice->psBus->psRootHUB) {
+		if (usb_pipecontrol(urb->nPipe))
+			return xhci_rh_control(sc, urb);
+		if (usb_pipeint(urb->nPipe))
+			return xhci_rh_intr(sc, urb);
+		return -EINVAL;
+	}
+
+	/* transfers to devices: not yet */
+	return -ENOSYS;
+}
+
+static int
+xhci_bus_cancel_packet(USB_packet_s *urb)
+{
+	struct xhci_softc * const sc = xhci_bus2sc(urb->psDevice->psBus);
+
+	mutex_enter(&sc->sc_lock);
+	if (urb == sc->sc_rh_packet) {
+		sc->sc_rh_packet = NULL;
+		mutex_exit(&sc->sc_lock);
+		xhci_packet_done(urb, -ENOENT, 0);
+		return 0;
+	}
+	mutex_exit(&sc->sc_lock);
+	return -EINVAL;
+}
+
+/* The controller runs: show it to the stack as a bus with a root hub. */
+int
+xhci_bus_attach(struct xhci_softc * const sc)
+{
+	USB_bus_driver_s *bus;
+	USB_device_s *rh;
+
+	sc->sc_rhports = sc->sc_maxports;
+	if (sc->sc_rhports > XHCI_RH_MAX_PORTS) {
+		printk("usb_xhci: only %d of the controller's %d ports are "
+		    "used\n", XHCI_RH_MAX_PORTS, sc->sc_maxports);
+		sc->sc_rhports = XHCI_RH_MAX_PORTS;
+	}
+
+	bus = g_psBus->alloc_bus();
+	if (bus == NULL)
+		return -ENOMEM;
+	bus->AddDevice = xhci_bus_add_device;
+	bus->RemoveDevice = xhci_bus_remove_device;
+	bus->GetFrameNumber = xhci_bus_get_frame_number;
+	bus->SubmitPacket = xhci_bus_submit_packet;
+	bus->CancelPacket = xhci_bus_cancel_packet;
+	bus->AddressDevice = xhci_bus_address_device;
+	bus->pHCPrivate = sc;
+	sc->sc_usbbus = bus;
+	g_psBus->add_bus(bus);
+
+	rh = g_psBus->alloc_device(NULL, bus);
+	if (rh == NULL)
+		goto bad;
+	bus->psRootHUB = rh;
+	g_psBus->connect(rh);
+	rh->eSpeed = USB_SPEED_HIGH;
+	if (g_psBus->new_device(rh) != 0) {
+		bus->psRootHUB = NULL;
+		g_psBus->free_device(rh);
+		goto bad;
+	}
+	return 0;
+
+bad:
+	g_psBus->remove_bus(bus);
+	g_psBus->free_bus(bus);
+	sc->sc_usbbus = NULL;
+	return -ENODEV;
+}
+
+void
+xhci_bus_detach(struct xhci_softc * const sc)
+{
+	USB_bus_driver_s * const bus = sc->sc_usbbus;
+
+	if (bus == NULL)
+		return;
+	if (bus->psRootHUB != NULL)
+		g_psBus->disconnect(&bus->psRootHUB);
+	g_psBus->remove_bus(bus);
+	g_psBus->free_bus(bus);
+	sc->sc_usbbus = NULL;
+}

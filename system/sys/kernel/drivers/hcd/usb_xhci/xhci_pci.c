@@ -74,6 +74,7 @@ static void xhci_pci_detach( struct xhci_softc *sc )
 {
 	if ( sc->sc_softintr != NULL )
 	{
+		xhci_bus_detach( sc );
 		/* the controller is halted first, so that nothing schedules it again */
 		xhci_detach( sc, 0 );
 		release_irq( sc->sc_pci.u.h0.nInterruptLine, sc->sc_irq_handle );
@@ -173,6 +174,13 @@ static status_t xhci_pci_attach( int nDeviceID, PCI_Info_s *psInfo )
 		return ( -EIO );
 	}
 
+	if ( xhci_bus_attach( sc ) != 0 )
+	{
+		printk( "usb_xhci: controller %d:%d.%d not added to the USB stack\n", psInfo->nBus, psInfo->nDevice, psInfo->nFunction );
+		xhci_pci_detach( sc );
+		return ( -EIO );
+	}
+
 	if ( claim_device( nDeviceID, psInfo->nHandle, "USB 3 xHCI controller", DEVICE_CONTROLLER ) != 0 )
 	{
 		xhci_pci_detach( sc );
@@ -192,6 +200,11 @@ status_t device_init( int nDeviceID )
 
 	g_psPCIBus = get_busmanager( PCI_BUS_NAME, PCI_BUS_VERSION );
 	if ( g_psPCIBus == NULL )
+	{
+		return ( -1 );
+	}
+	g_psBus = get_busmanager( USB_BUS_NAME, USB_BUS_VERSION );
+	if ( g_psBus == NULL )
 	{
 		return ( -1 );
 	}
