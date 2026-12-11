@@ -3,6 +3,14 @@
 # is held repeats, as with the PS/2 keyboard in talk_boot_disk.sh.
 say 'echo started$((1+1))\n'
 expect "started2"
+# the keyboard is found by a thread of the USB bus, which may be later
+# than the shell
+tries=60
+while ! grep -aq "claimed by USB hid driver" "$work/kernel.log" && [ $tries -gt 0 ]
+do
+	sleep 0.5
+	tries=$((tries - 1))
+done
 keys 'echo k>/boot/usbtyped'
 say 'while [ ! -f /boot/usbtyped ]; do sleep 1; done; echo typed$((1+1))\n'
 expect "typed2"

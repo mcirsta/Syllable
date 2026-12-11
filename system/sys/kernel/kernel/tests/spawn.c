@@ -44,8 +44,10 @@ int main( void )
 
 	/* a program by its path */
 	nResult = posix_spawn( &hChild, "/bin/hello", NULL, NULL, apzHello, environ );
-	printf( "posix_spawn: %d child %d", nResult, hChild > 0 );
-	printf( " status %d\n", wait_for( hChild ) );
+	/* in one piece after the wait: whether the child or this program
+	   writes first after the start is not ours to say */
+	nLen = wait_for( hChild );
+	printf( "posix_spawn: %d child %d status %d\n", nResult, hChild > 0, nLen );
 
 	/* a program that is not there: the parent hears of it */
 	hChild = -1;
