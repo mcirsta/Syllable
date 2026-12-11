@@ -1901,15 +1901,18 @@ status_t sys_unlock_semaphore_x( sem_id hSema, int nCount, uint32 nFlags )
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t unlock_and_suspend( sem_id hWaitQueue, sem_id hSema )
+static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 nFlags, bigtime_t nTimeOut )
 {
 	Semaphore_s *psWaitQueue, *psSema;
 	Thread_s *psThread = CURRENT_THREAD;
 	WaitQueue_s sWaitNode;
+	WaitQueue_s sSleepNode;
+	bool bTimedOut;
 	int nError;
 	int nFlg;
 
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
+	sWaitNode.wq_bWoken = false;
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
@@ -1947,7 +1950,18 @@ status_t unlock_and_suspend( sem_id hWaitQueue, sem_id hSema )
 	}
 
 	sched_lock();
-	psThread->tr_nState = TS_WAIT;
+	if ( nTimeOut == INFINITE_TIMEOUT )
+	{
+		psThread->tr_nState = TS_WAIT;
+	}
+	else
+	{
+		psThread->tr_nState = TS_SLEEP;
+		sSleepNode.wq_bIsMember = false;
+		sSleepNode.wq_hThread = psThread->tr_hThreadID;
+		sSleepNode.wq_nResumeTime = get_system_time() + nTimeOut;
+		add_to_sleeplist( false, &sSleepNode );
+	}
 	psThread->tr_hBlockSema = hWaitQueue;
 
 	add_to_waitlist( false, &psWaitQueue->ss_psWaitQueue, &sWaitNode );
@@ -1967,23 +1981,99 @@ status_t unlock_and_suspend( sem_id hWaitQueue, sem_id hSema )
 
 	Schedule();
 
-	nFlg = spinlock_disable( &g_sSemListSpinLock );
-
+	for ( ;; )
+	{
+		nFlg = spinlock_disable( &g_sSemListSpinLock );
+		sched_lock();
+		/* wake_up_sleepers() took the node off its list if the time ran out */
+		bTimedOut = ( nTimeOut != INFINITE_TIMEOUT && sSleepNode.wq_bIsMember == false );
+		if ( ( nFlags & SEM_NOSIG ) == 0 || nError != 0 || sWaitNode.wq_bWoken || bTimedOut )
+		{
+			sched_unlock();
+			break;
+		}
+		/* A signal woke us, and this wait is not ended by one. Both nodes
+		   are still on their lists. */
+		psThread->tr_nState = ( nTimeOut == INFINITE_TIMEOUT ) ? TS_WAIT : TS_SLEEP;
+		sched_unlock();
+		spinunlock_enable( &g_sSemListSpinLock, nFlg );
+		Schedule();
+	}
+	if ( nTimeOut != INFINITE_TIMEOUT )
+	{
+		remove_from_sleeplist( &sSleepNode );
+	}
 	remove_from_waitlist( true, &psWaitQueue->ss_psWaitQueue, &sWaitNode );
 
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 
-	if ( nError == 0 && is_signal_pending() )
+	if ( nError != 0 )
+	{
+		return ( nError );
+	}
+	else if ( bTimedOut && sWaitNode.wq_bWoken == false )
+	{
+		return ( -ETIME );
+	}
+	else if ( ( nFlags & SEM_NOSIG ) == 0 && is_signal_pending() )
 	{
 		return ( -EINTR );
 	}
 	else
 	{
-		return ( nError );
+		return ( 0 );
 	}
       error:
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 	return ( nError );
+}
+
+status_t unlock_and_suspend( sem_id hWaitQueue, sem_id hSema )
+{
+	return ( do_unlock_and_suspend( hWaitQueue, hSema, 0, INFINITE_TIMEOUT ) );
+}
+
+/** Release a semaphore and block on a wait-queue, for a limited time
+ *  and through signals if so asked.
+ * \ingroup DriverAPI
+ * \par Description:
+ *	Same as unlock_and_suspend(), except that the wait ends by itself
+ *	when nTimeOut microseconds have passed, and that SEM_NOSIG keeps
+ *	a signal from ending it.
+ * \par Note:
+ *	The semaphore is released in every case but that of an invalid
+ *	handle, also when the time is 0. It is not taken again: a caller
+ *	that goes on with it locks it after the call.
+ *
+ *	Without SEM_NOSIG the wait ends when a signal arrives, and
+ *	-EINTR is returned whenever one is pending, also when the thread
+ *	was woken up. With it the wait ends only by a wake-up or by the
+ *	time: only set it for a wait that is known to end soon.
+ * \param hWaitQueue
+ *	Handle to the wait-queue to block on (created earlier with
+ *	create_semaphore())
+ * \param hSema
+ *	Semaphore to release.
+ * \param nFlags
+ *	0 or SEM_NOSIG.
+ * \param nTimeOut
+ *	Maximum number of microseconds to wait for someone to wake us
+ *	up, or INFINITE_TIMEOUT.
+ * \return
+ *	0 when woken up, -ETIME when the time ran out first, -EINTR for
+ *	a signal, -EINVAL for an invalid handle.
+ * \sa unlock_and_suspend(), wakeup_sem()
+ *****************************************************************************/
+
+status_t unlock_and_suspend_ex( sem_id hWaitQueue, sem_id hSema, uint32 nFlags, bigtime_t nTimeOut )
+{
+	if ( nTimeOut == 0 )
+	{
+		status_t nError = unlock_semaphore( hSema );
+
+		return ( ( nError < 0 ) ? nError : -ETIME );
+	}
+	return ( do_unlock_and_suspend( hWaitQueue, hSema, nFlags, nTimeOut ) );
 }
 
 /** Release a spinlock and block on a wait-queue in one atomic operation.

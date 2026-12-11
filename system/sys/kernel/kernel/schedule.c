@@ -453,6 +453,7 @@ int wake_up_queue( bool bLock, WaitQueue_s *psList, int nReturnCode, bool bAll )
 				if ( psThread != NULL )
 				{
 					psNode->wq_nCode = nReturnCode;
+					psNode->wq_bWoken = true;
 
 					if ( psThread->tr_nState == TS_WAIT || psThread->tr_nState == TS_SLEEP )
 					{
@@ -472,6 +473,7 @@ int wake_up_queue( bool bLock, WaitQueue_s *psList, int nReturnCode, bool bAll )
 
 			if ( psThread != NULL )
 			{
+				psList->wq_bWoken = true;
 				if ( psThread->tr_nState == TS_WAIT || psThread->tr_nState == TS_SLEEP )
 				{
 					add_thread_to_ready( psThread );

@@ -235,6 +235,7 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( unlock_mutex ),
 	KSYMBOL( unlock_semaphore_ex ),
 	KSYMBOL( unlock_and_suspend ),
+	KSYMBOL( unlock_and_suspend_ex ),
 	KSYMBOL( unlock_semaphore ),
 	KSYMBOL( spinunlock_and_suspend ),
 	KSYMBOL( sleep_on_sem ),

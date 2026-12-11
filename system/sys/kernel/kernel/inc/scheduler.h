@@ -74,6 +74,7 @@ struct _WaitQueue
 	int wq_nCode;
 	bigtime_t wq_nResumeTime;
 	bool wq_bIsMember;
+	bool wq_bWoken;		/* set by wake_up_queue(); read by unlock_and_suspend_ex() only */
 	bool wq_bOneShot;
 	bigtime_t wq_nTimeout;
 	timer_callback *wq_pfCallBack;

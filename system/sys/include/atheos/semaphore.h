@@ -66,6 +66,7 @@ status_t  unlock_semaphore_x( sem_id hSema, int nCount, uint32 nFlags );
 status_t  sleep_on_sem( sem_id hSema, bigtime_t nTimeOut );
 status_t  wakeup_sem( sem_id hSema, bool bAll );
 status_t  unlock_and_suspend( sem_id hWaitQueue, sem_id hSema );
+status_t  unlock_and_suspend_ex( sem_id hWaitQueue, sem_id hSema, uint32 nFlags, bigtime_t nTimeOut );
 
 int 	  get_semaphore_count( sem_id hSema );
 thread_id get_semaphore_owner( sem_id hSema );
