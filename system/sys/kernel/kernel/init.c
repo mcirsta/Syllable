@@ -410,6 +410,136 @@ static int find_boot_dev( void )
 }
 
 
+/** Mounts the root from the partition that root=PARTUUID=XXXXXXXX-NN
+ *  names, as Linux does for a disk with an MBR: XXXXXXXX is the disk's
+ *  identifier, the four bytes at offset 440 of its first sector, and NN
+ *  the number of the partition, from 01, both in hexadecimal.
+ * \par Note: a disk may come later than the kernel asks, a USB one always
+ *	does: the disks are looked at again every quarter of a second, for
+ *	BOOT_DISK_WAIT seconds at most.
+ * \param pzName what follows "PARTUUID="
+ * \return 0, or a negative error code
+ *****************************************************************************/
+
+#define BOOT_DISK_WAIT	30
+
+static int mount_boot_partition( const char *pzName )
+{
+	struct kernel_dirent sBus;
+	struct kernel_dirent sDisk;
+	uint32 nDiskId = 0;
+	int nPartition = 0;
+	uint8 *pSector;
+	char *pzPath;
+	int nError = -ENOENT;
+	bigtime_t nEnd;
+	int nTry;
+	int i;
+
+	for ( i = 0; i < 8 && isxdigit( pzName[i] ); ++i )
+	{
+		nDiskId = ( nDiskId << 4 ) | ( isdigit( pzName[i] ) ? pzName[i] - '0' : tolower( pzName[i] ) - 'a' + 10 );
+	}
+	if ( i == 8 && pzName[8] == '-' )
+	{
+		for ( i = 9; isxdigit( pzName[i] ); ++i )
+		{
+			nPartition = ( nPartition << 4 ) | ( isdigit( pzName[i] ) ? pzName[i] - '0' : tolower( pzName[i] ) - 'a' + 10 );
+		}
+	}
+	if ( nPartition < 1 || pzName[i] != '\0' )
+	{
+		printk( "Error: root=PARTUUID=%s is not a disk's identifier and a partition's number\n", pzName );
+		return ( -EINVAL );
+	}
+	pSector = kmalloc( 512 + 1024, MEMF_KERNEL );
+	if ( pSector == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	pzPath = ( char * )pSector + 512;
+
+	nEnd = get_system_time() + BOOT_DISK_WAIT * 1000000LL;
+	for ( nTry = 0; nTry == 0 || get_system_time() < nEnd; ++nTry )
+	{
+		int hDisks;
+
+		if ( nTry == 1 )
+		{
+			printk( "Waiting for the disk %08x\n", nDiskId );
+		}
+		if ( nTry > 0 )
+		{
+			snooze( 250000 );
+		}
+		hDisks = open( "/dev/disk", O_RDONLY );
+		if ( hDisks < 0 )
+		{
+			continue;
+		}
+		while ( getdents( hDisks, &sBus, sizeof( sBus ) ) == 1 )
+		{
+			int hBus;
+
+			if ( sBus.d_name[0] == '.' )
+			{
+				continue;
+			}
+			sprintf( pzPath, "/dev/disk/%s", sBus.d_name );
+			hBus = open( pzPath, O_RDONLY );
+			if ( hBus < 0 )
+			{
+				continue;
+			}
+			while ( getdents( hBus, &sDisk, sizeof( sDisk ) ) == 1 )
+			{
+				int hDisk;
+				int nLen;
+
+				if ( sDisk.d_name[0] == '.' )
+				{
+					continue;
+				}
+				sprintf( pzPath, "/dev/disk/%s/%s/raw", sBus.d_name, sDisk.d_name );
+				hDisk = open( pzPath, O_RDONLY );
+				if ( hDisk < 0 )
+				{
+					continue;
+				}
+				nLen = read( hDisk, pSector, 512 );
+				close( hDisk );
+				if ( nLen != 512 || pSector[510] != 0x55 || pSector[511] != 0xaa || ( pSector[440] | ( pSector[441] << 8 ) | ( pSector[442] << 16 ) | ( ( uint32 )pSector[443] << 24 ) ) != nDiskId )
+				{
+					continue;
+				}
+				sprintf( pzPath, "/dev/disk/%s/%s/%d", sBus.d_name, sDisk.d_name, nPartition - 1 );
+				nError = sys_mount( pzPath, "/boot", g_zBootFS, 0, g_zBootFSArgs );
+				if ( nError >= 0 )
+				{
+					printk( "The disk %08x is /dev/disk/%s/%s\n", nDiskId, sBus.d_name, sDisk.d_name );
+					strcpy( g_zBootDev, pzPath );
+					close( hBus );
+					close( hDisks );
+					kfree( pSector );
+					return ( 0 );
+				}
+			}
+			close( hBus );
+		}
+		close( hDisks );
+	}
+	if ( nError == -ENOENT )
+	{
+		printk( "Error: no disk with the identifier %08x came in %d seconds\n", nDiskId, BOOT_DISK_WAIT );
+	}
+	else
+	{
+		printk( "Error: partition %d of the disk %08x could not be mounted as %s (error %d)\n", nPartition, nDiskId, g_zBootFS, nError );
+	}
+	kfree( pSector );
+	return ( nError );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -455,6 +585,17 @@ static int kernel_init( void )
 		}
 		else
 			printk( "Found boot device\n" );
+	}
+	else if ( strncmp( g_zBootDev, "PARTUUID=", 9 ) == 0 )
+	{
+		char zName[32];
+
+		strncpy( zName, g_zBootDev + 9, sizeof( zName ) - 1 );
+		zName[sizeof( zName ) - 1] = '\0';
+		if ( mount_boot_partition( zName ) < 0 )
+		{
+			printk( "Error: failed to mount boot file system.\n" );
+		}
 	}
 	else if ( sys_mount( g_zBootDev, "/boot", g_zBootFS, 0, g_zBootFSArgs ) < 0 )
 	{

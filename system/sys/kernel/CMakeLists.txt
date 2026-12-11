@@ -591,6 +591,11 @@ if(SYLLABLE_USERLAND)
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs -DAFSCP=${host_dir}/afscp
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot_disk_test
             -P ${tests}/boot_disk_test.cmake)
+        # and as a USB stick, where the kernel has to wait for its root
+        add_test(NAME stick_boot_test COMMAND ${CMAKE_COMMAND}
+            -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/stick_boot_test
+            -P ${tests}/stick_boot_test.cmake)
     else()
         message(STATUS "No limine, mtools, dosfstools or sfdisk: the disk that starts by itself is not made")
     endif()
