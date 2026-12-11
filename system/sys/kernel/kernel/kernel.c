@@ -425,6 +425,7 @@ void panic( const char *pzFmt, ... )
 	va_start(args, pzFmt);
 	vsprintf( zBuf, pzFmt, args );
 	va_end(args);
+	dbcon_panic();
 	printk( "kernel panic : %s\n", zBuf );
 
 /*    printk( "%p\n", __builtin_return_address(0) );

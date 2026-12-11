@@ -450,6 +450,18 @@ void debug_write( const char *pBuffer, int nSize )
 	spinunlock_enable( &g_sDebugSpinLock, nFlg );
 }
 
+/** Gives the kernel's log to the driver that has the screen
+ * \param pfWrite what to call with each piece of the log, starting with
+ *	   the end of what was written so far; NULL to stop
+ *****************************************************************************/
+void set_debug_screen( dbcon_screen_fn *pfWrite )
+{
+	int nFlg = spinlock_disable( &g_sDebugSpinLock );
+
+	dbcon_set_screen( pfWrite );
+	spinunlock_enable( &g_sDebugSpinLock, nFlg );
+}
+
 int sys_debug_write( int nPort, const char *pBuffer, int nSize )
 {
 	int nError = nSize;

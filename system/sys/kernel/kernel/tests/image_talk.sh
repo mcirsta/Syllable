@@ -100,6 +100,22 @@ press()
 	done
 }
 
+# lit FILE: takes a picture of the screen into FILE and prints how many of
+# its bytes are not black
+lit()
+{
+	rm -f "$1"
+	monitor "screendump $1"
+	tries=25
+	while [ ! -s "$1" ] && [ $tries -gt 0 ]
+	do
+		sleep 0.2
+		tries=$((tries - 1))
+	done
+	sleep 1
+	tail -c +20 "$1" | tr -d '\000' | wc -c
+}
+
 # keys TEXT: types TEXT and then the return key
 keys()
 {

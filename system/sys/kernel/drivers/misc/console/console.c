@@ -25,6 +25,11 @@
  *   programs --tty_write()--> terminal --con_tty_write()--> teken --> pixels
  *   programs <--tty_read()--- terminal <--tty_input()-- con_key() <-- keys
  *
+ * Until the first program opens the terminal the screen shows the kernel's
+ * log, which the kernel gives to con_log(). After that the screen is the
+ * terminal's, and the log comes back only when the kernel stops with a
+ * panic.
+ *
  * The keys come as "went down" and "went up" from the threads that read the
  * keyboards, one for each, through a queue, to the thread that turns them
  * into characters. The PS/2 and the USB keyboard driver give the same
@@ -119,6 +124,11 @@ static sem_id g_hScreenMutex = -1;	/* teken and all of the above */
 static sem_id g_hOpenMutex = -1;	/* g_asKeyboards, g_hKeyThread */
 static sem_id g_hStartQueue = -1;	/* writers wait here while the stop key holds the output */
 static SpinLock_s g_sStartLock = INIT_SPIN_LOCK( "console_start" );
+
+/* Who the screen shows: the kernel's log, or the terminal */
+static bool g_bShowLog = true;
+static bool g_bPanic = false;
+static SpinLock_s g_sLogLock = INIT_SPIN_LOCK( "console_log" );
 
 /* The keyboards. Each has a thread that reads it into the queue. */
 typedef struct
@@ -414,6 +424,11 @@ static int con_tty_write( void *pData, const char *pzBuf, size_t nLen, int nFlag
 	uint32 nFlg;
 	int nError;
 
+	if ( g_bPanic )
+	{
+		/* the screen is the log's for good */
+		return ( nLen );
+	}
 	for ( ;; )
 	{
 		nFlg = spinlock_disable( &g_sStartLock );
@@ -471,6 +486,51 @@ static bool bShift[2];
 static bool bCtrl[2];
 static bool bAlt[2];
 static bool bCapsLock;
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The kernel's log, for as long as the screen shows it: from the
+ *	start of the driver to the first open of the terminal, and again
+ *	from a panic on.
+ * NOTE:
+ *	The kernel calls this with its log locked and interrupts off; a
+ *	printk() from here would not return. After a panic the terminal
+ *	is not asked: a thread may be stopped in the middle of writing to
+ *	it, and what the log shows matters more than what that leaves.
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void con_log( const char *pData, int nSize, bool bPanic )
+{
+	uint32 nFlg = spinlock_disable( &g_sLogLock );
+	int i;
+
+	if ( bPanic && g_bPanic == false )
+	{
+		static const char zStart[] = "\030\033[0m\033[?25l\r\n\033[1;37;41m";
+
+		g_bPanic = true;
+		g_bShowLog = true;
+		teken_input( &g_sTeken, zStart, sizeof( zStart ) - 1 );
+	}
+	if ( g_bShowLog )
+	{
+		for ( i = 0; i < nSize; ++i )
+		{
+			if ( pData[i] == '\n' )
+			{
+				teken_input( &g_sTeken, "\r\n", 2 );
+			}
+			else if ( pData[i] != '\r' && pData[i] != '\033' )
+			{
+				teken_input( &g_sTeken, &pData[i], 1 );
+			}
+		}
+		g_nRespondLen = 0;
+	}
+	spinunlock_enable( &g_sLogLock, nFlg );
+}
 
 /*****************************************************************************
  * NAME:
@@ -746,9 +806,18 @@ static int con_kbd_thread( void *pData )
 static status_t con_open( void *pNode, uint32 nFlags, void **pCookie )
 {
 	int nKeyboards = 0;
+	uint32 nFlg;
 	int i;
 
 	*pCookie = ( void * )nFlags;
+
+	/* from here on the screen is the terminal's, below what the log left */
+	nFlg = spinlock_disable( &g_sLogLock );
+	if ( g_bPanic == false )
+	{
+		g_bShowLog = false;
+	}
+	spinunlock_enable( &g_sLogLock, nFlg );
 
 	LOCK( g_hOpenMutex );
 	if ( g_hKeyThread < 0 )
@@ -869,6 +938,7 @@ static uint32 con_colour_part( int nValue, int nPos, int nSize )
 
 static void con_free( void )
 {
+	set_debug_screen( NULL );
 	if ( g_psTty != NULL )
 	{
 		tty_delete( g_psTty );
@@ -1025,6 +1095,7 @@ status_t device_init( int nDeviceID )
 		goto error;
 	}
 	set_device_node_tty( g_nDevNode, g_psTty );
+	set_debug_screen( con_log );
 	printk( "console: %d columns by %d lines on a screen of %dx%d\n", g_nCols, g_nRows, ( int )g_sFb.bf_nWidth, ( int )g_sFb.bf_nHeight );
 	return ( 0 );
 error:

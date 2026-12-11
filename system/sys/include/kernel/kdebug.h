@@ -49,6 +49,14 @@ int  register_debug_cmd( const char* pzName, const char* pzDesc, dbg_fnc* pFunc 
 void dbcon_write( const char* pData, int nSize );
 void dbcon_clear( void );
 void dbcon_set_color( int nColor, int nR, int nG, int nB );
+void dbcon_panic( void );
+
+/* What the kernel's log is given to when a driver has the screen: the text,
+   and whether the kernel has stopped with a panic. It is called with a
+   spinlock held and interrupts off, and must not write to the log. */
+typedef void dbcon_screen_fn( const char* pData, int nSize, bool bPanic );
+void dbcon_set_screen( dbcon_screen_fn* pfWrite );
+void set_debug_screen( dbcon_screen_fn* pfWrite );
 
 void set_debug_port_params( int nBaudRate, int nPort, bool bPlainTextDebug );
 

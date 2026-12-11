@@ -1,6 +1,14 @@
 # For image_talk.sh, boot_disk_test: the system that Limine started from the
 # disk. Its root is the second partition and can be written; the first,
 # which the kernel and the drivers came from, is reached as well.
+# Until the shell started, the screen showed the kernel's log, and the
+# shell's prompt came below it: the screen is full of text.
+say 'echo up$((1+1))\n'
+expect "up2"
+if [ -z "$failed" ] && [ "$(lit "$work/log.ppm")" -lt 100000 ]
+then
+	failed="the screen does not show the kernel's log"
+fi
 say 'echo started$((1+1)); echo kept > /boot/note && cat /boot/note\n'
 expect "started2"
 expect "kept"
@@ -33,15 +41,7 @@ keys 'sh /boot/cpr.sh'
 say 'while [ ! -f /boot/cpr ]; do sleep 1; done; cat /boot/cpr\n'
 expect "at5;12"
 # and something is drawn: a picture of the screen is not all black
-monitor "screendump $work/screen.ppm"
-tries=25
-while [ ! -s "$work/screen.ppm" ] && [ $tries -gt 0 ]
-do
-	sleep 0.2
-	tries=$((tries - 1))
-done
-sleep 1
-if [ -z "$failed" ] && [ "$(tail -c +20 "$work/screen.ppm" | tr -d '\000' | wc -c)" -lt 1000 ]
+if [ -z "$failed" ] && [ "$(lit "$work/screen.ppm")" -lt 1000 ]
 then
 	failed="nothing is drawn on the screen"
 fi

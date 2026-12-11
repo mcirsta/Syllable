@@ -465,6 +465,7 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( get_boot_module_count ),
 	KSYMBOL( get_boot_module ),
 	KSYMBOL( get_boot_framebuffer ),
+	KSYMBOL( set_debug_screen ),
 	KSYMBOL( put_boot_module ),
 	KSYMBOL( get_kernel_arguments ),
 	KSYMBOL( get_str_arg ),
