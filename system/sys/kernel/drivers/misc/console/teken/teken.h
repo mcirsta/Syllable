@@ -29,7 +29,12 @@
 #ifndef _TEKEN_H_
 #define	_TEKEN_H_
 
+#if defined(__SYLLABLE__) && defined(__KERNEL__)
+#include <kernel/types.h>
+#include <kernel/stdint.h>
+#else
 #include <sys/types.h>
+#endif
 
 /*
  * libteken: terminal emulation library.

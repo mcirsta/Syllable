@@ -26,13 +26,27 @@
  * SUCH DAMAGE.
  */
 
+#if !(defined(__SYLLABLE__) && defined(__KERNEL__))
 #include <sys/cdefs.h>
+#endif
 #if defined(__FreeBSD__) && defined(_KERNEL)
 #include <sys/param.h>
 #include <sys/limits.h>
 #include <sys/lock.h>
 #include <sys/systm.h>
 #define	teken_assert(x)		MPASS(x)
+#elif defined(__SYLLABLE__) && defined(__KERNEL__)
+#include <kernel/types.h>
+#include <kernel/string.h>
+#include <kernel/stdlib.h>
+#include <kernel/kdebug.h>
+#include <posix/limits.h>
+#include <macros.h>
+#define	teken_assert(x)		kassertw(x)
+#define	__unused		__attribute__((unused))
+/* The kernel has no snprintf(). The one use prints two numbers below 65536
+   into 16 bytes. */
+#define	snprintf(buf, size, ...)	sprintf(buf, __VA_ARGS__)
 #elif defined(__FreeBSD__) && defined(_STANDALONE)
 #include <stand.h>
 #include <sys/limits.h>
