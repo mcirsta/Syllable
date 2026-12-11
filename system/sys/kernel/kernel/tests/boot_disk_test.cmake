@@ -27,26 +27,37 @@ if(text MATCHES "${failure}")
 endif()
 
 # The same disk in a machine that has no PS/2 port, only a USB keyboard:
-# the console reads that one too.
-file(MAKE_DIRECTORY ${WORK}/usb)
-execute_process(
-    COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1
-            sh ${tests}/image_talk.sh ${WORK}/usb ${tests}/talk_usb_keyboard.sh
-            qemu-system-i386 -M pc,i8042=off -usb -device usb-kbd
-            -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
-            -display none -vga std -no-reboot -m 512
-    RESULT_VARIABLE result ERROR_VARIABLE error)
-file(READ ${WORK}/usb/test.out text)
-if(NOT result EQUAL 0)
-    message(FATAL_ERROR "The start with a USB keyboard: ${error}\nThe shell wrote:\n${text}")
-endif()
-file(READ ${WORK}/usb/kernel.log text)
-if(text MATCHES "${failure}")
-    message(FATAL_ERROR "The start with a USB keyboard: the kernel log reports a failure:\n${text}")
-endif()
-if(NOT text MATCHES "claimed by USB hid driver")
-    message(FATAL_ERROR "The start with a USB keyboard: no USB keyboard was found:\n${text}")
-endif()
+# the console reads that one too. Once on a USB 1 controller (UHCI) and
+# once on a USB 3 controller (xHCI).
+foreach(hc uhci xhci)
+    if(hc STREQUAL "uhci")
+        set(usb -usb -device usb-kbd)
+    else()
+        set(usb -device qemu-xhci,id=xhci -device usb-kbd,bus=xhci.0)
+    endif()
+    file(MAKE_DIRECTORY ${WORK}/usb-${hc})
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1
+                sh ${tests}/image_talk.sh ${WORK}/usb-${hc} ${tests}/talk_usb_keyboard.sh
+                qemu-system-i386 -M pc,i8042=off ${usb}
+                -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
+                -display none -vga std -no-reboot -m 512
+        RESULT_VARIABLE result ERROR_VARIABLE error)
+    file(READ ${WORK}/usb-${hc}/test.out text)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "The start with a USB keyboard on ${hc}: ${error}\nThe shell wrote:\n${text}")
+    endif()
+    file(READ ${WORK}/usb-${hc}/kernel.log text)
+    if(text MATCHES "${failure}")
+        message(FATAL_ERROR "The start with a USB keyboard on ${hc}: the kernel log reports a failure:\n${text}")
+    endif()
+    if(NOT text MATCHES "claimed by USB hid driver")
+        message(FATAL_ERROR "The start with a USB keyboard on ${hc}: no USB keyboard was found:\n${text}")
+    endif()
+    if(hc STREQUAL "xhci" AND NOT text MATCHES "usb_xhci: controller")
+        message(FATAL_ERROR "The start with a USB keyboard on xhci: the keyboard was not on the xHCI controller:\n${text}")
+    endif()
+endforeach()
 
 # the root, which starts 17 MiB into the disk, was written to and is sound
 execute_process(COMMAND ${FSCK} -o 17825792 ${WORK}/disk.img
