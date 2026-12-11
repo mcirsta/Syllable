@@ -9,7 +9,8 @@
 # QEMU's first serial port is put on a pair of pipes in WORK, the second
 # (the kernel log) goes to WORK/kernel.log. What the guest wrote is kept in
 # WORK/test.out. Exit status 0 if every answer came. With BASH_EDITING set
-# in the environment, line editing is tried too.
+# in the environment, line editing is tried too. With QEMU_MONITOR set,
+# QEMU's monitor is on a pair of pipes as well, for monitor and keys below.
 work=$1
 talk=$2
 shift 2
@@ -18,11 +19,24 @@ rm -f "$work/com1.in" "$work/com1.out" "$out"
 mkfifo "$work/com1.in" "$work/com1.out" || exit 1
 : > "$out"
 
+if [ -n "$QEMU_MONITOR" ]
+then
+	rm -f "$work/mon.in" "$work/mon.out"
+	mkfifo "$work/mon.in" "$work/mon.out" || exit 1
+	set -- "$@" -monitor "pipe:$work/mon"
+fi
+
 "$@" -serial "pipe:$work/com1" -serial "file:$work/kernel.log" &
 qemu=$!
 cat "$work/com1.out" > "$out" &
 reader=$!
 exec 3> "$work/com1.in"
+if [ -n "$QEMU_MONITOR" ]
+then
+	cat "$work/mon.out" > /dev/null &
+	monitor_reader=$!
+	exec 4> "$work/mon.in"
+fi
 
 seen=0		# bytes of the output that expect() has dealt with
 failed=""
@@ -55,6 +69,38 @@ say()
 	printf "$1" >&3
 }
 
+# monitor COMMAND: gives QEMU's monitor a command
+monitor()
+{
+	[ -n "$failed" ] && return 1
+	echo "$1" >&4
+}
+
+# keys TEXT: types TEXT on the keyboard of the machine, then the return key.
+# A key is held for a moment, and the next one comes after it is let go.
+keys()
+{
+	text=$1
+	while [ -n "$text" ]
+	do
+		char=${text%"${text#?}"}
+		text=${text#?}
+		case $char in
+		[a-z0-9]) key=$char ;;
+		[A-Z]) key=shift-$(echo "$char" | tr A-Z a-z) ;;
+		' ') key=spc ;;
+		'/') key=slash ;;
+		'.') key=dot ;;
+		'-') key=minus ;;
+		'>') key=shift-dot ;;
+		*) failed="keys: no key for '$char'"; return 1 ;;
+		esac
+		monitor "sendkey $key" || return 1
+		sleep 0.2
+	done
+	monitor "sendkey ret"
+}
+
 expect "# " 150
 
 . "$talk"
@@ -77,6 +123,11 @@ exec 3>&-
 kill $qemu 2> /dev/null
 wait $qemu 2> /dev/null
 kill $reader 2> /dev/null
+if [ -n "$QEMU_MONITOR" ]
+then
+	exec 4>&-
+	kill $monitor_reader 2> /dev/null
+fi
 if [ -n "$failed" ]
 then
 	echo "image_talk: $failed" >&2

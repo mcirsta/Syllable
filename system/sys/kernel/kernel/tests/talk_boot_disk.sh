@@ -9,3 +9,31 @@ expect "/run/b/kernel.so"
 expect "/run/b/limine.conf"
 expect "/run/b/system/drivers/fs/afs"
 expect "done2"
+# Limine left the screen in a graphics mode, and the console driver has a
+# terminal there: it knows its size in characters, a shell runs on it, and
+# what is typed on the keyboard reaches that shell.
+say 'set -- $(stty size < /dev/tty1); [ $1 -ge 25 ] && [ $2 -ge 80 ] && echo size$((1+1))\n'
+expect "size2"
+keys 'echo k>/boot/typed'
+say 'while [ ! -f /boot/typed ]; do sleep 1; done; echo typed$((1+1))\n'
+expect "typed2"
+# The terminal carries out escape sequences and answers a question: after
+# clearing the screen, going to line 5, column 10 and writing two
+# characters, it reports the cursor in column 12 of line 5.
+say "echo 'printf \"\\\\033[2J\\\\033[5;10Hab\\\\033[6n\"; read -s -d R x; echo \"at\${x#??}\" > /boot/cpr' > /boot/cpr.sh\\n"
+keys 'sh /boot/cpr.sh'
+say 'while [ ! -f /boot/cpr ]; do sleep 1; done; cat /boot/cpr\n'
+expect "at5;12"
+# and something is drawn: a picture of the screen is not all black
+monitor "screendump $work/screen.ppm"
+tries=25
+while [ ! -s "$work/screen.ppm" ] && [ $tries -gt 0 ]
+do
+	sleep 0.2
+	tries=$((tries - 1))
+done
+sleep 1
+if [ -z "$failed" ] && [ "$(tail -c +20 "$work/screen.ppm" | tr -d '\000' | wc -c)" -lt 1000 ]
+then
+	failed="nothing is drawn on the screen"
+fi

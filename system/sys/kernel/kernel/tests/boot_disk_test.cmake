@@ -12,7 +12,8 @@ if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not copy ${DISK}")
 endif()
 execute_process(
-    COMMAND sh ${tests}/image_talk.sh ${WORK}/start ${tests}/talk_boot_disk.sh
+    COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1
+            sh ${tests}/image_talk.sh ${WORK}/start ${tests}/talk_boot_disk.sh
             qemu-system-i386 -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
             -display none -vga std -no-reboot -m 512
     RESULT_VARIABLE result ERROR_VARIABLE error)
