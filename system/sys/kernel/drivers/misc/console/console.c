@@ -25,9 +25,10 @@
  *   programs --tty_write()--> terminal --con_tty_write()--> teken --> pixels
  *   programs <--tty_read()--- terminal <--tty_input()-- con_key() <-- keys
  *
- * The keys come as "went down" and "went up" from a thread that reads the
- * keyboard, through a queue, to the thread that turns them into
- * characters. That thread also repeats a key that is held: a keyboard's
+ * The keys come as "went down" and "went up" from the threads that read the
+ * keyboards, one for each, through a queue, to the thread that turns them
+ * into characters. The PS/2 and the USB keyboard driver give the same
+ * numbers for the keys. That thread also repeats a key that is held: a keyboard's
  * driver passes on no repeats, and a USB keyboard makes none. It waits for
  * the queue with a time limit while a key is down and without one
  * otherwise, so nothing runs while no key is held.
@@ -115,12 +116,26 @@ static int g_nRespondLen;
 static Tty_s *g_psTty;
 static int g_nDevNode;
 static sem_id g_hScreenMutex = -1;	/* teken and all of the above */
-static sem_id g_hOpenMutex = -1;	/* g_nKbdFile and the two threads */
+static sem_id g_hOpenMutex = -1;	/* g_asKeyboards, g_hKeyThread */
 static sem_id g_hStartQueue = -1;	/* writers wait here while the stop key holds the output */
 static SpinLock_s g_sStartLock = INIT_SPIN_LOCK( "console_start" );
 
-static int g_nKbdFile = -1;
-static thread_id g_hKbdThread = -1;	/* reads g_nKbdFile into the queue */
+/* The keyboards. Each has a thread that reads it into the queue. */
+typedef struct
+{
+	const char *kb_pzPath;
+	const char *kb_pzThread;
+	int kb_nFile;
+	thread_id kb_hThread;
+} ConKeyboard_s;
+
+static ConKeyboard_s g_asKeyboards[] = {
+	{ "/dev/keybd", "console_kbd", -1, -1 },	/* PS/2 */
+	{ "/dev/input/usb_keyboard", "console_usbkbd", -1, -1 },
+};
+
+#define NUM_KEYBOARDS	( ( int )( sizeof( g_asKeyboards ) / sizeof( g_asKeyboards[0] ) ) )
+
 static thread_id g_hKeyThread = -1;	/* takes the keys from the queue */
 static bool g_bRunKbdThread;
 
@@ -665,18 +680,20 @@ static int con_key_thread( void *pData )
 /*****************************************************************************
  * NAME:
  * DESC:
- *	The thread that reads the keyboard, g_nKbdFile, into the queue.
- *	What does not fit is lost.
+ *	The thread that reads one keyboard into the queue. What does not
+ *	fit is lost.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
 static int con_kbd_thread( void *pData )
 {
+	ConKeyboard_s *psKeyboard = pData;
+
 	while ( g_bRunKbdThread )
 	{
 		uint8 anCodes[16];
-		int nBytes = read( g_nKbdFile, anCodes, sizeof( anCodes ) );
+		int nBytes = read( psKeyboard->kb_nFile, anCodes, sizeof( anCodes ) );
 		int i;
 
 		if ( nBytes < 0 )
@@ -685,7 +702,7 @@ static int con_kbd_thread( void *pData )
 			{
 				continue;
 			}
-			printk( "console: reading the keyboard failed (error %d)\n", nBytes );
+			printk( "console: reading %s failed (error %d)\n", psKeyboard->kb_pzPath, nBytes );
 			break;
 		}
 		for ( i = 0; i < nBytes; ++i )
@@ -716,30 +733,25 @@ static int con_kbd_thread( void *pData )
 /*****************************************************************************
  * NAME:
  * DESC:
- *	The first open takes the keyboard and starts the two threads for
- *	it: the keyboard's driver need not be there when this one starts.
- *	Without a keyboard the terminal still shows its output, and the
- *	next open tries again.
+ *	An open takes the keyboards that are there and not taken yet, and
+ *	starts the threads for them: a keyboard's driver need not be there
+ *	when this one starts. Without a keyboard the terminal still shows
+ *	its output, and the next open tries again.
  * NOTE:
- *	The keyboard is opened here and not by the thread: a thread of the
+ *	A keyboard is opened here and not by its thread: a thread of the
  *	kernel has no root directory to find a path from.
  * SEE ALSO:
  ****************************************************************************/
 
 static status_t con_open( void *pNode, uint32 nFlags, void **pCookie )
 {
+	int nKeyboards = 0;
+	int i;
+
 	*pCookie = ( void * )nFlags;
 
 	LOCK( g_hOpenMutex );
-	if ( g_nKbdFile < 0 )
-	{
-		g_nKbdFile = open( "/dev/keybd", O_RDONLY );
-		if ( g_nKbdFile < 0 )
-		{
-			printk( "console: no keyboard (/dev/keybd: error %d)\n", g_nKbdFile );
-		}
-	}
-	if ( g_nKbdFile >= 0 && g_hKeyThread < 0 )
+	if ( g_hKeyThread < 0 )
 	{
 		g_bRunKbdThread = true;
 		g_hKeyThread = spawn_kernel_thread( "console_keys", con_key_thread, NORMAL_PRIORITY, 0, NULL );
@@ -747,18 +759,35 @@ static status_t con_open( void *pNode, uint32 nFlags, void **pCookie )
 		{
 			wakeup_thread( g_hKeyThread, false );
 		}
-	}
-	if ( g_hKeyThread >= 0 && g_hKbdThread < 0 )
-	{
-		g_hKbdThread = spawn_kernel_thread( "console_kbd", con_kbd_thread, NORMAL_PRIORITY, 0, NULL );
-		if ( g_hKbdThread >= 0 )
+		else
 		{
-			wakeup_thread( g_hKbdThread, false );
+			printk( "console: no thread for the keys (error %d)\n", g_hKeyThread );
 		}
 	}
-	if ( g_nKbdFile >= 0 && ( g_hKeyThread < 0 || g_hKbdThread < 0 ) )
+	for ( i = 0; g_hKeyThread >= 0 && i < NUM_KEYBOARDS; ++i )
 	{
-		printk( "console: no threads for the keyboard\n" );
+		ConKeyboard_s *psKeyboard = &g_asKeyboards[i];
+
+		if ( psKeyboard->kb_nFile < 0 )
+		{
+			psKeyboard->kb_nFile = open( psKeyboard->kb_pzPath, O_RDONLY );
+		}
+		if ( psKeyboard->kb_nFile >= 0 && psKeyboard->kb_hThread < 0 )
+		{
+			psKeyboard->kb_hThread = spawn_kernel_thread( psKeyboard->kb_pzThread, con_kbd_thread, NORMAL_PRIORITY, 0, psKeyboard );
+			if ( psKeyboard->kb_hThread >= 0 )
+			{
+				wakeup_thread( psKeyboard->kb_hThread, false );
+			}
+		}
+		if ( psKeyboard->kb_hThread >= 0 )
+		{
+			++nKeyboards;
+		}
+	}
+	if ( nKeyboards == 0 )
+	{
+		printk( "console: no keyboard\n" );
 	}
 	UNLOCK( g_hOpenMutex );
 	return ( 0 );
@@ -1012,25 +1041,32 @@ error:
 
 status_t device_uninit( int nDeviceID )
 {
+	int i;
+
 	g_bRunKbdThread = false;
-	if ( g_hKbdThread >= 0 )
+	for ( i = 0; i < NUM_KEYBOARDS; ++i )
 	{
-		/* A signal ends the thread's wait for a key. It ends this
-		   wait too: the thread must be gone before the driver is. */
-		sys_kill( g_hKbdThread, SIGTERM );
-		while ( sys_wait_for_thread( g_hKbdThread ) == -EINTR );
-		g_hKbdThread = -1;
+		ConKeyboard_s *psKeyboard = &g_asKeyboards[i];
+
+		if ( psKeyboard->kb_hThread >= 0 )
+		{
+			/* A signal ends the thread's wait for a key. It ends this
+			   wait too: the thread must be gone before the driver is. */
+			sys_kill( psKeyboard->kb_hThread, SIGTERM );
+			while ( sys_wait_for_thread( psKeyboard->kb_hThread ) == -EINTR );
+			psKeyboard->kb_hThread = -1;
+		}
+		if ( psKeyboard->kb_nFile >= 0 )
+		{
+			close( psKeyboard->kb_nFile );
+			psKeyboard->kb_nFile = -1;
+		}
 	}
 	if ( g_hKeyThread >= 0 )
 	{
 		unlock_semaphore( g_hKeyQueue );
 		while ( sys_wait_for_thread( g_hKeyThread ) == -EINTR );
 		g_hKeyThread = -1;
-	}
-	if ( g_nKbdFile >= 0 )
-	{
-		close( g_nKbdFile );
-		g_nKbdFile = -1;
 	}
 	con_free();
 	return ( 0 );
