@@ -30,9 +30,22 @@
 #include <termios.h>
 #include <unistd.h>
 
-#define CONSOLE	"/dev/misc/com/1"
 #define SHELL	"/bin/bash"
 #define SCRIPT	"/etc/rc"
+
+/* The terminals that get a shell: the first serial port, and the screen
+ * when the console driver found one it can use. */
+static const struct
+{
+	const char *pzPath;
+	const char *pzTerm;
+} g_asConsoles[] =
+{
+	{ "/dev/misc/com/1", "vt100" },
+	{ "/dev/tty1", "xterm" }
+};
+
+#define NUM_CONSOLES	( sizeof( g_asConsoles ) / sizeof( g_asConsoles[0] ) )
 
 static void make_places( void )
 {
@@ -104,11 +117,11 @@ static void run_script( void )
 	}
 }
 
-/* Makes the console the terminal of the calling process, with the modes
+/* Makes pzConsole the terminal of the calling process, with the modes
  * set for a person typing, and runs the shell on it. Returns only when
  * that fails.
  */
-static int run_shell( void )
+static int run_shell( const char *pzConsole )
 {
 	char *apzArgs[] = { "-bash", NULL };
 	struct termios sTermios;
@@ -119,10 +132,10 @@ static int run_shell( void )
 		printf( "init: setsid: %s\n", strerror( errno ) );
 		return( 1 );
 	}
-	nFile = open( CONSOLE, O_RDWR | O_NOCTTY );
+	nFile = open( pzConsole, O_RDWR | O_NOCTTY );
 	if ( nFile < 0 || ioctl( nFile, TIOCSCTTY, 0 ) < 0 || tcgetattr( nFile, &sTermios ) < 0 )
 	{
-		printf( "init: %s: %s\n", CONSOLE, strerror( errno ) );
+		printf( "init: %s: %s\n", pzConsole, strerror( errno ) );
 		return( 1 );
 	}
 	sTermios.c_iflag = ICRNL | IXON;
@@ -132,7 +145,7 @@ static int run_shell( void )
 	sTermios.c_cc[VERASE] = 0x7f;
 	if ( tcsetattr( nFile, TCSANOW, &sTermios ) < 0 )
 	{
-		printf( "init: %s: cannot set the modes: %s\n", CONSOLE, strerror( errno ) );
+		printf( "init: %s: cannot set the modes: %s\n", pzConsole, strerror( errno ) );
 		return( 1 );
 	}
 	dup2( nFile, 0 );
@@ -149,37 +162,58 @@ static int run_shell( void )
 
 int main( int argc, char **argv )
 {
+	pid_t ahShell[NUM_CONSOLES];
+	int i;
+
 	setvbuf( stdout, NULL, _IOLBF, 0 );
 	printf( "init: starting\n" );
 	make_places();
 	clearenv();
 	setenv( "PATH", "/sbin:/bin", 1 );
 	setenv( "HOME", "/", 1 );
-	setenv( "TERM", "vt100", 1 );
 	chdir( "/" );
 	run_script();
 
+	for ( i = 0; i < NUM_CONSOLES; ++i )
+	{
+		ahShell[i] = -1;
+	}
 	for ( ;; )
 	{
 		int nStatus = 0;
-		pid_t hChild = fork();
+		pid_t hChild;
 
-		if ( hChild == 0 )
+		for ( i = 0; i < NUM_CONSOLES; ++i )
 		{
-			_exit( run_shell() );
-		}
-		if ( hChild < 0 )
-		{
-			printf( "init: fork: %s\n", strerror( errno ) );
-		}
-		else
-		{
-			while ( waitpid( hChild, &nStatus, 0 ) < 0 && errno == EINTR )
+			if ( ahShell[i] >= 0 || access( g_asConsoles[i].pzPath, F_OK ) < 0 )
 			{
+				continue;
 			}
-			printf( "init: the shell ended, status %d\n", WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : 128 + WTERMSIG( nStatus ) );
+			ahShell[i] = fork();
+			if ( ahShell[i] == 0 )
+			{
+				setenv( "TERM", g_asConsoles[i].pzTerm, 1 );
+				_exit( run_shell( g_asConsoles[i].pzPath ) );
+			}
+			if ( ahShell[i] < 0 )
+			{
+				printf( "init: fork: %s\n", strerror( errno ) );
+			}
 		}
-		/* not in a tight loop when the shell cannot run */
+		hChild = waitpid( -1, &nStatus, 0 );
+		if ( hChild < 0 && errno == EINTR )
+		{
+			continue;
+		}
+		for ( i = 0; i < NUM_CONSOLES; ++i )
+		{
+			if ( hChild >= 0 && ahShell[i] == hChild )
+			{
+				ahShell[i] = -1;
+				printf( "init: the shell on %s ended, status %d\n", g_asConsoles[i].pzPath, WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : 128 + WTERMSIG( nStatus ) );
+			}
+		}
+		/* not in a tight loop when a shell cannot run */
 		sleep( 1 );
 	}
 }
