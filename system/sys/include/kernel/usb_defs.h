@@ -162,7 +162,8 @@ typedef struct {
 enum {
 	USB_SPEED_UNKNOWN = 0,
 	USB_SPEED_LOW, USB_SPEED_FULL,	/* USB 1 */
-	USB_SPEED_HIGH					/* USB 2 */
+	USB_SPEED_HIGH,					/* USB 2 */
+	USB_SPEED_SUPER					/* USB 3 */
 };
 
 /* 

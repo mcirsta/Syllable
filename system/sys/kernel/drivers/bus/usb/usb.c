@@ -1476,6 +1476,8 @@ int usb_set_interface( USB_device_s* psDevice, int nIFNum, int nAlternate )
 	psDevice->nToggle[0] = 0;	/* 9.1.1.5 says to do this */
 	psDevice->nToggle[1] = 0;
 	usb_set_maxpacket( psDevice );
+	if( psDevice->psBus->ConfigureDevice != NULL )
+		return( psDevice->psBus->ConfigureDevice( psDevice ) );
 	return( 0 );
 }
 
@@ -1503,6 +1505,8 @@ int usb_set_configuration( USB_device_s* psDevice, int nConfig )
 	psDevice->nToggle[0] = 0;
 	psDevice->nToggle[1] = 0;
 	usb_set_maxpacket( psDevice );
+	if( psDevice->psBus->ConfigureDevice != NULL )
+		return( psDevice->psBus->ConfigureDevice( psDevice ) );
 
 	return( 0 );
 }
@@ -1754,8 +1758,12 @@ int usb_new_device( USB_device_s* psDevice )
 		return( 1 );
 	}
 	
-	psDevice->nMaxPacketIn[0] = psDevice->sDeviceDesc.nMaxPacketSize;
-	psDevice->nMaxPacketOut[0] = psDevice->sDeviceDesc.nMaxPacketSize;
+	/* USB 3 gives the size of control packets as a power of 2 */
+	if( psDevice->eSpeed == USB_SPEED_SUPER && psDevice->sDeviceDesc.nMaxPacketSize <= 9 )
+		psDevice->nMaxPacketIn[0] = 1 << psDevice->sDeviceDesc.nMaxPacketSize;
+	else
+		psDevice->nMaxPacketIn[0] = psDevice->sDeviceDesc.nMaxPacketSize;
+	psDevice->nMaxPacketOut[0] = psDevice->nMaxPacketIn[0];
 	
 	kerndbg( KERN_DEBUG, "USB: Getting device descriptor...\n" );
 
