@@ -184,6 +184,15 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
 
+# dma_test: a driver that tries <kernel/dma_map.h> when it is started
+# (kernel/tests/dma_test.c). The kernel has no disk and stops after it.
+add_kernel_module(dma_test kernel/tests/dma_test.c)
+add_test(NAME dma_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+    "-DMODULES=$<TARGET_FILE:dma_test> /system/drivers/dev/dma_test"
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/dma_test.log
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/dma_test.cmake)
+
 # The drivers we build that the released system also has, with their paths
 # under /system/drivers. The two tests below load them as boot modules. The
 # kernel then uses them in place of the released files of the same path.

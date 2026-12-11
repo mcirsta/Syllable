@@ -57,6 +57,7 @@
 #include <kernel/if_ether.h>
 #include <kernel/net.h>
 #include <kernel/kdebug.h>
+#include <kernel/dma_map.h>
 #include <syllable/v86.h>
 #include <syllable/power.h>
 #include <posix/unistd.h>
@@ -285,6 +286,12 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( remap_area ),
 	KSYMBOL( get_area_info ),
 	KSYMBOL( get_area_physical_address ),
+	KSYMBOL( get_kernel_physical_address ),
+	KSYMBOL( alloc_dma_memory ),
+	KSYMBOL( free_dma_memory ),
+	KSYMBOL( create_dma_map ),
+	KSYMBOL( delete_dma_map ),
+	KSYMBOL( load_dma_map ),
 	KSYMBOL( memcpy_to_user ),
 	KSYMBOL( memcpy_from_user ),
 	KSYMBOL( strncpy_from_user ),
