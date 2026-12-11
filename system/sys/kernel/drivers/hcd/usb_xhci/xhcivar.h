@@ -29,16 +29,67 @@
 #ifndef _DEV_USB_XHCIVAR_H_
 #define _DEV_USB_XHCIVAR_H_
 
-#include <sys/types.h>
+#include <kernel/bsd_compat.h>
+#include <kernel/string.h>
+#include <kernel/spinlock.h>
+#include <kernel/dma_map.h>
+#include <kernel/deferred.h>
+#include <kernel/pci.h>
+#include <atheos/time.h>
 
-#include <sys/condvar.h>
-#include <sys/device.h>
-#include <sys/mutex.h>
-#include <sys/pmf.h>
-#include <sys/pool.h>
+/* The driver's own results. The names are NetBSD's. */
+typedef enum {
+	USBD_NORMAL_COMPLETION = 0,
+	USBD_IN_PROGRESS,
+	USBD_INVAL,
+	USBD_NOMEM,
+	USBD_CANCELLED,
+	USBD_IOERROR,
+	USBD_STALLED,
+	USBD_TIMEOUT
+} usbd_status;
 
-#include <dev/usb/usbdi.h>
-#include <dev/usb/usbdivar.h>
+#define USBD_DEFAULT_TIMEOUT	5000	/* ms */
+
+#define USB_UFRAMES_PER_FRAME	8
+
+#define usb_delay_ms(bus, ms)	snooze((ms) * 1000)
+
+/*
+ * Memory that the controller and the driver share. It comes cleared.
+ * usb_syncmem() does nothing on a PC; where memory has to be handed over
+ * to the device, it will be sync_dma_map().
+ */
+typedef struct {
+	void *udma_addr;
+	uint64_t udma_phys;
+	size_t udma_size;
+} usb_dma_t;
+
+#define KERNADDR(dma, o)	((void *)((char *)(dma)->udma_addr + (o)))
+#define DMAADDR(dma, o)		((dma)->udma_phys + (o))
+#define usb_allocmem(tag, size, align, flags, dma) \
+				xhci_allocmem((size), (align), (dma))
+#define usb_syncmem(dma, o, len, ops)	do { } while (0)
+
+static inline int
+xhci_allocmem(size_t size, size_t align, usb_dma_t *dma)
+{
+	dma->udma_addr = alloc_dma_memory(NULL, size, align, &dma->udma_phys);
+	if (dma->udma_addr == NULL)
+		return ENOMEM;
+	memset(dma->udma_addr, 0, size);
+	dma->udma_size = size;
+	return 0;
+}
+
+static inline void
+usb_freemem(usb_dma_t *dma)
+{
+	if (dma->udma_addr != NULL)
+		free_dma_memory(dma->udma_addr, dma->udma_size);
+	dma->udma_addr = NULL;
+}
 
 #define XHCI_MAX_DCI	31
 
@@ -48,20 +99,14 @@ struct xhci_soft_trb {
 	uint32_t trb_3;
 };
 
+#ifdef notyet
 struct xhci_xfer {
 	struct usbd_xfer xx_xfer;
 	struct xhci_soft_trb *xx_trb;
 	u_int xx_ntrb;
 	u_int xx_isoc_done;
 };
-
-#define XHCI_BUS2SC(bus)	((bus)->ub_hcpriv)
-#define XHCI_PIPE2SC(pipe)	XHCI_BUS2SC((pipe)->up_dev->ud_bus)
-#define XHCI_XFER2SC(xfer)	XHCI_BUS2SC((xfer)->ux_bus)
-#define XHCI_XFER2BUS(xfer)	((xfer)->ux_bus)
-#define XHCI_XPIPE2SC(d)	XHCI_BUS2SC((d)->xp_pipe.up_dev->ud_bus)
-
-#define XHCI_XFER2XXFER(xfer)	((struct xhci_xfer *)(xfer))
+#endif /* notyet */
 
 struct xhci_ring {
 	usb_dma_t xr_dma;
@@ -83,9 +128,12 @@ struct xhci_slot {
 };
 
 struct xhci_softc {
-	device_t sc_dev;
-	device_t sc_child;
-	device_t sc_child2;
+	/* Syllable's side */
+	PCI_Info_s sc_pci;
+	int sc_irq_handle;
+	area_id sc_area;		/* the registers */
+	DeferredWork_s *sc_softintr;	/* reads the event ring */
+
 	bus_size_t sc_ios;
 	bus_space_tag_t sc_iot;
 	bus_space_handle_t sc_ioh;	/* Base */
@@ -93,14 +141,9 @@ struct xhci_softc {
 	bus_space_handle_t sc_obh;	/* Operational Base */
 	bus_space_handle_t sc_rbh;	/* Runtime Base */
 	bus_space_handle_t sc_dbh;	/* Doorbell Registers */
-	struct usbd_bus sc_bus;		/* USB 3 bus */
-	struct usbd_bus sc_bus2;	/* USB 2 bus */
-
 	kmutex_t sc_rhlock;
 	kmutex_t sc_lock;
-	kmutex_t sc_intr_lock;
-
-	pool_cache_t sc_xferpool;
+	SpinLock_s sc_intr_lock;
 
 	bus_size_t sc_pgsz;		/* xHCI page size */
 	uint32_t sc_ctxsz;
@@ -121,9 +164,6 @@ struct xhci_softc {
 	int *sc_ctlrportmap;
 	int *sc_rhportmap[2];
 	int sc_rhportcount[2];
-	struct usbd_xfer *sc_intrxfer[2];
-	bool sc_intrxfer_deferred[2];
-
 	struct xhci_slot * sc_slots;
 
 	struct xhci_ring *sc_cr;	/* command ring */
@@ -141,8 +181,6 @@ struct xhci_softc {
 	bool sc_resultpending;
 
 	bool sc_dying;
-	bool sc_suspendresume_failed;
-	struct lwp *sc_suspender;
 
 	void (*sc_vendor_init)(struct xhci_softc *);
 	int (*sc_vendor_port_status)(struct xhci_softc *, uint32_t, int);
@@ -154,28 +192,14 @@ struct xhci_softc {
 	uint32_t sc_hcc;		/* copy of HCCPARAMS1 */
 	uint32_t sc_hcc2;		/* copy of HCCPARAMS2 */
 
-	struct xhci_registers {
-		uint32_t	usbcmd;
-		uint32_t	dnctrl;
-		uint64_t	dcbaap;
-		uint32_t	config;
-		uint32_t	erstsz0;
-		uint64_t	erstba0;
-		uint64_t	erdp0;
-		uint32_t	iman0;
-		uint32_t	imod0;
-	} sc_regs;
 };
 
 int	xhci_init(struct xhci_softc *);
 void	xhci_start(struct xhci_softc *);
 int	xhci_intr(void *);
+void	xhci_softintr(void *);
 int	xhci_detach(struct xhci_softc *, int);
-int	xhci_activate(device_t, enum devact);
-void	xhci_childdet(device_t, device_t);
-bool	xhci_suspend(device_t, const pmf_qual_t *);
-bool	xhci_resume(device_t, const pmf_qual_t *);
-bool	xhci_shutdown(device_t, int);
+int	xhci_noop_command(struct xhci_softc * const);
 
 #define XHCI_TRANSFER_RING_TRBS 256
 

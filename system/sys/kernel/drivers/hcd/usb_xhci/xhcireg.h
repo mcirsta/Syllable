@@ -28,6 +28,8 @@
 #ifndef _DEV_USB_XHCIREG_H_
 #define	_DEV_USB_XHCIREG_H_
 
+#include <kernel/bsd_compat.h>
+
 /* XHCI PCI config registers */
 #define	PCI_CBMEM		0x10	/* configuration base MEM */
 #define	PCI_INTERFACE_XHCI	0x30

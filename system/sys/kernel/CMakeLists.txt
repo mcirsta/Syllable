@@ -106,6 +106,7 @@ add_subdirectory(drivers/bus/usb)
 add_subdirectory(drivers/hcd/usb_uhci)
 add_subdirectory(drivers/hcd/usb_ohci)
 add_subdirectory(drivers/hcd/usb_ehci)
+add_subdirectory(drivers/hcd/usb_xhci)
 add_subdirectory(drivers/input/usb_hid)
 add_subdirectory(drivers/input/usb_mouse)
 add_subdirectory(drivers/disk/usb)
@@ -212,7 +213,8 @@ set(REBUILT_DRIVERS
     devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware
     usb:dev/bus/usb scsi:dev/bus/scsi ext2:fs/ext2 fatfs:fs/fatfs
     acpi_cpu:dev/acpi_cpu usb_uhci:dev/hcd/usb_uhci usb_ohci:dev/hcd/usb_ohci
-    usb_ehci:dev/hcd/usb_ehci usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
+    usb_ehci:dev/hcd/usb_ehci usb_xhci:dev/hcd/usb_xhci
+    usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
     rtl8139:dev/net/eth/rtl8139 8390:dev/net/eth/8390
     pcnet32:dev/net/eth/pcnet32 eepro100:dev/net/eth/eepro100
     tulip:dev/net/eth/tulip es1370:dev/audio/es1370 hda:dev/audio/hda

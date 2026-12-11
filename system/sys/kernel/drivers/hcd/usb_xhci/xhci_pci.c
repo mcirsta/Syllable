@@ -1,13 +1,16 @@
-/*	$NetBSD: xhci_pci.c,v 1.33 2023/01/24 08:45:47 mlelstv Exp $	*/
-/*	OpenBSD: xhci_pci.c,v 1.4 2014/07/12 17:38:51 yuo Exp	*/
+/*
+ * The xHCI driver's place in Syllable: it finds the controllers on the PCI
+ * bus, maps their registers, takes their interrupt and starts them.
+ *
+ * It stands where NetBSD's sys/dev/pci/xhci_pci.c (revision 1.33) stood,
+ * and follows its order of steps. Not taken over from it: MSI and MSI-X
+ * (the controller's ordinary interrupt line is used), and the switching
+ * of ports from EHCI to xHCI on Intel chipsets.
+ */
 
 /*
- * Copyright (c) 1998 The NetBSD Foundation, Inc.
+ * Copyright (c) 2013 Jonathan A. Kollasch
  * All rights reserved.
- *
- * This code is derived from software contributed to The NetBSD Foundation
- * by Lennart Augustsson (lennart@augustsson.net) at
- * Carlstedt Research & Technology.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -18,341 +21,202 @@
  *    notice, this list of conditions and the following disclaimer in the
  *    documentation and/or other materials provided with the distribution.
  *
- * THIS SOFTWARE IS PROVIDED BY THE NETBSD FOUNDATION, INC. AND CONTRIBUTORS
- * ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
- * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
- * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR CONTRIBUTORS
- * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
- * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
- * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
- * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
- * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
- * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ * A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ * HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+ * TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: xhci_pci.c,v 1.33 2023/01/24 08:45:47 mlelstv Exp $");
+#include <kernel/types.h>
+#include <kernel/kdebug.h>
+#include <kernel/irq.h>
+#include <kernel/device.h>
+#include <kernel/string.h>
+#include <kernel/signal.h>
+#include <kernel/pci.h>
 
-#ifdef _KERNEL_OPT
-#include "opt_xhci_pci.h"
-#endif
+#include "xhcireg.h"
+#include "xhcivar.h"
 
-#include <sys/param.h>
-#include <sys/systm.h>
-#include <sys/kernel.h>
-#include <sys/device.h>
-#include <sys/proc.h>
-#include <sys/queue.h>
+#define PCI_INTERFACE_XHCI	0x30
 
-#include <sys/bus.h>
+static PCI_bus_s *g_psPCIBus;
 
-#include <dev/pci/pcivar.h>
-#include <dev/pci/pcidevs.h>
-
-#include <dev/usb/usb.h>
-#include <dev/usb/usbdi.h>
-#include <dev/usb/usbdivar.h>
-#include <dev/usb/usb_mem.h>
-
-#include <dev/usb/xhcireg.h>
-#include <dev/usb/xhcivar.h>
-
-struct xhci_pci_softc {
-	struct xhci_softc	sc_xhci;
-	pci_chipset_tag_t	sc_pc;
-	pcitag_t		sc_tag;
-	void			*sc_ih;
-	pci_intr_handle_t	*sc_pihp;
-};
-
-static int
-xhci_pci_match(device_t parent, cfdata_t match, void *aux)
+static int xhci_pci_interrupt( int nIrq, void *pData, SysCallRegs_s *psRegs )
 {
-	struct pci_attach_args *pa = (struct pci_attach_args *) aux;
-
-	if (PCI_CLASS(pa->pa_class) == PCI_CLASS_SERIALBUS &&
-	    PCI_SUBCLASS(pa->pa_class) == PCI_SUBCLASS_SERIALBUS_USB &&
-	    PCI_INTERFACE(pa->pa_class) == PCI_INTERFACE_XHCI)
-		return 1;
-
-	return 0;
+	xhci_intr( pData );
+	return ( 0 );
 }
 
-static int
-xhci_pci_port_route(struct xhci_pci_softc *psc)
+/* The size of the memory behind the first base address register */
+static uint32 xhci_pci_register_size( const PCI_Info_s *psInfo )
 {
-	struct xhci_softc * const sc = &psc->sc_xhci;
+	int nOffset = PCI_BASE_REGISTERS;
+	uint32 nBase;
+	uint32 nSize;
 
-	pcireg_t val;
+	nBase = g_psPCIBus->read_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, nOffset, 4 );
+	g_psPCIBus->write_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, nOffset, 4, ~0 );
+	nSize = g_psPCIBus->read_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, nOffset, 4 );
+	g_psPCIBus->write_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, nOffset, 4, nBase );
+	nSize &= PCI_ADDRESS_MEMORY_32_MASK;
+	return ( nSize & ~( nSize - 1 ) );
+}
+
+static void xhci_pci_detach( struct xhci_softc *sc )
+{
+	if ( sc->sc_softintr != NULL )
+	{
+		/* the controller is halted first, so that nothing schedules it again */
+		xhci_detach( sc, 0 );
+		release_irq( sc->sc_pci.u.h0.nInterruptLine, sc->sc_irq_handle );
+		delete_deferred_work( sc->sc_softintr );
+	}
+	delete_area( sc->sc_area );
+	kfree( sc );
+}
+
+static status_t xhci_pci_attach( int nDeviceID, PCI_Info_s *psInfo )
+{
+	struct xhci_softc *sc;
+	uint32 nCommand;
+	uint32 nPhys;
+	uint32 nSize;
+	void *pBase = NULL;
+
+	if ( psInfo->u.h0.nInterruptLine == 0 || psInfo->u.h0.nInterruptLine == 0xff )
+	{
+		printk( "usb_xhci: controller %d:%d.%d has no interrupt line\n", psInfo->nBus, psInfo->nDevice, psInfo->nFunction );
+		return ( -ENODEV );
+	}
+	if ( ( psInfo->u.h0.nBase0 & PCI_ADDRESS_SPACE ) != 0 )
+	{
+		printk( "usb_xhci: the registers of %d:%d.%d are not in memory\n", psInfo->nBus, psInfo->nDevice, psInfo->nFunction );
+		return ( -ENODEV );
+	}
+	if ( ( psInfo->u.h0.nBase0 & PCI_ADDRESS_TYPE ) == PCI_ADDRESS_TYPE_64 && psInfo->u.h0.nBase1 != 0 )
+	{
+		printk( "usb_xhci: the registers of %d:%d.%d are above 4 GB\n", psInfo->nBus, psInfo->nDevice, psInfo->nFunction );
+		return ( -ENODEV );
+	}
+
+	/* Memory and bus master on, in case the BIOS left them off */
+	nCommand = g_psPCIBus->read_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, PCI_COMMAND, 2 );
+	g_psPCIBus->write_pci_config( psInfo->nBus, psInfo->nDevice, psInfo->nFunction, PCI_COMMAND, 2,
+		nCommand | PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER );
+
+	sc = kmalloc( sizeof( *sc ), MEMF_KERNEL | MEMF_CLEAR );
+	if ( sc == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	sc->sc_pci = *psInfo;
+
+	/* Map the registers */
+	nPhys = psInfo->u.h0.nBase0 & PCI_ADDRESS_MEMORY_32_MASK;
+	nSize = PAGE_ALIGN( xhci_pci_register_size( psInfo ) + ( nPhys & ~PAGE_MASK ) );
+	sc->sc_area = create_area( "usb_xhci_registers", &pBase, nSize, nSize, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
+	if ( sc->sc_area < 0 )
+	{
+		kfree( sc );
+		return ( -ENOMEM );
+	}
+	remap_area( sc->sc_area, ( void * )( nPhys & PAGE_MASK ) );
+	sc->sc_ioh = ( uint8 * )pBase + ( nPhys & ~PAGE_MASK );
+	sc->sc_ios = nSize;
 
 	/*
-	 * Check USB3 Port Routing Mask register that indicates the ports
-	 * can be changed from OS, and turn on by USB3 Port SS Enable register.
+	 * The controller is set up but not started before its interrupt is
+	 * taken: the line may be shared, and the handler reads the
+	 * controller's registers.
+	 *
+	 * The registers are read and written 32 bits at a time only, as
+	 * the xHCI specification lays them out: QEMU's controller answers
+	 * a narrower read of some of them with 0.
 	 */
-	val = pci_conf_read(psc->sc_pc, psc->sc_tag, PCI_XHCI_INTEL_USB3PRM);
-	aprint_debug_dev(sc->sc_dev,
-	    "USB3PRM / USB3.0 configurable ports: 0x%08x\n", val);
-
-	pci_conf_write(psc->sc_pc, psc->sc_tag, PCI_XHCI_INTEL_USB3_PSSEN, val);
-	val = pci_conf_read(psc->sc_pc, psc->sc_tag,PCI_XHCI_INTEL_USB3_PSSEN);
-	aprint_debug_dev(sc->sc_dev,
-	    "USB3_PSSEN / Enabled USB3.0 ports under xHCI: 0x%08x\n", val);
-
-	/*
-	 * Check USB2 Port Routing Mask register that indicates the USB2.0
-	 * ports to be controlled by xHCI HC, and switch them to xHCI HC.
-	 */
-	val = pci_conf_read(psc->sc_pc, psc->sc_tag, PCI_XHCI_INTEL_USB2PRM);
-	aprint_debug_dev(sc->sc_dev,
-	    "XUSB2PRM / USB2.0 ports can switch from EHCI to xHCI:"
-	    "0x%08x\n", val);
-	pci_conf_write(psc->sc_pc, psc->sc_tag, PCI_XHCI_INTEL_XUSB2PR, val);
-	val = pci_conf_read(psc->sc_pc, psc->sc_tag, PCI_XHCI_INTEL_XUSB2PR);
-	aprint_debug_dev(sc->sc_dev,
-	    "XUSB2PR / USB2.0 ports under xHCI: 0x%08x\n", val);
-
-	return 0;
-}
-
-static void
-xhci_pci_attach(device_t parent, device_t self, void *aux)
-{
-	struct xhci_pci_softc * const psc = device_private(self);
-	struct xhci_softc * const sc = &psc->sc_xhci;
-	struct pci_attach_args *const pa = (struct pci_attach_args *)aux;
-	const pci_chipset_tag_t pc = pa->pa_pc;
-	const pcitag_t tag = pa->pa_tag;
-	char const *intrstr;
-	pcireg_t csr, memtype, usbrev;
-	uint32_t hccparams;
-	int counts[PCI_INTR_TYPE_SIZE];
-	char intrbuf[PCI_INTRSTR_LEN];
-	bus_addr_t memaddr;
-	int flags, msixoff;
-	int err;
-
-	sc->sc_dev = self;
-
-	pci_aprint_devinfo(pa, "USB Controller");
-
-	/* Check for quirks */
-	sc->sc_quirks = 0;
-
-	csr = pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG);
-	if ((csr & PCI_COMMAND_MEM_ENABLE) == 0) {
-		/*
-		 * Enable address decoding for memory range in case BIOS or
-		 * UEFI didn't set it.
-		 */
-		csr = pci_conf_read(pa->pa_pc, pa->pa_tag,
-		    PCI_COMMAND_STATUS_REG);
-		csr |= PCI_COMMAND_MEM_ENABLE;
-		pci_conf_write(pa->pa_pc, pa->pa_tag, PCI_COMMAND_STATUS_REG,
-		    csr);
+	sc->sc_quirks = XHCI_DEFERRED_START | XHCI_32BIT_ACCESS;
+	if ( xhci_init( sc ) != 0 )
+	{
+		printk( "usb_xhci: controller %d:%d.%d could not be set up\n", psInfo->nBus, psInfo->nDevice, psInfo->nFunction );
+		delete_area( sc->sc_area );
+		kfree( sc );
+		return ( -EIO );
 	}
-
-	/* map MMIO registers */
-	memtype = pci_mapreg_type(pa->pa_pc, pa->pa_tag, PCI_CBMEM);
-	if (PCI_MAPREG_TYPE(memtype) != PCI_MAPREG_TYPE_MEM) {
-		sc->sc_ios = 0;
-		aprint_error_dev(self, "BAR not 64 or 32-bit MMIO\n");
-		return;
-	}
-
-	sc->sc_iot = pa->pa_memt;
-	if (pci_mapreg_info(pa->pa_pc, pa->pa_tag, PCI_CBMEM, memtype,
-	    &memaddr, &sc->sc_ios, &flags) != 0) {
-		sc->sc_ios = 0;
-		aprint_error_dev(self, "can't get map info\n");
-		return;
-	}
-
-	if (pci_get_capability(pa->pa_pc, pa->pa_tag, PCI_CAP_MSIX, &msixoff,
-	    NULL)) {
-		pcireg_t msixtbl;
-		uint32_t table_offset;
-		int bir;
-
-		msixtbl = pci_conf_read(pa->pa_pc, pa->pa_tag,
-		    msixoff + PCI_MSIX_TBLOFFSET);
-		table_offset = msixtbl & PCI_MSIX_TBLOFFSET_MASK;
-		bir = msixtbl & PCI_MSIX_TBLBIR_MASK;
-		/* Shrink map area for MSI-X table */
-		if (bir == PCI_MAPREG_NUM(PCI_CBMEM))
-			sc->sc_ios = table_offset;
-	}
-	if (bus_space_map(sc->sc_iot, memaddr, sc->sc_ios, flags,
-	    &sc->sc_ioh)) {
-		sc->sc_ios = 0;
-		aprint_error_dev(self, "can't map mem space\n");
-		return;
-	}
-
-	psc->sc_pc = pc;
-	psc->sc_tag = tag;
-
-	hccparams = bus_space_read_4(sc->sc_iot, sc->sc_ioh, XHCI_HCCPARAMS);
-
-	if (XHCI_HCC_AC64(hccparams) != 0) {
-		aprint_verbose_dev(self, "64-bit DMA");
-		if (pci_dma64_available(pa)) {
-			sc->sc_bus.ub_dmatag = pa->pa_dmat64;
-			aprint_verbose("\n");
-		} else {
-			aprint_verbose(" - limited\n");
-			sc->sc_bus.ub_dmatag = pa->pa_dmat;
+	sc->sc_softintr = create_deferred_work( xhci_softintr, sc );
+	sc->sc_irq_handle = request_irq( psInfo->u.h0.nInterruptLine, xhci_pci_interrupt, NULL, SA_SHIRQ, "usb_xhci", sc );
+	if ( sc->sc_softintr == NULL || sc->sc_irq_handle < 0 )
+	{
+		printk( "usb_xhci: no interrupt %d for controller %d:%d.%d\n", psInfo->u.h0.nInterruptLine, psInfo->nBus, psInfo->nDevice, psInfo->nFunction );
+		if ( sc->sc_softintr != NULL )
+		{
+			delete_deferred_work( sc->sc_softintr );
+			sc->sc_softintr = NULL;
 		}
-	} else {
-		aprint_verbose_dev(self, "32-bit DMA\n");
-		sc->sc_bus.ub_dmatag = pa->pa_dmat;
+		xhci_detach( sc, 0 );
+		delete_area( sc->sc_area );
+		kfree( sc );
+		return ( -EBUSY );
+	}
+	xhci_start( sc );
+
+	if ( xhci_noop_command( sc ) != 0 )
+	{
+		printk( "usb_xhci: controller %d:%d.%d does not answer a command\n", psInfo->nBus, psInfo->nDevice, psInfo->nFunction );
+		xhci_pci_detach( sc );
+		return ( -EIO );
 	}
 
-	/* Enable the device. */
-	pci_conf_write(pc, tag, PCI_COMMAND_STATUS_REG,
-		       csr | PCI_COMMAND_MASTER_ENABLE);
-
-	for (int i = 0; i < PCI_INTR_TYPE_SIZE; i++) {
-		counts[i] = 1;
+	if ( claim_device( nDeviceID, psInfo->nHandle, "USB 3 xHCI controller", DEVICE_CONTROLLER ) != 0 )
+	{
+		xhci_pci_detach( sc );
+		return ( -EBUSY );
 	}
-#ifdef XHCI_DISABLE_MSI
-	counts[PCI_INTR_TYPE_MSI] = 0;
-#endif
-#ifdef XHCI_DISABLE_MSIX
-	counts[PCI_INTR_TYPE_MSIX] = 0;
-#endif
-
-	/* Allocate and establish the interrupt. */
-	if (pci_intr_alloc(pa, &psc->sc_pihp, counts, PCI_INTR_TYPE_MSIX)) {
-		aprint_error_dev(self, "can't allocate handler\n");
-		goto fail;
-	}
-	intrstr = pci_intr_string(pc, psc->sc_pihp[0], intrbuf,
-	    sizeof(intrbuf));
-	pci_intr_setattr(pc, &psc->sc_pihp[0], PCI_INTR_MPSAFE, true);
-	psc->sc_ih = pci_intr_establish_xname(pc, psc->sc_pihp[0], IPL_USB,
-	    xhci_intr, sc, device_xname(sc->sc_dev));
-	if (psc->sc_ih == NULL) {
-		pci_intr_release(pc, psc->sc_pihp, 1);
-		psc->sc_pihp = NULL;
-		aprint_error_dev(self, "couldn't establish interrupt");
-		if (intrstr != NULL)
-			aprint_error(" at %s", intrstr);
-		aprint_error("\n");
-		goto fail;
-	}
-	aprint_normal_dev(self, "interrupting at %s\n", intrstr);
-
-	usbrev = pci_conf_read(pc, tag, PCI_USBREV) & PCI_USBREV_MASK;
-	switch (usbrev) {
-	case PCI_USBREV_3_0:
-		sc->sc_bus.ub_revision = USBREV_3_0;
-		break;
-	case PCI_USBREV_3_1:
-		sc->sc_bus.ub_revision = USBREV_3_1;
-		break;
-	default:
-		if (usbrev < PCI_USBREV_3_0) {
-			aprint_error_dev(self, "Unknown revision (%02x). Set to 3.0.\n",
-			    usbrev);
-			sc->sc_bus.ub_revision = USBREV_3_0;
-		} else {
-			/* Default to the latest revision */
-			aprint_normal_dev(self,
-			    "Unknown revision (%02x). Set to 3.1.\n", usbrev);
-			sc->sc_bus.ub_revision = USBREV_3_1;
-		}
-		break;
-	}
-
-	/* Intel chipset requires SuperSpeed enable and USB2 port routing */
-	switch (PCI_VENDOR(pa->pa_id)) {
-	case PCI_VENDOR_INTEL:
-		sc->sc_quirks |= XHCI_QUIRK_INTEL;
-		break;
-	default:
-		break;
-	}
-
-	err = xhci_init(sc);
-	if (err) {
-		aprint_error_dev(self, "init failed, error=%d\n", err);
-		goto fail;
-	}
-
-	if ((sc->sc_quirks & XHCI_QUIRK_INTEL) != 0)
-		xhci_pci_port_route(psc);
-
-	if (!pmf_device_register1(self, xhci_suspend, xhci_resume,
-	                          xhci_shutdown))
-		aprint_error_dev(self, "couldn't establish power handler\n");
-
-	/* Attach usb buses. */
-	if (sc->sc_usb3nports != 0)
-		sc->sc_child =
-		    config_found(self, &sc->sc_bus, usbctlprint, CFARGS_NONE);
-
-	if (sc->sc_usb2nports != 0)
-		sc->sc_child2 =
-		    config_found(self, &sc->sc_bus2, usbctlprint, CFARGS_NONE);
-
-	return;
-
-fail:
-	if (psc->sc_ih != NULL) {
-		pci_intr_disestablish(psc->sc_pc, psc->sc_ih);
-		psc->sc_ih = NULL;
-	}
-	if (psc->sc_pihp != NULL) {
-		pci_intr_release(psc->sc_pc, psc->sc_pihp, 1);
-		psc->sc_pihp = NULL;
-	}
-	if (sc->sc_ios) {
-		bus_space_unmap(sc->sc_iot, sc->sc_ioh, sc->sc_ios);
-		sc->sc_ios = 0;
-	}
-	return;
+	set_device_data( psInfo->nHandle, sc );
+	printk( "usb_xhci: controller %d:%d.%d, interrupt %d, %d ports, %d device slots\n", psInfo->nBus, psInfo->nDevice, psInfo->nFunction,
+		psInfo->u.h0.nInterruptLine, sc->sc_maxports, sc->sc_maxslots );
+	return ( 0 );
 }
 
-static int
-xhci_pci_detach(device_t self, int flags)
+status_t device_init( int nDeviceID )
 {
-	struct xhci_pci_softc * const psc = device_private(self);
-	struct xhci_softc * const sc = &psc->sc_xhci;
-	int rv;
+	PCI_Info_s sInfo;
+	bool bFound = false;
+	int i;
 
-	if (sc->sc_ios != 0) {
-		rv = xhci_detach(sc, flags);
-		if (rv)
-			return rv;
-
-		pmf_device_deregister(self);
-
-		xhci_shutdown(self, flags);
-
-#if 0
-		/* Disable interrupts, so we don't get any spurious ones. */
-		bus_space_write_4(sc->sc_iot, sc->sc_ioh,
-				  OHCI_INTERRUPT_DISABLE, OHCI_ALL_INTRS);
-#endif
+	g_psPCIBus = get_busmanager( PCI_BUS_NAME, PCI_BUS_VERSION );
+	if ( g_psPCIBus == NULL )
+	{
+		return ( -1 );
 	}
-
-	if (psc->sc_ih != NULL) {
-		pci_intr_disestablish(psc->sc_pc, psc->sc_ih);
-		psc->sc_ih = NULL;
+	for ( i = 0; g_psPCIBus->get_pci_info( &sInfo, i ) == 0; i++ )
+	{
+		if ( sInfo.nClassBase == PCI_SERIAL_BUS && sInfo.nClassSub == PCI_USB && sInfo.nClassApi == PCI_INTERFACE_XHCI )
+		{
+			if ( xhci_pci_attach( nDeviceID, &sInfo ) == 0 )
+			{
+				bFound = true;
+			}
+		}
 	}
-	if (psc->sc_pihp != NULL) {
-		pci_intr_release(psc->sc_pc, psc->sc_pihp, 1);
-		psc->sc_pihp = NULL;
-	}
-	if (sc->sc_ios) {
-		bus_space_unmap(sc->sc_iot, sc->sc_ioh, sc->sc_ios);
-		sc->sc_ios = 0;
-	}
-
-	return 0;
+	return ( bFound ? 0 : -1 );
 }
 
-CFATTACH_DECL3_NEW(xhci_pci, sizeof(struct xhci_pci_softc),
-    xhci_pci_match, xhci_pci_attach, xhci_pci_detach, xhci_activate, NULL,
-    xhci_childdet, DVF_DETACH_SHUTDOWN);
+/* The kernel calls this for every claimed controller before
+   device_uninit(). */
+void device_release( int nDeviceID, int nDeviceHandle, void *pPrivateData )
+{
+	xhci_pci_detach( pPrivateData );
+	release_device( nDeviceHandle );
+}
+
+status_t device_uninit( int nDeviceID )
+{
+	return ( 0 );
+}
