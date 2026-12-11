@@ -102,7 +102,7 @@ static int scsi_generic_do_read( SCSI_device_s * psDevice, off_t nPos, void *pBu
 	while( nToRead > 0 )
 	{
 		if( nToRead > 0xffff )
-			nReadNow = 0xffff;
+			nReadNow = 0xffff - 0xffff % psDevice->nSectorSize;
 		else
 			nReadNow = nToRead;
 
@@ -233,7 +233,7 @@ int scsi_generic_readv( void *pNode, void *pCookie, off_t nPos, const struct iov
 		char *pSrcPtr = psDevice->pDataBuffer;
 
 		if( nToRead > 0xffff )
-			nReadNow = 0xffff;
+			nReadNow = 0xffff - 0xffff % psDevice->nSectorSize;
 		else
 			nReadNow = nToRead;
 
@@ -292,7 +292,7 @@ static int scsi_generic_do_write( SCSI_device_s * psDevice, off_t nPos, const vo
 	while( nToWrite > 0 )
 	{
 		if( nToWrite > 0xffff )
-			nWriteNow = 0xffff;
+			nWriteNow = 0xffff - 0xffff % psDevice->nSectorSize;
 		else
 			nWriteNow = nToWrite;
 
@@ -303,7 +303,12 @@ static int scsi_generic_do_write( SCSI_device_s * psDevice, off_t nPos, const vo
 		scsi_init_cmd( &sCmd, psDevice );
 
 		sCmd.nDirection = SCSI_DATA_WRITE;
-		sCmd.pRequestBuffer = (void*)pBuffer;
+		/* The host controller takes this address for a physical one. That
+		   holds for kmalloc() memory and not for the caller's buffer, which
+		   may be in an area: the journal of AFS is. */
+		if( pBuffer != psDevice->pDataBuffer )
+			memcpy( psDevice->pDataBuffer, pBuffer, nWriteNow );
+		sCmd.pRequestBuffer = psDevice->pDataBuffer;
 		sCmd.nRequestSize = nWriteNow;
 
 		sCmd.nCmd[0] = SCSI_WRITE_10;
@@ -437,7 +442,7 @@ int scsi_generic_writev( void *pNode, void *pCookie, off_t nPos, const struct io
 
 	while( nBytesLeft > 0 )
 	{
-		int nCurSize = min( 0xffff, nBytesLeft );
+		int nCurSize = min( 0xffff - 0xffff % psDev->nSectorSize, nBytesLeft );
 		char *pDstPtr = psDev->pDataBuffer;
 		int nBytesInBuf = 0;
 
