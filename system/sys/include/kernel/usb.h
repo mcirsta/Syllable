@@ -102,6 +102,9 @@ struct USB_bus_driver_t
 	int (*GetFrameNumber) ( struct USB_device_t* psDevice );
 	int (*SubmitPacket) ( struct USB_packet_t* psPacket );
 	int (*CancelPacket) ( struct USB_packet_t* psPacket );
+	/* Optional: a controller that gives a new device its address itself
+	 * (xHCI) does it here, and SET_ADDRESS is not sent. */
+	int (*AddressDevice) ( struct USB_device_t* psDevice );
 	
 	void*		pHCPrivate;
 	int			nBandWidthAllocated;

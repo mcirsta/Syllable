@@ -1726,7 +1726,10 @@ int usb_new_device( USB_device_s* psDevice )
 	
 	kerndbg( KERN_DEBUG, "USB: Setting address...\n" );
 
-	nErr = usb_set_address( psDevice );
+	if( psDevice->psBus->AddressDevice != NULL )
+		nErr = psDevice->psBus->AddressDevice( psDevice );
+	else
+		nErr = usb_set_address( psDevice );
 	if( nErr < 0 ) {
 		kerndbg( KERN_WARNING, "USB: Device not accepting new address=%d (error=%d)\n",
 			psDevice->nDeviceNum, nErr );
