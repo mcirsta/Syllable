@@ -902,6 +902,37 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 
 
 
+/** Get the screen that the boot loader set up
+ * \par Description:
+ * A boot loader that was asked for a graphics mode (the Multiboot header
+ * in intel.s asks) says where the pixels of the screen are. A console can
+ * draw there before, or without, a graphics driver.
+ * \param psInfo	Where the description goes
+ * \return 0, or -ENODEV when there is no such screen: the boot loader gave
+ *	   none, or one that is not of red, green and blue, or above 4 GB
+ *****************************************************************************/
+status_t get_boot_framebuffer( BootFramebuffer_s * psInfo )
+{
+	const MultiBootHeader_s *psHeader = &g_sMultiBootHeader;
+
+	if ( ( psHeader->mbh_nFlags & MB_INFO_FRAMEBUFFER ) == 0 || psHeader->mbh_nFbType != MB_FB_TYPE_RGB || ( psHeader->mbh_nFbAddr >> 32 ) != 0 )
+	{
+		return ( -ENODEV );
+	}
+	psInfo->bf_nAddress = psHeader->mbh_nFbAddr;
+	psInfo->bf_nPitch = psHeader->mbh_nFbPitch;
+	psInfo->bf_nWidth = psHeader->mbh_nFbWidth;
+	psInfo->bf_nHeight = psHeader->mbh_nFbHeight;
+	psInfo->bf_nBpp = psHeader->mbh_nFbBpp;
+	psInfo->bf_nRedPos = psHeader->mbh_nFbRedPos;
+	psInfo->bf_nRedSize = psHeader->mbh_nFbRedSize;
+	psInfo->bf_nGreenPos = psHeader->mbh_nFbGreenPos;
+	psInfo->bf_nGreenSize = psHeader->mbh_nFbGreenSize;
+	psInfo->bf_nBluePos = psHeader->mbh_nFbBluePos;
+	psInfo->bf_nBlueSize = psHeader->mbh_nFbBlueSize;
+	return ( 0 );
+}
+
 void init_kernel_mb( MultiBootHeader_s * psInfo )
 {
 	uint32 nKernelSize = ( ( int )&_end ) - KERNEL_LOAD_ADDR;

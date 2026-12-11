@@ -64,7 +64,12 @@ multiboot:
 
 #	MultiBoot header
 .align 4
-.long 0x1BADB002, 0x0003, -(0x1BADB002+0x0003)
+.long 0x1BADB002, 0x0007, -(0x1BADB002+0x0007)
+#	Flag 4: a graphics mode is asked for. Five addresses that an ELF file
+#	does not use, then the mode: graphics (0), any width and height, 32
+#	bits a pixel.
+.long 0, 0, 0, 0, 0
+.long 0, 0, 0, 32
 
 _C_SYM( v86Stack_seg ):
 .long	0
