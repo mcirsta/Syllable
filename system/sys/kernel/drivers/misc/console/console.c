@@ -1,0 +1,906 @@
+/*
+ *  The Syllable kernel
+ *  Console on the screen and the keyboard
+ *
+ *  This program is free software; you can redistribute it and/or
+ *  modify it under the terms of version 2 of the GNU Library
+ *  General Public License as published by the Free Software
+ *  Foundation.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program; if not, write to the Free Software
+ *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+
+/*
+ * One terminal, /dev/tty1, on the screen that the boot loader left in a
+ * graphics mode (get_boot_framebuffer()) and the PS/2 keyboard
+ * (/dev/keybd). Without such a screen the driver does not start.
+ *
+ *   programs --tty_write()--> terminal --con_tty_write()--> teken --> pixels
+ *   programs <--tty_read()--- terminal <--tty_input()-- con_key() <-- keys
+ *
+ * teken (FreeBSD's terminal emulator) keeps the state of the terminal and
+ * carries out the escape sequences; it calls back to put a character in a
+ * cell, fill or copy cells and move the cursor. The cells are kept in
+ * memory too: a copy reads them there, not from the screen, and draws only
+ * the cells that change.
+ */
+
+#include <posix/errno.h>
+#include <posix/ioctls.h>
+#include <posix/termios.h>
+#include <posix/fcntl.h>
+#include <posix/signal.h>
+
+#include <kernel/types.h>
+#include <kernel/string.h>
+#include <kernel/device.h>
+#include <kernel/kdebug.h>
+#include <kernel/areas.h>
+#include <kernel/malloc.h>
+#include <kernel/semaphore.h>
+#include <kernel/spinlock.h>
+#include <kernel/threads.h>
+#include <kernel/schedule.h>
+#include <kernel/signal.h>
+#include <kernel/multiboot.h>
+#include <kernel/tty.h>
+
+#include <macros.h>
+
+#include "teken/teken.h"
+
+/* What spleen8x16.h uses of OpenBSD's <dev/wscons/wsconsio.h> */
+typedef unsigned char u_char;
+struct wsdisplay_font
+{
+	const char *name;
+	int index;
+	int firstchar;
+	int numchars;
+	int encoding;
+	unsigned int fontwidth;
+	unsigned int fontheight;
+	unsigned int stride;
+	int bitorder;
+	int byteorder;
+	void *cookie;
+	void *data;
+};
+
+#define WSDISPLAY_FONTENC_ISO	0
+#define WSDISPLAY_FONTORDER_L2R	1
+
+#include "spleen8x16.h"
+
+#define FONT_WIDTH	8
+#define FONT_HEIGHT	16
+#define FONT_FIRST	' '
+
+typedef struct
+{
+	uint8 cc_nChar;		/* a character of the font */
+	uint8 cc_nFg;		/* colours, indexes into g_anPalette */
+	uint8 cc_nBg;
+	uint8 cc_nPad;
+} ConCell_s;
+
+static BootFramebuffer_s g_sFb;
+static area_id g_hFbArea = -1;
+static uint8 *g_pFb;
+static ConCell_s *g_pasCells;
+static int g_nCols;
+static int g_nRows;
+static uint32 g_anPalette[16];
+
+static teken_t g_sTeken;
+static teken_pos_t g_sCursor;
+static bool g_bCursorOn = true;
+static char g_anRespond[32];	/* an answer of the terminal, for con_tty_write() to send */
+static int g_nRespondLen;
+
+static Tty_s *g_psTty;
+static int g_nDevNode;
+static sem_id g_hScreenMutex = -1;	/* teken and all of the above */
+static sem_id g_hOpenMutex = -1;	/* g_nKbdFile, g_hKbdThread */
+static sem_id g_hStartQueue = -1;	/* writers wait here while the stop key holds the output */
+static SpinLock_s g_sStartLock = INIT_SPIN_LOCK( "console_start" );
+
+static int g_nKbdFile = -1;
+static thread_id g_hKbdThread = -1;
+static bool g_bRunKbdThread;
+
+/* The keys by the numbers that the keyboard driver gives (ps2.h): what a
+ * key sends by itself and with shift. US layout. */
+static char g_anPlain[128];
+static char g_anShift[128];
+
+#define KEY_CAPS_LOCK	0x3b
+#define KEY_LSHIFT	0x4b
+#define KEY_RSHIFT	0x56
+#define KEY_LCTRL	0x5c
+#define KEY_LALT	0x5d
+#define KEY_RALT	0x5f
+#define KEY_RCTRL	0x60
+#define KEY_TAB		0x26
+#define KEY_UP_FLAG	0x80
+
+static const struct
+{
+	uint8 nKey;
+	uint8 nTeken;
+} g_asSpecialKeys[] =
+{
+	{ 0x57, TKEY_UP }, { 0x62, TKEY_DOWN }, { 0x61, TKEY_LEFT }, { 0x63, TKEY_RIGHT },
+	{ 0x20, TKEY_HOME }, { 0x35, TKEY_END }, { 0x1f, TKEY_INSERT }, { 0x34, TKEY_DELETE },
+	{ 0x21, TKEY_PAGE_UP }, { 0x36, TKEY_PAGE_DOWN },
+	{ 0x02, TKEY_F1 }, { 0x03, TKEY_F2 }, { 0x04, TKEY_F3 }, { 0x05, TKEY_F4 },
+	{ 0x06, TKEY_F5 }, { 0x07, TKEY_F6 }, { 0x08, TKEY_F7 }, { 0x09, TKEY_F8 },
+	{ 0x0a, TKEY_F9 }, { 0x0b, TKEY_F10 }, { 0x0c, TKEY_F11 }, { 0x0d, TKEY_F12 }
+};
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	Draws a cell, the other way round where the cursor is.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void con_draw_cell( int nCol, int nRow )
+{
+	const ConCell_s *psCell = &g_pasCells[nRow * g_nCols + nCol];
+	const uint8 *pGlyph = spleen8x16_data + ( psCell->cc_nChar - FONT_FIRST ) * FONT_HEIGHT;
+	uint8 *pLine = g_pFb + nRow * FONT_HEIGHT * g_sFb.bf_nPitch + nCol * FONT_WIDTH * 4;
+	uint32 nFg = g_anPalette[psCell->cc_nFg];
+	uint32 nBg = g_anPalette[psCell->cc_nBg];
+	int x;
+	int y;
+
+	if ( g_bCursorOn && nCol == g_sCursor.tp_col && nRow == g_sCursor.tp_row )
+	{
+		uint32 nTmp = nFg;
+
+		nFg = nBg;
+		nBg = nTmp;
+	}
+	for ( y = 0; y < FONT_HEIGHT; ++y )
+	{
+		uint32 *pPixel = ( uint32 * )pLine;
+		uint8 nBits = pGlyph[y];
+
+		for ( x = 0; x < FONT_WIDTH; ++x )
+		{
+			pPixel[x] = ( nBits & ( 0x80 >> x ) ) ? nFg : nBg;
+		}
+		pLine += g_sFb.bf_nPitch;
+	}
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The character of the font for a Unicode character. The font has
+ *	Latin-1 only: the lines of a box become ASCII, the rest '?'.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static uint8 con_font_char( teken_char_t nChar )
+{
+	if ( nChar < FONT_FIRST || ( nChar >= 0x7f && nChar < 0xa0 ) )
+	{
+		return ( ' ' );
+	}
+	if ( nChar < 0x100 )
+	{
+		return ( nChar );
+	}
+	if ( nChar >= 0x2500 && nChar <= 0x257f )
+	{
+		if ( nChar == 0x2500 || nChar == 0x2501 )
+		{
+			return ( '-' );
+		}
+		if ( nChar == 0x2502 || nChar == 0x2503 )
+		{
+			return ( '|' );
+		}
+		return ( '+' );
+	}
+	return ( '?' );
+}
+
+static void con_make_cell( ConCell_s *psCell, teken_char_t nChar, const teken_attr_t *psAttr )
+{
+	uint8 nFg = teken_256to16( psAttr->ta_fgcolor );
+	uint8 nBg = teken_256to16( psAttr->ta_bgcolor );
+
+	if ( psAttr->ta_format & TF_BOLD )
+	{
+		nFg |= TC_LIGHT;
+	}
+	if ( psAttr->ta_format & TF_REVERSE )
+	{
+		uint8 nTmp = nFg;
+
+		nFg = nBg;
+		nBg = nTmp;
+	}
+	psCell->cc_nChar = con_font_char( nChar );
+	psCell->cc_nFg = nFg;
+	psCell->cc_nBg = nBg;
+	psCell->cc_nPad = 0;
+}
+
+static void con_set_cell( int nCol, int nRow, const ConCell_s *psNew )
+{
+	ConCell_s *psCell = &g_pasCells[nRow * g_nCols + nCol];
+
+	if ( memcmp( psCell, psNew, sizeof( *psCell ) ) != 0 )
+	{
+		*psCell = *psNew;
+		con_draw_cell( nCol, nRow );
+	}
+}
+
+/*
+ * What teken calls, from teken_input() and so with g_hScreenMutex held
+ */
+
+static void con_tf_bell( void *pData )
+{
+}
+
+static void con_tf_cursor( void *pData, const teken_pos_t *psPos )
+{
+	teken_pos_t sOld = g_sCursor;
+
+	g_sCursor = *psPos;
+	con_draw_cell( sOld.tp_col, sOld.tp_row );
+	con_draw_cell( g_sCursor.tp_col, g_sCursor.tp_row );
+}
+
+static void con_tf_putchar( void *pData, const teken_pos_t *psPos, teken_char_t nChar, const teken_attr_t *psAttr )
+{
+	ConCell_s sCell;
+
+	con_make_cell( &sCell, nChar, psAttr );
+	con_set_cell( psPos->tp_col, psPos->tp_row, &sCell );
+}
+
+static void con_tf_fill( void *pData, const teken_rect_t *psRect, teken_char_t nChar, const teken_attr_t *psAttr )
+{
+	ConCell_s sCell;
+	int nCol;
+	int nRow;
+
+	con_make_cell( &sCell, nChar, psAttr );
+	for ( nRow = psRect->tr_begin.tp_row; nRow < psRect->tr_end.tp_row; ++nRow )
+	{
+		for ( nCol = psRect->tr_begin.tp_col; nCol < psRect->tr_end.tp_col; ++nCol )
+		{
+			con_set_cell( nCol, nRow, &sCell );
+		}
+	}
+}
+
+static void con_tf_copy( void *pData, const teken_rect_t *psRect, const teken_pos_t *psPos )
+{
+	int nWidth = psRect->tr_end.tp_col - psRect->tr_begin.tp_col;
+	int nHeight = psRect->tr_end.tp_row - psRect->tr_begin.tp_row;
+	int nSrcCol = psRect->tr_begin.tp_col;
+	int nSrcRow = psRect->tr_begin.tp_row;
+	int x;
+	int y;
+
+	/* From the end when the cells move towards it, not to read what was
+	   just written */
+	if ( psPos->tp_row > nSrcRow || ( psPos->tp_row == nSrcRow && psPos->tp_col > nSrcCol ) )
+	{
+		for ( y = nHeight - 1; y >= 0; --y )
+		{
+			for ( x = nWidth - 1; x >= 0; --x )
+			{
+				con_set_cell( psPos->tp_col + x, psPos->tp_row + y, &g_pasCells[( nSrcRow + y ) * g_nCols + nSrcCol + x] );
+			}
+		}
+	}
+	else
+	{
+		for ( y = 0; y < nHeight; ++y )
+		{
+			for ( x = 0; x < nWidth; ++x )
+			{
+				con_set_cell( psPos->tp_col + x, psPos->tp_row + y, &g_pasCells[( nSrcRow + y ) * g_nCols + nSrcCol + x] );
+			}
+		}
+	}
+}
+
+static void con_tf_param( void *pData, int nParam, unsigned int nValue )
+{
+	if ( nParam == TP_SHOWCURSOR )
+	{
+		g_bCursorOn = nValue != 0;
+		con_draw_cell( g_sCursor.tp_col, g_sCursor.tp_row );
+	}
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The terminal answers a question of a program (where the cursor is,
+ *	what it is). The answer is input, which con_tty_write() sends when
+ *	it has let go of the screen: the echo of input comes back here.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void con_tf_respond( void *pData, const void *pBuf, size_t nLen )
+{
+	if ( g_nRespondLen + nLen <= sizeof( g_anRespond ) )
+	{
+		memcpy( g_anRespond + g_nRespondLen, pBuf, nLen );
+		g_nRespondLen += nLen;
+	}
+}
+
+static const teken_funcs_t g_sTekenFuncs = {
+	con_tf_bell,
+	con_tf_cursor,
+	con_tf_putchar,
+	con_tf_fill,
+	con_tf_copy,
+	NULL,			/* pre_input */
+	NULL,			/* post_input */
+	con_tf_param,
+	con_tf_respond
+};
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	Takes the output of the terminal to the screen. While the stop key
+ *	holds the output it waits for the start key, or refuses with
+ *	O_NONBLOCK.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static int con_tty_write( void *pData, const char *pzBuf, size_t nLen, int nFlags )
+{
+	char anRespond[sizeof( g_anRespond )];
+	int nRespondLen;
+	uint32 nFlg;
+	int nError;
+
+	for ( ;; )
+	{
+		nFlg = spinlock_disable( &g_sStartLock );
+		if ( tty_output_stopped( g_psTty ) == false )
+		{
+			spinunlock_enable( &g_sStartLock, nFlg );
+			break;
+		}
+		if ( nFlags & O_NONBLOCK )
+		{
+			spinunlock_enable( &g_sStartLock, nFlg );
+			return ( -EWOULDBLOCK );
+		}
+		nError = spinunlock_and_suspend( g_hStartQueue, &g_sStartLock, nFlg, INFINITE_TIMEOUT );
+		if ( nError < 0 )
+		{
+			if ( nError != -EINTR )
+			{
+				spinunlock_enable( &g_sStartLock, nFlg );
+			}
+			return ( nError );
+		}
+	}
+	LOCK( g_hScreenMutex );
+	teken_input( &g_sTeken, pzBuf, nLen );
+	nRespondLen = g_nRespondLen;
+	memcpy( anRespond, g_anRespond, nRespondLen );
+	g_nRespondLen = 0;
+	UNLOCK( g_hScreenMutex );
+
+	if ( nRespondLen > 0 )
+	{
+		tty_input( g_psTty, anRespond, nRespondLen, O_NONBLOCK );
+	}
+	return ( nLen );
+}
+
+static void con_tty_start( void *pData )
+{
+	uint32 nFlg;
+
+	nFlg = spinlock_disable( &g_sStartLock );
+	wakeup_sem( g_hStartQueue, true );
+	spinunlock_enable( &g_sStartLock, nFlg );
+}
+
+static const TtyOperations_s g_sTtyOperations = {
+	con_tty_write,
+	con_tty_start,
+	NULL
+};
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	A key went down or up: sends what it stands for to the terminal.
+ * NOTE:
+ *	The keyboard driver passes on no repeats of a key that is held.
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void con_key( uint8 nCode )
+{
+	static bool bShift[2];
+	static bool bCtrl[2];
+	static bool bAlt[2];
+	static bool bCapsLock;
+	bool bDown = ( nCode & KEY_UP_FLAG ) == 0;
+	uint8 nKey = nCode & ~KEY_UP_FLAG;
+	char anBuf[16];
+	int nLen = 0;
+	int nTeken = -1;
+	char nChar;
+	int i;
+
+	switch ( nKey )
+	{
+	case KEY_LSHIFT:
+		bShift[0] = bDown;
+		return;
+	case KEY_RSHIFT:
+		bShift[1] = bDown;
+		return;
+	case KEY_LCTRL:
+		bCtrl[0] = bDown;
+		return;
+	case KEY_RCTRL:
+		bCtrl[1] = bDown;
+		return;
+	case KEY_LALT:
+		bAlt[0] = bDown;
+		return;
+	case KEY_RALT:
+		bAlt[1] = bDown;
+		return;
+	case KEY_CAPS_LOCK:
+		if ( bDown )
+		{
+			bCapsLock = !bCapsLock;
+		}
+		return;
+	}
+	if ( bDown == false )
+	{
+		return;
+	}
+	if ( nKey == KEY_TAB && ( bShift[0] || bShift[1] ) )
+	{
+		nTeken = TKEY_BTAB;
+	}
+	for ( i = 0; i < sizeof( g_asSpecialKeys ) / sizeof( g_asSpecialKeys[0] ); ++i )
+	{
+		if ( g_asSpecialKeys[i].nKey == nKey )
+		{
+			nTeken = g_asSpecialKeys[i].nTeken;
+		}
+	}
+	if ( nTeken >= 0 )
+	{
+		const char *pzSequence;
+
+		/* The sequence depends on the mode the terminal is in */
+		LOCK( g_hScreenMutex );
+		pzSequence = teken_get_sequence( &g_sTeken, nTeken );
+		UNLOCK( g_hScreenMutex );
+		if ( pzSequence != NULL )
+		{
+			tty_input( g_psTty, pzSequence, strlen( pzSequence ), O_NONBLOCK );
+		}
+		return;
+	}
+	nChar = g_anPlain[nKey];
+	if ( nChar == 0 )
+	{
+		return;
+	}
+	if ( bCtrl[0] || bCtrl[1] )
+	{
+		if ( nChar >= 'a' && nChar <= 'z' )
+		{
+			nChar -= 'a' - 1;
+		}
+		else if ( nChar == ' ' || nChar == '2' )
+		{
+			nChar = 0;
+		}
+		else if ( nChar >= '[' && nChar <= ']' )
+		{
+			nChar -= '@';
+		}
+		else if ( nChar == '6' )
+		{
+			nChar = 0x1e;
+		}
+		else if ( nChar == '-' )
+		{
+			nChar = 0x1f;
+		}
+		else if ( nChar == '/' )
+		{
+			nChar = 0x7f;
+		}
+	}
+	else
+	{
+		bool bUpper = bShift[0] || bShift[1];
+
+		if ( bCapsLock && nChar >= 'a' && nChar <= 'z' )
+		{
+			bUpper = !bUpper;
+		}
+		if ( bUpper )
+		{
+			nChar = g_anShift[nKey];
+		}
+	}
+	if ( bAlt[0] || bAlt[1] )
+	{
+		anBuf[nLen++] = 0x1b;
+	}
+	anBuf[nLen++] = nChar;
+	  // What does not fit into the input queue of the terminal is lost
+	tty_input( g_psTty, anBuf, nLen, O_NONBLOCK );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The thread that reads the keyboard, g_nKbdFile.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static int con_kbd_thread( void *pData )
+{
+	while ( g_bRunKbdThread )
+	{
+		uint8 anCodes[16];
+		int nBytes = read( g_nKbdFile, anCodes, sizeof( anCodes ) );
+		int i;
+
+		if ( nBytes < 0 )
+		{
+			if ( nBytes == -EINTR )
+			{
+				continue;
+			}
+			printk( "console: reading the keyboard failed (error %d)\n", nBytes );
+			break;
+		}
+		for ( i = 0; i < nBytes; ++i )
+		{
+			if ( anCodes[i] != 0 )
+			{
+				con_key( anCodes[i] );
+			}
+		}
+	}
+	return ( 0 );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	The first open takes the keyboard and starts the thread that reads
+ *	it: the keyboard's driver need not be there when this one starts.
+ *	Without a keyboard the terminal still shows its output, and the
+ *	next open tries again.
+ * NOTE:
+ *	The keyboard is opened here and not by the thread: a thread of the
+ *	kernel has no root directory to find a path from.
+ * SEE ALSO:
+ ****************************************************************************/
+
+static status_t con_open( void *pNode, uint32 nFlags, void **pCookie )
+{
+	*pCookie = ( void * )nFlags;
+
+	LOCK( g_hOpenMutex );
+	if ( g_nKbdFile < 0 )
+	{
+		g_nKbdFile = open( "/dev/keybd", O_RDONLY );
+		if ( g_nKbdFile < 0 )
+		{
+			printk( "console: no keyboard (/dev/keybd: error %d)\n", g_nKbdFile );
+		}
+	}
+	if ( g_nKbdFile >= 0 && g_hKbdThread < 0 )
+	{
+		g_bRunKbdThread = true;
+		g_hKbdThread = spawn_kernel_thread( "console_kbd", con_kbd_thread, NORMAL_PRIORITY, 0, NULL );
+		if ( g_hKbdThread >= 0 )
+		{
+			wakeup_thread( g_hKbdThread, false );
+		}
+		else
+		{
+			printk( "console: no thread for the keyboard (error %d)\n", g_hKbdThread );
+		}
+	}
+	UNLOCK( g_hOpenMutex );
+	return ( 0 );
+}
+
+static status_t con_close( void *pNode, void *pCookie )
+{
+	return ( 0 );
+}
+
+static status_t con_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bool bFromKernel )
+{
+	int nError = tty_ioctl( g_psTty, nCommand, pArgs, bFromKernel );
+
+	return ( ( nError == -ENOIOCTLCMD ) ? -EINVAL : nError );
+}
+
+static int con_read( void *pNode, void *pCookie, off_t nPosition, void *pBuffer, size_t nSize )
+{
+	return ( tty_read( g_psTty, pBuffer, nSize, ( uint32 )pCookie ) );
+}
+
+static int con_write( void *pNode, void *pCookie, off_t nPosition, const void *pBuffer, size_t nSize )
+{
+	return ( tty_write( g_psTty, pBuffer, nSize, ( uint32 )pCookie ) );
+}
+
+static int con_add_select_req( void *pNode, void *pCookie, SelectRequest_s *psRequest )
+{
+	if ( psRequest->sr_nMode == SELECT_READ )
+	{
+		tty_add_read_select( g_psTty, psRequest );
+	}
+	else if ( psRequest->sr_nMode == SELECT_WRITE )
+	{
+		psRequest->sr_bReady = true;
+		unlock_semaphore( psRequest->sr_hSema );
+	}
+	return ( 0 );
+}
+
+static int con_rem_select_req( void *pNode, void *pCookie, SelectRequest_s *psRequest )
+{
+	if ( psRequest->sr_nMode == SELECT_READ )
+	{
+		tty_rem_read_select( g_psTty, psRequest );
+	}
+	return ( 0 );
+}
+
+static DeviceOperations_s g_sOperations = {
+	con_open,
+	con_close,
+	con_ioctl,
+	con_read,
+	con_write,
+	NULL,			/* readv */
+	NULL,			/* writev */
+	con_add_select_req,
+	con_rem_select_req
+};
+
+static void con_set_keys( int nFirst, const char *pzPlain, const char *pzShift )
+{
+	int i;
+
+	for ( i = 0; pzPlain[i] != '\0'; ++i )
+	{
+		g_anPlain[nFirst + i] = pzPlain[i];
+		g_anShift[nFirst + i] = pzShift[i];
+	}
+}
+
+/* A colour of nSize bits from bit nPos of a pixel */
+static uint32 con_colour_part( int nValue, int nPos, int nSize )
+{
+	return ( ( nSize >= 8 ) ? nValue << ( nSize - 8 ) : nValue >> ( 8 - nSize ) ) << nPos;
+}
+
+static void con_free( void )
+{
+	if ( g_psTty != NULL )
+	{
+		tty_delete( g_psTty );
+		g_psTty = NULL;
+	}
+	if ( g_hFbArea >= 0 )
+	{
+		delete_area( g_hFbArea );
+		g_hFbArea = -1;
+	}
+	if ( g_pasCells != NULL )
+	{
+		kfree( g_pasCells );
+		g_pasCells = NULL;
+	}
+	if ( g_hScreenMutex >= 0 )
+	{
+		delete_semaphore( g_hScreenMutex );
+		g_hScreenMutex = -1;
+	}
+	if ( g_hOpenMutex >= 0 )
+	{
+		delete_semaphore( g_hOpenMutex );
+		g_hOpenMutex = -1;
+	}
+	if ( g_hStartQueue >= 0 )
+	{
+		delete_semaphore( g_hStartQueue );
+		g_hStartQueue = -1;
+	}
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+status_t device_init( int nDeviceID )
+{
+	/* black, red, green, yellow, blue, magenta, cyan, white; then the
+	   light ones */
+	static const uint32 anColours[16] = {
+		0x000000, 0xaa0000, 0x00aa00, 0xaa5500, 0x0000aa, 0xaa00aa, 0x00aaaa, 0xaaaaaa,
+		0x555555, 0xff5555, 0x55ff55, 0xffff55, 0x5555ff, 0xff55ff, 0x55ffff, 0xffffff
+	};
+	const ConCell_s sBlank = {' ', TC_WHITE, TC_BLACK, 0 };
+	struct winsize sWinSize;
+	teken_pos_t sSize;
+	size_t nFbSize;
+	int nHandle;
+	int nError;
+	int i;
+
+	nError = get_boot_framebuffer( &g_sFb );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	g_nCols = g_sFb.bf_nWidth / FONT_WIDTH;
+	g_nRows = g_sFb.bf_nHeight / FONT_HEIGHT;
+	if ( g_sFb.bf_nBpp != 32 || g_nCols < 1 || g_nRows < 1 )
+	{
+		printk( "console: cannot use a screen of %dx%d with %d bits a pixel\n", ( int )g_sFb.bf_nWidth, ( int )g_sFb.bf_nHeight, g_sFb.bf_nBpp );
+		return ( -ENODEV );
+	}
+	for ( i = 0; i < 16; ++i )
+	{
+		g_anPalette[i] = con_colour_part( ( anColours[i] >> 16 ) & 0xff, g_sFb.bf_nRedPos, g_sFb.bf_nRedSize )
+			| con_colour_part( ( anColours[i] >> 8 ) & 0xff, g_sFb.bf_nGreenPos, g_sFb.bf_nGreenSize )
+			| con_colour_part( anColours[i] & 0xff, g_sFb.bf_nBluePos, g_sFb.bf_nBlueSize );
+	}
+	con_set_keys( 0x11, "`1234567890-=", "~!@#$%^&*()_+" );
+	con_set_keys( 0x27, "qwertyuiop[]\\", "QWERTYUIOP{}|" );
+	con_set_keys( 0x3c, "asdfghjkl;'\r", "ASDFGHJKL:\"\r" );
+	con_set_keys( 0x4c, "zxcvbnm,./", "ZXCVBNM<>?" );
+	con_set_keys( 0x01, "\x1b", "\x1b" );
+	con_set_keys( 0x1e, "\x7f", "\x7f" );	/* backspace: the erase character that init sets */
+	con_set_keys( KEY_TAB, "\t", "\t" );
+	con_set_keys( 0x5e, " ", " " );
+	/* The keypad, as with Num Lock on */
+	con_set_keys( 0x23, "/*-", "/*-" );
+	con_set_keys( 0x37, "789+", "789+" );
+	con_set_keys( 0x48, "456", "456" );
+	con_set_keys( 0x58, "123\r", "123\r" );
+	con_set_keys( 0x64, "0.", "0." );
+
+	nError = -ENOMEM;
+	g_pasCells = kmalloc( g_nCols * g_nRows * sizeof( ConCell_s ), MEMF_KERNEL );
+	if ( g_pasCells == NULL )
+	{
+		goto error;
+	}
+	nFbSize = ( g_sFb.bf_nPitch * g_sFb.bf_nHeight + PAGE_SIZE - 1 ) & PAGE_MASK;
+	g_hFbArea = create_area( "console_fb", ( void ** )&g_pFb, nFbSize, nFbSize, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
+	if ( g_hFbArea < 0 )
+	{
+		nError = g_hFbArea;
+		goto error;
+	}
+	nError = remap_area( g_hFbArea, ( void * )g_sFb.bf_nAddress );
+	if ( nError < 0 )
+	{
+		goto error;
+	}
+	g_hScreenMutex = create_semaphore( "console_screen", 1, 0 );
+	g_hOpenMutex = create_semaphore( "console_open", 1, 0 );
+	g_hStartQueue = create_semaphore( "console_start_queue", 0, 0 );
+	if ( g_hScreenMutex < 0 || g_hOpenMutex < 0 || g_hStartQueue < 0 )
+	{
+		nError = -ENOMEM;
+		goto error;
+	}
+	g_psTty = tty_create( &g_sTtyOperations, NULL );
+	if ( g_psTty == NULL )
+	{
+		nError = -ENOMEM;
+		goto error;
+	}
+	for ( i = 0; i < g_nCols * g_nRows; ++i )
+	{
+		g_pasCells[i] = sBlank;
+	}
+	memset( g_pFb, 0, g_sFb.bf_nPitch * g_sFb.bf_nHeight );
+
+	sSize.tp_col = g_nCols;
+	sSize.tp_row = g_nRows;
+	teken_init( &g_sTeken, &g_sTekenFuncs, NULL );
+	teken_set_winsize( &g_sTeken, &sSize );
+	con_draw_cell( 0, 0 );
+
+	memset( &sWinSize, 0, sizeof( sWinSize ) );
+	sWinSize.ws_col = g_nCols;
+	sWinSize.ws_row = g_nRows;
+	sWinSize.ws_xpixel = g_sFb.bf_nWidth;
+	sWinSize.ws_ypixel = g_sFb.bf_nHeight;
+	tty_ioctl( g_psTty, TIOCSWINSZ, &sWinSize, true );
+
+	nHandle = register_device( "", "system" );
+	claim_device( nDeviceID, nHandle, "Console", DEVICE_PORT );
+	g_nDevNode = create_device_node( nDeviceID, nHandle, "tty1", &g_sOperations, NULL );
+	if ( g_nDevNode < 0 )
+	{
+		nError = g_nDevNode;
+		printk( "console: failed to create the device node tty1\n" );
+		release_device( nHandle );
+		goto error;
+	}
+	set_device_node_tty( g_nDevNode, g_psTty );
+	printk( "console: %d columns by %d lines on a screen of %dx%d\n", g_nCols, g_nRows, ( int )g_sFb.bf_nWidth, ( int )g_sFb.bf_nHeight );
+	return ( 0 );
+error:
+	con_free();
+	return ( nError );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+status_t device_uninit( int nDeviceID )
+{
+	if ( g_hKbdThread >= 0 )
+	{
+		/* A signal ends the thread's wait for a key. It ends this
+		   wait too: the thread must be gone before the driver is. */
+		g_bRunKbdThread = false;
+		sys_kill( g_hKbdThread, SIGTERM );
+		while ( sys_wait_for_thread( g_hKbdThread ) == -EINTR );
+		g_hKbdThread = -1;
+	}
+	if ( g_nKbdFile >= 0 )
+	{
+		close( g_nKbdFile );
+		g_nKbdFile = -1;
+	}
+	con_free();
+	return ( 0 );
+}

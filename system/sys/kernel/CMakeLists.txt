@@ -94,6 +94,7 @@ add_subdirectory(fs/tmpfs)
 add_subdirectory(drivers/ps2)
 add_subdirectory(drivers/misc/serial)
 add_subdirectory(drivers/misc/random)
+add_subdirectory(drivers/misc/console)
 add_subdirectory(drivers/misc/devices)
 add_subdirectory(drivers/disk/bios)
 add_subdirectory(drivers/graphics/vmware)
@@ -194,6 +195,7 @@ set(REBUILT_DRIVERS
     acpi:dev/bus/acpi pci:dev/bus/pci ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
     afs:fs/afs iso9660:fs/iso9660 ramfs:fs/ramfs tmpfs:fs/tmpfs
     ps2:dev/ps2 serial:dev/misc/serial random:dev/random
+    console:dev/console
     devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware
     usb:dev/bus/usb scsi:dev/bus/scsi ext2:fs/ext2 fatfs:fs/fatfs
     acpi_cpu:dev/acpi_cpu usb_uhci:dev/hcd/usb_uhci usb_ohci:dev/hcd/usb_ohci
