@@ -31,7 +31,7 @@ press 'echo '
 monitor "sendkey x 1500"
 sleep 2
 keys '>/boot/held'
-say 'while [ ! -f /boot/held ]; do sleep 1; done; read held < /boot/held; [ ${#held} -ge 10 ] && [ ${#held} -le 60 ] && echo repeated$((1+1))\n'
+say 'while [ ! -f /boot/held ]; do sleep 1; done; read held < /boot/held; if [ ${#held} -ge 10 ] && [ ${#held} -le 60 ]; then echo repeated$((1+1)); else echo "held ${#held}: $held"; fi\n'
 expect "repeated2"
 # The terminal carries out escape sequences and answers a question: after
 # clearing the screen, going to line 5, column 10 and writing two

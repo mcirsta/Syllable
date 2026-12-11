@@ -28,12 +28,13 @@ endif()
 
 # The same disk in a machine that has no PS/2 port, only a USB keyboard:
 # the console reads that one too. Once on a USB 1 controller (UHCI) and
-# once on a USB 3 controller (xHCI).
+# once behind a hub on a USB 3 controller (xHCI).
 foreach(hc uhci xhci)
     if(hc STREQUAL "uhci")
         set(usb -usb -device usb-kbd)
     else()
-        set(usb -device qemu-xhci,id=xhci -device usb-kbd,bus=xhci.0)
+        set(usb -device qemu-xhci,id=xhci -device usb-hub,bus=xhci.0,port=1
+                -device usb-kbd,bus=xhci.0,port=1.2)
     endif()
     file(MAKE_DIRECTORY ${WORK}/usb-${hc})
     execute_process(
@@ -54,8 +55,8 @@ foreach(hc uhci xhci)
     if(NOT text MATCHES "claimed by USB hid driver")
         message(FATAL_ERROR "The start with a USB keyboard on ${hc}: no USB keyboard was found:\n${text}")
     endif()
-    if(hc STREQUAL "xhci" AND NOT text MATCHES "usb_xhci: controller")
-        message(FATAL_ERROR "The start with a USB keyboard on xhci: the keyboard was not on the xHCI controller:\n${text}")
+    if(hc STREQUAL "xhci" AND NOT text MATCHES "usb_xhci: controller.*Product: QEMU USB Hub.*claimed by USB hid driver")
+        message(FATAL_ERROR "The start with a USB keyboard on xhci: the keyboard was not behind a hub on the xHCI controller:\n${text}")
     endif()
 endforeach()
 
