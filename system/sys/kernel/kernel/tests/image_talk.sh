@@ -8,8 +8,7 @@
 #
 # QEMU's first serial port is put on a pair of pipes in WORK, the second
 # (the kernel log) goes to WORK/kernel.log. What the guest wrote is kept in
-# WORK/test.out. Exit status 0 if every answer came. With BASH_EDITING set
-# in the environment, line editing is tried too. With QEMU_MONITOR set,
+# WORK/test.out. Exit status 0 if every answer came. With QEMU_MONITOR set,
 # QEMU's monitor is on a pair of pipes as well, for monitor and keys below.
 work=$1
 talk=$2

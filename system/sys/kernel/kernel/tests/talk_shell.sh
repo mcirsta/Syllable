@@ -82,16 +82,12 @@ expect "jobs2"
 say 'sleep 1 & wait; echo background$((2+2))\n'
 expect "background4"
 
-# line editing, which only the full bash has: to the start of the line,
-# and the line before this one again
-if [ -n "$BASH_EDITING" ]
-then
-	say 'cho edit$((2+2))\001e\n'
-	expect "edit4"
-	say '\020\n'
-	expect "edit4"
-fi
-
+# line editing: to the start of the line, and the line before this one
+# again
+say 'cho edit$((2+2))\001e\n'
+expect "edit4"
+say '\020\n'
+expect "edit4"
 # end of file ends the shell, and init starts another
 say 'echo $$ > /tmp/first\n'
 expect "# "

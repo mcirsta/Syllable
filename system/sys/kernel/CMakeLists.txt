@@ -277,7 +277,6 @@ endif()
 # <name>_test.expect.
 set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
 set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
-option(SYLLABLE_BASH_FULL "Build bash with all its default features" ON)
 set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
 if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE)
     set(SYLLABLE_USERLAND yes)
@@ -406,32 +405,15 @@ if(SYLLABLE_USERLAND)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
-# musl. The default builds what bash's configure enables, for line editing
-# and history on the console (owner, 2026-12-11).
-# SYLLABLE_BASH_FULL=OFF leaves out what a script does not need: line
-# editing and history, translations, the help texts, the restricted shell,
-# programmable completion, coprocesses and a few more.
-# Sizes are in docs/milestone-1.md.
+# musl, with what bash's configure enables by default: line editing and
+# history are for the console (owner, 2026-12-11).
 if(SYLLABLE_USERLAND)
-    if(SYLLABLE_BASH_FULL)
-        set(bash_features "")
-    else()
-        set(bash_features --enable-minimal-config --disable-nls
-            --enable-alias --enable-array-variables --enable-brace-expansion
-            --enable-casemod-attributes --enable-casemod-expansions
-            --enable-cond-command --enable-cond-regexp --enable-dparen-arithmetic
-            --enable-extended-glob --enable-function-import --enable-job-control
-            --enable-process-substitution --enable-directory-stack
-            --enable-command-timing --enable-select)
-    endif()
     include(ProcessorCount)
     ProcessorCount(bash_jobs)
     # add_bash(target dir compiler...) builds bash in dir as dir/bash;
     # the rest of the arguments is the compiler, and what the result
     # depends on comes in bash_depends.
     function(add_bash target dir)
-        # A change of the features starts the build of bash again
-        file(GENERATE OUTPUT ${dir}/features.txt CONTENT "${bash_features}\n")
         string(REPLACE ";" " " cc_text "${ARGN}")
         add_custom_command(OUTPUT ${dir}/bash
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${dir}/build
@@ -440,10 +422,10 @@ if(SYLLABLE_USERLAND)
                     ${SYLLABLE_BASH_SOURCE}/configure --quiet "CC=${cc_text}"
                     CC_FOR_BUILD=${CMAKE_C_COMPILER} CFLAGS=-O2
                     --host=i386-linux-musl --build=${CMAKE_HOST_SYSTEM_PROCESSOR}-pc-linux-gnu
-                    --without-bash-malloc ${bash_features}
+                    --without-bash-malloc
             COMMAND sh -c "make -C ${dir}/build -j${bash_jobs} > ${dir}/make.log 2>&1"
             COMMAND strip -o ${dir}/bash ${dir}/build/bash
-            DEPENDS ${dir}/features.txt ${bash_depends}
+            DEPENDS ${bash_depends}
             COMMENT "Building bash against musl (log: ${dir}/make.log)"
             VERBATIM)
         add_custom_target(${target} ALL DEPENDS ${dir}/bash)
@@ -523,7 +505,6 @@ if(SYLLABLE_USERLAND)
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
         -DIMAGE=${image_dir}/syllable.iso
-        -DEDITING=$<$<BOOL:${SYLLABLE_BASH_FULL}>:yes>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
         -P ${tests}/image_test.cmake)
     # The afs tools for the build host, mkfs.afs, afscp and fsck.afs
