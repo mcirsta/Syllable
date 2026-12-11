@@ -277,7 +277,7 @@ endif()
 # <name>_test.expect.
 set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
 set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
-option(SYLLABLE_BASH_FULL "Build bash with all its default features" OFF)
+option(SYLLABLE_BASH_FULL "Build bash with all its default features" ON)
 set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
 if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE)
     set(SYLLABLE_USERLAND yes)
@@ -406,10 +406,11 @@ if(SYLLABLE_USERLAND)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
-# musl. The default leaves out what a script does not need: line editing
-# and history, translations, the help texts, the restricted shell,
+# musl. The default builds what bash's configure enables, for line editing
+# and history on the console (owner, 2026-12-11).
+# SYLLABLE_BASH_FULL=OFF leaves out what a script does not need: line
+# editing and history, translations, the help texts, the restricted shell,
 # programmable completion, coprocesses and a few more.
-# SYLLABLE_BASH_FULL=ON builds what bash's configure enables by default.
 # Sizes are in docs/milestone-1.md.
 if(SYLLABLE_USERLAND)
     if(SYLLABLE_BASH_FULL)
