@@ -29,6 +29,7 @@ typedef long long dr9_off_t;
 #include "iter.h"
 #include "util.h"
 #include "vcache.h"
+#include "format.h"
 
 #include <macros.h>
 
@@ -953,7 +954,7 @@ static FSOperations_s	g_sOperations =
     dosfs_rstat, 		// op_rstat
     dosfs_wstat,		// op_wstat
     NULL,			// op_fsync
-    NULL,		 	// op_initialize
+    fatfs_initialize,	 	// op_initialize
     fatfs_sync,			// op_sync
     dosfs_rfsstat, 		// op_rfsstat
     dosfs_wfsstat,		// op_wfsstat
