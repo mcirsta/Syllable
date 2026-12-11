@@ -43,6 +43,7 @@ typedef uint64		bus_addr_t;
 #define roundup2( x, m )	( ( ( x ) + ( m ) - 1 ) & ~( ( m ) - 1 ) )
 #define __aligned( n )		__attribute__(( aligned( n ) ))
 #define __packed			__attribute__(( packed ))
+#define __unused			__attribute__(( unused ))
 #define __predict_false( x )	__builtin_expect( ( x ) != 0, 0 )
 #define ffs( x )		__builtin_ffs( x )
 #ifndef MAX
@@ -67,7 +68,7 @@ typedef uint8*		bus_space_handle_t;
 #define bus_space_read_4( t, h, o )	( *( volatile uint32 * )( ( h ) + ( o ) ) )
 #define bus_space_write_1( t, h, o, v )	( *( volatile uint8 * )( ( h ) + ( o ) ) = ( v ) )
 #define bus_space_write_4( t, h, o, v )	( *( volatile uint32 * )( ( h ) + ( o ) ) = ( v ) )
-#define bus_space_subregion( t, h, o, size, ph )	( *( ph ) = ( h ) + ( o ), 0 )
+#define bus_space_subregion( t, h, o, size, ph )	( ( void )( size ), *( ph ) = ( h ) + ( o ), 0 )
 
 /* Memory */
 

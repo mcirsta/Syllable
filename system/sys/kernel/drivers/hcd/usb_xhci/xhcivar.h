@@ -101,15 +101,6 @@ struct xhci_soft_trb {
 	uint32_t trb_3;
 };
 
-#ifdef notyet
-struct xhci_xfer {
-	struct usbd_xfer xx_xfer;
-	struct xhci_soft_trb *xx_trb;
-	u_int xx_ntrb;
-	u_int xx_isoc_done;
-};
-#endif /* notyet */
-
 struct xhci_ring {
 	usb_dma_t xr_dma;
 	kmutex_t xr_lock;
@@ -121,6 +112,8 @@ struct xhci_ring {
 	bool is_halted;
 };
 
+struct xhci_td;
+
 struct xhci_slot {
 	usb_dma_t xs_dc_dma;		/* device context page */
 	usb_dma_t xs_ic_dma;		/* input context page */
@@ -128,6 +121,8 @@ struct xhci_slot {
 					/* transfer rings */
 	u_int xs_idx;			/* slot index */
 	u_int xs_ep0_mps;		/* control endpoint's packet size */
+	struct xhci_td *xs_td[XHCI_MAX_DCI + 1];
+					/* TDs on each ring, in order */
 };
 
 struct xhci_softc {
