@@ -58,6 +58,7 @@
 #include <kernel/net.h>
 #include <kernel/kdebug.h>
 #include <kernel/dma_map.h>
+#include <kernel/deferred.h>
 #include <syllable/v86.h>
 #include <syllable/power.h>
 #include <posix/unistd.h>
@@ -292,6 +293,9 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( create_dma_map ),
 	KSYMBOL( delete_dma_map ),
 	KSYMBOL( load_dma_map ),
+	KSYMBOL( create_deferred_work ),
+	KSYMBOL( schedule_deferred_work ),
+	KSYMBOL( delete_deferred_work ),
 	KSYMBOL( memcpy_to_user ),
 	KSYMBOL( memcpy_from_user ),
 	KSYMBOL( strncpy_from_user ),

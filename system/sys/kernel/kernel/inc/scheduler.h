@@ -330,4 +330,6 @@ void DoSchedule( SysCallRegs_s* psRegs );
 
 void set_signal_info( Thread_s *psThread, int nSigNum, int nCode, pid_t hSender, uid_t nUid, uint32 nValue );
 
+void init_deferred_work( void );
+
 #endif /* __F_SCHEDULER_H__ */

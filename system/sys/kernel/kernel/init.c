@@ -569,6 +569,7 @@ static int kernel_init( void )
 
 	init_debugger( g_nDebugBaudRate, g_nDebugSerialPort );
 	init_vfs_module();
+	init_deferred_work();
 	init_devices_boot();	/* Initialize devices manager */
 	init_elf_loader();
 
