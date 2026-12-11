@@ -8,6 +8,8 @@
 # (default ~/build-kernel). SCRIPT and the FILEs are put on a CD that the
 # guest mounts on /test; SCRIPT is run by the guest's sh. QEMU is stopped when
 # the script ends, or after SECONDS (default 120).
+# The disk image is not changed: its writes are thrown away. Disks given
+# in QEMU-ARGS are written as usual.
 #
 #   -g   wait for gdb before starting (QEMU -s -S; in gdb: target remote :1234)
 #
@@ -54,7 +56,7 @@ xorriso -as mkisofs -quiet -R -o "$work/test.iso" "$work/cd" 2> /dev/null
 sh "$tools/../system/sys/kernel/kernel/tests/run_qemu.sh" "$work/test.out" "TEST END" "$seconds" "$work/kernel.log" \
 	qemu-system-i386 -kernel "$build/kernel/kernel.so" -initrd "$modules" \
 	-append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true" \
-	-drive "file=$disk,format=raw,if=ide,index=0" -snapshot \
+	-drive "file=$disk,format=raw,if=ide,index=0,snapshot=on" \
 	-drive "file=$work/test.iso,media=cdrom,if=ide,index=1" \
 	-display none -vga std -serial "file:$work/test.out" \
 	-no-reboot -m 512 $gdb "$@"
