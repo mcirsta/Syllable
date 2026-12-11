@@ -3,6 +3,9 @@
 # kernel and the drivers from the stick, and the kernel finds its root by
 # the disk's identifier (root=PARTUUID=) once the USB bus has found the
 # stick, which is later than the kernel first asks.
+# The stick is on a USB 2 controller (EHCI). On QEMU's USB 1 controller
+# (UHCI) the system starts as well, but the BIOS reads so slowly there that
+# Limine at times fails to read the stick before the kernel is started.
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -14,8 +17,9 @@ if(NOT result EQUAL 0)
 endif()
 execute_process(
     COMMAND sh ${tests}/image_talk.sh ${WORK}/start ${tests}/talk_stick.sh
-            qemu-system-i386 -usb -drive if=none,id=stick,file=${WORK}/disk.img,format=raw
-            -device usb-storage,drive=stick,bootindex=0
+            qemu-system-i386 -device usb-ehci,id=ehci
+            -drive if=none,id=stick,file=${WORK}/disk.img,format=raw
+            -device usb-storage,bus=ehci.0,drive=stick,bootindex=0
             -display none -vga std -no-reboot -m 512
     RESULT_VARIABLE result ERROR_VARIABLE error)
 file(READ ${WORK}/start/test.out text)
