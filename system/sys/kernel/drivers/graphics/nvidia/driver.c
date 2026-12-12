@@ -31,7 +31,7 @@
 #include <kernel/stdlib.h>
 #include <kernel/device.h>
 #include <kernel/pci.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 struct gfx_device
 {

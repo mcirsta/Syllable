@@ -32,7 +32,7 @@
 #include <kernel/ioctl.h>
 #include <kernel/areas.h>
 #include <kernel/pci.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 
 struct gfx_device

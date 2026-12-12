@@ -20,8 +20,8 @@
  *  MA 02111-1307, USA
  */
 
-#ifndef __F_APPSERVER_PCI_GRAPHICS_H__
-#define __F_APPSERVER_PCI_GRAPHICS_H__
+#ifndef __F_SYLLABLE_PCI_GRAPHICS_H__
+#define __F_SYLLABLE_PCI_GRAPHICS_H__
 
 #include <atheos/types.h>
 #include <atheos/device.h>
@@ -114,6 +114,6 @@ static inline status_t pci_gfx_write_config( int nFd, int nBus, int nDev, int nF
 }
 #endif
 
-#endif // __F_APPSERVER_PCI_GRAPHICS_H__
+#endif // __F_SYLLABLE_PCI_GRAPHICS_H__
 
 

@@ -31,7 +31,7 @@
 #include <kernel/kdebug.h>
 #include <kernel/ioctl.h>
 #include <kernel/pci.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 #include "vmware_pci_ids.h"
 

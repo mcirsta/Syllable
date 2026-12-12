@@ -27,7 +27,7 @@
 #include <atheos/types.h>
 #include <atheos/kernel.h>
 #include <atheos/isa_io.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 #include "../../../server/bitmap.h"
 #include "../../../server/sprite.h"
 

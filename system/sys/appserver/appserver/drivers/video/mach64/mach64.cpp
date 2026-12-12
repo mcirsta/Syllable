@@ -23,7 +23,7 @@
 #include "mach64.h"
 #include <gui/bitmap.h>
 #include <atheos/kdebug.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 static const char m64n_ct[]  = "mach64CT (ATI264CT)";
 static const char m64n_et[]  = "mach64ET (ATI264ET)";

@@ -8,7 +8,7 @@ extern "C" {
 #include <atheos/types.h>
 #include <atheos/isa_io.h>
 #include <atheos/kdebug.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 #define NV_ARCH_10  0x10
 #define NV_ARCH_20  0x20

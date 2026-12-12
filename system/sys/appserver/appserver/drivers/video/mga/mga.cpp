@@ -20,7 +20,7 @@
 
 #include <gui/bitmap.h>
 #include <exception>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 #include "mga.h"
 #include "mga_regs.h"

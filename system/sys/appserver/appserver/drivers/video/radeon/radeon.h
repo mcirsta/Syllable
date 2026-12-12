@@ -42,7 +42,7 @@
 #include "../../../server/sprite.h"
 #include "../../../server/bitmap.h"
 
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 #include "ati_ids.h"
 #include "radeon_regs.h"

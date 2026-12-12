@@ -31,7 +31,7 @@
 #include <savage_streams.h>
 
 #include <atheos/areas.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 #include <unistd.h>
 

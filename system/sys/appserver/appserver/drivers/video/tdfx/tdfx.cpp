@@ -34,7 +34,7 @@
 #include <atheos/types.h>
 #include <atheos/pci.h>
 #include <atheos/kernel.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 #include <gui/bitmap.h>
 
 #include "../../../server/bitmap.h"

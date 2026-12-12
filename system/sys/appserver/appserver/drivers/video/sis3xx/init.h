@@ -96,7 +96,7 @@
 #include <atheos/kdebug.h>
 #include <atheos/isa_io.h>
 #include <atheos/pci.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 #include "vgatypes.h"
 #include "vstruct.h"
 #include "sis_video.h"

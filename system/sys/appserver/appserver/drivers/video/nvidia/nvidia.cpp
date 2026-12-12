@@ -30,7 +30,7 @@
 #include <atheos/pci.h>
 #include <atheos/kernel.h>
 #include <atheos/vesa_gfx.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 
 #include "../../../server/bitmap.h"
 #include "../../../server/sprite.h"

@@ -36,7 +36,7 @@
 #include <kernel/device.h>
 #include <kernel/pci.h>
 #include <kernel/isa_io.h>
-#include <appserver/pci_graphics.h>
+#include <syllable/pci_graphics.h>
 #include "driver.h"
 
 
