@@ -26,11 +26,15 @@ enum err_levels{
 };
 
 #include <stdio.h>
+#include <syslog.h>
 
+/* Where the log goes: this file, or the system log when it is NULL */
 extern FILE* logfile;
 
+static const int debug_priorities[] = { LOG_INFO, LOG_ERR, LOG_WARNING, LOG_CRIT };
+
 #if defined(ENABLE_DEBUG) && defined(DEBUG_LEVEL)
-# define debug(level,func,format,arg...) if(level>=DEBUG_LEVEL){fprintf(logfile,"%s : ",func);fprintf(logfile,format, ## arg);fflush(logfile);}
+# define debug(level,func,format,arg...) if(level>=DEBUG_LEVEL){if(logfile==NULL){syslog(debug_priorities[level],"%s : " format,func, ## arg);}else{fprintf(logfile,"%s : ",func);fprintf(logfile,format, ## arg);fflush(logfile);}}
 #else
 # define debug(level,func,format,arg...)
 #endif

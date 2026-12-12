@@ -8,8 +8,9 @@
  * system: one for each directory it has. /tmp and /run are in memory;
  * /run holds what the running system writes for others to read, such as
  * /run/resolv.conf, the name servers, which /etc/resolv.conf is a link to.
- * The start-up script /etc/rc is
- * run if there is one. When there is a network card, the DHCP client is
+ * The system log, toybox's syslogd, is started first
+ * and waited for until programs can log; see start_log(). The start-up
+ * script /etc/rc is run if there is one. When there is a network card, the DHCP client is
  * started on the first, eth0, as Syllable's own start did, and not waited
  * for. A shell is then kept running on the console, which
  * is the first serial port: there is no other terminal before the display
@@ -36,6 +37,10 @@
 #define SHELL	"/bin/bash"
 #define SCRIPT	"/etc/rc"
 #define DHCPC	"/sbin/dhcpc"
+#define SYSLOGD	"/bin/syslogd"
+/* The socket of the system log. syslog() sends to /dev/log, which is made
+ * a link to it: the device file system holds links but no sockets. */
+#define LOG_SOCKET	"/run/syslog"
 #define NETWORK_CARD	"eth0"
 
 /* The terminals that get a shell: the first serial port, and the screen
@@ -122,24 +127,24 @@ static void run_script( void )
 	}
 }
 
-/* Starts the DHCP client on the first network card, if there is one. It
- * goes on by itself (-d) and keeps the address; its log is
- * /var/log/dhcpc, where there is a /var/log that can be written.
+/* Runs the program apzArgs[0] and waits for it. The programs started so
+ * go on by themselves in a child of their own and return when they are
+ * ready.
  */
-static void start_network( void )
+static void start_service( char *const *apzArgs )
 {
 	int nStatus;
 	pid_t hChild;
 
-	if ( if_nametoindex( NETWORK_CARD ) == 0 || access( DHCPC, X_OK ) < 0 )
+	if ( access( apzArgs[0], X_OK ) < 0 )
 	{
 		return;
 	}
 	hChild = fork();
 	if ( hChild == 0 )
 	{
-		execl( DHCPC, DHCPC, "-d", NETWORK_CARD, NULL );
-		printf( "init: %s: %s\n", DHCPC, strerror( errno ) );
+		execv( apzArgs[0], apzArgs );
+		printf( "init: %s: %s\n", apzArgs[0], strerror( errno ) );
 		_exit( 1 );
 	}
 	if ( hChild < 0 )
@@ -147,9 +152,42 @@ static void start_network( void )
 		printf( "init: fork: %s\n", strerror( errno ) );
 		return;
 	}
-	/* the client returns at once, leaving a child of its own */
 	while ( waitpid( hChild, &nStatus, 0 ) < 0 && errno == EINTR )
 	{
+	}
+}
+
+/* Starts the system log, with no timer (-m 0): it sleeps until a message
+ * comes. It writes /var/log/messages, and starts it anew past a size; where
+ * /var/log cannot be written, as on the CD, /run/log/messages.
+ */
+static void start_log( void )
+{
+	char *apzArgs[] = { SYSLOGD, "-p", LOG_SOCKET, "-m", "0", NULL, NULL, NULL };
+
+	if ( access( "/var/log", W_OK ) < 0 )
+	{
+		mkdir( "/run/log", 0755 );
+		apzArgs[5] = "-O";
+		apzArgs[6] = "/run/log/messages";
+	}
+	if ( symlink( LOG_SOCKET, "/dev/log" ) < 0 )
+	{
+		printf( "init: /dev/log: %s\n", strerror( errno ) );
+	}
+	start_service( apzArgs );
+}
+
+/* Starts the DHCP client on the first network card, if there is one. It
+ * keeps the address, and logs to the system log.
+ */
+static void start_network( void )
+{
+	char *apzArgs[] = { DHCPC, "-d", NETWORK_CARD, NULL };
+
+	if ( if_nametoindex( NETWORK_CARD ) != 0 )
+	{
+		start_service( apzArgs );
 	}
 }
 
@@ -208,6 +246,7 @@ int main( int argc, char **argv )
 	setenv( "PATH", "/sbin:/bin", 1 );
 	setenv( "HOME", "/", 1 );
 	chdir( "/" );
+	start_log();
 	run_script();
 	start_network();
 

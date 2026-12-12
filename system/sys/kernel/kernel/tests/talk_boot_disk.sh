@@ -16,6 +16,9 @@ expect "kept"
 # started the DHCP client on it
 say 'n=0; while ! grep -q nameserver /etc/resolv.conf 2> /dev/null && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done; cat /etc/resolv.conf\n'
 expect "nameserver 10.0.2.3"
+# and logged to the system log, which is on the disk
+say 'grep -q "dhcpc.*nameserver 10.0.2.3" /var/log/messages && echo logged$((1+1))\n'
+expect "logged2"
 say 'mkdir /run/b && mount -t fatfs /dev/disk/ata/hda/0 /run/b && ls /run/b/kernel.so /run/b/limine.conf /run/b/system/drivers/fs/afs; umount /run/b; sync; echo done$((1+1))\n'
 expect "/run/b/kernel.so"
 expect "/run/b/limine.conf"

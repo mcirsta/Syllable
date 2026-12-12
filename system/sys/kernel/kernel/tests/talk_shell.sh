@@ -94,6 +94,12 @@ say 'n=0; while ! grep -q nameserver /etc/resolv.conf 2> /dev/null && [ $n -lt 3
 expect "nameserver 10.0.2.3"
 expect "10.0.2.2"
 
+# the system log: dhcpc logs to it, and so does logger; /var/log cannot be
+# written on the CD, so it is in /run/log
+say 'logger -t mine hello$((2+3)); sleep 1; grep -q "dhcpc.*nameserver 10.0.2.3" /run/log/messages && echo dhcpc$((1+1)); grep mine /run/log/messages\n'
+expect "dhcpc2"
+expect "mine: hello5"
+
 # end of file ends the shell, and init starts another
 say 'echo $$ > /tmp/first\n'
 expect "# "

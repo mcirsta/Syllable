@@ -461,21 +461,24 @@ if(SYLLABLE_USERLAND)
         ${tests}/bash_script.sh)
     unset(MUSL_TEST_EXPECT)
 
-    # toybox, unchanged from upstream (tools/fetch-toybox.sh): the tools
+    # toybox, as upstream has it (tools/fetch-toybox.sh): the tools
     # for files and text, one program with a link for each command.
     # tools/toybox.config lists the commands. It builds in its source
-    # directory, so that is copied.
+    # directory, so that is copied, and our patches, tools/toybox-patches,
+    # are applied to the copy.
     set(toybox_dir ${CMAKE_CURRENT_BINARY_DIR}/toybox)
+    file(GLOB toybox_patches ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/toybox-patches/*.patch)
     set(toybox_config ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/toybox.config)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-cc.in ${CMAKE_CURRENT_BINARY_DIR}/musl-cc @ONLY
         FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
     add_custom_command(OUTPUT ${toybox_dir}/bin/toybox
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${toybox_dir}/build ${toybox_dir}/bin
         COMMAND cp -a ${SYLLABLE_TOYBOX_SOURCE} ${toybox_dir}/build
+        COMMAND sh -c "for p in \"$@\"; do patch -s -p1 -d ${toybox_dir}/build < \"$p\" || exit 1; done" patches ${toybox_patches}
         COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_CURRENT_BINARY_DIR}/musl-cc HOSTCC=${CMAKE_C_COMPILER}
                 PREFIX=${toybox_dir}/bin
                 sh -c "cd ${toybox_dir}/build && make allnoconfig KCONFIG_ALLCONFIG=${toybox_config} > ../make.log 2>&1 && make install_flat >> ../make.log 2>&1"
-        DEPENDS ${toybox_config} ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+        DEPENDS ${toybox_config} ${toybox_patches} ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
                 ${CMAKE_CURRENT_BINARY_DIR}/musl-cc
         COMMENT "Building toybox against musl (log: ${toybox_dir}/make.log)"
         VERBATIM)
@@ -516,6 +519,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
         # the name servers are written while the system runs: init makes /run
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run/resolv.conf ${image_dir}/root/etc/resolv.conf
+        COMMAND ${CMAKE_COMMAND} -E create_symlink /run ${image_dir}/root/var/run
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd

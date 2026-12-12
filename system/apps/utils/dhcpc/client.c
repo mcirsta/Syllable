@@ -36,7 +36,7 @@ int main(int argc, char *argv[])
 	bool deamonize, do_ntp;
 	int c, n, if_count, children, child_status;
 	struct sigaction sa;
-	const char *logfile_name = "/var/log/dhcpc";
+	const char *logfile_name = NULL;	/* the system log */
 	logfile = stderr;	/* Redirect to stderr until we have opened the log file */
 
 	if( argc < 2 )
@@ -82,11 +82,19 @@ int main(int argc, char *argv[])
 		chdir( "/tmp" );
 	}
 
-	logfile = fopen( logfile_name, "a" );
-	if( logfile == NULL )
+	if( logfile_name == NULL )
 	{
-		logfile = stderr;	/* Redirect to stderr in the absense of a log file */
-		debug( INFO, __FUNCTION__, "failed to open log file \"%s\"\n", logfile_name );
+		logfile = NULL;
+		openlog( "dhcpc", LOG_PID, LOG_DAEMON );
+	}
+	else
+	{
+		logfile = fopen( logfile_name, "a" );
+		if( logfile == NULL )
+		{
+			logfile = stderr;	/* Redirect to stderr in the absense of a log file */
+			debug( INFO, __FUNCTION__, "failed to open log file \"%s\"\n", logfile_name );
+		}
 	}
 
 	/* Setup signal handler */

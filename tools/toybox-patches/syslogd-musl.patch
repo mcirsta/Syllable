@@ -1,0 +1,12 @@
+--- a/toys/pending/syslogd.c
++++ b/toys/pending/syslogd.c
+@@ -33,6 +33,9 @@
+ */
+ 
+ #define FOR_syslogd
++// musl gives the tables of facility and priority names only to a file
++// that asks for them, and as macros: lib.c's are not there to be shared.
++#define SYSLOG_NAMES
+ #include "toys.h"
+ 
+ // UNIX Sockets for listening
