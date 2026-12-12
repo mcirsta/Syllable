@@ -18,6 +18,7 @@
  */
 
 #include <kernel/types.h>
+#include <kernel/device.h>
 #include <kernel/time.h>
 #include <kernel/semaphore.h>
 #include <kernel/kdebug.h>
@@ -4901,6 +4902,28 @@ int sys_ioctl( int nFile, int nCmd, void *pBuffer )
 int ioctl( int nFile, int nCmd, void *pBuffer )
 {
 	return ( do_ioctl( true, nFile, nCmd, pBuffer ) );
+}
+
+/** The size in bytes of the device a program's file is open on (Linux's BLKGETSIZE64) */
+int get_file_device_size( int nFile, off_t *pnSize )
+{
+	device_geometry sGeo;
+	File_s *psFile;
+	int nError;
+
+	psFile = get_fd( false, nFile );
+	if ( NULL == psFile )
+	{
+		return ( -EBADF );
+	}
+	nError = cfs_ioctl( psFile, IOCTL_GET_DEVICE_GEOMETRY, &sGeo, true );
+	put_fd( psFile );
+	if ( nError < 0 )
+	{
+		return ( nError == -EINVAL ? -ENOTTY : nError );
+	}
+	*pnSize = sGeo.sector_count * sGeo.bytes_per_sector;
+	return ( 0 );
 }
 
 /*****************************************************************************

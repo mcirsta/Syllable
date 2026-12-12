@@ -42,6 +42,7 @@
 #include <kernel/semaphore.h>
 #include <kernel/string.h>
 #include <kernel/sysinfo.h>
+#include <kernel/device.h>
 #include <posix/resource.h>
 #include <kernel/signal.h>
 #include <posix/errno.h>
@@ -62,6 +63,8 @@ ssize_t sys_read( int nFile, void *pBuffer, size_t nLength );
 ssize_t sys_write( int nFile, const void *pBuffer, size_t nLength );
 ssize_t sys_readv( int nFile, const struct iovec *psVector, int nCount );
 ssize_t sys_writev( int nFile, const struct iovec *psVector, int nCount );
+ssize_t sys_readv_pos( int nFile, off_t nPos, const struct iovec *psVector, int nCount );
+ssize_t sys_writev_pos( int nFile, off_t nPos, const struct iovec *psVector, int nCount );
 int sys_open( const char *a_pzPath, int nFlags, ... );
 int sys_close( int nFile );
 int sys_stat_attr( int nFile, const char *pzName, struct attr_info *psBuffer );
@@ -80,6 +83,7 @@ int sys_unlink( const char *a_pzPath );
 int sys_fcntl( int nFile, int nCmd, int nArg );
 int sys_lseek( int nFile, uint32 nOffLow, uint32 nOffHigh, int nMode, off_t *pnNewPos );
 int sys_ioctl( int nFile, int nCmd, void *pBuffer );
+int get_file_device_size( int nFile, off_t *pnSize );
 void *sys_sbrk( int nDelta );
 ssize_t sys_read_pos( int nFile, off_t nPos, void *pBuffer, size_t nLength );
 ssize_t sys_write_pos( int nFile, off_t nPos, const void *pBuffer, size_t nLength );
@@ -883,6 +887,54 @@ static int sys_pwrite64( int nFile, const void *pBuffer, size_t nLength, uint32 
 	return ( sys_write_pos( nFile, ( ( off_t )nPosHigh << 32 ) | nPosLow, pBuffer, nLength ) );
 }
 
+/**
+ * preadv() and pwritev(), and preadv2() and pwritev2() with no flags but
+ * RWF_NOAPPEND, which musl's pwrite() asks for: a write at the position
+ * given is what is done anyway. A position of -1 is the file's own, for
+ * the second pair.
+ */
+#define LINUX_RWF_NOAPPEND	0x00000020
+
+static ssize_t sys_preadv( int nFile, const struct iovec *psVector, int nCount, uint32 nPosLow, uint32 nPosHigh )
+{
+	return ( sys_readv_pos( nFile, ( ( off_t )nPosHigh << 32 ) | nPosLow, psVector, nCount ) );
+}
+
+static ssize_t sys_pwritev( int nFile, const struct iovec *psVector, int nCount, uint32 nPosLow, uint32 nPosHigh )
+{
+	return ( sys_writev_pos( nFile, ( ( off_t )nPosHigh << 32 ) | nPosLow, psVector, nCount ) );
+}
+
+static ssize_t sys_preadv2( int nFile, const struct iovec *psVector, int nCount, uint32 nPosLow, uint32 nPosHigh, int nFlags )
+{
+	off_t nPos = ( ( off_t )nPosHigh << 32 ) | nPosLow;
+
+	if ( nFlags & ~LINUX_RWF_NOAPPEND )
+	{
+		return ( -EOPNOTSUPP );
+	}
+	if ( nPos == -1 )
+	{
+		return ( sys_readv( nFile, psVector, nCount ) );
+	}
+	return ( sys_readv_pos( nFile, nPos, psVector, nCount ) );
+}
+
+static ssize_t sys_pwritev2( int nFile, const struct iovec *psVector, int nCount, uint32 nPosLow, uint32 nPosHigh, int nFlags )
+{
+	off_t nPos = ( ( off_t )nPosHigh << 32 ) | nPosLow;
+
+	if ( nFlags & ~LINUX_RWF_NOAPPEND )
+	{
+		return ( -EOPNOTSUPP );
+	}
+	if ( nPos == -1 )
+	{
+		return ( sys_writev( nFile, psVector, nCount ) );
+	}
+	return ( sys_writev_pos( nFile, nPos, psVector, nCount ) );
+}
+
 /* True for a range of whole pages in the memory of programs */
 static bool linux_is_user_range( uint32 nAddress, uint32 nSize )
 {
@@ -1539,7 +1591,9 @@ enum
 	LINUX_SIOCGIFCONF = 0x8912,
 	LINUX_SIOCGIFFLAGS = 0x8913,
 	LINUX_SIOCGIFINDEX = 0x8933,
-	LINUX_SIOCSIFTXQLEN = 0x8943
+	LINUX_SIOCSIFTXQLEN = 0x8943,
+	LINUX_BLKRRPART = 0x125f,		/* _IO( 0x12, 95 ) */
+	LINUX_BLKGETSIZE64 = 0x80041272		/* _IOR( 0x12, 114, size_t ) */
 };
 
 static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
@@ -1561,6 +1615,22 @@ static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
 	case LINUX_SIOCGIFINDEX:
 		nCmd = SIOCGIFINDEX;
 		break;
+	case LINUX_BLKRRPART:
+		nCmd = IOCTL_REREAD_PTABLE;
+		break;
+	case LINUX_BLKGETSIZE64:
+		{
+			off_t nSize;
+			uint64 nValue;
+			int nError = get_file_device_size( nFile, &nSize );
+
+			if ( nError < 0 )
+			{
+				return ( nError );
+			}
+			nValue = nSize;
+			return ( memcpy_to_user( pBuffer, &nValue, sizeof( nValue ) ) );
+		}
 	default:
 		if ( nCmd >= LINUX_SIOCGIFFLAGS && nCmd <= LINUX_SIOCSIFTXQLEN )
 		{
@@ -2890,6 +2960,8 @@ static const void *const g_apLinuxCalls[] = {
 	[340] = sys_prlimit64,
 	[330] = sys_dup3,
 	[331] = sys_pipe2,
+	[333] = sys_preadv,
+	[334] = sys_pwritev,
 	[353] = sys_linux_renameat2,
 	[355] = sys_getrandom,
 	[359] = sys_linux_socket,
@@ -2912,6 +2984,8 @@ static const void *const g_apLinuxCalls[] = {
 	[375] = linux_nosys,
 	/* copy_file_range(): programs then read and write themselves */
 	[377] = linux_nosys,
+	[378] = sys_preadv2,
+	[379] = sys_pwritev2,
 	[383] = sys_statx,
 	[403] = sys_clock_gettime64,
 	[406] = sys_clock_getres64,

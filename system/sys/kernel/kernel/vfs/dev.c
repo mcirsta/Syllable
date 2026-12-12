@@ -836,6 +836,282 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
  * SEE ALSO:
  ****************************************************************************/
 
+/*
+ * Disks: their drivers read and write whole sectors only, where Linux, and
+ * so the programs we run, can read and write a disk device at any position
+ * and any length. A read or a write that does not start and end on a
+ * sector is done here: the sectors at its ends go through a buffer of
+ * sector size, a write reading them first and putting them back merged;
+ * the whole sectors between go to the driver as they are. Only such a read
+ * or write asks the driver for its sector size, and a device that has none
+ * is given everything as it comes. A merged sector is not written as one
+ * step with the read before it: two programs writing parts of one sector at
+ * once can lose one of the writes.
+ */
+static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
+{
+	device_geometry sGeo;
+
+	if ( psNode->fn_psOps == NULL || psNode->fn_psOps->ioctl == NULL )
+	{
+		return ( 0 );
+	}
+	if ( psNode->fn_psOps->ioctl( psNode->fn_pDevNode, pCookie, IOCTL_GET_DEVICE_GEOMETRY, &sGeo, true ) < 0 )
+	{
+		return ( 0 );
+	}
+	if ( sGeo.bytes_per_sector < 2 || sGeo.bytes_per_sector > 4096 || ( sGeo.bytes_per_sector & ( sGeo.bytes_per_sector - 1 ) ) != 0 )
+	{
+		return ( 0 );
+	}
+	return ( sGeo.bytes_per_sector );
+}
+
+static int dfs_partial_read( FileNode_s *psNode, void *pCookie, int nSector, off_t nPos, void *pBuf, size_t nLen )
+{
+	uint8 *pnSector;
+	size_t nDone = 0;
+	int nError = 0;
+
+	pnSector = kmalloc( nSector, MEMF_KERNEL | MEMF_OKTOFAILHACK );
+	if ( pnSector == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	while ( nDone < nLen )
+	{
+		off_t nOffset = nPos & ( nSector - 1 );
+		size_t nNow;
+		int nGot;
+
+		if ( nOffset == 0 && nLen - nDone >= nSector )
+		{
+			/* the whole sectors in the middle */
+			nNow = ( nLen - nDone ) & ~( size_t )( nSector - 1 );
+			nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos, ( uint8 * )pBuf + nDone, nNow );
+			if ( nGot < 0 )
+			{
+				nError = nGot;
+				break;
+			}
+			nDone += nGot;
+			nPos += nGot;
+			if ( nGot != nNow )
+			{
+				break;
+			}
+			continue;
+		}
+		nNow = nSector - nOffset;
+		if ( nNow > nLen - nDone )
+		{
+			nNow = nLen - nDone;
+		}
+		nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
+		if ( nGot < 0 )
+		{
+			nError = nGot;
+			break;
+		}
+		if ( nGot <= nOffset )
+		{
+			break;	/* the end of the device */
+		}
+		if ( nNow > nGot - nOffset )
+		{
+			nNow = nGot - nOffset;
+		}
+		memcpy( ( uint8 * )pBuf + nDone, pnSector + nOffset, nNow );
+		nDone += nNow;
+		nPos += nNow;
+		if ( nGot != nSector )
+		{
+			break;
+		}
+	}
+	kfree( pnSector );
+	return ( nDone > 0 ? nDone : nError );
+}
+
+static int dfs_partial_write( FileNode_s *psNode, void *pCookie, int nSector, off_t nPos, const void *pBuf, size_t nLen )
+{
+	uint8 *pnSector;
+	size_t nDone = 0;
+	int nError = 0;
+
+	if ( psNode->fn_psOps->read == NULL )
+	{
+		return ( -EINVAL );
+	}
+	pnSector = kmalloc( nSector, MEMF_KERNEL | MEMF_OKTOFAILHACK );
+	if ( pnSector == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	while ( nDone < nLen )
+	{
+		off_t nOffset = nPos & ( nSector - 1 );
+		size_t nNow;
+		int nGot;
+
+		if ( nOffset == 0 && nLen - nDone >= nSector )
+		{
+			nNow = ( nLen - nDone ) & ~( size_t )( nSector - 1 );
+			nGot = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos, ( const uint8 * )pBuf + nDone, nNow );
+			if ( nGot < 0 )
+			{
+				nError = nGot;
+				break;
+			}
+			nDone += nGot;
+			nPos += nGot;
+			if ( nGot != nNow )
+			{
+				break;
+			}
+			continue;
+		}
+		nNow = nSector - nOffset;
+		if ( nNow > nLen - nDone )
+		{
+			nNow = nLen - nDone;
+		}
+		nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
+		if ( nGot < 0 )
+		{
+			nError = nGot;
+			break;
+		}
+		if ( nGot != nSector )
+		{
+			nError = -ENOSPC;	/* past the end of the device */
+			break;
+		}
+		memcpy( pnSector + nOffset, ( const uint8 * )pBuf + nDone, nNow );
+		nGot = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
+		if ( nGot < 0 )
+		{
+			nError = nGot;
+			break;
+		}
+		if ( nGot != nSector )
+		{
+			break;
+		}
+		nDone += nNow;
+		nPos += nNow;
+	}
+	kfree( pnSector );
+	return ( nDone > 0 ? nDone : nError );
+}
+
+static size_t dfs_vector_length( const struct iovec *psVector, size_t nCount )
+{
+	size_t nLen = 0;
+	size_t i;
+
+	for ( i = 0; i < nCount; ++i )
+	{
+		nLen += psVector[i].iov_len;
+	}
+	return ( nLen );
+}
+
+static int dfs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, const void *pBuf, size_t nLen );
+
+/*
+ * A vector that is not of whole sectors and holds at most 64 KiB, as C's
+ * stdio reads and writes (a part of the program's buffer and one of its
+ * own): the sectors it touches go through one buffer in one read of the
+ * driver, and for a write one write after it, where buffer by buffer each
+ * end of each buffer would be a read of its own. Returns -ENOEXEC for a
+ * vector this does not take.
+ */
+#define DFS_VECTOR_BOUNCE	( 64 * 1024 )
+
+static int dfs_vector_partial( FileNode_s *psNode, void *pCookie, int nSector, off_t nPos, const struct iovec *psVector, size_t nCount, bool bWrite )
+{
+	size_t nLen = dfs_vector_length( psVector, nCount );
+	off_t nStart = nPos & ~( off_t )( nSector - 1 );
+	size_t nSpan = ( ( nPos + nLen + nSector - 1 ) & ~( off_t )( nSector - 1 ) ) - nStart;
+	size_t nOffset = nPos - nStart;
+	size_t nDone = 0;
+	uint8 *pnBuf;
+	size_t i;
+	int nGot;
+
+	if ( nLen == 0 || nSpan > DFS_VECTOR_BOUNCE || psNode->fn_psOps->read == NULL )
+	{
+		return ( -ENOEXEC );
+	}
+	pnBuf = kmalloc( nSpan, MEMF_KERNEL | MEMF_OKTOFAILHACK );
+	if ( pnBuf == NULL )
+	{
+		return ( -ENOEXEC );
+	}
+	nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nStart, pnBuf, nSpan );
+	if ( nGot < 0 || ( bWrite && nGot != nSpan ) )
+	{
+		kfree( pnBuf );
+		return ( nGot < 0 ? nGot : -ENOSPC );
+	}
+	if ( !bWrite )
+	{
+		/* a read stops at the end of the device */
+		size_t nHave = nGot > nOffset ? nGot - nOffset : 0;
+
+		for ( i = 0; i < nCount && nDone < nHave; ++i )
+		{
+			size_t nNow = psVector[i].iov_len;
+
+			if ( nNow > nHave - nDone )
+			{
+				nNow = nHave - nDone;
+			}
+			memcpy( psVector[i].iov_base, pnBuf + nOffset + nDone, nNow );
+			nDone += nNow;
+		}
+		kfree( pnBuf );
+		return ( nDone );
+	}
+	for ( i = 0; i < nCount; ++i )
+	{
+		memcpy( pnBuf + nOffset + nDone, psVector[i].iov_base, psVector[i].iov_len );
+		nDone += psVector[i].iov_len;
+	}
+	nGot = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nStart, pnBuf, nSpan );
+	kfree( pnBuf );
+	if ( nGot < 0 )
+	{
+		return ( nGot );
+	}
+	return ( nGot == nSpan ? nLen : -EIO );
+}
+
+/* the sector size, if the read or write of nLen at nPos is not of whole sectors of a disk */
+static int dfs_unaligned( FileNode_s *psNode, void *pCookie, off_t nPos, size_t nLen )
+{
+	int nSector;
+
+	if ( ( ( nPos | nLen ) & 511 ) == 0 )
+	{
+		return ( 0 );	/* whole sectors of every size a disk of ours has */
+	}
+	nSector = dfs_sector_size( psNode, pCookie );
+	if ( nSector == 0 || ( ( nPos | nLen ) & ( nSector - 1 ) ) == 0 )
+	{
+		return ( 0 );
+	}
+	return ( nSector );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
 static int dfs_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void *pBuf, size_t nLen )
 {
 	FileNode_s *psNode = pNode;
@@ -852,6 +1128,12 @@ static int dfs_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void
 	}
 	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->read != NULL )
 	{
+		int nSector = dfs_unaligned( psNode, pCookie, nPos, nLen );
+
+		if ( nSector != 0 )
+		{
+			return ( dfs_partial_read( psNode, pCookie, nSector, nPos, pBuf, nLen ) );
+		}
 		nError = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos, pBuf, nLen );
 	}
 	return ( nError );
@@ -861,6 +1143,7 @@ static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 {
 	FileNode_s *psNode = pNode;
 	int nError = 0;
+	int nSector = 0;
 
 	if ( psNode->fn_nInodeNum == DEVFS_DEVNULL )
 	{
@@ -878,18 +1161,26 @@ static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 		}
 		return ( nLen );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->readv != NULL )
+	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->readv != NULL && ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) == 0 )
 	{
 		nError = psNode->fn_psOps->readv( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
 	}
+	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->read != NULL &&
+		  ( nSector != 0 || ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) != 0 ) &&
+		  ( nError = dfs_vector_partial( psNode, pCookie, nSector, nPos, psVector, nCount, false ) ) != -ENOEXEC )
+	{
+		/* done in one buffer */
+	}
 	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->read != NULL )
 	{
-		/* The driver has no readv: read the buffers one by one */
+		nError = 0;
+		/* The driver has no readv, or the vector is not of whole sectors:
+		 * read the buffers one by one */
 		size_t i;
 
 		for ( i = 0; i < nCount; ++i )
 		{
-			int nCurSize = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos + nError, psVector[i].iov_base, psVector[i].iov_len );
+			int nCurSize = dfs_read( pVolume, pNode, pCookie, nPos + nError, psVector[i].iov_base, psVector[i].iov_len );
 
 			if ( nCurSize < 0 )
 			{
@@ -931,6 +1222,12 @@ static int dfs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 	}
 	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->write != NULL )
 	{
+		int nSector = dfs_unaligned( psNode, pCookie, nPos, nLen );
+
+		if ( nSector != 0 )
+		{
+			return ( dfs_partial_write( psNode, pCookie, nSector, nPos, pBuf, nLen ) );
+		}
 		nError = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos, pBuf, nLen );
 	}
 	else
@@ -944,6 +1241,7 @@ static int dfs_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, co
 {
 	FileNode_s *psNode = pNode;
 	int nError = 0;
+	int nSector = 0;
 
 	if ( psNode->fn_nInodeNum == DEVFS_DEVNULL || psNode->fn_nInodeNum == DEVFS_DEVZERO )
 	{
@@ -956,18 +1254,26 @@ static int dfs_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, co
 		}
 		return ( nLen );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->writev != NULL )
+	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->writev != NULL && ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) == 0 )
 	{
 		nError = psNode->fn_psOps->writev( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
 	}
+	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->write != NULL &&
+		  ( nSector != 0 || ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) != 0 ) &&
+		  ( nError = dfs_vector_partial( psNode, pCookie, nSector, nPos, psVector, nCount, true ) ) != -ENOEXEC )
+	{
+		/* done in one buffer */
+	}
 	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->write != NULL )
 	{
-		/* The driver has no writev: write the buffers one by one */
+		nError = 0;
+		/* The driver has no writev, or the vector is not of whole sectors:
+		 * write the buffers one by one */
 		size_t i;
 
 		for ( i = 0; i < nCount; ++i )
 		{
-			int nCurSize = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos + nError, psVector[i].iov_base, psVector[i].iov_len );
+			int nCurSize = dfs_write( pVolume, pNode, pCookie, nPos + nError, psVector[i].iov_base, psVector[i].iov_len );
 
 			if ( nCurSize < 0 )
 			{
@@ -1105,6 +1411,13 @@ int dfs_read_dir( void *pVolume, void *pNode, void *pCookie, int nPos, struct ke
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
+
+/* What is written to a device has reached its driver when the write
+ * returns: there is nothing kept here to write. */
+static int dfs_fsync( void *pVolume, void *pNode )
+{
+	return ( 0 );
+}
 
 static int dfs_rstat( void *pVolume, void *pNode, struct stat *psStat )
 {
@@ -1540,7 +1853,7 @@ static FSOperations_s g_sOperations = {
 	NULL,			/* setflags           */
 	dfs_rstat,
 	NULL,			/* wstat              */
-	NULL,			/* fsync              */
+	dfs_fsync,		/* fsync              */
 	NULL,			/* initialize         */
 	NULL,			/* sync               */
 	NULL,			/* rfsstat            */
