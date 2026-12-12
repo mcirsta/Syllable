@@ -37,11 +37,18 @@ call, one file each, built into `libc` like the rest of musl.
 - **Kernel:** a call is added to `g_apSyllableCalls` in
   `kernel/syllable_calls.c`, at the next free place. Its number is that
   place plus 4096 and is never changed or reused.
+- **Header:** the types and constants of a call, and the declaration of
+  its function, go in one header per topic in the kernel's headers for
+  programs, `kernel/headers/syllable/` (owner, 2026-12-12). The kernel uses
+  the same types from there, so each is defined once; the declarations of
+  the functions are inside `#ifndef __KERNEL__`, as they are the C
+  library's, not the kernel's. musl has no copy: `tools/build-musl.sh`
+  builds it with the kernel's headers.
 - **musl:** the number goes into `src/syllable/syscall_syllable.h` as
-  `SYS_syllable_NAME`. The function goes in `src/syllable/NAME.c` and is
-  declared in a header under `include/syllable/`. The `syllable_` prefix
-  keeps the numbers apart from Linux's `SYS_*`. Because the header is not
-  `<sys/syscall.h>`, a program cannot use one by number by mistake.
+  `SYS_syllable_NAME`, and the function in `src/syllable/NAME.c`. The
+  `syllable_` prefix keeps the numbers apart from Linux's `SYS_*`. Because
+  the header is not `<sys/syscall.h>`, a program cannot use one by number
+  by mistake.
 - **A program** includes `<syllable/msgport.h>`, `<syllable/areas.h>` or
   `<syllable/filesystem.h>`. Those includes show that it uses Syllable's
   calls. The calls return -1 and set `errno` on failure, as every musl
@@ -61,7 +68,8 @@ The headers have:
 `remap_area()` maps any physical memory into an area, the kernel's
 included, so it is for the super user only, as Linux's `/dev/mem` is.
 
-`<syllable/types.h>` has the types they share (`port_id`, `area_id`,
+`<syllable/messages.h>` has the codes of the messages, `M_NODE_MONITOR`
+for one, which libsyllable uses too. `<syllable/types.h>` has the types they share (`port_id`, `area_id`,
 `status_t`, `bigtime_t` and the others), with their old names.
 `open-items.md` (item 82) lists what the old interface has that is not yet
 here.

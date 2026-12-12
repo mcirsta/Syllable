@@ -19,7 +19,10 @@ git -C musl fetch -q --depth 1 https://github.com/mcirsta/musl.git "$rev"
 git -C musl checkout -q FETCH_HEAD
 mkdir musl-build
 cd musl-build
+# Syllable's own calls (src/syllable) are declared in the kernel's headers
+# for programs, with the kernel's types: musl has no copy of them.
 ../musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 \
+    CFLAGS="-isystem $tools/../system/sys/kernel/headers" \
     --prefix="$dir/musl-i386" --syslibdir="$dir/musl-i386/lib" > configure.log
 make -j"$(nproc)" > make.log 2>&1
 make install > install.log 2>&1

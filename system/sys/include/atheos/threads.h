@@ -21,6 +21,7 @@
 #define	__F_ATHEOS_THREADS_H__
 
 #include <atheos/types.h>
+#include <syllable/threads.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,51 +30,6 @@ extern "C" {
 /* Task States */
 
 #define	TF_DEADLOCK	0x0001
-enum
-{
-	TS_INVALID,	/* Bad luck */
-	TS_RUN,		/* The lucky ones */
-	TS_READY,	/* I want one of those transistor lumps NOW */
-	TS_WAIT,	/* Stay off */
-	TS_SLEEP,	/* Just a minute */
-	TS_STOPPED,	/* LET ME OUT */
-	TS_ZOMBIE	/* waiting for waitpid */
-};
-  
-typedef	struct
-{
-	thread_id	ti_thread_id;
-	proc_id	ti_process_id;
-	char	ti_process_name[ OS_NAME_LENGTH ];
-	char	ti_thread_name[ OS_NAME_LENGTH ];	/* Thread name */
-
-	int32  	ti_state;							/* Current task state. */
-	uint32	ti_flags;
-	sem_id	ti_blocking_sema;					/* The semaphore we wait's for, or -1 */
-
-	/* Timing members */
-	int		ti_priority;
-	int		ti_dynamic_pri;
-	bigtime_t	ti_sys_time;					/*	Micros in user mode */
-	bigtime_t	ti_user_time;					/*	Micros in kernal mode */
-	bigtime_t	ti_real_time;					/*	Total micros of execution */
-	bigtime_t	ti_quantum;						/*	Maximum allowed micros of execution before preemption */
-
-	void*	ti_stack;
-	uint32	ti_stack_size;
-	void*	ti_kernel_stack;					/* Top of kernel stack */
-	uint32	ti_kernel_stack_size;				/* Size (in bytes) of kernel stack */
-} thread_info;
-
-enum
-{
-    IDLE_PRIORITY			= -100,
-    LOW_PRIORITY			= -50,
-    NORMAL_PRIORITY			= 0,
-    DISPLAY_PRIORITY		= 50,
-    URGENT_DISPLAY_PRIORITY	= 100,
-    REALTIME_PRIORITY		= 150
-};
 
 status_t get_thread_info( const thread_id hThread, thread_info* const psInfo );
 status_t get_next_thread_info( thread_info* psInfo );

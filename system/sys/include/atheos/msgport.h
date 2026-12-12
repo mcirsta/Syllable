@@ -25,20 +25,7 @@ extern "C" {
 #endif
 
 #include <atheos/types.h>
-
-#define	DEFAULT_PORT_SIZE		15
-
-#define	MSG_PORT_PUBLIC			1<<1
-
-typedef struct
-{
-    port_id	pi_port_id;
-    uint32	pi_flags;
-    int		pi_max_count;
-    int		pi_cur_count;
-    proc_id	pi_owner;
-    char	pi_name[OS_NAME_LENGTH];
-} port_info;
+#include <syllable/msgport.h>
 
 port_id	 create_port( const char* const pzName, int nMaxCount );
 status_t delete_port( port_id hPort );

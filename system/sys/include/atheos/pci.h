@@ -25,41 +25,8 @@ extern "C" {
 #endif
 
 #include <atheos/types.h>
+#include <syllable/pci.h>
 #include <atheos/pci_vendors.h>
-
-typedef struct
-{
-	int		nBus;
-	int		nDevice;
-	int		nFunction;
-	
-	uint16	nVendorID;
-	uint16	nDeviceID;
-	uint8	nRevisionID;
-	uint8 	nClassApi;
-	uint8	nClassBase;
-	uint8	nClassSub;
-	uint8	nCacheLineSize;
-	uint8	nHeaderType;
-
-	union
-	{
-		struct
-		{
-			uint32	nBase0;
-			uint32	nBase1;
-			uint32	nBase2;
-			uint32	nBase3;
-			uint32	nBase4;
-			uint32	nBase5;
-			uint8	nInterruptLine;
-			uint8	nInterruptPin;
-			uint8	nMinDMATime;
-			uint8	nMaxDMALatency;
-		} h0;
-	} u;
-	int		nHandle;
-} PCI_Info_s;
 
 status_t get_pci_info( PCI_Info_s* psInfo, int nIndex );
 
@@ -98,7 +65,6 @@ status_t write_pci_config( int nBusNum, int nDevNum, int nFncNum, int nOffset, i
 #define PCI_INTERRUPT_PIN		0x3d	/* (1 byte) interrupt pin */
 #define PCI_MIN_GRANT			0x3e	/* (1 byte) burst period @ 33 Mhz */
 #define PCI_MAX_LATENCY			0x3f	/* (1 byte) how often PCI access needed */
-
 
 /* values for the class_base field in the common header */
 
@@ -446,7 +412,6 @@ status_t write_pci_config( int nBusNum, int nDevNum, int nFncNum, int nOffset, i
 #define PCI_AGP_STATUS_RATE4	0x0004		/* 4x transfer rate supported */
 #define PCI_AGP_STATUS_RATE2	0x0002		/* 2x transfer rate supported */
 #define PCI_AGP_STATUS_RATE1	0x0001		/* 1x transfer rate supported */
-
 
 /***	masks for the agp command register ***/
 

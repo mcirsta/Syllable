@@ -20,6 +20,8 @@
 #ifndef	__F_ATHEOS_INTTYPES_H__
 #define	__F_ATHEOS_INTTYPES_H__
 
+#include <syllable/types.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -45,20 +47,11 @@ typedef volatile uint64_t	vuint64;
 typedef unsigned int		uint;
 typedef unsigned char		uchar;
 
-typedef int_fast64_t		bigtime_t;
-
-typedef int_fast32_t		status_t;     /* neg. numbers are error codes */
-typedef uint_fast32_t		flags_t;      /* default type for flag bits */
 typedef uint_fast32_t		count_t;      /* non-neg. count and loop vars */
 typedef uint_fast32_t		irq_t;        /* h/w IRQ number or INT number */
 typedef int_fast32_t		handle_t;     /* Handle to some kernel struct */
 
 typedef uint_fast32_t		cpu_id;       /* Processor ID */
-typedef int_fast32_t		port_id;      /* Message Port ID */
-typedef int_fast32_t		thread_id;    /* Thread ID */
-typedef int_fast32_t		proc_id;      /* Process ID */
-typedef int_fast32_t		area_id;      /* Area ID */
-typedef int_fast32_t		sem_id;       /* Semaphore ID */
 typedef int_fast32_t		timer_id;     /* Timer ID */
 typedef int_fast32_t		image_id;     /* Image ID */
 typedef int_fast32_t		fs_id;        /* Filesystem ID */
@@ -69,8 +62,6 @@ typedef int_fast32_t		fs_id;        /* Filesystem ID */
  * not some alias that contains the same information.
  */
 typedef struct { volatile int_fast32_t counter; } atomic_t;
-
-#define INFINITE_TIMEOUT	(9223372036854775807LL)
 
 #ifndef NULL
 # define NULL ((void*)0)

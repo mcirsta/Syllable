@@ -21,6 +21,7 @@
 #define	__F_ATHEOS_FILESYSTEM_H__
 
 #include <atheos/types.h>
+#include <syllable/filesystem.h>
 #include <atheos/fs_attribs.h>
 
 #include <posix/types.h>
@@ -42,92 +43,10 @@ typedef unsigned int kdev_t;
 #define MNTF_READONLY	0x01	/* Disable write operations */
 #define MNTF_DIRECT		0x02	/* Do not use caching device I/O operations */
 
-/* Flags returned in the fi_flags field of fs_info */
-#define FS_IS_READONLY	 0x00000001	/* Set if mounted readonly or resides on a RO meadia */
-#define FS_IS_REMOVABLE	 0x00000002	/* Set if mounted on a removable media */
-#define FS_IS_PERSISTENT 0x00000004	/* Set if data written to the FS is preserved across reboots */
-#define FS_IS_SHARED	 0x00000008	/* Set if the FS is shared across multiple machines (Network FS) */
-#define FS_IS_BLOCKBASED 0x00000010	/* Set if the FS use a regular blockdevice
-					 * (or loopback from a single file) to store its data.
-					 */
-#define FS_CAN_MOUNT	 0x00000020	/* Set by probe() if the FS can mount the given device */
-#define FS_HAS_MIME	 0x00010000
-#define FS_HAS_ATTR	 0x00020000
-#define FS_HAS_QUERY	 0x00040000
-
 #define FSINFO_VERSION	1
-
-typedef struct
-{
-    dev_t  fi_dev;							/* Device ID */
-    ino_t  fi_root;							/* Root inode number */
-    uint32 fi_flags;						/* Filesystem flags (defined above) */
-    int    fi_block_size;					/* Fundamental block size */
-    int    fi_io_size;						/* Optimal IO size */
-    off_t  fi_total_blocks;					/* Total number of blocks in FS */
-    off_t  fi_free_blocks;					/* Number of free blocks in FS */
-    off_t  fi_free_user_blocks;				/* Number of blocks available for non-root users */
-    off_t  fi_total_inodes;					/* Total number of inodes (-1 if inodes are allocated dynamically) */
-    off_t  fi_free_inodes;					/* Number of free inodes (-1 if inodes are allocated dynamically) */
-    char   fi_device_path[1024];			/* Device backing the FS (might not be a real
-											 * device unless the FS_IS_BLOCKBASED is set) */
-    char   fi_mount_args[1024];				/* Arguments given to FS when mounted */
-    char   fi_volume_name[256];				/* Volume name */
-    char   fi_driver_name[OS_NAME_LENGTH];	/* Name of filesystem driver */
-} fs_info;
 
 status_t get_fs_info( int nFile, fs_info* psInfo );
 status_t probe_fs( const char* pzDevicePath, fs_info* psInfo );
-
-/* Node monitors */
-enum
-{
-    NWATCH_NAME	 	 = 0x0001,
-    NWATCH_STAT  	 = 0x0002,
-    NWATCH_ATTR  	 = 0x0004,
-    NWATCH_DIR   	 = 0x0008,
-    NWATCH_ALL   	 = 0x000f,
-    NWATCH_FULL_DST_PATH = 0x0010,
-    NWATCH_MOUNT 	 = 0x0100,
-    NWATCH_WORLD 	 = 0x0200
-};
-
-enum
-{
-    NWEVENT_CREATED = 1,
-    NWEVENT_DELETED,
-    NWEVENT_MOVED,
-    NWEVENT_STAT_CHANGED,
-    NWEVENT_ATTR_WRITTEN,
-    NWEVENT_ATTR_DELETED,
-    NWEVENT_FS_MOUNTED,
-    NWEVENT_FS_UNMOUNTED
-};
-
-enum
-{
-    NWPATH_NONE,
-    NWPATH_OLD,
-    NWPATH_NEW
-};
-
-typedef struct
-{
-    int		nw_nTotalSize;
-    int		nw_nEvent;
-    int		nw_nWhichPath;
-    int		nw_nMonitor;
-    void*	nw_pUserData;
-    dev_t	nw_nDevice;
-    ino_t	nw_nNode;
-    ino_t	nw_nOldDir;
-    ino_t	nw_nNewDir;
-    int		nw_nNameLen;
-    int		nw_nPathLen;
-} NodeWatchEvent_s;
-
-#define NWE_NAME( event ) ((char*)((event)+1))
-#define NWE_PATH( event ) (NWE_NAME( (event ) ) + (event)->nw_nNameLen)
 
 int 	 watch_node( int nNode, int nPort, uint32 nFlags, void* pDate );
 status_t delete_node_monitor( int nMonitor );
