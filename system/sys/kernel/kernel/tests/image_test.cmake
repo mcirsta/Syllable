@@ -12,6 +12,7 @@ execute_process(
             -append "rootfs=iso9660 root=@boot disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
             -cdrom ${IMAGE}
             -display none -vga std -no-reboot -m 512
+            -nic user,model=rtl8139
     RESULT_VARIABLE result ERROR_VARIABLE error)
 file(READ ${WORK}/test.out text)
 if(NOT result EQUAL 0)

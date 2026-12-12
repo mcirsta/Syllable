@@ -9,7 +9,9 @@
  * /run holds what the running system writes for others to read, such as
  * /run/resolv.conf, the name servers, which /etc/resolv.conf is a link to.
  * The start-up script /etc/rc is
- * run if there is one. A shell is then kept running on the console, which
+ * run if there is one. When there is a network card, the DHCP client is
+ * started on the first, eth0, as Syllable's own start did, and not waited
+ * for. A shell is then kept running on the console, which
  * is the first serial port: there is no other terminal before the display
  * server runs.
  *
@@ -20,6 +22,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +35,8 @@
 
 #define SHELL	"/bin/bash"
 #define SCRIPT	"/etc/rc"
+#define DHCPC	"/sbin/dhcpc"
+#define NETWORK_CARD	"eth0"
 
 /* The terminals that get a shell: the first serial port, and the screen
  * when the console driver found one it can use. */
@@ -117,6 +122,37 @@ static void run_script( void )
 	}
 }
 
+/* Starts the DHCP client on the first network card, if there is one. It
+ * goes on by itself (-d) and keeps the address; its log is
+ * /var/log/dhcpc, where there is a /var/log that can be written.
+ */
+static void start_network( void )
+{
+	int nStatus;
+	pid_t hChild;
+
+	if ( if_nametoindex( NETWORK_CARD ) == 0 || access( DHCPC, X_OK ) < 0 )
+	{
+		return;
+	}
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		execl( DHCPC, DHCPC, "-d", NETWORK_CARD, NULL );
+		printf( "init: %s: %s\n", DHCPC, strerror( errno ) );
+		_exit( 1 );
+	}
+	if ( hChild < 0 )
+	{
+		printf( "init: fork: %s\n", strerror( errno ) );
+		return;
+	}
+	/* the client returns at once, leaving a child of its own */
+	while ( waitpid( hChild, &nStatus, 0 ) < 0 && errno == EINTR )
+	{
+	}
+}
+
 /* Makes pzConsole the terminal of the calling process, with the modes
  * set for a person typing, and runs the shell on it. Returns only when
  * that fails.
@@ -173,6 +209,7 @@ int main( int argc, char **argv )
 	setenv( "HOME", "/", 1 );
 	chdir( "/" );
 	run_script();
+	start_network();
 
 	for ( i = 0; i < NUM_CONSOLES; ++i )
 	{

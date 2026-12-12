@@ -88,6 +88,12 @@ say 'cho edit$((2+2))\001e\n'
 expect "edit4"
 say '\020\n'
 expect "edit4"
+# init started the DHCP client on the network card: the name server it
+# writes last comes from QEMU's DHCP server
+say 'n=0; while ! grep -q nameserver /etc/resolv.conf 2> /dev/null && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done; cat /etc/resolv.conf; route -n | grep "^0.0.0.0"\n'
+expect "nameserver 10.0.2.3"
+expect "10.0.2.2"
+
 # end of file ends the shell, and init starts another
 say 'echo $$ > /tmp/first\n'
 expect "# "

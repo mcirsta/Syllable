@@ -16,6 +16,7 @@ execute_process(
             sh ${tests}/image_talk.sh ${WORK}/start ${tests}/talk_boot_disk.sh
             qemu-system-i386 -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
             -display none -vga std -no-reboot -m 512
+            -nic user,model=rtl8139
     RESULT_VARIABLE result ERROR_VARIABLE error)
 file(READ ${WORK}/start/test.out text)
 if(NOT result EQUAL 0)
