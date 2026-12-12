@@ -103,6 +103,7 @@ struct FileNode
 	const DeviceOperations_s *fn_psOps;
 	void *fn_pDevNode;
 	Tty_s *fn_psTty;		// for a device that is a terminal
+	int fn_nSectorSize;	// a disk's, once asked (dfs_sector_size()); -1 for none
 	Device_s *fn_psDevice;
 	int fn_nInodeNum;
 	int fn_nMode;
@@ -842,9 +843,10 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
  * and any length. A read or a write that does not start and end on a
  * sector is done here: the sectors at its ends go through a buffer of
  * sector size, a write reading them first and putting them back merged;
- * the whole sectors between go to the driver as they are. Only such a read
- * or write asks the driver for its sector size, and a device that has none
- * is given everything as it comes. A merged sector is not written as one
+ * the whole sectors between go to the driver as they are. The first such
+ * read or write asks the driver for its sector size, once for each device,
+ * and a device that has none, a terminal among them, is given everything as
+ * it comes. A merged sector is not written as one
  * step with the read before it: two programs writing parts of one sector at
  * once can lose one of the writes.
  */
@@ -852,7 +854,12 @@ static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
 {
 	device_geometry sGeo;
 
-	if ( psNode->fn_psOps == NULL || psNode->fn_psOps->ioctl == NULL )
+	if ( psNode->fn_nSectorSize != 0 )
+	{
+		return ( ( psNode->fn_nSectorSize > 0 ) ? psNode->fn_nSectorSize : 0 );
+	}
+	psNode->fn_nSectorSize = -1;
+	if ( psNode->fn_psTty != NULL || psNode->fn_psOps == NULL || psNode->fn_psOps->ioctl == NULL )
 	{
 		return ( 0 );
 	}
@@ -864,6 +871,7 @@ static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
 	{
 		return ( 0 );
 	}
+	psNode->fn_nSectorSize = sGeo.bytes_per_sector;
 	return ( sGeo.bytes_per_sector );
 }
 
