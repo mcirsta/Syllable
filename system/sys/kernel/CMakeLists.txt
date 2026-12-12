@@ -302,8 +302,9 @@ if(SYLLABLE_DISK)
 endif()
 
 # Programs linked against our musl (github.com/mcirsta/musl, installed
-# under MUSL_PREFIX) use the Linux-shaped system calls.
-# tools/musl-gcc.specs.in makes gcc build static ones. They are tested on
+# under MUSL_PREFIX) use the Linux-shaped system calls. They are built with
+# our GCC for i386-linux-musl (SYLLABLE_GCC_PREFIX, from
+# tools/build-gcc.sh), which was built against that musl. They are tested on
 # an image of our own, which needs bash and toybox (SYLLABLE_BASH_SOURCE
 # and SYLLABLE_TOYBOX_SOURCE, from tools/fetch-bash.sh and
 # tools/fetch-toybox.sh): a CD with the image and, in /test, the program.
@@ -313,20 +314,32 @@ endif()
 set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
 set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
 set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
-if(MUSL_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE)
+set(SYLLABLE_GCC_PREFIX "" CACHE PATH "GCC for i386-linux-musl, from tools/build-gcc.sh")
+if(MUSL_PREFIX AND SYLLABLE_GCC_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE)
     set(SYLLABLE_USERLAND yes)
+    # The compiler finds its musl where it was built against it: that has
+    # to be the musl in MUSL_PREFIX.
+    execute_process(COMMAND ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-gcc -print-sysroot
+        OUTPUT_VARIABLE gcc_sysroot OUTPUT_STRIP_TRAILING_WHITESPACE)
+    file(REAL_PATH "${gcc_sysroot}" gcc_sysroot)
+    file(REAL_PATH "${MUSL_PREFIX}" musl_prefix)
+    if(NOT gcc_sysroot STREQUAL musl_prefix)
+        message(FATAL_ERROR "${SYLLABLE_GCC_PREFIX} was built against the musl in ${gcc_sysroot}, not in MUSL_PREFIX (${musl_prefix})")
+    endif()
 endif()
 set(SYLLABLE_IMAGE_ROOT ${CMAKE_CURRENT_BINARY_DIR}/image/root)
-set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
-# Our own <linux/...> headers, on the include path of both specs files.
+# Our own <linux/...> headers, which musl's include.
 set(SYLLABLE_KERNEL_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/headers)
-set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
-# GCC for i386-linux-musl, with its C++ library: tools/build-gcc.sh builds
-# it against the musl in MUSL_PREFIX. SYLLABLE_CXX makes static programs,
-# linked at 0x80000000.
-set(SYLLABLE_GCC_PREFIX "" CACHE PATH "GCC for i386-linux-musl, from tools/build-gcc.sh")
+# SYLLABLE_CC builds programs linked with libc.so, which musl's loader
+# starts, and shared libraries; a program that is not position independent
+# also needs SYLLABLE_NO_PIE, for user programs live from 0x80000000.
+# MUSL_CC builds static programs. SYLLABLE_CXX is the same for C++.
+set(SYLLABLE_GCC ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-gcc)
+set(SYLLABLE_CC ${SYLLABLE_GCC} -isystem ${SYLLABLE_KERNEL_HEADERS})
+set(SYLLABLE_NO_PIE -no-pie -Wl,-Ttext-segment=0x80000000)
+set(MUSL_CC ${SYLLABLE_CC} -static ${SYLLABLE_NO_PIE})
 set(SYLLABLE_CXX ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ -static
-    -Wl,-Ttext-segment=0x80000000 -isystem ${SYLLABLE_KERNEL_HEADERS})
+    ${SYLLABLE_NO_PIE} -isystem ${SYLLABLE_KERNEL_HEADERS})
 # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
 # MUSL_TEST_HARDWARE is more arguments for QEMU and MUSL_TEST_HOSTS a file
 # for /etc/hosts.
@@ -366,13 +379,12 @@ function(add_musl_test name)
     add_custom_command(OUTPUT ${program}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
         COMMAND ${MUSL_CC} -O2 -Wall -o ${program} ${tests}/${name}.c
-        DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+        DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(${name} ALL DEPENDS ${program})
     add_musl_program_test(${name} ${program})
 endfunction()
 if(SYLLABLE_USERLAND)
-    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc.specs.in ${MUSL_SPECS} @ONLY)
     add_musl_test(hello)
     add_musl_test(files)
     # starts a program of the released system
@@ -401,57 +413,42 @@ if(SYLLABLE_USERLAND)
     unset(MUSL_TEST_HOSTS)
 
     # C++, with the C++ library of our GCC for i386-linux-musl
-    # (SYLLABLE_GCC_PREFIX, from tools/build-gcc.sh)
-    if(SYLLABLE_GCC_PREFIX)
-        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
-        set(cxx ${CMAKE_CURRENT_BINARY_DIR}/cxx_test/cxx)
-        add_custom_command(OUTPUT ${cxx}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/cxx_test
-            COMMAND ${SYLLABLE_CXX} -O2 -Wall -o ${cxx} ${tests}/cxx.cpp
-            DEPENDS ${tests}/cxx.cpp ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++
-            VERBATIM)
-        add_custom_target(cxx ALL DEPENDS ${cxx})
-        add_musl_program_test(cxx ${cxx})
-    endif()
+    set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+    set(cxx ${CMAKE_CURRENT_BINARY_DIR}/cxx_test/cxx)
+    add_custom_command(OUTPUT ${cxx}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/cxx_test
+        COMMAND ${SYLLABLE_CXX} -O2 -Wall -o ${cxx} ${tests}/cxx.cpp
+        DEPENDS ${tests}/cxx.cpp ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++
+        VERBATIM)
+    add_custom_target(cxx ALL DEPENDS ${cxx})
+    add_musl_program_test(cxx ${cxx})
 
     # hello.c again, as a static position-independent program.
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
     set(hello_pie ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test/hello_pie)
     add_custom_command(OUTPUT ${hello_pie}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test
-        COMMAND ${CMAKE_C_COMPILER} -m32 -static-pie -fPIE -specs ${MUSL_SPECS} -O2 -Wall
-                -o ${hello_pie} ${tests}/hello.c
-        DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+        COMMAND ${SYLLABLE_CC} -static-pie -fPIE -O2 -Wall -o ${hello_pie} ${tests}/hello.c
+        DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(hello_pie ALL DEPENDS ${hello_pie})
     add_musl_program_test(hello_pie ${hello_pie})
 
-    # The same with dynamic linking: tools/musl-gcc-dynamic.specs.in
-    # makes gcc build a program that musl's loader starts, and shared
-    # libraries. The loader is musl's libc.so, which our image has in /lib.
-    set(MUSL_DYNAMIC_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc-dynamic.specs)
-    set(MUSL_DYNAMIC_CC ${CMAKE_C_COMPILER} -m32 -specs ${MUSL_DYNAMIC_SPECS})
-    set(MUSL_SSP_NONSHARED ${CMAKE_CURRENT_BINARY_DIR}/libssp_nonshared.a)
-    add_custom_command(OUTPUT ${MUSL_SSP_NONSHARED}
-        COMMAND ${CMAKE_C_COMPILER} -m32 -O2 -fPIC -fno-stack-protector -c
-                -o ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
-        COMMAND ${CMAKE_COMMAND} -E rm -f ${MUSL_SSP_NONSHARED}
-        COMMAND ${CMAKE_AR} rcs ${MUSL_SSP_NONSHARED} ${CMAKE_CURRENT_BINARY_DIR}/ssp_nonshared.o
-        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/ssp_nonshared.c
-        VERBATIM)
-    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/musl-gcc-dynamic.specs.in ${MUSL_DYNAMIC_SPECS} @ONLY)
+    # The same with dynamic linking: a program that musl's loader starts,
+    # and shared libraries. The loader is musl's libc.so, which our image
+    # has in /lib.
     set(dynamic ${CMAKE_CURRENT_BINARY_DIR}/dynamic_test)
     add_custom_command(OUTPUT ${dynamic}/dynamic ${dynamic}/dynamic_pie
                               ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
         COMMAND ${CMAKE_COMMAND} -E make_directory ${dynamic}
-        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
-        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
-        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -no-pie -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
+        COMMAND ${SYLLABLE_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
+        COMMAND ${SYLLABLE_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
+        COMMAND ${SYLLABLE_CC} ${SYLLABLE_NO_PIE} -O2 -Wall -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
                 -L${dynamic} -ldynamic_lib
-        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
+        COMMAND ${SYLLABLE_CC} -O2 -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
                 -L${dynamic} -ldynamic_lib
         DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
-                ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(dynamic ALL DEPENDS ${dynamic}/dynamic)
     add_musl_program_test(dynamic ${dynamic}/dynamic
@@ -491,13 +488,13 @@ if(SYLLABLE_USERLAND)
     endfunction()
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
     set(bash_dir ${CMAKE_CURRENT_BINARY_DIR}/bash)
-    set(bash_depends ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS})
+    set(bash_depends ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC})
     add_bash(bash ${bash_dir} ${MUSL_CC})
     add_musl_program_test(bash ${bash_dir}/bash ${tests}/bash_script.sh)
 
     # The same bash linked with libc.so, on the same script.
-    set(bash_depends ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED})
-    add_bash(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic ${MUSL_DYNAMIC_CC} -no-pie)
+    set(bash_depends ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC})
+    add_bash(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic ${SYLLABLE_CC} ${SYLLABLE_NO_PIE})
     set(MUSL_TEST_EXPECT bash)
     add_musl_program_test(bash_dynamic ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash
         ${tests}/bash_script.sh)
@@ -520,7 +517,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_CURRENT_BINARY_DIR}/musl-cc HOSTCC=${CMAKE_C_COMPILER}
                 PREFIX=${toybox_dir}/bin
                 sh -c "cd ${toybox_dir}/build && make allnoconfig KCONFIG_ALLCONFIG=${toybox_config} > ../make.log 2>&1 && make install_flat >> ../make.log 2>&1"
-        DEPENDS ${toybox_config} ${toybox_patches} ${MUSL_PREFIX}/lib/libc.so ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+        DEPENDS ${toybox_config} ${toybox_patches} ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
                 ${CMAKE_CURRENT_BINARY_DIR}/musl-cc
         COMMENT "Building toybox against musl (log: ${toybox_dir}/make.log)"
         VERBATIM)
@@ -551,7 +548,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/attr ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/index ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/query ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c
-        COMMAND ${MUSL_DYNAMIC_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
+        COMMAND ${SYLLABLE_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
         COMMAND cp -a ${toybox_dir}/bin/. ${image_dir}/root/bin
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
         # system() and popen() run /bin/sh
@@ -568,7 +565,7 @@ if(SYLLABLE_USERLAND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
-                ${MUSL_SPECS} ${MUSL_DYNAMIC_SPECS} ${MUSL_SSP_NONSHARED}
+                ${SYLLABLE_GCC}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
     add_custom_target(image ALL DEPENDS ${image_dir}/syllable.iso)
@@ -611,7 +608,7 @@ if(SYLLABLE_USERLAND)
                     ${afs_dir}/host/host_io.c ${host_dir}/afs_host.o
             DEPENDS ${afs_dir}/host/${source} ${afs_dir}/host/host_io.c
                     ${afs_dir}/host/host_io.h ${afs_dir}/host/host.h
-                    ${host_dir}/afs_host.o ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+                    ${host_dir}/afs_host.o ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
             VERBATIM)
     endforeach()
     # Limine's installer (system/boot/limine), static with musl: the same
@@ -623,7 +620,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${MUSL_CC} -static -O2 -std=c99 -D_FILE_OFFSET_BITS=64
                 -o ${host_dir}/limine ${limine_dir}/limine.c
         DEPENDS ${limine_dir}/limine.c ${limine_dir}/limine-bios-hdd.h
-                ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+                ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(afs_host_tools ALL DEPENDS ${host_dir}/limine ${host_dir}/mkfs.afs ${host_dir}/afscp ${host_dir}/fsck.afs)
     add_test(NAME afs_host_test COMMAND ${CMAKE_COMMAND}
@@ -688,7 +685,7 @@ if(SYLLABLE_USERLAND)
             COMMAND ${MUSL_CC} -O2 -Wall -c -o ${install_dir}/install.o ${libinstall_dir}/install.c
             COMMAND ${CMAKE_COMMAND} -E rm -f ${install_dir}/libinstall.a
             COMMAND ${CMAKE_AR} rcs ${install_dir}/libinstall.a ${install_dir}/install.o
-            DEPENDS ${libinstall_dir}/install.c ${libinstall_dir}/install.h ${MUSL_SPECS}
+            DEPENDS ${libinstall_dir}/install.c ${libinstall_dir}/install.h ${SYLLABLE_GCC}
             VERBATIM)
         add_custom_command(OUTPUT ${install_dir}/install.iso
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${install_dir}/cd

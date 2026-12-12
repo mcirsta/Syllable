@@ -1,5 +1,5 @@
 #!/bin/sh
 # The compiler for programs of our image as one word, for builds that take
 # no options in CC: position-independent programs linked with libc.so.
-# CMake fills in the compiler and the specs file.
-exec @CMAKE_C_COMPILER@ -m32 -pie -fPIE -specs @MUSL_DYNAMIC_SPECS@ "$@"
+# CMake fills in our GCC for i386-linux-musl and our kernel headers.
+exec @SYLLABLE_GCC@ -isystem @SYLLABLE_KERNEL_HEADERS@ -pie -fPIE "$@"
