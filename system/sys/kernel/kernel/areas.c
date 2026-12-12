@@ -2282,6 +2282,12 @@ status_t sys_remap_area( area_id hArea, void *pPhysAddress )
 	MemArea_s *psArea;
 	status_t nError = 0;
 
+	/* Any physical memory can be mapped so, the kernel's included: as
+	 * Linux's /dev/mem, it is for the super user only. */
+	if ( CURRENT_PROC->pr_nEUID != 0 )
+	{
+		return ( -EPERM );
+	}
 	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
 	LOCK( g_hAreaTableSema );
 

@@ -58,6 +58,9 @@ The headers have:
 | `<syllable/threads.h>` | `get_thread_info` |
 | `<syllable/pci.h>` | `get_pci_info` |
 
+`remap_area()` maps any physical memory into an area, the kernel's
+included, so it is for the super user only, as Linux's `/dev/mem` is.
+
 `<syllable/types.h>` has the types they share (`port_id`, `area_id`,
 `status_t`, `bigtime_t` and the others), with their old names.
 `open-items.md` (item 82) lists what the old interface has that is not yet
