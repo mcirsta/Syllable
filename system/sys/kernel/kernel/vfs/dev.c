@@ -853,6 +853,7 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
 {
 	device_geometry sGeo;
+	FileNode_s *psTop;
 
 	if ( psNode->fn_nSectorSize != 0 )
 	{
@@ -860,6 +861,15 @@ static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
 	}
 	psNode->fn_nSectorSize = -1;
 	if ( psNode->fn_psTty != NULL || psNode->fn_psOps == NULL || psNode->fn_psOps->ioctl == NULL )
+	{
+		return ( 0 );
+	}
+	/* Only disks have sectors, and every disk driver puts its nodes
+	 * under /dev/disk: other drivers are not asked, as some log a
+	 * question they do not know. */
+	for ( psTop = psNode; psTop->fn_psParent != NULL && psTop->fn_psParent->fn_psParent != NULL; psTop = psTop->fn_psParent )
+		;
+	if ( psTop->fn_psParent == NULL || strcmp( psTop->fn_zName, "disk" ) != 0 )
 	{
 		return ( 0 );
 	}
