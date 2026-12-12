@@ -1181,6 +1181,71 @@ static int open_file( Inode_s **ppsParent, const char *pzName, int nNameLen, int
 	}
 }
 
+/*
+ * Creates the file pzName in *ppsParent, for open() with O_CREAT once
+ * opening it failed. When the name is a symbolic link, its target is
+ * created, as on Linux, followed through links whose targets are links
+ * again; O_EXCL and O_NOTRAVERSE create no file through a link, so they
+ * get the link's -EEXIST. *ppsParent becomes the directory the file is
+ * made in.
+ */
+static int create_file( Inode_s **ppsParent, const char *pzName, int nNameLen, int nFlags, int nPerms, File_s *psFile, int nDepth )
+{
+	Inode_s *psInode;
+	Inode_s *psNewParent;
+	struct stat sStat;
+	const char *pzTarget;
+	char *pzLinkBuffer;
+	int nTargetLen;
+	int nError;
+
+	if ( ( nFlags & ( O_EXCL | O_NOTRAVERSE ) ) == 0 && 0 != nNameLen && !( 1 == nNameLen && '.' == pzName[0] ) &&
+	     cfs_locate_inode( *ppsParent, pzName, nNameLen, &psInode, true ) >= 0 )
+	{
+		nError = cfs_rstat( psInode, &sStat, true );
+		if ( nError < 0 || S_ISLNK( sStat.st_mode ) == false )
+		{
+			put_inode( psInode );
+			return ( cfs_create( *ppsParent, pzName, nNameLen, nFlags, nPerms, psFile ) );
+		}
+		if ( nDepth >= MAXSYMLINKS )
+		{
+			put_inode( psInode );
+			return ( -ELOOP );
+		}
+		pzLinkBuffer = kmalloc( PATH_MAX, MEMF_KERNEL | MEMF_OKTOFAILHACK );
+		if ( pzLinkBuffer == NULL )
+		{
+			put_inode( psInode );
+			return ( -ENOMEM );
+		}
+		nError = cfs_readlink( psInode, pzLinkBuffer, PATH_MAX );
+		put_inode( psInode );
+		if ( nError == PATH_MAX )
+		{
+			nError = -ENAMETOOLONG;
+		}
+		if ( nError >= 0 )
+		{
+			pzLinkBuffer[nError] = '\0';
+			nError = lookup_parent_inode( *ppsParent, pzLinkBuffer, &pzTarget, &nTargetLen, &psNewParent );
+		}
+		if ( nError >= 0 )
+		{
+			nError = open_file( &psNewParent, pzTarget, nTargetLen, nFlags, psFile );
+			if ( nError < 0 )
+			{
+				nError = create_file( &psNewParent, pzTarget, nTargetLen, nFlags, nPerms, psFile, nDepth + 1 );
+			}
+			put_inode( *ppsParent );
+			*ppsParent = psNewParent;
+		}
+		kfree( pzLinkBuffer );
+		return ( nError );
+	}
+	return ( cfs_create( *ppsParent, pzName, nNameLen, nFlags, nPerms, psFile ) );
+}
+
 /** 
  * \par Description:
  * \par Note:
@@ -1221,7 +1286,7 @@ int extended_open( bool bKernel, Inode_s *psRoot, const char *pzPath, Inode_s **
 		nError = open_file( &psParent, pzName, nLen, nFlags, psFile );
 		if ( nError < 0 )
 		{
-			nError = cfs_create( psParent, pzName, nLen, nFlags, nPerms, psFile );
+			nError = create_file( &psParent, pzName, nLen, nFlags, nPerms, psFile, 0 );
 		}
 	}
 	else
