@@ -8,7 +8,7 @@ set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_SKIP_RPATH ON)
 enable_testing()
 
-set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # The compiler's own freestanding headers (stdarg.h, stddef.h).
 execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=include
