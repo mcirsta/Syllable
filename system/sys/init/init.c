@@ -38,6 +38,7 @@
 #define SCRIPT	"/etc/rc"
 #define DHCPC	"/sbin/dhcpc"
 #define SYSLOGD	"/bin/syslogd"
+#define KLOGD	"/bin/klogd"
 /* The socket of the system log. syslog() sends to /dev/log, which is made
  * a link to it: the device file system holds links but no sockets. */
 #define LOG_SOCKET	"/run/syslog"
@@ -178,6 +179,17 @@ static void start_log( void )
 	start_service( apzArgs );
 }
 
+/* Starts klogd, which passes the kernel's log to the system log, from the
+ * start of the boot on: it reads it with the syslog() call (-s), as there
+ * is no /proc/kmsg.
+ */
+static void start_kernel_log( void )
+{
+	char *apzArgs[] = { KLOGD, "-s", NULL };
+
+	start_service( apzArgs );
+}
+
 /* Starts the DHCP client on the first network card, if there is one. It
  * keeps the address, and logs to the system log.
  */
@@ -247,6 +259,7 @@ int main( int argc, char **argv )
 	setenv( "HOME", "/", 1 );
 	chdir( "/" );
 	start_log();
+	start_kernel_log();
 	run_script();
 	start_network();
 

@@ -100,6 +100,13 @@ say 'logger -t mine hello$((2+3)); sleep 1; grep -q "dhcpc.*nameserver 10.0.2.3"
 expect "dhcpc2"
 expect "mine: hello5"
 
+# the kernel's log: klogd has passed it to the system log from the start of
+# the boot, and dmesg reads it (-S: there is no /dev/kmsg), then clears it
+say 'grep -q "Kernel: \[ *[0-9.]*\] .*Init virtual file system" /run/log/messages && echo klog$((1+1))\n'
+expect "klog2"
+say 'a=$(dmesg -S | grep -c "Init virtual file system"); dmesg -S -c > /dev/null; b=$(dmesg -S | grep -c "Init virtual file system"); echo dmesg$a$b$((1+1))\n'
+expect "dmesg102"
+
 # end of file ends the shell, and init starts another
 say 'echo $$ > /tmp/first\n'
 expect "# "

@@ -19,6 +19,8 @@ expect "nameserver 10.0.2.3"
 # and logged to the system log, which is on the disk
 say 'grep -q "dhcpc.*nameserver 10.0.2.3" /var/log/messages && echo logged$((1+1))\n'
 expect "logged2"
+say 'grep -q "Kernel: .*Init virtual file system" /var/log/messages && echo klogged$((1+1))\n'
+expect "klogged2"
 say 'mkdir /run/b && mount -t fatfs /dev/disk/ata/hda/0 /run/b && ls /run/b/kernel.so /run/b/limine.conf /run/b/system/drivers/fs/afs; umount /run/b; sync; echo done$((1+1))\n'
 expect "/run/b/kernel.so"
 expect "/run/b/limine.conf"
