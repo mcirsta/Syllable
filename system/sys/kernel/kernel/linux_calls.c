@@ -22,6 +22,13 @@
  * sys_execve() finds that it is linked as no program built for the old
  * interface is (load_linux_program()). docs/milestone-1.md has the plan:
  * this table grows until it is the only one.
+ *
+ * This file holds Linux's calls only, at Linux's numbers and with Linux's
+ * meaning. Syllable's own calls, those Linux does not have, are numbered
+ * from 4096 and live in syllable_calls.c; the C library has them in
+ * src/syllable, under the names SYS_syllable_*. Calls of the same names in
+ * the old native interface (syscall.s) are a third kind, for the released
+ * programs only. docs/system-calls.md tells the three apart.
  */
 
 #include <kernel/socket.h>
@@ -58,6 +65,7 @@
 #include <inc/intel.h>
 #include <inc/smp.h>
 #include <inc/areas.h>
+#include <inc/syllable_calls.h>
 
 ssize_t sys_read( int nFile, void *pBuffer, size_t nLength );
 ssize_t sys_write( int nFile, const void *pBuffer, size_t nLength );
@@ -2778,57 +2786,6 @@ LINUX_XATTR_PATH( llistxattr, false, ( const char *pzPath, char *pzList, size_t 
 LINUX_XATTR_PATH( removexattr, true, ( const char *pzPath, const char *pzName ), removexattr( nFile, pzName ) )
 LINUX_XATTR_PATH( lremovexattr, false, ( const char *pzPath, const char *pzName ), removexattr( nFile, pzName ) )
 
-/* write_attr(): the whole value of an attribute, with a type. One that is
- * there with another type is removed first: the file system keeps the type
- * of an attribute it has.
- */
-static int sys_syllable_write_attr( int nFile, const char *pzName, int nType, const void *pBuffer, size_t nLen )
-{
-	WriteAttrParams_s sParams;
-	struct attr_info sInfo;
-	int nError;
-
-	if ( sys_stat_attr( nFile, pzName, &sInfo ) >= 0 && sInfo.ai_type != nType )
-	{
-		nError = sys_remove_attr( nFile, pzName );
-		if ( nError < 0 )
-		{
-			return ( nError );
-		}
-	}
-	sParams.wa_nFile = nFile;
-	sParams.wa_pzName = pzName;
-	sParams.wa_nFlags = O_TRUNC;
-	sParams.wa_nType = nType;
-	sParams.wa_pBuffer = ( void * )pBuffer;
-	sParams.wa_nPos = 0;
-	sParams.wa_nLen = nLen;
-	nError = sys_write_attr( &sParams );
-	return ( ( nError < 0 ) ? nError : 0 );
-}
-
-/* create_index(): the index of the attributes of a name and a type on the
- * volume that a path is on.
- */
-static int sys_syllable_create_index( const char *pzVolume, const char *pzName, int nType )
-{
-	return ( sys_create_index( pzVolume, pzName, nType, 0 ) );
-}
-
-/* stat_index(): the type of the attributes an index is of, and its size */
-static int sys_syllable_stat_index( const char *pzVolume, const char *pzName, struct attr_info *psInfo )
-{
-	struct index_info sInfo;
-	int nError = sys_stat_index( pzVolume, pzName, &sInfo );
-
-	if ( nError < 0 )
-	{
-		return ( nError );
-	}
-	psInfo->ai_size = sInfo.ii_size;
-	psInfo->ai_type = sInfo.ii_type;
-	return ( 0 );
-}
 
 static int linux_nosys( void )
 {
@@ -2999,21 +2956,6 @@ static const void *const g_apLinuxCalls[] = {
 	[452] = sys_linux_fchmodat2,
 };
 
-/* The calls that Linux does not have. Their numbers start where Linux's own
- * will not come, and they have a table of their own so that the numbers
- * between cost nothing. The C library has their functions in src/syllable.
- * A number, once given, is never changed.
- */
-static const void *const g_apSyllableCalls[] = {
-	[0] = sys_initialize_fs,	/* 4096 */
-	[1] = sys_stat_attr,
-	[2] = sys_syllable_write_attr,
-	[3] = sys_syllable_create_index,
-	[4] = sys_remove_index,
-	[5] = sys_syllable_stat_index,
-	[6] = sys_list_indexes,
-	[7] = sys_query,
-};
 
 /* The number of a call is its table, in the bits from 12 up, and its place
  * in that table, in the 12 bits below.
@@ -3024,7 +2966,7 @@ static const struct
 	uint32 ct_nCount;
 } g_asCallTables[] = {
 	{ g_apLinuxCalls, sizeof( g_apLinuxCalls ) / sizeof( g_apLinuxCalls[0] ) },
-	{ g_apSyllableCalls, sizeof( g_apSyllableCalls ) / sizeof( g_apSyllableCalls[0] ) },
+	{ g_apSyllableCalls, SYLLABLE_CALL_COUNT },	/* syllable_calls.c */
 };
 
 /**

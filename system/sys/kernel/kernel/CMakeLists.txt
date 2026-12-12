@@ -40,7 +40,7 @@ add_library(kernel_objs OBJECT
     ${ASM_SOURCES} ${LOCK_ORDER_SOURCES}
     cpuid.c descriptors.c kernel.c dbconsole.c ksyms.c init.c fork.c
     debug.c timer.c process.c threads.c sema.c msgport.c memory.c strace.c
-    smp.c apic.c udelay.c fault.c exec.c linux_calls.c pci.c pgroup.c kmalloc.c swap.c dma.c
+    smp.c apic.c udelay.c fault.c exec.c linux_calls.c syllable_calls.c pci.c pgroup.c kmalloc.c swap.c dma.c
     elf.c timecalc.c virt86.c irq.c array.c schedule.c psignals.c mman.c
     areas.c dma_map.c deferred.c vmalloc.c pagefault.c bcache.c bcalloc.c vesa_gfx.c random.c
     devices.c config.c ptrace.c save_i387.c resource.c version.c
