@@ -23,6 +23,7 @@
 #include <kernel/types.h>
 #include <kernel/device.h>
 #include <kernel/pci.h>
+#include <kernel/areas.h>
 #include <kernel/spinlock.h>
 #include <posix/errno.h>
 #include <macros.h>
@@ -84,11 +85,20 @@ status_t sys_get_pci_info( PCI_Info_s * psInfo, int nIndex )
 {
 	/* Get PCI busmanager */
 	PCI_bus_s *psBus = get_busmanager( PCI_BUS_NAME, PCI_BUS_VERSION );
+	PCI_Info_s sInfo;
+	status_t nError;
 
 	if ( psBus == NULL || psInfo == NULL )
 		return ( -EFAULT );
 
-	return ( psBus->get_pci_info( psInfo, nIndex ) );
+	/* The bus manager writes into kernel memory; the caller's is reached
+	 * only through memcpy_to_user(), which checks that it is the caller's. */
+	nError = psBus->get_pci_info( &sInfo, nIndex );
+	if ( nError < 0 )
+		return ( nError );
+	if ( memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) ) < 0 )
+		return ( -EFAULT );
+	return ( nError );
 }
 
 /** 

@@ -1,0 +1,135 @@
+/* Syllable's own calls for node monitors, volumes, the system, threads and
+ * PCI, from the C library (<syllable/...>). Runs on our own image.
+ */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <syllable/filesystem.h>
+#include <syllable/msgport.h>
+#include <syllable/pci.h>
+#include <syllable/sysinfo.h>
+#include <syllable/threads.h>
+
+#define WATCHED "/tmp/watched"
+
+/* The next event on the port, or none within half a second */
+static void next_event( port_id hPort )
+{
+	union
+	{
+		NodeWatchEvent_s sEvent;
+		char zBuffer[1024];
+	} uMsg;
+	uint32_t nCode;
+
+	if ( get_msg_x( hPort, &nCode, &uMsg, sizeof( uMsg ), 500000 ) < 0 )
+	{
+		printf( "no event: %s\n", errno == ETIME ? "timed out" : strerror( errno ) );
+		return;
+	}
+	printf( "event code ok %d, event %d, data %p, name \"%.*s\"\n", nCode == M_NODE_MONITOR, uMsg.sEvent.nw_nEvent,
+		uMsg.sEvent.nw_pUserData, uMsg.sEvent.nw_nNameLen, NWE_NAME( &uMsg.sEvent ) );
+}
+
+int main( void )
+{
+	static system_info sSystem;
+	static fs_info sFs;
+	thread_info sThread;
+	PCI_Info_s sPci;
+	char zPath[256];
+	int nCount, nDir, nFile, nMonitor, i;
+	int bHostBridge = 0;
+	port_id hPort;
+	struct stat sStat;
+
+	/* the system */
+	if ( get_system_info( &sSystem ) < 0 )
+	{
+		printf( "get_system_info: %s\n", strerror( errno ) );
+		return 1;
+	}
+	printf( "system \"%s\", %s processor, memory %d, boot time %d\n", sSystem.zKernelSystem, sSystem.nCPUCount >= 1 ? "a" : "no",
+		sSystem.nMaxPages > 1000 && sSystem.nFreePages > 0 && sSystem.nFreePages < sSystem.nMaxPages, sSystem.nBootTime > 0 );
+
+	/* the volumes */
+	nCount = get_mount_point_count();
+	for ( i = 0; i < nCount; ++i )
+	{
+		if ( get_mount_point( i, zPath, sizeof( zPath ) ) < 0 )
+		{
+			printf( "get_mount_point(%d): %s\n", i, strerror( errno ) );
+			return 1;
+		}
+		if ( strcmp( zPath, "/tmp" ) == 0 )
+		{
+			printf( "/tmp is mounted\n" );
+		}
+	}
+	nDir = open( "/tmp", O_RDONLY | O_DIRECTORY );
+	if ( nDir < 0 || get_fs_info( nDir, &sFs ) < 0 )
+	{
+		printf( "get_fs_info: %s\n", strerror( errno ) );
+		return 1;
+	}
+	fstat( nDir, &sStat );
+	printf( "/tmp: driver \"%s\", same device %d, block size %d\n", sFs.fi_driver_name, sFs.fi_dev == ( int )sStat.st_dev, sFs.fi_block_size > 0 );
+	close( nDir );
+
+	/* a node monitor on a directory */
+	hPort = create_port( "node monitor", DEFAULT_PORT_SIZE );
+	if ( mkdir( WATCHED, 0755 ) != 0 || ( nDir = open( WATCHED, O_RDONLY | O_DIRECTORY ) ) < 0 )
+	{
+		printf( "mkdir: %s\n", strerror( errno ) );
+		return 1;
+	}
+	nMonitor = watch_node( nDir, hPort, NWATCH_DIR | NWATCH_NAME, ( void * )0x1234 );
+	if ( nMonitor < 0 )
+	{
+		printf( "watch_node: %s\n", strerror( errno ) );
+		return 1;
+	}
+	close( nDir );
+	nFile = open( WATCHED "/new", O_WRONLY | O_CREAT, 0644 );
+	close( nFile );
+	next_event( hPort );
+	rename( WATCHED "/new", WATCHED "/renamed" );
+	next_event( hPort );
+	unlink( WATCHED "/renamed" );
+	next_event( hPort );
+	printf( "delete_node_monitor %d\n", delete_node_monitor( nMonitor ) );
+	nFile = open( WATCHED "/after", O_WRONLY | O_CREAT, 0644 );
+	close( nFile );
+	next_event( hPort );
+	unlink( WATCHED "/after" );
+	rmdir( WATCHED );
+	delete_port( hPort );
+
+	/* this thread */
+	if ( get_thread_info( gettid(), &sThread ) < 0 )
+	{
+		printf( "get_thread_info: %s\n", strerror( errno ) );
+		return 1;
+	}
+	printf( "thread is mine %d, running %d\n", sThread.ti_thread_id == gettid(), sThread.ti_state == TS_RUN );
+	if ( get_thread_info( 99999, &sThread ) < 0 )
+	{
+		printf( "no such thread: %s\n", errno == ESRCH ? "ESRCH" : strerror( errno ) );
+	}
+
+	/* the PCI devices: QEMU's machine has Intel's host bridge */
+	for ( i = 0; get_pci_info( &sPci, i ) >= 0; ++i )
+	{
+		if ( sPci.nVendorID == 0x8086 && sPci.nClassBase == 6 && sPci.nClassSub == 0 )
+		{
+			bHostBridge = 1;
+		}
+	}
+	printf( "PCI devices %d, host bridge %d\n", i > 2, bHostBridge );
+	return 0;
+}

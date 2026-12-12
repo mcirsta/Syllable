@@ -1,0 +1,14 @@
+TEST BEGIN
+system "syllable", a processor, memory 1, boot time 1
+/tmp is mounted
+/tmp: driver "tmpfs", same device 1, block size 1
+event code ok 1, event 1, data 0x1234, name "new"
+event code ok 1, event 3, data 0x1234, name "renamed"
+event code ok 1, event 2, data 0x1234, name "renamed"
+delete_node_monitor 0
+no event: timed out
+thread is mine 1, running 1
+no such thread: ESRCH
+PCI devices 1, host bridge 1
+exit status 0
+TEST END

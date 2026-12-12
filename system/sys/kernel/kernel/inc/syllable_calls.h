@@ -4,7 +4,7 @@
 /* Syllable's own calls for the programs that have Linux's calls: those
  * Linux does not have, numbered from 4096 (syllable_calls.c). */
 
-#define SYLLABLE_CALL_COUNT	27
+#define SYLLABLE_CALL_COUNT	35
 
 extern const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT];
 

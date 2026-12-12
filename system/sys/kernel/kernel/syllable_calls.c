@@ -19,7 +19,7 @@
 
 /*
  * The calls that Linux does not have: message ports, areas, the types of
- * attributes, indexes and the like. A program that has Linux's calls
+ * attributes, indexes, node monitors, volumes and the like. A program that has Linux's calls
  * (linux_calls.c) has these too. Their numbers start at 4096, where Linux's
  * own will not come: the number of a call is its place in the table below
  * plus 4096, and once given it is never changed. The C library has their
@@ -38,6 +38,9 @@
 #include <kernel/fs_attribs.h>
 #include <atheos/fs_attribs.h>
 #include <posix/fcntl.h>
+#include <kernel/sysinfo.h>
+#include <kernel/threads.h>
+#include <kernel/pci.h>
 
 #include <inc/syllable_calls.h>
 
@@ -50,6 +53,14 @@ int sys_remove_index( const char *pzVolume, const char *pzName );
 int sys_stat_index( const char *pzVolume, const char *pzName, struct index_info *psBuffer );
 int sys_list_indexes( const char *pzVolume, char *pzList, size_t nSize );
 int sys_query( const char *pzVolume, const struct query_term *pasTerms, int nCount, struct query_cursor *psCursor, char *pBuffer, size_t nSize );
+int sys_watch_node( int nNode, int nPort, uint32 nFlags, void *pData );
+status_t sys_delete_node_monitor( int nMonitor );
+int sys_get_mount_point_count( void );
+int sys_get_mount_point( int nIndex, char *pzBuffer, int nBufLen );
+status_t sys_get_fs_info( int nVersion, int nFile, fs_info * psInfo );
+status_t sys_get_system_info( system_info * psInfo, int nVersion );
+status_t sys_get_thread_info( const thread_id hThread, thread_info * const psInfo );
+status_t sys_get_pci_info( PCI_Info_s * psInfo, int nIndex );
 
 /* write_attr(): the whole value of an attribute, with a type. One that is
  * there with another type is removed first: the file system keeps the type
@@ -134,4 +145,13 @@ const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT] = {
 	[24] = sys_delete_area,
 	[25] = sys_remap_area,
 	[26] = sys_get_area_info,
+	/* node monitors, volumes, the system, threads and PCI */
+	[27] = sys_watch_node,		/* 4123 */
+	[28] = sys_delete_node_monitor,
+	[29] = sys_get_mount_point_count,
+	[30] = sys_get_mount_point,
+	[31] = sys_get_fs_info,
+	[32] = sys_get_system_info,
+	[33] = sys_get_thread_info,
+	[34] = sys_get_pci_info,
 };
