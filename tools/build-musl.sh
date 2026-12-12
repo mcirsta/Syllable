@@ -8,7 +8,8 @@
 # usage: build-musl.sh DIR
 set -e
 [ $# -eq 1 ] || { echo "usage: $0 DIR" >&2; exit 2; }
-rev=$(cat "$(cd "$(dirname "$0")" && pwd)/musl.rev")
+tools=$(cd "$(dirname "$0")" && pwd)
+rev=$(cat "$tools/musl.rev")
 mkdir -p "$1"
 cd "$1"
 dir=$(pwd)
@@ -22,4 +23,8 @@ cd musl-build
     --prefix="$dir/musl-i386" --syslibdir="$dir/musl-i386/lib" > configure.log
 make -j"$(nproc)" > make.log 2>&1
 make install > install.log 2>&1
+# the stack protector's __stack_chk_fail_local, which libc.so cannot give
+# (ssp_nonshared.c); GCC for musl links it into everything (build-gcc.sh)
+gcc -m32 -O2 -fPIC -fno-stack-protector -c -o ssp_nonshared.o "$tools/ssp_nonshared.c"
+ar rcs "$dir/musl-i386/lib/libssp_nonshared.a" ssp_nonshared.o
 echo "musl: $dir/musl-i386"
