@@ -430,6 +430,13 @@ if(SYLLABLE_USERLAND)
     add_musl_program_test(cxx ${cxx})
 
     # hello.c again, as a static position-independent program.
+    # opening the tray of a second CD drive. Its disc is the kernel's file,
+    # no file system: a disc of the system would be taken for the one to
+    # start from.
+    set(MUSL_TEST_HARDWARE -drive
+        file=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so,media=cdrom,if=ide,index=3)
+    add_musl_test(cdrom_eject)
+    unset(MUSL_TEST_HARDWARE)
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
     set(hello_pie ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test/hello_pie)
     add_custom_command(OUTPUT ${hello_pie}

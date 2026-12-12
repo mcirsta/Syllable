@@ -765,7 +765,7 @@ status_t atapi_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArgs, 
 			break;
 		}
 
-		case CD_EJECT:
+		case CDROMEJECT:
 		{
 			nError = cdrom_eject_media( psInode );
 			break;

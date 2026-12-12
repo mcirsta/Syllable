@@ -27,6 +27,7 @@
 
 #include <atheos/types.h>
 #include <atheos/device.h>
+#include <linux/cdrom.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,8 +44,7 @@ extern "C" {
 #define CD_STOP				MKCDIOCTL(0x1006)	/* Stop Audio playback */
 #define CD_GET_TIME			MKCDIOCTL(0x1007)	/* Get current playback time & position */
 
-/* Drive controls */
-#define CD_EJECT			MKCDIOCTL(0x2001)	/* Open / Close the CD-ROM tray */
+/* Drive controls: opening the tray is Linux's CDROMEJECT (<linux/cdrom.h>) */
 
 /* TOC/Track management */
 #define CD_READ_TOC			MKCDIOCTL(0x3001)	/* Read the Table of Contents */

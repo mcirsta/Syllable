@@ -1,0 +1,6 @@
+TEST BEGIN
+before: a block read
+CDROMEJECT: done
+after: no block read (open: I/O error)
+exit status 0
+TEST END

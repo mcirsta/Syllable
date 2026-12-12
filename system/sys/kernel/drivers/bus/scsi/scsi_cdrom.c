@@ -438,7 +438,7 @@ static status_t scsi_cdrom_ioctl( void *pNode, void *pCookie, uint32 nCommand, v
 			break;
 		}
 
-		case CD_EJECT:
+		case CDROMEJECT:
 		{
 			nError = scsi_eject( psDevice );
 			break;

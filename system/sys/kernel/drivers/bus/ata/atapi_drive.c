@@ -260,7 +260,7 @@ status_t atapi_drive_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* p
 			break;
 		}
 
-		case CD_EJECT:
+		case CDROMEJECT:
 		{
 			nError = atapi_eject( psDev );
 			break;

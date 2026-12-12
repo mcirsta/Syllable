@@ -47,6 +47,7 @@
 #include <sys/stat.h>
 #include <sys/mount.h>
 #include <sys/ioctl.h>
+#include <linux/cdrom.h>
 #include <string>
 
 #include "catalogs/libsyllable.h"
@@ -563,9 +564,12 @@ void *UnmountThread( void *pData )
 	{
 		//printf( "Eject %s\n", zDevice.c_str() );
 		/* Eject */
-		/* Not yet: the CD drivers know only Syllable's own CD_EJECT,
-		 * not Linux's CDROMEJECT, and <linux/cdrom.h> is not among the
-		 * kernel's headers (open item). */
+		nFD = open( zDevice.c_str(), O_RDONLY | O_NONBLOCK );
+		if( nFD >= 0 )
+		{
+			ioctl( nFD, CDROMEJECT, NULL );
+			close( nFD );
+		}
 	}
 				
 out:
