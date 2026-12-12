@@ -493,6 +493,8 @@ if(SYLLABLE_USERLAND)
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
+        # Limine's installer, which the install library runs
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${image_dir}/root/sbin/limine
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/attr ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/index ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/query ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c
@@ -507,7 +509,7 @@ if(SYLLABLE_USERLAND)
         # the name servers are written while the system runs: init makes /run
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run/resolv.conf ${image_dir}/root/etc/resolv.conf
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${init_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
@@ -622,6 +624,32 @@ if(SYLLABLE_USERLAND)
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/stick_boot_test
             -P ${tests}/stick_boot_test.cmake)
+        # The install library (system/sys/libinstall) puts the system that
+        # runs on an empty disk; a program of the test calls it, from a CD.
+        set(libinstall_dir ${CMAKE_CURRENT_SOURCE_DIR}/../libinstall)
+        set(install_dir ${CMAKE_CURRENT_BINARY_DIR}/libinstall)
+        add_custom_command(OUTPUT ${install_dir}/libinstall.a
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${install_dir}
+            COMMAND ${MUSL_CC} -O2 -Wall -c -o ${install_dir}/install.o ${libinstall_dir}/install.c
+            COMMAND ${CMAKE_COMMAND} -E rm -f ${install_dir}/libinstall.a
+            COMMAND ${CMAKE_AR} rcs ${install_dir}/libinstall.a ${install_dir}/install.o
+            DEPENDS ${libinstall_dir}/install.c ${libinstall_dir}/install.h ${MUSL_SPECS}
+            VERBATIM)
+        add_custom_command(OUTPUT ${install_dir}/install.iso
+            COMMAND ${CMAKE_COMMAND} -E rm -rf ${install_dir}/cd
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${install_dir}/cd
+            COMMAND ${MUSL_CC} -O2 -Wall -I${libinstall_dir} -o ${install_dir}/cd/install
+                    ${tests}/install.c ${install_dir}/libinstall.a
+            COMMAND xorriso -as mkisofs -quiet -R -o ${install_dir}/install.iso ${install_dir}/cd
+            DEPENDS ${tests}/install.c ${install_dir}/libinstall.a
+            VERBATIM)
+        add_custom_target(install_test_cd ALL DEPENDS ${install_dir}/install.iso)
+        find_program(FSCK_FAT fsck.fat REQUIRED)
+        add_test(NAME install_test COMMAND ${CMAKE_COMMAND}
+            -DDISK=${image_dir}/syllable.img -DISO=${install_dir}/install.iso
+            -DFSCK=${host_dir}/fsck.afs -DFSCK_FAT=${FSCK_FAT}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/install_test
+            -P ${tests}/install_test.cmake)
     else()
         message(STATUS "No mtools, dosfstools or sfdisk: the disk that starts by itself is not made")
     endif()
