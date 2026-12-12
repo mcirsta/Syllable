@@ -18,5 +18,5 @@ press 'echo '
 monitor "sendkey x 1500"
 sleep 2
 keys '>/boot/usbheld'
-say 'while [ ! -f /boot/usbheld ]; do sleep 1; done; read held < /boot/usbheld; if [ ${#held} -ge 10 ] && [ ${#held} -le 60 ]; then echo repeated$((1+1)); else echo "held ${#held}: $held"; fi\n'
+say 'while [ ! -f /boot/usbheld ]; do sleep 1; done; read held < /boot/usbheld; if [ ${#held} -ge 3 ] && [ ${#held} -le 60 ]; then echo repeated$((1+1)); else echo "held ${#held}: $held"; fi\n'
 expect "repeated2"

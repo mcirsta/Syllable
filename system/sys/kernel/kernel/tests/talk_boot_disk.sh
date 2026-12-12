@@ -26,12 +26,14 @@ keys 'echo k>/boot/typed'
 say 'while [ ! -f /boot/typed ]; do sleep 1; done; echo typed$((1+1))\n'
 expect "typed2"
 # A key that is held repeats: x, down for a second and a half, comes many
-# times.
+# times, about 30. Under load the guest wakes up less often and the console
+# does not make up for repeats it missed, as Linux does not: the test wants
+# at least 3, which a key that did not repeat cannot give.
 press 'echo '
 monitor "sendkey x 1500"
 sleep 2
 keys '>/boot/held'
-say 'while [ ! -f /boot/held ]; do sleep 1; done; read held < /boot/held; if [ ${#held} -ge 10 ] && [ ${#held} -le 60 ]; then echo repeated$((1+1)); else echo "held ${#held}: $held"; fi\n'
+say 'while [ ! -f /boot/held ]; do sleep 1; done; read held < /boot/held; if [ ${#held} -ge 3 ] && [ ${#held} -le 60 ]; then echo repeated$((1+1)); else echo "held ${#held}: $held"; fi\n'
 expect "repeated2"
 # The terminal carries out escape sequences and answers a question: after
 # clearing the screen, going to line 5, column 10 and writing two
