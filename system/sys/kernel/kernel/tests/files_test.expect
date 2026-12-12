@@ -11,6 +11,7 @@ copy: 10 close-on-exec 1 and 0
 lock: 0 unlock: 0
 relative: size 5
 not a directory: -1 Not a directory
+append on creation: size 4 abcd
 mkdirat: 0 file 1
 symlinkat: 0 readlinkat: sub/file
 fchmodat: 0 mode 640

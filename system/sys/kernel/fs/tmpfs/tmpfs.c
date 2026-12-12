@@ -1305,10 +1305,20 @@ static int tfs_create( void *pVolume, void *pDir, const char *pzName, int nNameL
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psDir = pDir;
 	TmpFSInode_s *psNode;
+	TmpFSCookie_s *psCookie;
 	int nError = 0;
 
 	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
 	*ppCookie = 0;
+
+	/* the file is opened by its creation: the cookie keeps the open mode,
+	 * as tfs_open()'s does, for O_APPEND in tfs_write() */
+	psCookie = kmalloc( sizeof( TmpFSCookie_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
+	if ( psCookie == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	psCookie->tc_nMode = nMode;
 
 	TFS_VOLUME_LOCK( psVolume );
 	psNode = tfs_tree_find( psDir, pzName, nNameLen );
@@ -1322,6 +1332,8 @@ static int tfs_create( void *pVolume, void *pDir, const char *pzName, int nNameL
 	if( psNode != NULL )
 	{
 		*pnInodeNum = psNode->ti_nInodeNum;
+		*ppCookie = psCookie;
+		psCookie = NULL;
 	}
 	else
 	{
@@ -1330,6 +1342,7 @@ static int tfs_create( void *pVolume, void *pDir, const char *pzName, int nNameL
 
 error:
 	TFS_VOLUME_UNLOCK( psVolume );
+	kfree( psCookie );
 	return ( nError );
 }
 

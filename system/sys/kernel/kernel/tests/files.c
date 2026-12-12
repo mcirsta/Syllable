@@ -297,6 +297,22 @@ int main( int argc, char **argv )
 	close( nDir );
 	unlink( "/tmp/files_test" );
 
+	/* O_APPEND on the open that creates the file: each write goes on
+	 * after the last */
+	nFile = open( "/tmp/files_test", O_WRONLY | O_CREAT | O_EXCL | O_APPEND, 0600 );
+	if ( nFile < 0 || write( nFile, "ab", 2 ) != 2 || write( nFile, "cd", 2 ) != 2 || fstat( nFile, &sStat ) != 0 )
+	{
+		printf( "append failed: %s\n", strerror( errno ) );
+		return 1;
+	}
+	close( nFile );
+	nFile = open( "/tmp/files_test", O_RDONLY );
+	memset( zLine, 0, sizeof( zLine ) );
+	i = read( nFile, zLine, sizeof( zLine ) - 1 );
+	printf( "append on creation: size %ld %s\n", ( long )sStat.st_size, zLine );
+	close( nFile );
+	unlink( "/tmp/files_test" );
+
 	relative_calls();
 	random_numbers();
 
