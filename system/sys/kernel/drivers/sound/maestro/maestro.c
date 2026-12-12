@@ -232,7 +232,7 @@
 #include <kernel/linux_compat.h>
 #include <kernel/signal.h>
 #include <kernel/isa_io.h>
-#include <syllable/soundcard.h>
+#include <atheos/soundcard.h>
 
 #include <posix/errno.h>
 

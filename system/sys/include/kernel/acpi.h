@@ -28,7 +28,7 @@
 #define __F_KERNEL_ACPI_H__
 
 #include <kernel/types.h>
-#include <syllable/acpi.h>
+#include <atheos/acpi.h>
 #include <acpi/acpi.h>
 
 #define PREFIX			"ACPI: "

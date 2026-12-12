@@ -21,7 +21,7 @@
 #define __F_KERNEL_TIME_H_
 
 #include <kernel/types.h>
-#include <syllable/time.h>
+#include <atheos/time.h>
 #include <posix/time.h>
 
 /* POSIX timers */

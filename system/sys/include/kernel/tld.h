@@ -20,7 +20,7 @@
 #ifndef	__F_KERNEL_TLD_H__
 #define	__F_KERNEL_TLD_H__
 
-#include <syllable/tld.h>
+#include <atheos/tld.h>
 
 int alloc_tld( void );
 

@@ -22,7 +22,7 @@
 
 #include <posix/ioctl.h>
 #include <posix/limits.h>
-#include <syllable/types.h>
+#include <atheos/types.h>
 
 #ifdef __cplusplus
 extern "C" {

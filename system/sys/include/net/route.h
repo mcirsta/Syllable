@@ -21,7 +21,7 @@
 #ifndef __F_NET_ROUTE_H_
 #define __F_NET_ROUTE_H_
 
-#include <syllable/inttypes.h>
+#include <atheos/inttypes.h>
 
 /* This structure gets passed by the SIOCADDRT and SIOCDELRT ioctl calls. */
 struct rtentry

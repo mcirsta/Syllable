@@ -20,7 +20,7 @@
 #ifndef __F_SYLLABLE_ISA_IO_H__
 #define __F_SYLLABLE_ISA_IO_H__
 
-#include <syllable/types.h>
+#include <atheos/types.h>
 
 #ifdef SLOW_IO_BY_JUMPING
 #define __SLOW_DOWN_IO "jmp 1f; 1: jmp 1f; 1:"

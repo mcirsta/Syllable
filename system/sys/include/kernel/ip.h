@@ -20,7 +20,7 @@
 #ifndef __F_KERNEL_IP_H__
 #define __F_KERNEL_IP_H__
 
-#include <syllable/inttypes.h>
+#include <atheos/inttypes.h>
 #include <kernel/kdebug.h>
 
 #define	IP_CLASSA(x)	((x[0] & 0x80) == 0x00)	/* IP Class A address   */

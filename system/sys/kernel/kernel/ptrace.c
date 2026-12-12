@@ -23,7 +23,7 @@
 #include <kernel/signal.h>
 #include <kernel/stdlib.h>
 #include <kernel/kdebug.h>
-#include <syllable/ptrace.h>
+#include <atheos/ptrace.h>
 #include <posix/errno.h>
 #include <macros.h>
 

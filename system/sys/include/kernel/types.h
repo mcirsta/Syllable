@@ -21,7 +21,7 @@
 #define	__F_KERNEL_TYPES_H__
 
 #include <kernel/stdint.h>		/* Kernel C99 integer types */
-#include <syllable/inttypes.h>
+#include <atheos/inttypes.h>
 
 #include <kernel/tunables.h>
 

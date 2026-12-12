@@ -20,7 +20,7 @@
 #ifndef __F_SYLLABLE_ELF_H__
 #define __F_SYLLABLE_ELF_H__
 
-#include <syllable/types.h>
+#include <atheos/types.h>
 
 enum
 {

@@ -10,7 +10,7 @@ extern "C" {
  * resource counting etc..
  */
 
-#include <syllable/types.h>
+#include <atheos/types.h>
 
 struct __atomic_fool_gcc_struct { unsigned long a[100]; };
 #define __atomic_fool_gcc(x) (*(volatile struct __atomic_fool_gcc_struct *)(x))

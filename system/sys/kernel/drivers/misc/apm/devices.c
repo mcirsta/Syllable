@@ -26,7 +26,7 @@
 #include <kernel/device.h>
 #include <kernel/semaphore.h>
 #include <kernel/spinlock.h>
-#include <syllable/v86.h>
+#include <atheos/v86.h>
 
 #include "apm.h"
 

@@ -23,7 +23,7 @@
 #include <kernel/types.h>
 #include <kernel/fs_attribs.h>
 #include <kernel/atomic.h>
-#include <syllable/filesystem.h>
+#include <atheos/filesystem.h>
 
 #include <posix/types.h>
 #include <posix/stat.h>

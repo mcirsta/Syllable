@@ -10,10 +10,6 @@ enable_testing()
 
 set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
 
-# On an installed system <syllable/...> is a link to the atheos headers.
-file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/gen/include)
-file(CREATE_LINK ${SYS_INCLUDE}/atheos ${CMAKE_BINARY_DIR}/gen/include/syllable SYMBOLIC)
-
 # The compiler's own freestanding headers (stdarg.h, stddef.h).
 execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=include
                 OUTPUT_VARIABLE CC_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -25,10 +21,9 @@ add_library(kernel_cflags INTERFACE)
 target_compile_definitions(kernel_cflags INTERFACE __KERNEL__)
 # Macros the Syllable GCC target predefines (gcc config/i386/syllable.h).
 target_compile_definitions(kernel_cflags INTERFACE __ATHEOS__ __SYLLABLE__ __INTEL__ _X86_)
-target_include_directories(kernel_cflags SYSTEM INTERFACE
-    ${SYS_INCLUDE} ${CMAKE_BINARY_DIR}/gen/include)
-# Our own <linux/...> headers, which programs include too: what they say
-# about the kernel is said once.
+target_include_directories(kernel_cflags SYSTEM INTERFACE ${SYS_INCLUDE})
+# Our own <linux/...> and <syllable/...> headers, which programs include
+# too: what they say about the kernel is said once.
 target_include_directories(kernel_cflags SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/headers)
 # CMake removes the compiler's own include directory from include lists,
 # so it is passed as an option.

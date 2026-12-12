@@ -31,15 +31,15 @@ extern "C" {
 #endif
 
 /* The user-space parts of kernel.h has moved to one of the following headers */
-#include <syllable/sysinfo.h>
-#include <syllable/threads.h>
-#include <syllable/areas.h>
-#include <syllable/kdebug.h>
-#include <syllable/msgport.h>
-#include <syllable/filesystem.h>
-#include <syllable/power.h>
-#include <syllable/v86.h>
-#include <syllable/time.h>
+#include <atheos/sysinfo.h>
+#include <atheos/threads.h>
+#include <atheos/areas.h>
+#include <atheos/kdebug.h>
+#include <atheos/msgport.h>
+#include <atheos/filesystem.h>
+#include <atheos/power.h>
+#include <atheos/v86.h>
+#include <atheos/time.h>
 
 #ifdef __cplusplus
 }

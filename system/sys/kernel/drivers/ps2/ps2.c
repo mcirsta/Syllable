@@ -33,8 +33,8 @@
 #include <kernel/kdebug.h>
 #include <kernel/args.h>
 #include <kernel/bootmodules.h>
-#include <syllable/v86.h>
-#include <syllable/time.h>
+#include <atheos/v86.h>
+#include <atheos/time.h>
 
 #include "ps2.h"
 

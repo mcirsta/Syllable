@@ -21,7 +21,7 @@
 #define __F_KERNEL_AREA_H__
 
 #include <kernel/types.h>
-#include <syllable/areas.h>
+#include <atheos/areas.h>
 
 /* Flags given to kmalloc() */
 #if 0

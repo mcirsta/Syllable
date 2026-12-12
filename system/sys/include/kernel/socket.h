@@ -24,7 +24,7 @@
 #include <kernel/filesystem.h>
 #include <net/nettypes.h>
 
-#include <syllable/socket.h>
+#include <atheos/socket.h>
 
 struct linger
 {

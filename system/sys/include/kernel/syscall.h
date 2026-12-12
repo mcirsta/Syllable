@@ -50,6 +50,6 @@ void print_registers( SysCallRegs_s* psRegs );
 
 int exit_from_sys_call( void );
 
-#include <syllable/syscall.h>
+#include <atheos/syscall.h>
 
 #endif	/* __F_KERNEL_SYSCALL_H__ */

@@ -21,7 +21,7 @@
 #ifndef __F_KERNEL_STRACE_H__
 #define __F_KERNEL_STRACE_H__
 
-#include <syllable/strace.h>
+#include <atheos/strace.h>
 
 typedef struct SyscallExc
 {

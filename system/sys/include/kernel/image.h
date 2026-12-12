@@ -21,7 +21,7 @@
 #define	__F_KERNEL_IMAGE_H__
 
 #include <kernel/types.h>
-#include <syllable/image.h>
+#include <atheos/image.h>
 
 int get_image_info( bool bKernel, int nImage, int nSubImage, image_info* psInfo );
 

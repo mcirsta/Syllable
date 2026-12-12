@@ -20,7 +20,7 @@
 #ifndef __F_NET_NETTYPES_H__
 #define __F_NET_NETTYPES_H__
 
-#include <syllable/inttypes.h>
+#include <atheos/inttypes.h>
 
 /* This is pretty horible, but the network structures are all highly dependent
    upon one another, so we basically have to declare every single type in

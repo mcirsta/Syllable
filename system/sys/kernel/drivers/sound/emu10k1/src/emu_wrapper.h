@@ -7,7 +7,7 @@
 //#include <kernel/stdlib.h>
 #include <kernel/pci.h>
 #include <kernel/types.h>
-#include <syllable/soundcard.h>
+#include <atheos/soundcard.h>
 #include <posix/errno.h>
 
 typedef uint8 u8;

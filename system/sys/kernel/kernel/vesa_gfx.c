@@ -22,8 +22,8 @@
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
 #include <kernel/kdebug.h>
-#include <syllable/v86.h>
-#include <syllable/vesa_gfx.h>
+#include <atheos/v86.h>
+#include <atheos/vesa_gfx.h>
 #include <posix/errno.h>
 
 int sys_get_vesa_mode_info( VESA_Mode_Info_s * psVesaModeInfo, uint32 nModeNr )

@@ -24,8 +24,8 @@
 extern "C" {
 #endif
 
-#include <syllable/types.h>
-#include <syllable/pci_vendors.h>
+#include <atheos/types.h>
+#include <atheos/pci_vendors.h>
 
 typedef struct
 {

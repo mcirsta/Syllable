@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#include <syllable/syscall.h>
+#include <atheos/syscall.h>
 
 /* Syscall description table */
 

@@ -20,8 +20,8 @@
 #ifndef __F_ATHEOS_SYSINFO_H__
 #define __F_ATHEOS_SYSINFO_H__
 
-#include <syllable/types.h>
-#include <syllable/stddef.h>
+#include <atheos/types.h>
+#include <atheos/stddef.h>
 
 #ifdef __cplusplus
 extern "C" {

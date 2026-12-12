@@ -35,7 +35,7 @@
 #include <kernel/kdebug.h>
 #include <kernel/time.h>
 #include <kernel/isa_io.h>
-#include <syllable/v86.h>
+#include <atheos/v86.h>
 
 static SpinLock_s g_sSPinLock = INIT_SPIN_LOCK( "ps2aux_slock" );
 

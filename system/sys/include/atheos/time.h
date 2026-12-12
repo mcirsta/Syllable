@@ -20,7 +20,7 @@
 #ifndef __F_ATHEOS_TIME_H_
 #define __F_ATHEOS_TIME_H_
 
-#include <syllable/types.h>
+#include <atheos/types.h>
 
 #ifdef __cplusplus
 extern "C" {

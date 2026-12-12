@@ -67,6 +67,6 @@
 #define memcpy_fromio(a,b,c)	__memcpy((a),(void *)(b),(c))
 #define memcpy_toio(a,b,c)	__memcpy((void *)(a),(b),(c))
 
-#include <syllable/isa_io.h>
+#include <atheos/isa_io.h>
 
 #endif	/* __KERNEL_ISA_IO_H_ */

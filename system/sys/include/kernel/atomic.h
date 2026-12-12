@@ -20,6 +20,6 @@
 #ifndef __F_KERNEL_ATOMIC_H__
 #define __F_KERNEL_ATOMIC_H__
 
-#include <syllable/atomic.h>
+#include <atheos/atomic.h>
 
 #endif	/* __F_KERNEL_ATOMIC_H__ */

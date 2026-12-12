@@ -40,7 +40,7 @@
 #include <kernel/bootmodules.h>
 #include <kernel/udelay.h>
 #include <kernel/pci.h>
-#include <syllable/cdrom.h>
+#include <atheos/cdrom.h>
 
 #include <macros.h>
 

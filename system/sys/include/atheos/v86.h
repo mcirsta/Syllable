@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#include <syllable/inttypes.h>
+#include <atheos/inttypes.h>
 
 struct RMREGS
 {

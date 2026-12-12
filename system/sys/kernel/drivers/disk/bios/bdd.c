@@ -33,7 +33,7 @@
 #include <kernel/semaphore.h>
 #include <kernel/isa_io.h>
 #include <kernel/bootmodules.h>
-#include <syllable/v86.h>
+#include <atheos/v86.h>
 
 #include <macros.h>
 

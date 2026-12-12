@@ -29,7 +29,7 @@
 #include <kernel/spinlock.h>
 #include <kernel/kdebug.h>
 #include <kernel/string.h>
-#include <syllable/v86.h>
+#include <atheos/v86.h>
 
 #include <macros.h>
 

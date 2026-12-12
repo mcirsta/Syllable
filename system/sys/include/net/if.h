@@ -16,8 +16,8 @@
 #ifndef __F_NET_IF_H__
 #define __F_NET_IF_H__
 
-#include <syllable/types.h>		/* for "__kernel_caddr_t" et al	*/
-#include <syllable/socket.h>	/* for "struct sockaddr" et al	*/
+#include <atheos/types.h>		/* for "__kernel_caddr_t" et al	*/
+#include <atheos/socket.h>	/* for "struct sockaddr" et al	*/
 
 /* Standard interface flags. */
 #define	IFF_UP			0x1		/* interface is up		*/

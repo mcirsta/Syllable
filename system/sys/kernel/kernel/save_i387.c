@@ -19,7 +19,7 @@
 
 #include <kernel/types.h>
 #include <kernel/kdebug.h>
-#include <syllable/sigcontext.h>
+#include <atheos/sigcontext.h>
 #include <posix/errno.h>
 #include <posix/wait.h>
 #include <macros.h>

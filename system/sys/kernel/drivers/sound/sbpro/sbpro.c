@@ -38,7 +38,7 @@
 #include <kernel/irq.h>
 #include <kernel/dma.h>
 #include <kernel/spinlock.h>
-#include <syllable/soundcard.h>
+#include <atheos/soundcard.h>
 #include <macros.h>
 
 #include "sbpro.h"

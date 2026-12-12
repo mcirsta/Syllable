@@ -21,7 +21,7 @@
 #define	__F_ATHEOS_TYPES_H__
 
 #include <stdint.h>
-#include <syllable/inttypes.h>
+#include <atheos/inttypes.h>
 
 #include <stddef.h>
 
@@ -33,7 +33,7 @@
 
 /* XXXKV: I want to get rid of this */
 #ifndef __KERNEL__
-# include <syllable/pthreadtypes.h>
+# include <atheos/pthreadtypes.h>
 #endif
 
 #endif	/* __F_ATHEOS_TYPES_H__ */

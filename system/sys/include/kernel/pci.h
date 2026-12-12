@@ -22,8 +22,8 @@
 
 #include <kernel/types.h>
 #include <kernel/device.h>
-#include <syllable/pci.h>
-#include <syllable/pci_vendors.h>
+#include <atheos/pci.h>
+#include <atheos/pci_vendors.h>
 
 typedef struct
 {
@@ -89,7 +89,7 @@ typedef struct
 	status_t (*get_bar_info)( PCI_Entry_s* psInfo, uintptr_t *pAddress, uintptr_t *pnSize, int nReg, int nType );
 } PCI_bus_s;
 
-#include <syllable/pci.h>
+#include <atheos/pci.h>
 
 #endif /* __F_KERNEL_PCI_H_ */
 

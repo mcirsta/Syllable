@@ -22,7 +22,7 @@
 
 #include <kernel/types.h>
 #include <kernel/threads.h>
-#include <syllable/semaphore.h>
+#include <atheos/semaphore.h>
 
 status_t lock_semaphore( sem_id hSema, uint32 nFlags, bigtime_t nTimeOut );
 status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut );

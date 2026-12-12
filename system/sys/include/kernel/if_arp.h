@@ -20,7 +20,7 @@
 #ifndef __F_KERNEL_IF_ARP_H__
 #define __F_KERNEL_IF_ARP_H__
 
-#include <syllable/inttypes.h>
+#include <atheos/inttypes.h>
 #include <net/if_arp.h>
 
 struct _ArpHeader

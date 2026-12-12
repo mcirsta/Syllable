@@ -47,6 +47,6 @@
 /* Dual 8259A configuration has 16 interrupts, but APIC allows for more. */
 #define	IRQ_COUNT	16
 
-#include <syllable/stddef.h>
+#include <atheos/stddef.h>
 
 #endif	/* __F_KERNEL_TUNABLES_H__ */

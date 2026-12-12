@@ -41,7 +41,7 @@
 #include <kernel/isa_io.h>
 #include <kernel/semaphore.h>
 #include <kernel/spinlock.h>
-#include <syllable/soundcard.h>
+#include <atheos/soundcard.h>
 
 #include "emu_wrapper.h"
 #include "efxmgr.h"

@@ -43,7 +43,7 @@
 #include <kernel/spinlock.h>
 #include <kernel/bitops.h>
 #include <kernel/linux_compat.h>
-#include <syllable/soundcard.h>
+#include <atheos/soundcard.h>
 #include <macros.h>
 
 

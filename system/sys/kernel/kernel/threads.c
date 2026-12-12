@@ -24,7 +24,7 @@
 #include <kernel/stdlib.h>
 #include <kernel/schedule.h>
 #include <kernel/malloc.h>
-#include <syllable/syscall.h>
+#include <atheos/syscall.h>
 #include <posix/errno.h>
 #include <macros.h>
 

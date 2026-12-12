@@ -21,7 +21,7 @@
 #define	__F_KERNEL_MSGPORTS_H__
 
 #include <kernel/types.h>
-#include <syllable/msgport.h>
+#include <atheos/msgport.h>
 
 port_id sys_create_port( const char* const pzName, int nMaxCount );
 status_t sys_delete_port( port_id hPort );

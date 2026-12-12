@@ -21,7 +21,7 @@
 #define	__F_KERNEL_THREADS_H__
 
 #include <kernel/types.h>
-#include <syllable/threads.h>
+#include <atheos/threads.h>
 
 /* Flags passed to LockSemaphore() */
 enum

@@ -29,7 +29,7 @@
 #include <kernel/spinlock.h>
 #include <kernel/smp.h>
 #include <kernel/usb.h>
-#include <syllable/libusb.h>
+#include <atheos/libusb.h>
 
 #include <posix/errno.h>
 

@@ -57,7 +57,7 @@
 #include <kernel/bitops.h>
 #define NO_DEBUG_STUBS 1
 #include <kernel/linux_compat.h>
-#include <syllable/soundcard.h>
+#include <atheos/soundcard.h>
 #include <macros.h>
 
 #include "ac97_codec.h"

@@ -1,7 +1,7 @@
 #ifndef __F_KERNEL_LP_H_
 #define __F_KERNEL_LP_H_
 
-#include <syllable/lp.h>
+#include <atheos/lp.h>
 
 /*
  * The following constants describe the various signals of the printer port

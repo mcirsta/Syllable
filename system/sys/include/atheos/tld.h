@@ -20,8 +20,8 @@
 #ifndef	__F_ATHEOS_TLD_H__
 #define	__F_ATHEOS_TLD_H__
 
-#include <syllable/types.h>
-#include <syllable/areas.h>
+#include <atheos/types.h>
+#include <atheos/areas.h>
 
 #ifdef __cplusplus
 extern "C" {

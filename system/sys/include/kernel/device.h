@@ -22,7 +22,7 @@
 
 #include <kernel/types.h>
 #include <kernel/filesystem.h>
-#include <syllable/device.h>
+#include <atheos/device.h>
 
 typedef status_t dop_open( void* pNode, uint32 nFlags, void **pCookie );
 typedef status_t dop_close( void* pNode, void* pCookie );

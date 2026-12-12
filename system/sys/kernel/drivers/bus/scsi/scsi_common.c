@@ -29,7 +29,7 @@
 #include <kernel/bootmodules.h>
 #include <kernel/udelay.h>
 #include <kernel/kdebug.h>
-#include <syllable/cdrom.h>
+#include <atheos/cdrom.h>
 #include <posix/errno.h>
 #include <macros.h>
 

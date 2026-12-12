@@ -21,7 +21,7 @@
 #define __F_KERNEL_ELF_H__
 
 #include <kernel/types.h>
-#include <syllable/elf.h>
+#include <atheos/elf.h>
 
 /* Class constants */
 enum

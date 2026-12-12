@@ -27,7 +27,7 @@
 #include <kernel/malloc.h>
 #include <kernel/ctype.h>
 #include <kernel/kdebug.h>
-#include <syllable/power.h>
+#include <atheos/power.h>
 #include <posix/errno.h>
 
 #include <macros.h>

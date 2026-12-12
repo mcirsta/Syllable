@@ -27,8 +27,8 @@
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
 #include <kernel/schedule.h>
-#include <syllable/syscall.h>
-#include <syllable/sigcontext.h>
+#include <atheos/syscall.h>
+#include <atheos/sigcontext.h>
 #include <posix/errno.h>
 #include <posix/wait.h>
 #include <macros.h>

@@ -21,7 +21,7 @@
 #define __F_KERNEL_ATTRIBS_H__
 
 #include <kernel/types.h>
-#include <syllable/fs_attribs.h>
+#include <atheos/fs_attribs.h>
 #include <posix/dirent.h>
 
 struct index_info

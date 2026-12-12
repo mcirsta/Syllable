@@ -59,8 +59,8 @@
 #include <kernel/kdebug.h>
 #include <kernel/dma_map.h>
 #include <kernel/deferred.h>
-#include <syllable/v86.h>
-#include <syllable/power.h>
+#include <atheos/v86.h>
+#include <atheos/power.h>
 #include <posix/unistd.h>
 #include <posix/signal.h>
 

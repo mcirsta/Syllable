@@ -38,7 +38,7 @@
 #include <inc/scheduler.h>
 #include <inc/sysbase.h>
 
-#include <syllable/messages.h> /* For M_NODE_MONITOR */
+#include <atheos/messages.h> /* For M_NODE_MONITOR */
 
 static int g_nLastMonitorID = 1;
 static sem_id g_hNodeMonitorMutex;
