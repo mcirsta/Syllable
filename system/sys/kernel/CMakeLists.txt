@@ -675,19 +675,32 @@ if(SYLLABLE_USERLAND)
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs -DAFSCP=${host_dir}/afscp
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot_disk_test
             -P ${tests}/boot_disk_test.cmake)
-        # /dev/graphics/framebuffer, on the screen that Limine left: a
-        # program on a copy of the disk takes it, draws, and gives it back
-        set(framebuffer ${CMAKE_CURRENT_BINARY_DIR}/framebuffer_test/framebuffer)
-        add_custom_command(OUTPUT ${framebuffer}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/framebuffer_test
-            COMMAND ${MUSL_CC} -O2 -Wall -o ${framebuffer} ${tests}/framebuffer.c
-            DEPENDS ${tests}/framebuffer.c ${SYLLABLE_KERNEL_HEADERS}/syllable/framebuffer.h ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
-            VERBATIM)
-        add_custom_target(framebuffer ALL DEPENDS ${framebuffer})
-        add_test(NAME framebuffer_test COMMAND ${CMAKE_COMMAND}
-            -DDISK=${image_dir}/syllable.img -DAFSCP=${host_dir}/afscp -DPROGRAM=${framebuffer}
-            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/framebuffer_test/run
-            -P ${tests}/framebuffer_test.cmake)
+        # A program of kernel/tests, NAME.c, on a copy of the disk, run by
+        # the shell as talk_TALK.sh says (disk_program_test.cmake); the rest
+        # are -D arguments of that file, such as QEMU_ARGS and TALK_ENV.
+        function(add_disk_program_test test name talk)
+            set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
+            if(NOT TARGET disk_program_${name})
+                add_custom_command(OUTPUT ${program}
+                    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
+                    COMMAND ${MUSL_CC} -O2 -Wall -o ${program} ${tests}/${name}.c
+                    DEPENDS ${tests}/${name}.c ${SYLLABLE_KERNEL_HEADERS}/syllable/framebuffer.h ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+                    VERBATIM)
+                add_custom_target(disk_program_${name} ALL DEPENDS ${program})
+            endif()
+            add_test(NAME ${test} COMMAND ${CMAKE_COMMAND}
+                -DDISK=${image_dir}/syllable.img -DAFSCP=${host_dir}/afscp -DPROGRAM=${program}
+                -DTALK=talk_${talk}.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${test} ${ARGN}
+                -P ${tests}/disk_program_test.cmake)
+        endfunction()
+        # /dev/graphics/framebuffer, on the screen that Limine left: the
+        # program takes it, draws, and gives it back
+        add_disk_program_test(framebuffer_test framebuffer framebuffer)
+        # the mice that the application server reads, moved by QEMU: the
+        # PS/2 one, and a USB one on UHCI
+        add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)
+        add_disk_program_test(mouse_usb_test mouse mouse -DTALK_ENV=MOUSE=usb
+            "-DQEMU_ARGS=-usb -device usb-mouse")
         # and as a USB stick, where the kernel has to wait for its root
         add_test(NAME stick_boot_test COMMAND ${CMAKE_COMMAND}
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs

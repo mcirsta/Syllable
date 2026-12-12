@@ -36,9 +36,15 @@
 #include <kernel/usb.h>
 #include "hid.h"
 
-/* Mouse */
+/* Mouse: packets of 4 bytes, buttons, x, y and wheel, until they are
+   read. A packet with the same buttons as the last one waiting is added
+   to it, so moves are not lost and the queue fills only with clicks. */
+#define USB_MOUSE_QUEUE_SIZE 64
 sem_id g_hMouseWait;
-char g_pMouseBuffer[4];
+static signed char g_anMouseQueue[USB_MOUSE_QUEUE_SIZE][4];
+static int g_nMouseFirst;
+static int g_nMouseCount;
+static SpinLock_s g_sMouseLock = INIT_SPIN_LOCK( "usb_mouse_lock" );
 
 /* Keyboard */
 #define USB_KEYB_BUF_SIZE 2048
@@ -98,12 +104,64 @@ status_t usbmouse_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArg
 
 int usbmouse_read( void* pNode, void* pCookie, off_t nPosition, void* pBuffer, size_t nSize )
 {
+	signed char anPacket[4];
+	uint32 nFlg;
+	int nError;
+
 	if( nSize != 4 )
-		return( -1 );
-	sleep_on_sem( g_hMouseWait, INFINITE_TIMEOUT );
-	memcpy_to_user( pBuffer, &g_pMouseBuffer, 4 );
-	memset( &g_pMouseBuffer[1], 0, 3 );
+		return( -EINVAL );
+	for( ;; )
+	{
+		nFlg = spinlock_disable( &g_sMouseLock );
+		if( g_nMouseCount > 0 )
+			break;
+		nError = spinunlock_and_suspend( g_hMouseWait, &g_sMouseLock, nFlg, INFINITE_TIMEOUT );
+		if( nError < 0 )
+			return( nError );
+	}
+	memcpy( anPacket, g_anMouseQueue[g_nMouseFirst], 4 );
+	g_nMouseFirst = ( g_nMouseFirst + 1 ) % USB_MOUSE_QUEUE_SIZE;
+	g_nMouseCount--;
+	spinunlock_enable( &g_sMouseLock, nFlg );
+	memcpy( pBuffer, anPacket, 4 );
 	return( 4 );
+}
+
+/* Adds the moves of pnFrom to pnInto, if each sum fits in a byte */
+static bool usbmouse_merge( signed char *pnInto, const char *pnFrom )
+{
+	int i;
+
+	for( i = 1; i < 4; ++i )
+	{
+		int nSum = pnInto[i] + (signed char)pnFrom[i];
+
+		if( nSum < -128 || nSum > 127 )
+			return( false );
+	}
+	for( i = 1; i < 4; ++i )
+		pnInto[i] += (signed char)pnFrom[i];
+	return( true );
+}
+
+static void usbmouse_add( const char *pnPacket )
+{
+	uint32 nFlg = spinlock_disable( &g_sMouseLock );
+	signed char *pnLast = NULL;
+
+	if( g_nMouseCount > 0 )
+		pnLast = g_anMouseQueue[( g_nMouseFirst + g_nMouseCount - 1 ) % USB_MOUSE_QUEUE_SIZE];
+	if( pnLast == NULL || pnLast[0] != (signed char)pnPacket[0] || usbmouse_merge( pnLast, pnPacket ) == false )
+	{
+		/* a full queue drops the packet: nobody has read the mouse for a while */
+		if( g_nMouseCount < USB_MOUSE_QUEUE_SIZE )
+		{
+			memcpy( g_anMouseQueue[( g_nMouseFirst + g_nMouseCount ) % USB_MOUSE_QUEUE_SIZE], pnPacket, 4 );
+			g_nMouseCount++;
+		}
+	}
+	wakeup_sem( g_hMouseWait, false );
+	spinunlock_enable( &g_sMouseLock, nFlg );
 }
 
 /*****************************************************************************
@@ -178,6 +236,10 @@ int usbkeyb_read( void* pNode, void* pCookie, off_t nPosition, void* pBuffer, si
 	uint32 nFlg;
 	int	 nError;
 	int	 nBytesReceived = 0;
+	char anBuffer[64];	/* the caller's memory is written with interrupts on, as it may fault */
+
+	if ( nSize > sizeof( anBuffer ) )
+		nSize = sizeof( anBuffer );
   
 again:
     nFlg = spinlock_disable( &g_sKeybLock );
@@ -190,10 +252,11 @@ again:
 	goto again;
     }
     while( atomic_read( &g_nKeybBytesReceived ) > 0 && nBytesReceived < nSize ) {
-	((char*)pBuffer)[nBytesReceived++] = g_pKeybBuffer[ atomic_inc_and_read( &g_nKeybOutPos ) % USB_KEYB_BUF_SIZE ];
+	anBuffer[nBytesReceived++] = g_pKeybBuffer[ atomic_inc_and_read( &g_nKeybOutPos ) % USB_KEYB_BUF_SIZE ];
 	atomic_dec( &g_nKeybBytesReceived );
     }
     spinunlock_enable( &g_sKeybLock, nFlg );
+    memcpy( pBuffer, anBuffer, nBytesReceived );
     return( nBytesReceived );
 error:
     return( nError );
@@ -446,8 +509,7 @@ void usb_hid_irq( USB_packet_s *psPacket )
 	/* Copy mouse codes to input buffer */
 	if( bMouseCmds )
 	{	
-		memcpy( g_pMouseBuffer, anMouseBuffer, 4 );
-		wakeup_sem( g_hMouseWait, false );
+		usbmouse_add( anMouseBuffer );
 	}
 }
 
@@ -927,7 +989,6 @@ status_t device_init( int nDeviceID )
 	
 	
 	g_hMouseWait = create_semaphore( "usbmouse_wait", 0, 0 );
-	memset( g_pMouseBuffer, 0, 4 );
 	
 	g_hKeybWait = create_semaphore( "usbkeyb_wait", 0, 0 );
 	memset( g_pKeybBuffer, 0, USB_KEYB_BUF_SIZE );

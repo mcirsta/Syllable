@@ -21,6 +21,8 @@
  */
  
 #include <posix/errno.h>
+#include <posix/ioctls.h>
+#include <posix/termios.h>
 #include <kernel/string.h>
 #include <kernel/device.h>
 #include <kernel/semaphore.h>
@@ -353,8 +355,25 @@ status_t ps2_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArgs, bo
 	PS2_Port_s* psPort = (PS2_Port_s*)pNode;
 	uint32 nFlg;
 	
-	if( psPort->bIsAux )
+	/* tcflush(): the queue argument is the value itself. Only what came
+	   in is kept, so TCOFLUSH has nothing to do. */
+	if( nCommand == TCFLSH )
+	{
+		int nQueue = (int)pArgs;
+
+		if( nQueue != TCIFLUSH && nQueue != TCOFLUSH && nQueue != TCIOFLUSH )
+			return( -EINVAL );
+		if( nQueue != TCOFLUSH )
+		{
+			nFlg = spinlock_disable( &g_sLock );
+			atomic_set( &psPort->nBytesReceived, 0 );
+			atomic_set( &psPort->nOutPos, atomic_read( &psPort->nInPos ) );
+			spinunlock_enable( &g_sLock, nFlg );
+		}
 		return( 0 );
+	}
+	if( psPort->bIsAux )
+		return( -EINVAL );
 		
 	
 		
@@ -377,8 +396,7 @@ status_t ps2_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArgs, bo
 			break;
 
 		default:
-			printk( "PS2: Unknown IOCTL %x\n",(int)nCommand );
-			break;
+			return( -EINVAL );
 	}
 	
 	/* Write command */
@@ -425,11 +443,14 @@ status_t ps2_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArgs, bo
 
 int ps2_read( void* pNode, void* pCookie, off_t nPosition, void* pBuffer, size_t nSize )
 {
+    char anBuffer[64];	/* the caller's memory is written with interrupts on, as it may fault */
 	PS2_Port_s* psPort = (PS2_Port_s*)pNode;
     uint32 nFlg;
     int	 nError;
     int	 nBytesReceived = 0;
   
+    if ( nSize > sizeof( anBuffer ) )
+	nSize = sizeof( anBuffer );
 again:
     nFlg = spinlock_disable( &g_sLock );
   
@@ -441,10 +462,11 @@ again:
 	goto again;
     }
     while( atomic_read( &psPort->nBytesReceived ) > 0 && nBytesReceived < nSize ) {
-	((char*)pBuffer)[nBytesReceived++] = psPort->pBuffer[ atomic_inc_and_read( &psPort->nOutPos ) % PS2_BUF_SIZE ];
+	anBuffer[nBytesReceived++] = psPort->pBuffer[ atomic_inc_and_read( &psPort->nOutPos ) % PS2_BUF_SIZE ];
 	atomic_dec( &psPort->nBytesReceived );
     }
     spinunlock_enable( &g_sLock, nFlg );
+    memcpy( pBuffer, anBuffer, nBytesReceived );
     return( nBytesReceived );
 error:
     return( nError );

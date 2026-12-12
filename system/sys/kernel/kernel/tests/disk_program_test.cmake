@@ -1,28 +1,32 @@
-# /dev/graphics/framebuffer on the system started from the disk that starts
-# by itself (DISK): only Limine leaves the screen in a graphics mode, QEMU's
-# -kernel does not. PROGRAM, kernel/tests/framebuffer.c, is put on a copy of
-# the disk's root (AFSCP) as /framebuffer and run from the shell on the
-# serial port (talk_framebuffer.sh), which takes pictures of the screen.
+# A program on the system started from the disk that starts by itself
+# (DISK), for what only that system has: the screen that Limine left in a
+# graphics mode, which QEMU's -kernel does not set, and QEMU's monitor.
+# PROGRAM is put on a copy of the disk's root (AFSCP) as /NAME, where NAME
+# is its file name, and the shell on the serial port runs it as TALK, a
+# script for image_talk.sh, says. QEMU_ARGS are added to QEMU's command,
+# and TALK_ENV (NAME=VALUE) to TALK's environment.
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/run)
+get_filename_component(name ${PROGRAM} NAME)
 
 execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/disk.img RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not copy ${DISK}")
 endif()
 # the root starts 17 MiB into the disk
-execute_process(COMMAND ${AFSCP} -o 17825792 ${WORK}/disk.img put ${PROGRAM} /framebuffer
+execute_process(COMMAND ${AFSCP} -o 17825792 ${WORK}/disk.img put ${PROGRAM} /${name}
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "afscp could not put the program on the disk:\n${output}")
 endif()
+separate_arguments(qemu_args UNIX_COMMAND "${QEMU_ARGS}")
 execute_process(
-    COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1
-            sh ${tests}/image_talk.sh ${WORK}/run ${tests}/talk_framebuffer.sh
+    COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1 ${TALK_ENV}
+            sh ${tests}/image_talk.sh ${WORK}/run ${tests}/${TALK}
             qemu-system-i386 -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
-            -display none -vga std -no-reboot -m 512
+            -display none -vga std -no-reboot -m 512 ${qemu_args}
     RESULT_VARIABLE result ERROR_VARIABLE error)
 file(READ ${WORK}/run/test.out text)
 if(NOT result EQUAL 0)
