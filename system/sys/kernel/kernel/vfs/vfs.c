@@ -6021,6 +6021,33 @@ static int check_access( Inode_s *psInode, int nMode, bool bEffective )
 	return ( ( ( nBits & nMode ) == nMode ) ? 0 : -EACCES );
 }
 
+/*
+ * -EROFS for a file, a directory or a link on a volume that cannot be
+ * written, as Linux answers access() for writing: devices, fifos and
+ * sockets can be written there all the same.
+ */
+static int check_read_only( Inode_s *psInode )
+{
+	struct stat sStat;
+	fs_info *psInfo;
+	int nError;
+
+	if ( psInode->i_psOperations->rfsstat == NULL || cfs_rstat( psInode, &sStat, true ) < 0 ||
+	     ( S_ISREG( sStat.st_mode ) == false && S_ISDIR( sStat.st_mode ) == false && S_ISLNK( sStat.st_mode ) == false ) )
+	{
+		return ( 0 );
+	}
+	psInfo = kmalloc( sizeof( *psInfo ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
+	if ( psInfo == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	nError = psInode->i_psOperations->rfsstat( psInode->i_psVolume->v_pFSData, psInfo );
+	nError = ( nError >= 0 && ( psInfo->fi_flags & FS_IS_READONLY ) ) ? -EROFS : 0;
+	kfree( psInfo );
+	return ( nError );
+}
+
 /**
  * access(): whether the file is there (nMode 0), and whether the caller
  * may read, write or run it. Nothing else in the kernel looks at the mode
@@ -6046,7 +6073,11 @@ int sys_faccessat( int nDir, const char *a_pzPath, int nMode, bool bEffective )
 	end_path( pzPath, psDir );
 	if ( nError >= 0 )
 	{
-		nError = ( nMode != 0 ) ? check_access( psInode, nMode, bEffective ) : 0;
+		nError = ( nMode & 2 ) ? check_read_only( psInode ) : 0;
+		if ( nError >= 0 )
+		{
+			nError = ( nMode != 0 ) ? check_access( psInode, nMode, bEffective ) : 0;
+		}
 		put_inode( psInode );
 	}
 	return ( nError );
