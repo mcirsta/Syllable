@@ -23,7 +23,17 @@
 #include <malloc.h>
 #include <stdint.h>
 #include <arpa/inet.h>
-#include <atheos/semaphore.h>
+#include <stdbool.h>
+#include <errno.h>
+
+/* Syllable's names for the sized types, and its EOK */
+typedef uint8_t uint8;
+typedef uint16_t uint16;
+typedef uint32_t uint32;
+typedef uint64_t uint64;
+#ifndef EOK
+#define EOK 0
+#endif
 
 enum op{
 	DHCPNOP = 0,
@@ -70,7 +80,6 @@ struct _DHCPSessionInfo{
 	uint8_t t3_state;
 
 	int current_state;
-	sem_id state_lock;
 	time_t boot_time;
 
 	uint32_t timeout;

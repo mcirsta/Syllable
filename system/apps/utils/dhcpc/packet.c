@@ -22,7 +22,7 @@
 #include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
-#include <posix/errno.h>
+#include <errno.h>
 
 DHCPPacket_s* build_packet( bool is_broadcast, uint32_t client, uint32_t server, uint32_t gateway, uint8_t* hwaddress, clock_t boot_time )
 {

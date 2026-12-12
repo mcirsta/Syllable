@@ -63,7 +63,7 @@ void process_dhcpoffer( DHCPSessionInfo_s *info, DHCPPacket_s *in_packet, DHCPOp
 	}
 
 	// The server name, if there is one
-	if( strcmp(in_packet->sname,"") != 0)
+	if( in_packet->sname[0] != 0 )
 	{
 		memcpy(&info->sname,&in_packet->sname,64);
 		debug(INFO,__FUNCTION__,"server name is %s\n",info->sname);
@@ -273,7 +273,7 @@ void process_dhcpack( DHCPSessionInfo_s *info, DHCPPacket_s *in_packet, DHCPOpti
 	}
 
 	// The server name, if there is one
-	if( strcmp(in_packet->sname,"") != 0)
+	if( in_packet->sname[0] != 0 )
 	{
 		memcpy(&info->sname,&in_packet->sname,64);
 		debug(INFO,__FUNCTION__,"server name is %s\n",info->sname);

@@ -18,7 +18,7 @@
 #ifndef __F_DHCP_PACKET_H__
 #define __F_DHCP_PACKET_H__
 
-#include <net/in.h>
+#include <netinet/in.h>
 #include <time.h>
 #include <stdarg.h>
 #include <stdint.h>

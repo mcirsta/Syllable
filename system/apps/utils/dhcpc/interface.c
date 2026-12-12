@@ -26,10 +26,9 @@
 #include <string.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <posix/errno.h>
+#include <errno.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
-#include <net/sockios.h>
 #include <net/if.h>
 #include <net/route.h>
 #include <arpa/inet.h>
@@ -260,7 +259,7 @@ int setup_resolver( DHCPSessionInfo_s *info )
 	{
 		int resolv_fd;
 
-		resolv_fd = open("/etc/resolv.conf", O_CREAT | O_WRONLY);
+		resolv_fd = open("/etc/resolv.conf", O_CREAT | O_WRONLY | O_TRUNC, 0644);
 		if( resolv_fd < 0 )
 		{
 			debug(PANIC,__FUNCTION__,"unable to open /etc/resolv.conf for writing\n");

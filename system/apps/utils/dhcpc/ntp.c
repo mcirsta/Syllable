@@ -17,8 +17,10 @@
 
 #include <dhcp.h>
 #include <debug.h>
+#include <interface.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 static pid_t ntpd = -1;
 
@@ -49,7 +51,7 @@ int start_ntpd( DHCPSessionInfo_s* info )
 
 		debug( INFO, __FUNCTION__, "syncing against NTP server at %s\n", ntp_server );
 
-		if( execv( MSNTP_PATH, &ntp_argv ) < 0 )
+		if( execv( MSNTP_PATH, ntp_argv ) < 0 )
 		{
 			debug( PANIC, __FUNCTION__, "failed to start NTP daemon\n" );
 			free( ntp_server );

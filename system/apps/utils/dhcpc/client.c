@@ -21,7 +21,8 @@
 #include <errno.h>
 #include <unistd.h>
 #include <stdlib.h>
-#include <wait.h>
+#include <sys/wait.h>
+#include <sys/stat.h>
 #include <signal.h>
 #include <fcntl.h>
 
@@ -82,10 +83,10 @@ int main(int argc, char *argv[])
 	}
 
 	logfile = fopen( logfile_name, "a" );
-	if( logfile < 0 )
+	if( logfile == NULL )
 	{
 		logfile = stderr;	/* Redirect to stderr in the absense of a log file */
-		debug( INFO, __FUNCTION__, "failed to open log file \"%s\"\n", logfile );
+		debug( INFO, __FUNCTION__, "failed to open log file \"%s\"\n", logfile_name );
 	}
 
 	/* Setup signal handler */

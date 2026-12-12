@@ -19,16 +19,13 @@
 #include <dhcp.h>
 #include <debug.h>
 
-#include <atheos/semaphore.h>
-#include <posix/errno.h>
+#include <errno.h>
 
 int change_state( DHCPSessionInfo_s *info, int new_state )
 {
 	int error = EOK;
 
 	debug(INFO,__FUNCTION__,"changing state to 0x%.2x\n",new_state);
-
-	lock_semaphore( info->state_lock );
 
 	switch(info->current_state)
 	{
@@ -132,8 +129,6 @@ int change_state( DHCPSessionInfo_s *info, int new_state )
 			break;
 		}
 	}
-
-	unlock_semaphore( info->state_lock );
 
 	if( error != EOK )
 		debug(ERROR,__FUNCTION__,"attempted an invalid transition from 0x%.2x to 0x%.2x\n",info->current_state,new_state);

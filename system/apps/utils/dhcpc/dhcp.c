@@ -30,14 +30,12 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <stdlib.h>
-#include <posix/errno.h>
+#include <errno.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
-#include <net/sockios.h>
 #include <net/if.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
-#include <atheos/semaphore.h>
 
 static int setup_sockets( DHCPSessionInfo_s* info, bool outbound_broadcast );
 
@@ -56,7 +54,7 @@ static struct
 {
 	pid_t pid;
 	DHCPSessionInfo_s *session;
-} dhcp_sessions[MAX_SESSIONS] = { -1, NULL };
+} dhcp_sessions[MAX_SESSIONS] = { { -1, NULL } };
 
 static inline void waitrand( int max )
 {
@@ -167,13 +165,6 @@ int dhcp_init( const char *if_name, DHCPSessionInfo_s **session )
 	info->hw_type = 1;  // Also assume we're running on Ethernet.  Should change this.
 
 	// Fill in the relevent runtime information
-	info->state_lock = create_semaphore( "dhcp_state", 1, 0);
-	if( !info->state_lock )
-	{
-		debug(PANIC,__FUNCTION__,"could not create mutex.\n");
-		return(EINVAL);
-	}
-
 	// Bring up the interface, if it isn't already up
 	if( bringup_interface( info ) != EOK )
 	{
@@ -226,7 +217,7 @@ int dhcp_init( const char *if_name, DHCPSessionInfo_s **session )
 static int setup_sockets( DHCPSessionInfo_s *info, bool outbound_broadcast )
 {
 	// Create & bind an outbound socket and an inbound socket
-	memset((char *)&info->out_sin, sizeof(info->out_sin),0);
+	memset((char *)&info->out_sin, 0, sizeof(info->out_sin));
 	info->out_sin.sin_family = AF_INET;
 
 	if( outbound_broadcast == true)
@@ -248,7 +239,7 @@ static int setup_sockets( DHCPSessionInfo_s *info, bool outbound_broadcast )
 		return(EINVAL);
 	}
 
-	memset((char *)&info->in_sin, sizeof(info->in_sin),0);
+	memset((char *)&info->in_sin, 0, sizeof(info->in_sin));
 	info->in_sin.sin_family = AF_INET;
 	info->in_sin.sin_addr.s_addr = htonl(INADDR_ANY);
 	info->in_sin.sin_port = htons(LOCAL_PORT);		// 68
@@ -273,9 +264,6 @@ static int setup_sockets( DHCPSessionInfo_s *info, bool outbound_broadcast )
 
 int dhcp_shutdown( DHCPSessionInfo_s *info )
 {
-	if( info->state_lock )
-		delete_semaphore( info->state_lock );
-
 	// Close the sockets
 	if( info->socket_fd > 0 )
 		close( info->socket_fd );
@@ -382,7 +370,7 @@ static void state_init( DHCPSessionInfo_s *info )
 				}
 				memcpy(option->data,&dns_val,1);
 				memcpy((option->data + 1),&routers_val,1);
-				memcpy((option->data + 2),&ntp_val,2);
+				memcpy((option->data + 2),&ntp_val,1);
 
 				option->next = NULL;
 				break;
