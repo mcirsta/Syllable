@@ -22,7 +22,7 @@
 #define	__F_GUI_BITMAP_H__
 
 #include <stdio.h>
-#include <atheos/types.h>
+#include <syllable/types.h>
 #include <gui/guidefines.h>
 #include <gui/region.h>
 

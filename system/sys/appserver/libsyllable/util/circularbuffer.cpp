@@ -20,7 +20,7 @@
 
 #include <util/circularbuffer.h>
 #include <errno.h>
-#include <memory.h>
+#include <string.h>
 #include <new>
 
 using namespace os;

@@ -43,6 +43,8 @@
 
 */
 
+#include <strings.h>
+#include <string.h>
 #include <stdio.h>
 #include <util/variant.h>
 #include <util/message.h>

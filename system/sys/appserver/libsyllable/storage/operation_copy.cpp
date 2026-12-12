@@ -18,6 +18,11 @@
  *  MA 02111-1307, USA
  */
 
+#include <syllable/filesystem.h>
+#include <string.h>
+#include <vector>
+#include <sys/xattr.h>
+#include "detached_thread.h"
 #include <gui/requesters.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -58,59 +63,50 @@ struct CopyFileParams_s
 #define CPATTR_BUF_SIZE 1024
 
 
+/* Syllable's attributes are the extended attributes "user.NAME": each is
+ * copied whole, with its type. */
 static int cp_attribs (const char* src_path, const char* dst_path)
 {
   int  nSrcFile = -1;
-  DIR* pSrcDir = NULL;
   int  nDstFile = -1;
   bool status = 1;
+  std::vector<char> cNames;
+  std::vector<char> cValue;
+  ssize_t nSize;
 
-  struct dirent* psEntry;
-
-  nSrcFile = open (src_path, O_RDWR | O_NOTRAVERSE);
-  nDstFile = open (dst_path, O_RDWR | O_NOTRAVERSE);
+  nSrcFile = open (src_path, O_RDONLY | O_NOFOLLOW);
+  nDstFile = open (dst_path, O_RDWR | O_NOFOLLOW);
   if (nSrcFile < 0 || nDstFile < 0)
     goto END_CP; /* Failed to open source or dest file */
 
-  pSrcDir = open_attrdir (nSrcFile);
-  if (NULL == pSrcDir)
-    goto END_CP; /* Failed to open source attrib dir */
+  nSize = flistxattr (nSrcFile, NULL, 0);
+  if (nSize < 0)
+    goto END_CP; /* Failed to list the source's attributes */
+  cNames.resize (nSize);
+  nSize = flistxattr (nSrcFile, cNames.data (), cNames.size ());
+  if (nSize < 0)
+    goto END_CP;
 
-  while ((psEntry = read_attrdir (pSrcDir)))
+  for (const char* pzName = cNames.data (); pzName < cNames.data () + nSize; pzName += strlen (pzName) + 1)
   {
-    attr_info_s sInfo;
+    struct attr_info sInfo;
+    ssize_t nLen;
 
-    if (stat_attr (nSrcFile, psEntry->d_name, &sInfo) == 0)
-    {
-      char zBuffer[CPATTR_BUF_SIZE];
-      int index=0;
-      int length;
-      while ((length = (index+CPATTR_BUF_SIZE < sInfo.ai_size ?
-        CPATTR_BUF_SIZE :
-        sInfo.ai_size-index)))
-      {
-        if (read_attr (nSrcFile, psEntry->d_name, sInfo.ai_type, zBuffer,
-            index, length ) != length)
-          goto END_CP; /* Failed to read attribute */
-
-        write_attr (nDstFile, psEntry->d_name, O_TRUNC, sInfo.ai_type,
-          zBuffer, index, length);
-        index+=length;
-      }
-    } 
-    else 
-    {
-      /* Failed to stat attrib */
-      goto END_CP;
-    }
+    if (strncmp (pzName, "user.", 5) != 0)
+      continue;
+    if (stat_attr (nSrcFile, pzName + 5, &sInfo) < 0)
+      goto END_CP; /* Failed to stat attrib */
+    cValue.resize (sInfo.ai_size);
+    nLen = fgetxattr (nSrcFile, pzName, cValue.data (), cValue.size ());
+    if (nLen < 0)
+      goto END_CP; /* Failed to read attribute */
+    write_attr (nDstFile, pzName + 5, sInfo.ai_type, cValue.data (), nLen);
   }
   status = 0;
 
 END_CP:
   close (nSrcFile);
   close (nDstFile);
-  if (pSrcDir != NULL)
-    close_attrdir (pSrcDir);
   return status;
 }
 
@@ -611,7 +607,7 @@ bool OperationCopyFile( const char *pzDst, const char *pzSrc, bool *pbReplaceFil
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-static int32_t CopyFileThread( void *pData )
+static void *CopyFileThread( void *pData )
 {
 	CopyFileParams_s *psParams = ( CopyFileParams_s * ) pData;
 
@@ -635,7 +631,7 @@ static int32_t CopyFileThread( void *pData )
 		}
 	}
 	
-	pcProgress->PostMessage( os::M_QUIT );
+	pcProgress->PostMessage( M_QUIT );
 	
 	if( psParams->m_pcMsg )
 	{
@@ -646,7 +642,7 @@ static int32_t CopyFileThread( void *pData )
 	delete( psParams->m_pcMsg );
 	delete( psParams );
 
-	return ( 0 );
+	return ( NULL );
 }
 
 //----------------------------------------------------------------------------
@@ -660,11 +656,6 @@ void os::copy_files( const std::vector < os::String > &cDstPaths, const std::vec
 					bool bReplace, bool bDontOverwrite )
 {
 	CopyFileParams_s *psParams = new CopyFileParams_s( cDstPaths, cSrcPaths, cMsgTarget, pcFinishMsg, bReplace, bDontOverwrite );
-	thread_id hTread = spawn_thread( "copy_file_thread", (void*)CopyFileThread, 0, 0, psParams );
-
-	if( hTread >= 0 )
-	{
-		resume_thread( hTread );
-	}
+	start_detached_thread( CopyFileThread, psParams );
 }
 

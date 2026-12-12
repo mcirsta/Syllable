@@ -22,7 +22,7 @@
 #define	__F_UTIL_FLATTENABLE_H__
 
 #include <sys/types.h>
-#include <atheos/types.h>
+#include <syllable/types.h>
 #include <util/typecodes.h>
 
 namespace os

@@ -20,7 +20,7 @@
 #ifndef __F_STORAGE_ATTRIBUTE_H_
 #define __F_STORAGE_ATTRIBUTE_H_
 
-#include <atheos/fs_attribs.h>
+#include <syllable/filesystem.h>
 
 #include <storage/seekableio.h>
 
@@ -45,8 +45,8 @@ class Attribute : public SeekableIO
 {
 public:
 	Attribute();
-	Attribute( const String& cPath, const String& cAttrName, fsattr_type nType, int nFlags );
-	Attribute( const FSNode& cFSNode, const String& cAttrName, fsattr_type nType, int nFlags );
+	Attribute( const String& cPath, const String& cAttrName, int nType, int nFlags );
+	Attribute( const FSNode& cFSNode, const String& cAttrName, int nType, int nFlags );
 	Attribute( const Attribute& cAttribute );
 	virtual ~Attribute();
 	
@@ -61,7 +61,7 @@ public:
 	
 	/* From Attribute */
 	off_t GetSize();
-	fsattr_type GetType() const;
+	int GetType() const;
 	
 private:
 	void _Init();

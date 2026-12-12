@@ -1,3 +1,4 @@
+#include <string.h>
 #include <storage/memfile.h>
 #include <stdlib.h>
 #include <iostream>
@@ -5,7 +6,7 @@
 #define MIN_BLOCK_SIZE		1024
 //#define MIN_BLOCK_SIZE                2
 
-//#include <iostream.h>
+//#include <iostream>
 
 using namespace os;
 

@@ -20,6 +20,7 @@
 #ifndef __F_GUI_EXCEPTIONS_H__
 #define __F_GUI_EXCEPTIONS_H__
 
+#include <string.h>
 #include <exception>
 
 class GeneralFailure : public std::exception

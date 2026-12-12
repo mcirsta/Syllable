@@ -69,7 +69,7 @@ Directory::Directory( const String & cPath, int nOpenMode ):FSNode( cPath, nOpen
 	{
 		throw errno_exception( "Node is not a directory", ENOTDIR );
 	}
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -90,7 +90,7 @@ Directory::Directory( const Directory & cDir, const String & cPath, int nOpenMod
 	{
 		throw errno_exception( "Node is not a directory", ENOTDIR );
 	}
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -111,7 +111,7 @@ Directory::Directory( const FileReference & cRef, int nOpenMode ):FSNode( cRef, 
 	{
 		throw errno_exception( "Node is not a directory", ENOTDIR );
 	}
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -132,7 +132,7 @@ Directory::Directory( const FSNode & cNode ):FSNode( cNode )
 	{
 		throw errno_exception( "Node is not a directory", ENOTDIR );
 	}
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -157,7 +157,7 @@ Directory::Directory( const Directory & cDir ):FSNode( cDir )
 {
 	m = new Private;
 
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -184,7 +184,7 @@ Directory::Directory( int nFD ):FSNode( nFD )
 	{
 		throw errno_exception( "Node is not a directory", ENOTDIR );
 	}
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -212,7 +212,7 @@ status_t Directory::FDChanged( int nNewFD, const struct stat & sStat )
 	}
 	if( nNewFD != -1 )
 	{
-		DIR *hNewIter = fopendir( nNewFD );
+		DIR *hNewIter = fdopendir( nNewFD );
 
 		if( hNewIter == NULL )
 		{
@@ -263,7 +263,7 @@ status_t Directory::SetPath( const String& cPath, int nOpenMode )
 	{
 		throw errno_exception( "Node is not a directory", ENOTDIR );
 	}
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -302,7 +302,7 @@ status_t Directory::SetPath( const Path& cPath, int nOpenMode )
 	{
 		throw errno_exception( "Node is not a directory", ENOTDIR );
 	}
-	m->m_hDirIterator = fopendir( GetFileDescriptor() );
+	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
 	if( m->m_hDirIterator == NULL )
 	{
 		throw errno_exception( "Failed to create directory iterator" );
@@ -439,7 +439,7 @@ status_t Directory::Delete()
 
 status_t Directory::CreateFile( const String & cName, File * pcFile, int nAccessMode )
 {
-	int nFile = based_open( GetFileDescriptor(), cName.c_str(  ), O_WRONLY | O_CREAT, nAccessMode );
+	int nFile = openat( GetFileDescriptor(), cName.c_str(  ), O_WRONLY | O_CREAT, nAccessMode );
 
 	if( nFile < 0 )
 	{
@@ -451,7 +451,7 @@ status_t Directory::CreateFile( const String & cName, File * pcFile, int nAccess
 
 status_t Directory::CreateDirectory( const String & cName, Directory * pcDir, int nAccessMode )
 {
-	int nError = based_mkdir( GetFileDescriptor(), cName.c_str(  ), nAccessMode );
+	int nError = mkdirat( GetFileDescriptor(), cName.c_str(  ), nAccessMode );
 
 	if( nError < 0 )
 	{
@@ -462,7 +462,7 @@ status_t Directory::CreateDirectory( const String & cName, Directory * pcDir, in
 
 status_t Directory::CreateSymlink( const String & cName, const String & cDestination, SymLink * pcLink )
 {
-	int nError = based_symlink( GetFileDescriptor(), cDestination.c_str(  ), cName.c_str(  ) );
+	int nError = symlinkat( cDestination.c_str(  ), GetFileDescriptor(), cName.c_str(  ) );
 
 	if( nError < 0 )
 	{

@@ -18,10 +18,11 @@
  *  MA 02111-1307, USA
  */
 
+#include <string.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <malloc.h>
 #include <assert.h>
-#include <atheos/kernel.h>
 
 #include <util/message.h>
 #include <gui/region.h>
@@ -1777,7 +1778,7 @@ bool Message::IsSourceWaiting( void ) const
 
 bool Message::IsSourceRemote( void ) const
 {
-	return ( get_process_id( NULL ) != m_hReplyProc );
+	return ( getpid() != m_hReplyProc );
 }
 
 //----------------------------------------------------------------------------
@@ -1853,7 +1854,7 @@ status_t Message::SendReply( Message * pcTheReply, Handler * pcReplyHandler, uin
 		if( NULL != pcLooper )
 		{
 			hReplyPort = pcLooper->GetMsgPort();
-			hReplyProc = get_thread_proc( pcLooper->GetThread() );
+			hReplyProc = getpid();	/* a looper is in this process */
 			nReplyToken = pcReplyHandler->m_nToken;
 		}
 	}
@@ -1922,7 +1923,7 @@ status_t Message::SendReply( Message * pcTheReply, Message * pcReplyToReply, int
 		}
 	}
 
-	status_t nError = pcTheReply->_Post( m_hReplyPort, m_nReplyToken, hReplyPort, -1, get_process_id( NULL ) );
+	status_t nError = pcTheReply->_Post( m_hReplyPort, m_nReplyToken, hReplyPort, -1, getpid() );
 
 	if( nError == 0 )
 	{
@@ -2025,7 +2026,7 @@ void Message::_SetReplyHandler( Handler * pcHandler )
 		{
 			m_hReplyPort = pcLooper->GetMsgPort();
 			m_nReplyToken = pcHandler->m_nToken;
-			m_hReplyProc = get_process_id( NULL );
+			m_hReplyProc = getpid();
 		}
 	}
 }

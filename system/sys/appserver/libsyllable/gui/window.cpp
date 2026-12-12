@@ -21,7 +21,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-#include <atheos/types.h>
+#include <syllable/types.h>
 
 #include <appserver/protocol.h>
 #include <util/application.h>

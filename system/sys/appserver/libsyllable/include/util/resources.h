@@ -21,7 +21,7 @@
 #define __F_UTIL_RESOURCES_H__
 
 #include <storage/file.h>
-#include <atheos/image.h>
+#include <util/image.h>
 
 namespace os {
 #if 0
@@ -82,11 +82,9 @@ private:
  *	It is therefor often more convinient to add the resources to the
  *	executable or DLL with the "rescopy" utility and then use this
  *	class to load them at runtime. A os::Resources object can be initialized from
- *	a regular data-stream or from a image-ID. The executable and all
- *	the DLL's loaded by a process is assigned individual image-ID's. This ID's can be
- *	obtained by a global function named get_image_id(). The get_image_id()
- *	function will return different ID's depending on what DLL or executable
- *	the calling function lives in and can therefor be used by a DLL
+ *	a regular data-stream or from an image: the executable or one of the
+ *	DLL's loaded by the process. os::this_image() names the image the
+ *	calling function lives in, and can therefor be used by a DLL
  *	or executable to learn what image it should use when loading it's resources.
  * \par
  *	The os::Resources class can be used to read resources directly from
@@ -109,7 +107,7 @@ class Resources
 public:
     enum { RES_MAGIC = 0x3020c49b, RES_VERSION = 1 };
     Resources( SeekableIO* pcStream );
-    Resources( int nImageID );
+    Resources( const void* pImage );
     Resources( SeekableIO* pcStream, off_t nResOffset, bool bCreate = false );
     ~Resources();
 

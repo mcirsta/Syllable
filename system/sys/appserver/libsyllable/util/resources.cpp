@@ -19,7 +19,7 @@
  */
 
 #include <errno.h>
-#include <atheos/elf.h>
+#include <elf.h>
 #include <util/resources.h>
 
 #include <vector>
@@ -298,24 +298,23 @@ Resources::Resources( SeekableIO * pcFile )
  *	This is normally the most convenient constructor to use when loading
  *	resources from the application's executable or from one of it's
  *	loaded DLL's. The constructor will obtain a file descriptor to the
- *	specified executable image using the open_image_file() syscall and
+ *	specified executable image using open_image_file() and
  *	then initiate the archive from this.
  * \par
- *	The ID to pass as \p nImageID can be obtained with the get_image_id()
- *	syscall. get_image_id() will return the image ID of the DLL or
- *	executable in which the calling function live.
+ *	os::this_image() gives \p pImage for the DLL or executable in which
+ *	the calling function lives; NULL is the program.
  * \par
  *	If anything goes wrong an os::errno_exception exception will be thrown.
- * \param nImageID
- *	A valid handle to a DLL or executable loaded by this process.
- * \sa get_image_id(), open_image_file()
+ * \param pImage
+ *	Any address inside a DLL or executable loaded by this process.
+ * \sa os::this_image(), os::open_image_file()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
 
-Resources::Resources( int nImageID )
+Resources::Resources( const void* pImage )
 {
-	File *pcFile = new File( open_image_file( nImageID ) );
+	File *pcFile = new File( open_image_file( pImage ) );
 	off_t nOffset;
 	ssize_t nSize;
 
@@ -952,7 +951,7 @@ ResStream *Resources::CreateResource( const String & cName, const String & cType
 
 status_t Resources::FindExecutableResource( SeekableIO * pcStream, off_t *pnOffset, ssize_t *pnSize, const char *pzSectionName )
 {
-	Elf32_ElfHdr_s sElfHdr;
+	Elf32_Ehdr sElfHdr;
 	int nError;
 
 	if( pzSectionName == NULL )
@@ -969,14 +968,14 @@ status_t Resources::FindExecutableResource( SeekableIO * pcStream, off_t *pnOffs
 		}
 		return ( -1 );
 	}
-	if( sElfHdr.e_nSecHdrSize != sizeof( Elf32_SectionHeader_s ) || sElfHdr.e_nSecNameStrTabIndex >= sElfHdr.e_nSecHdrCount )
+	if( sElfHdr.e_shentsize != sizeof( Elf32_Shdr ) || sElfHdr.e_shstrndx >= sElfHdr.e_shnum )
 	{
 		errno = ENOEXEC;
 		return ( -1 );
 	}
-	Elf32_SectionHeader_s sStringSecHdr;
+	Elf32_Shdr sStringSecHdr;
 
-	nError = pcStream->ReadPos( sElfHdr.e_nSecHdrOff + sElfHdr.e_nSecHdrSize * sElfHdr.e_nSecNameStrTabIndex, &sStringSecHdr, sizeof( sStringSecHdr ) );
+	nError = pcStream->ReadPos( sElfHdr.e_shoff + sElfHdr.e_shentsize * sElfHdr.e_shstrndx, &sStringSecHdr, sizeof( sStringSecHdr ) );
 	if( nError != sizeof( sStringSecHdr ) )
 	{
 		if( nError >= 0 )
@@ -986,11 +985,11 @@ status_t Resources::FindExecutableResource( SeekableIO * pcStream, off_t *pnOffs
 		return ( -1 );
 	}
 
-	Elf32_SectionHeader_s sSectionHdr;
+	Elf32_Shdr sSectionHdr;
 
-	for( int i = sElfHdr.e_nSecHdrCount - 1; i >= 0; --i )
+	for( int i = sElfHdr.e_shnum - 1; i >= 0; --i )
 	{
-		nError = pcStream->ReadPos( sElfHdr.e_nSecHdrOff + sElfHdr.e_nSecHdrSize * i, &sSectionHdr, sizeof( sSectionHdr ) );
+		nError = pcStream->ReadPos( sElfHdr.e_shoff + sElfHdr.e_shentsize * i, &sSectionHdr, sizeof( sSectionHdr ) );
 		if( nError != sizeof( sSectionHdr ) )
 		{
 			if( nError >= 0 )
@@ -1002,14 +1001,14 @@ status_t Resources::FindExecutableResource( SeekableIO * pcStream, off_t *pnOffs
 		char zName[16];
 
 		zName[0] = '\0';
-		if( pcStream->ReadPos( sStringSecHdr.sh_nOffset + sSectionHdr.sh_nName, zName, sizeof( zName ) ) < 0 )
+		if( pcStream->ReadPos( sStringSecHdr.sh_offset + sSectionHdr.sh_name, zName, sizeof( zName ) ) < 0 )
 		{
 			return ( -1 );
 		}
 		if( strcmp( zName, pzSectionName ) == 0 )
 		{
-			*pnOffset = sSectionHdr.sh_nOffset;
-			*pnSize = sSectionHdr.sh_nSize;
+			*pnOffset = sSectionHdr.sh_offset;
+			*pnSize = sSectionHdr.sh_size;
 			return ( 0 );
 		}
 	}

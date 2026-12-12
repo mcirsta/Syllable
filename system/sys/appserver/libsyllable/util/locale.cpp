@@ -75,31 +75,14 @@ class Locale::Private
 	
 	Resources* GetResources() {
 		if( !m_pcCol ) {
-			m_pcCol = new Resources( 0 );	// Get resources from the main executable, wich is always ID = 0
+			m_pcCol = new Resources( static_cast<const void*>( NULL ) );	// Get resources from the main executable
 		}
 		return m_pcCol;
 	}
 
 	Resources* GetSystemResources() {
 		if( !m_pcCol ) {
-//			m_pcCol = new Resources( get_image_id() );
-// get_image_id() does not work as intended. Workaround follows...
-			void* x;
-			int i;
-			int id = 0;
-			image_info psInfo;
-			x = __builtin_return_address( 0 );
-			for( i = 0; i < 300; i++ ) {
-				if( get_image_info( i, 0, &psInfo ) != -1 ) {
-					if( (uint32_t)(x) >= (uint32_t)(psInfo.ii_text_addr) && (uint32_t)(x) <= (uint32_t)(psInfo.ii_text_addr) + psInfo.ii_text_size ) {
-						id = psInfo.ii_image_id;
-						break;
-					}
-				} else {
-					break;
-				}
-			}
-			m_pcCol = new Resources( id );
+			m_pcCol = new Resources( this_image() );	// libsyllable's own
 		}
 		return m_pcCol;
 	}

@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <unistd.h>
 #include <cassert>
 #include <util/event.h>
 #include <util/application.h>
@@ -82,7 +83,7 @@ Event::~Event()
 		os::Message cMessage( EV_UNREGISTER );
 	
 		cMessage.AddString( "id", m->m_zID );
-		cMessage.AddInt64( "process", get_process_id( NULL ) );
+		cMessage.AddInt64( "process", getpid() );
 		cMessage.AddInt64( "target", m->m_pcTarget->GetLooper()->GetMsgPort() );
 	
 		m->m_cServerLink.SendMessage( &cMessage );
@@ -93,7 +94,7 @@ Event::~Event()
 		os::Message cMessage( EV_REMOVE_MONITOR );
 	
 		cMessage.AddString( "id", m->m_zID );
-		cMessage.AddInt64( "process", get_process_id( NULL ) );
+		cMessage.AddInt64( "process", getpid() );
 		cMessage.AddInt64( "target", m->m_pcTarget->GetLooper()->GetMsgPort() );
 		
 		m->m_cServerLink.SendMessage( &cMessage );
@@ -128,7 +129,7 @@ Event* Event::Register( String zID, String zDescription, os::Handler* pcTarget, 
 	os::Message cMessage( EV_REGISTER );
 	
 	cMessage.AddString( "id", zID );
-	cMessage.AddInt64( "process", get_process_id( NULL ) );
+	cMessage.AddInt64( "process", getpid() );
 	cMessage.AddString( "description", zDescription );
 	cMessage.AddInt64( "target", pcTarget->GetLooper()->GetMsgPort() );
 	cMessage.AddInt64( "token", pcTarget->GetToken() );
@@ -344,7 +345,7 @@ status_t Event::SetMonitorEnabled( bool bEnabled, os::Handler* pcTarget, int nMe
 		os::Message cMessage( EV_REMOVE_MONITOR );
 	
 		cMessage.AddString( "id", m->m_zID );
-		cMessage.AddInt64( "process", get_process_id( NULL ) );
+		cMessage.AddInt64( "process", getpid() );
 		cMessage.AddInt64( "target", m->m_pcTarget->GetLooper()->GetMsgPort() );
 		
 		m->m_cServerLink.SendMessage( &cMessage );
@@ -358,7 +359,7 @@ status_t Event::SetMonitorEnabled( bool bEnabled, os::Handler* pcTarget, int nMe
 	os::Message cMessage( EV_ADD_MONITOR );
 	
 	cMessage.AddString( "id", m->m_zID );
-	cMessage.AddInt64( "process", get_process_id( NULL ) );
+	cMessage.AddInt64( "process", getpid() );
 	cMessage.AddInt64( "target", pcTarget->GetLooper()->GetMsgPort() );
 	cMessage.AddInt64( "token", pcTarget->GetToken() );
 	cMessage.AddInt64( "message_code", nMessageCode );
@@ -404,7 +405,7 @@ status_t Event::PostEvent( Message* pcData, Handler* pcReplyHandler, int nReplyC
 		/* Send message to the appserver */
 		os::Message cMessage( EV_CALL );
 		cMessage.AddString( "id", m->m_zID );
-		cMessage.AddInt64( "process", get_process_id( NULL ) );
+		cMessage.AddInt64( "process", getpid() );
 		cMessage.AddMessage( "data", pcData );
 		cMessage.AddInt64( "target", m->m_pcTarget->GetLooper()->GetMsgPort() );
 		m->m_cServerLink.SendMessage( &cMessage );
@@ -419,7 +420,7 @@ status_t Event::PostEvent( Message* pcData, Handler* pcReplyHandler, int nReplyC
 		os::Messenger cLink( m->m_nRemotePort, m->m_nRemoteHandler, -1 );
 	
 		cMessage.SetCode( m->m_nRemoteMsgCode );
-		cMessage.AddInt64( "source_process", get_process_id( NULL ) );
+		cMessage.AddInt64( "source_process", getpid() );
 		cMessage.AddInt32( "reply_code", nReplyCode );
 	
 		return( cLink.SendMessage( &cMessage, pcReplyHandler ) );

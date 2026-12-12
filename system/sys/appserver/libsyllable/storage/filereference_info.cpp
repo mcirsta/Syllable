@@ -18,9 +18,9 @@
  *  MA 02111-1307, USA
  */
 
-#include <atheos/types.h>
-#include <atheos/kernel.h>
-#include <atheos/fs_attribs.h>
+#include <algorithm>
+#include <syllable/types.h>
+#include <syllable/filesystem.h>
 #include <gui/window.h>
 #include <gui/layoutview.h>
 #include <gui/dropdownmenu.h>
@@ -428,8 +428,7 @@ public:
 					int nFd = open( m_zFile.c_str(), O_RDWR );
 					if( nFd >= 0 )
 					{
-						write_attr( nFd, "os::MimeType", O_TRUNC, ATTR_TYPE_STRING, zString,
-							0, strlen( zString ) );
+						write_attr( nFd, "os::MimeType", ATTR_TYPE_STRING, zString, strlen( zString ) );
 						close( nFd );
 					}
 				}
@@ -447,8 +446,7 @@ public:
 							int nFd = open( m_zFile.c_str(), O_RDWR );
 							if( nFd >= 0 )
 							{
-								write_attr( nFd, "os::MimeType", O_TRUNC, ATTR_TYPE_STRING, zMimeType.c_str(),
-								0, zMimeType.Length() );
+								write_attr( nFd, "os::MimeType", ATTR_TYPE_STRING, zMimeType.c_str(), zMimeType.Length() );
 								close( nFd );
 							}
 						}
@@ -461,7 +459,7 @@ public:
 				if( nSelection > 0 && m_pcChangeMsg )
 					m_cMessenger.SendMessage( m_pcChangeMsg );
 				
-				PostMessage( os::M_QUIT );
+				PostMessage( M_QUIT );
 				break;
 			}
 			default:

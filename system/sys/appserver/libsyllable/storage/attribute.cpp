@@ -40,7 +40,7 @@ public:
     mutable Locker m_cMutex;
 	FSNode* m_pcFSNode;
 	String  m_cAttrName;
-	fsattr_type     m_nType;
+	int     m_nType;
 	off_t   m_nOffset;
 	int     m_nFlags;
 };
@@ -68,7 +68,7 @@ public:
  * \author	Anthony Morphett (anthony@syllable.org)
  *****************************************************************************/
 
-Attribute::Attribute( const String& cPath, const String& cAttrName, fsattr_type nType, int nFlags )
+Attribute::Attribute( const String& cPath, const String& cAttrName, int nType, int nFlags )
 {
 	_Init();
 	m->m_pcFSNode = new FSNode( cPath );
@@ -100,7 +100,7 @@ Attribute::Attribute( const String& cPath, const String& cAttrName, fsattr_type 
  * \author	Anthony Morphett (anthony@syllable.org)
  *****************************************************************************/
 
-Attribute::Attribute( const FSNode& cFSNode, const String& cAttrName, fsattr_type nType, int nFlags )
+Attribute::Attribute( const FSNode& cFSNode, const String& cAttrName, int nType, int nFlags )
 {
 	_Init();
 	m->m_pcFSNode = new FSNode( cFSNode );
@@ -259,12 +259,12 @@ ssize_t Attribute::Write( const void *pBuffer, ssize_t nSize )
  *  One of the ATTR_TYPE_ constants (defined in atheos/fs_attribs.h) specifying
  *  the type of the attribute.
  *
- * \sa fsattr_type
+ * \sa int
  *
  * \author	Anthony Morphett (anthony@syllable.org)
  *****************************************************************************/
 
-fsattr_type Attribute::GetType() const
+int Attribute::GetType() const
 {
 	return( m->m_nType );
 }

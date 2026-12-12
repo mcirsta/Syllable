@@ -62,14 +62,10 @@ static status_t conv_error( status_t nError )
 		return ( RegExp::ERR_BADPARENTHESIS );
 	case REG_ESUBREG:
 		return ( RegExp::ERR_BADSUBREG );
-	case REG_EEND:
-		return ( RegExp::ERR_GENERIC );
 	case REG_EESCAPE:
 		return ( RegExp::ERR_BADESCAPE );
 	case REG_BADPAT:
 		return ( RegExp::ERR_BADPATTERN );
-	case REG_ESIZE:
-		return ( RegExp::ERR_TOLARGE );
 	case REG_ESPACE:
 		return ( RegExp::ERR_NOMEM );
 	default:

@@ -19,8 +19,7 @@
  */
 
 #include <stdio.h>
-#include <atheos/kernel.h>
-#include <atheos/msgport.h>
+#include <syllable/msgport.h>
 
 #include <appserver/protocol.h>
 

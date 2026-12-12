@@ -20,6 +20,10 @@
 
 #include <unistd.h>
 #include <assert.h>
+#include <sys/xattr.h>
+#include <sys/auxv.h>
+#include <libgen.h>
+#include <vector>
 #include <storage/fsnode.h>
 #include <storage/filereference.h>
 #include <storage/directory.h>
@@ -35,11 +39,84 @@ class FSNode::Private
 	Private() {
 		m_nFD = -1;
 		m_hAttrDir = NULL;
+		m_nAttrPos = 0;
 	}
 
     int  m_nFD;
-    DIR* m_hAttrDir;
+    /* Not NULL when the names of the attributes are read: they are in
+     * m_cAttrNames, as flistxattr() gives them, and m_nAttrPos is the next. */
+    void* m_hAttrDir;
+    std::vector<char> m_cAttrNames;
+    size_t m_nAttrPos;
 };
+
+/* Opens pzPath from the directory nDir (AT_FDCWD: the working directory).
+ * With O_NOFOLLOW a symbolic link is opened itself, as an O_PATH file,
+ * and anything else as nOpenMode says: what Syllable's O_NOTRAVERSE did. */
+static int open_node( int nDir, const char *pzPath, int nOpenMode, mode_t nMode = 0 )
+{
+	int nFD = openat( nDir, pzPath, nOpenMode, nMode );
+
+	if( nFD < 0 && errno == ELOOP && ( nOpenMode & O_NOFOLLOW ) )
+	{
+		nFD = openat( nDir, pzPath, O_PATH | O_NOFOLLOW | O_CLOEXEC );
+	}
+	return ( nFD );
+}
+
+/* A second descriptor of the node nFD is open on. A directory is opened
+ * again, so that each has its own place in the listing; for anything else
+ * dup() is enough, as files are read and written at a position given. */
+static int copy_fd( int nFD )
+{
+	struct stat sStat;
+
+	if( fstat( nFD, &sStat ) == 0 && S_ISDIR( sStat.st_mode ) )
+	{
+		return ( openat( nFD, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC ) );
+	}
+	return ( dup( nFD ) );
+}
+
+/* The directory the program is in, for paths that start with "^/": the
+ * kernel gives the path the program was started by (AT_EXECFN). */
+static int open_program_directory()
+{
+	const char *pzProgram = ( const char * )getauxval( AT_EXECFN );
+
+	if( pzProgram == NULL )
+	{
+		errno = ENOENT;
+		return ( -1 );
+	}
+	String cPath( pzProgram );
+	return ( open( dirname( const_cast<char*>( cPath.c_str() ) ), O_RDONLY | O_DIRECTORY | O_CLOEXEC ) );
+}
+
+/* The name of the extended attribute that is Syllable's attribute cName */
+static String xattr_name( const String & cName )
+{
+	return ( String( "user." ) + cName );
+}
+
+/* The whole value of the attribute cName of nFD. */
+static int read_whole_attr( int nFD, const String & cName, std::vector<char> *pcValue )
+{
+	struct attr_info sInfo;
+
+	if( stat_attr( nFD, cName.c_str(), &sInfo ) < 0 )
+	{
+		return ( -1 );
+	}
+	pcValue->resize( sInfo.ai_size );
+	ssize_t nLen = fgetxattr( nFD, xattr_name( cName ).c_str(), pcValue->data(), pcValue->size() );
+	if( nLen < 0 )
+	{
+		return ( -1 );
+	}
+	pcValue->resize( nLen );
+	return ( sInfo.ai_type );
+}
 
 /** Default contructor.
  * \par Description:
@@ -79,17 +156,17 @@ FSNode::FSNode( const String & cPath, int nOpenMode )
 		}
 		String cRealPath = pzHome;
 		cRealPath.str().insert( cRealPath.end(), cPath.begin(  ) + 1, cPath.end(  ) );
-		m->m_nFD = open( cRealPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
+		m->m_nFD = open_node( AT_FDCWD, cRealPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
 	}
 	else if( cPath.size() > 1 && cPath[0] == '^' && cPath[1] == '/' )
 	{
-		int nDir = open_image_file( IMGFILE_BIN_DIR );
+		int nDir = open_program_directory();
 
 		if( nDir < 0 )
 		{
 			throw errno_exception( "Failed to executable directory node" );
 		}
-		m->m_nFD = based_open( nDir, cPath.c_str() + 2, nOpenMode );
+		m->m_nFD = open_node( nDir, cPath.c_str() + 2, nOpenMode );
 		int nOldErr = errno;
 
 		close( nDir );
@@ -100,7 +177,7 @@ FSNode::FSNode( const String & cPath, int nOpenMode )
 	}
 	else
 	{
-		m->m_nFD = open( cPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
+		m->m_nFD = open_node( AT_FDCWD, cPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
 	}
 	m->m_hAttrDir = NULL;
 	if( m->m_nFD < 0 )
@@ -133,7 +210,7 @@ FSNode::FSNode( const Directory & cDir, const String & cPath, int nOpenMode )
 	{
 		throw errno_exception( "Invalid directory", EINVAL );
 	}
-	m->m_nFD = based_open( cDir.GetFileDescriptor(), cPath.c_str(  ), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
+	m->m_nFD = open_node( cDir.GetFileDescriptor(), cPath.c_str(  ), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
 	m->m_hAttrDir = NULL;
 	if( m->m_nFD < 0 )
 	{
@@ -165,7 +242,7 @@ FSNode::FSNode( const FileReference & cRef, int nOpenMode )
 	{
 		throw errno_exception( "Invalid directory", EINVAL );
 	}
-	m->m_nFD = based_open( cRef.GetDirectory().GetFileDescriptor(  ), cRef.GetName(  ).c_str(  ), nOpenMode );
+	m->m_nFD = open_node( cRef.GetDirectory().GetFileDescriptor(  ), cRef.GetName(  ).c_str(  ), nOpenMode );
 	m->m_hAttrDir = NULL;
 	if( m->m_nFD < 0 )
 	{
@@ -223,7 +300,7 @@ FSNode::FSNode( const FSNode & cNode )
 {
 	m = new Private;
 
-	m->m_nFD = fcntl( cNode.m->m_nFD, F_COPYFD, -1 );
+	m->m_nFD = copy_fd( cNode.m->m_nFD );
 	m->m_hAttrDir = NULL;
 	if( m->m_nFD < 0 )
 	{
@@ -241,10 +318,6 @@ FSNode::FSNode( const FSNode & cNode )
 
 FSNode::~FSNode()
 {
-	if( m->m_hAttrDir != NULL )
-	{
-		close_attrdir( m->m_hAttrDir );
-	}
 	if( m->m_nFD != -1 )
 	{
 		close( m->m_nFD );
@@ -304,7 +377,8 @@ bool FSNode::IsValid() const
  *			of the file before each write (only valid for files)
  *	- O_NONBLOCK	open the file in non-blocking mode
  *	- O_DIRECTORY	fail if \p cPath don't point at a directory
- *	- O_NOTRAVERSE	open the symlink it self rather than it's target
+ *	- O_NOFOLLOW	open the symlink it self rather than it's target
+ *			(Syllable's O_NOTRAVERSE; it is opened with O_PATH)
  *			if \p cPath points at a symlink
  *
  * \par Note:
@@ -337,17 +411,17 @@ status_t FSNode::SetTo( const String & cPath, int nOpenMode )
 		}
 		String cRealPath = pzHome;
 		cRealPath.str().insert( cRealPath.end(), cPath.begin(  ) + 1, cPath.end(  ) );
-		nNewFD = open( cRealPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
+		nNewFD = open_node( AT_FDCWD, cRealPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
 	}
 	else if( cPath.size() > 1 && cPath[0] == '^' && cPath[1] == '/' )
 	{
-		int nDir = open_image_file( IMGFILE_BIN_DIR );
+		int nDir = open_program_directory();
 
 		if( nDir < 0 )
 		{
 			return ( -1 );
 		}
-		nNewFD = based_open( nDir, cPath.c_str() + 2, nOpenMode );
+		nNewFD = open_node( nDir, cPath.c_str() + 2, nOpenMode );
 		int nOldErr = errno;
 
 		close( nDir );
@@ -358,7 +432,7 @@ status_t FSNode::SetTo( const String & cPath, int nOpenMode )
 	}
 	else
 	{
-		nNewFD = open( cPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
+		nNewFD = open_node( AT_FDCWD, cPath.c_str(), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
 	}
 
 	if( nNewFD < 0 )
@@ -442,7 +516,7 @@ status_t FSNode::SetTo( const Directory & cDir, const String & cPath, int nOpenM
 		errno = EINVAL;
 		return ( -1 );
 	}
-	int nNewFD = based_open( cDir.GetFileDescriptor(), cPath.c_str(  ), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
+	int nNewFD = open_node( cDir.GetFileDescriptor(), cPath.c_str(  ), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
 
 	if( nNewFD < 0 )
 	{
@@ -502,7 +576,7 @@ status_t FSNode::SetTo( const FileReference & cRef, int nOpenMode )
 		errno = EINVAL;
 		return ( -1 );
 	}
-	int nNewFD = based_open( cRef.GetDirectory().GetFileDescriptor(  ), cRef.GetName(  ).c_str(  ), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
+	int nNewFD = open_node( cRef.GetDirectory().GetFileDescriptor(  ), cRef.GetName(  ).c_str(  ), nOpenMode, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR );
 
 	if( nNewFD < 0 )
 	{
@@ -604,7 +678,7 @@ status_t FSNode::SetTo( int nNewFD )
 
 status_t FSNode::SetTo( const FSNode & cNode )
 {
-	int nNewFD = fcntl( cNode.m->m_nFD, F_COPYFD, -1 );
+	int nNewFD = copy_fd( cNode.m->m_nFD );
 
 	if( nNewFD < 0 )
 	{
@@ -641,11 +715,7 @@ status_t FSNode::SetTo( const FSNode & cNode )
 
 void FSNode::Unset()
 {
-	if( m->m_hAttrDir != NULL )
-	{
-		close_attrdir( m->m_hAttrDir );
-		m->m_hAttrDir = NULL;
-	}
+	m->m_hAttrDir = NULL;
 	FDChanged( -1, m_sStatCache );
 	if( m->m_nFD != -1 )
 	{
@@ -823,23 +893,34 @@ status_t FSNode::GetNextAttrName( String * pcName )
 	}
 	if( m->m_hAttrDir == NULL )
 	{
-		m->m_hAttrDir = open_attrdir( m->m_nFD );
-		if( m->m_hAttrDir == NULL )
+		ssize_t nSize = flistxattr( m->m_nFD, NULL, 0 );
+		if( nSize < 0 )
 		{
 			return ( -1 );
 		}
+		m->m_cAttrNames.resize( nSize );
+		nSize = flistxattr( m->m_nFD, m->m_cAttrNames.data(), m->m_cAttrNames.size() );
+		if( nSize < 0 )
+		{
+			return ( -1 );
+		}
+		m->m_cAttrNames.resize( nSize );
+		m->m_nAttrPos = 0;
+		m->m_hAttrDir = m;
 	}
-	struct dirent *psEntry = read_attrdir( m->m_hAttrDir );
+	/* Syllable's attributes are the extended attributes "user.NAME" */
+	while( m->m_nAttrPos < m->m_cAttrNames.size() )
+	{
+		const char *pzName = m->m_cAttrNames.data() + m->m_nAttrPos;
 
-	if( psEntry == NULL )
-	{
-		return ( 0 );
+		m->m_nAttrPos += strlen( pzName ) + 1;
+		if( strncmp( pzName, "user.", 5 ) == 0 )
+		{
+			*pcName = pzName + 5;
+			return ( 1 );
+		}
 	}
-	else
-	{
-		*pcName = psEntry->d_name;
-		return ( 1 );
-	}
+	return ( 0 );
 }
 
 /** Reset the attribute directory iterator
@@ -865,10 +946,8 @@ status_t FSNode::RewindAttrdir()
 		errno = EINVAL;
 		return ( -1 );
 	}
-	if( m->m_hAttrDir != NULL )
-	{
-		rewind_attrdir( m->m_hAttrDir);
-	}
+	/* read the names again on the next GetNextAttrName() */
+	m->m_hAttrDir = NULL;
 	return ( 0 );
 }
 
@@ -935,7 +1014,29 @@ ssize_t FSNode::WriteAttr( const String & cAttrName, int nFlags, int nType, cons
 		errno = EINVAL;
 		return ( -1 );
 	}
-	return ( write_attr( m->m_nFD, cAttrName.c_str(), nFlags, nType, pBuffer, nPos, nLen ) );
+	/* The kernel writes an attribute whole: a part is put into what it was. */
+	std::vector<char> cValue;
+	if( nPos != 0 || ( nFlags & O_TRUNC ) == 0 )
+	{
+		if( read_whole_attr( m->m_nFD, cAttrName, &cValue ) < 0 && errno != ENODATA && errno != ENOENT )
+		{
+			return ( -1 );
+		}
+		if( nFlags & O_TRUNC )
+		{
+			cValue.clear();
+		}
+	}
+	if( cValue.size() < size_t( nPos ) + nLen )
+	{
+		cValue.resize( nPos + nLen );
+	}
+	memcpy( cValue.data() + nPos, pBuffer, nLen );
+	if( write_attr( m->m_nFD, cAttrName.c_str(), nType, cValue.data(), cValue.size() ) < 0 )
+	{
+		return ( -1 );
+	}
+	return ( nLen );
 }
 
 /** Read the data held by an attribute.
@@ -973,7 +1074,22 @@ ssize_t FSNode::ReadAttr( const String & cAttrName, int nType, void *pBuffer, of
 		errno = EINVAL;
 		return ( -1 );
 	}
-	return ( read_attr( m->m_nFD, cAttrName.c_str(), nType, pBuffer, nPos, nLen ) );
+	/* nType is not checked: the value is read as it is */
+	std::vector<char> cValue;
+	if( read_whole_attr( m->m_nFD, cAttrName, &cValue ) < 0 )
+	{
+		return ( -1 );
+	}
+	if( size_t( nPos ) >= cValue.size() )
+	{
+		return ( 0 );
+	}
+	if( nLen > cValue.size() - nPos )
+	{
+		nLen = cValue.size() - nPos;
+	}
+	memcpy( pBuffer, cValue.data() + nPos, nLen );
+	return ( nLen );
 
 }
 
@@ -1003,7 +1119,7 @@ status_t FSNode::RemoveAttr( const String & cName )
 		errno = EINVAL;
 		return ( -1 );
 	}
-	return ( remove_attr( m->m_nFD, cName.c_str() ) );
+	return ( fremovexattr( m->m_nFD, xattr_name( cName ).c_str() ) );
 }
 
 /** Get extended info about an attribute.

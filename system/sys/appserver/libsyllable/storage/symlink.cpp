@@ -32,7 +32,7 @@ SymLink::SymLink()
 {
 }
 
-SymLink::SymLink( const String & cPath, int nOpenMode ):FSNode( cPath, nOpenMode | O_NOTRAVERSE )
+SymLink::SymLink( const String & cPath, int nOpenMode ):FSNode( cPath, nOpenMode | O_NOFOLLOW )
 {
 	if( S_ISLNK( GetMode( false ) ) == false )
 	{
@@ -40,7 +40,7 @@ SymLink::SymLink( const String & cPath, int nOpenMode ):FSNode( cPath, nOpenMode
 	}
 }
 
-SymLink::SymLink( const Directory & cDir, const String & cName, int nOpenMode ):FSNode( cDir, cName, nOpenMode | O_NOTRAVERSE )
+SymLink::SymLink( const Directory & cDir, const String & cName, int nOpenMode ):FSNode( cDir, cName, nOpenMode | O_NOFOLLOW )
 {
 	if( S_ISLNK( GetMode( false ) ) == false )
 	{
@@ -48,7 +48,7 @@ SymLink::SymLink( const Directory & cDir, const String & cName, int nOpenMode ):
 	}
 }
 
-SymLink::SymLink( const FileReference & cRef, int nOpenMode ):FSNode( cRef, nOpenMode | O_NOTRAVERSE )
+SymLink::SymLink( const FileReference & cRef, int nOpenMode ):FSNode( cRef, nOpenMode | O_NOFOLLOW )
 {
 	if( S_ISLNK( GetMode( false ) ) == false )
 	{
@@ -76,7 +76,7 @@ status_t SymLink::SetTo( const String & cPath, int nOpenMode )
 {
 	try
 	{
-		return ( SetTo( FSNode( cPath, nOpenMode | O_NOTRAVERSE ) ) );
+		return ( SetTo( FSNode( cPath, nOpenMode | O_NOFOLLOW ) ) );
 	}
 	catch( errno_exception & cExc )
 	{
@@ -89,7 +89,7 @@ status_t SymLink::SetTo( const Directory & cDir, const String & cPath, int nOpen
 {
 	try
 	{
-		return ( SetTo( FSNode( cDir, cPath, nOpenMode | O_NOTRAVERSE ) ) );
+		return ( SetTo( FSNode( cDir, cPath, nOpenMode | O_NOFOLLOW ) ) );
 	}
 	catch( errno_exception & cExc )
 	{
@@ -102,7 +102,7 @@ status_t SymLink::SetTo( const FileReference & cRef, int nOpenMode )
 {
 	try
 	{
-		return ( SetTo( FSNode( cRef, nOpenMode | O_NOTRAVERSE ) ) );
+		return ( SetTo( FSNode( cRef, nOpenMode | O_NOFOLLOW ) ) );
 	}
 	catch( errno_exception & cExc )
 	{
@@ -135,9 +135,12 @@ status_t SymLink::ReadLink( String * pcBuffer )
 	for( ;; )
 	{
 		char* pzBfr = new char[ nSize ];
-		ssize_t nLen = freadlink( GetFileDescriptor(), pzBfr, nSize );
-//		ssize_t nLen = freadlink( GetFileDescriptor(), cBuffer.begin( ), cBuffer.size(  ) );
-		cBuffer = pzBfr;
+		/* the link it self is open, with O_PATH */
+		ssize_t nLen = readlinkat( GetFileDescriptor(), "", pzBfr, nSize );
+		if( nLen >= 0 )
+		{
+			cBuffer.str().assign( pzBfr, nLen );
+		}
 		delete []pzBfr;
 
 		if( nLen == ssize_t ( nSize ) )

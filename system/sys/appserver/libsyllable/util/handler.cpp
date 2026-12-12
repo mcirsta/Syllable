@@ -24,7 +24,6 @@
 #include <util/handler.h>
 #include <util/looper.h>
 #include <util/messagefilter.h>
-#include <atheos/kernel.h>
 
 using namespace os;
 

@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include "detached_thread.h"
 #include <gui/requesters.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -238,7 +239,7 @@ static bool OperationMoveFile( const char *pzDst, const char *pzSrc, bool *pbRep
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32_t MoveFileThread( void *pData )
+void *MoveFileThread( void *pData )
 {
 	MoveFileParams_s *psParams = ( MoveFileParams_s * ) pData;
 	
@@ -273,7 +274,7 @@ int32_t MoveFileThread( void *pData )
 	delete( psParams->m_pcMsg );
 	delete( psParams );
 
-	return ( 0 );
+	return ( NULL );
 }
 
 //----------------------------------------------------------------------------
@@ -287,10 +288,5 @@ void os::move_files( const std::vector < os::String > &cDstPaths, const std::vec
 					bool bReplace, bool bDontOverwrite )
 {
 	MoveFileParams_s *psParams = new MoveFileParams_s( cDstPaths, cSrcPaths, cMsgTarget, pcFinishMsg, bReplace, bDontOverwrite );
-	thread_id hTread = spawn_thread( "move_file_thread", (void*)MoveFileThread, 0, 0, psParams );
-
-	if( hTread >= 0 )
-	{
-		resume_thread( hTread );
-	}
+	start_detached_thread( MoveFileThread, psParams );
 }

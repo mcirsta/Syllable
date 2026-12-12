@@ -22,7 +22,7 @@
 #include <atheos/kernel.h>
 #include <atheos/image.h>
 
-#include <memory.h>
+#include <string.h>
 
 #include <translation/translator.h>
 #include <util/message.h>

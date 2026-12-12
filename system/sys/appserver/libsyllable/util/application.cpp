@@ -18,13 +18,13 @@
  *  MA 02111-1307, USA
  */
 
+#include <unistd.h>
 #include <stdio.h>
 #include <assert.h>
 #include <errno.h>
 #include <string.h>
-#include <atheos/types.h>
-#include <atheos/threads.h>
-#include <atheos/kernel.h>
+#include <syllable/types.h>
+#include <syllable/threads.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -72,7 +72,7 @@ Application::Application( const char *pzName ):Looper( pzName )
 
 	m->m_hServerPort = get_app_server_port();
 
-	cReq.AddInt32( "process_id", get_process_id( NULL ) );
+	cReq.AddInt32( "process_id", getpid() );
 	cReq.AddInt32( "event_port", GetMsgPort() );
 	cReq.AddString( "app_name", pzName );
 
@@ -120,7 +120,7 @@ Application::~Application()
 		Unlock();
 		w->Terminate();
 		// Give the windows some time to get rid of themselves.
-		snooze( 10000 );	// Usually a context switch is enough
+		usleep( 10000 );	// Usually a context switch is enough
 		Lock();
 	}
 
@@ -131,7 +131,7 @@ Application::~Application()
 			cReq.AddString("app",GetName());
 			cReq.AddObject("key",m->m_cKeyEvents[i].GetShortcutKey());
 			Messenger( m->m_hServerPort ).SendMessage( &cReq );
-			snooze( 10000 );
+			usleep( 10000 );
 	}
 	
 	m->m_cKeyEvents.clear();
@@ -1138,7 +1138,7 @@ void Application::HandleMessage( Message * pcMessage )
 
 thread_id Application::Run()
 {
-	thread_id hThread = get_thread_id( NULL );
+	thread_id hThread = gettid();
 
 	_SetThread( hThread );
 	Unlock();

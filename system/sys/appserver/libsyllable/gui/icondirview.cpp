@@ -28,7 +28,7 @@
 #include <cassert>
 #include <sys/stat.h>
 
-#include <atheos/time.h>
+#include <time.h>
 
 #include <gui/window.h>
 #include <gui/bitmap.h>
@@ -153,7 +153,7 @@ status_t DirKeeper::GetNode( os::String zPath, os::FSNode* pcNode, bool* pbBroke
 		return( 0 );
 	}
 	
-	if( pcNode->SetTo( *m_pcCurrentDir, zPath, O_RDONLY | O_NONBLOCK | O_NOTRAVERSE ) >= 0 )
+	if( pcNode->SetTo( *m_pcCurrentDir, zPath, O_RDONLY | O_NONBLOCK | O_NOFOLLOW ) >= 0 )
 	{
 		*pbBrokenLink = true;		
 		return( 0 );
@@ -1078,7 +1078,7 @@ void IconDirectoryView::Invoked( uint nIcon, os::IconData* pcIconData )
 	char zNewPath[PATH_MAX];
 	os::Path cPath = m->m_cPath;
 	cPath.Append( pcData->m_zPath.c_str() );
-	os::FSNode cNode( cPath.GetPath(), O_RDONLY | O_NONBLOCK | O_NOTRAVERSE );
+	os::FSNode cNode( cPath.GetPath(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW );
 	
 	if( cNode.IsLink() )
 	{

@@ -18,6 +18,10 @@
  *  MA 02111-1307, USA
  */
 
+#include <sys/auxv.h>
+#include <stdlib.h>
+#include <limits.h>
+#include <sys/resource.h>
 #include <stdio.h>
 #include <gui/stringview.h>
 #include <gui/treeview.h>
@@ -189,21 +193,25 @@ os::String RegistrarAppList::GetCategory( int nIndex )
 }
 
 
+/* The full path of the program, from the path it was started by
+ * (AT_EXECFN); "" if there is none. */
+static String program_path()
+{
+	char zPath[PATH_MAX];
+	const char *pzProgram = ( const char * )getauxval( AT_EXECFN );
+
+	if( pzProgram == NULL || realpath( pzProgram, zPath ) == NULL )
+		return( "" );
+	return( zPath );
+}
+
 class RegistrarManager::Private
 {
 public:
 	String GetAppPath()
 	{
-		char zPath[PATH_MAX];
-	
 		/* Get path of the application */
-		int nFd = open_image_file( get_image_id() );
-		if( nFd < 0 )
-			return( "" );
-	
-		get_directory_path( nFd, zPath, PATH_MAX );
-		close( nFd );
-		return( zPath );
+		return( program_path() );
 	}
 	
 	int m_nRefCount;
@@ -246,7 +254,7 @@ RegistrarManager::RegistrarManager() : Looper( "registrar_manager" )
 	os::Message cMessage( REGISTRAR_LOGIN );
 	cMessage.AddInt64( "port", GetMsgPort() );
 	cMessage.AddString( "user", m->m_pzUser );
-	cMessage.AddInt64( "process", get_process_id( NULL ) );
+	cMessage.AddInt64( "process", getpid() );
 	m->m_cServerLink.SendMessage( &cMessage, &cReply );
 	if( cReply.GetCode() != REGISTRAR_OK )
 	{
@@ -273,7 +281,7 @@ RegistrarManager::~RegistrarManager()
 	/* Logout */
 	os::Message cMessage( REGISTRAR_LOGOUT );
 	cMessage.AddInt64( "port", GetMsgPort() );
-	cMessage.AddInt64( "process", get_process_id( NULL ) );
+	cMessage.AddInt64( "process", getpid() );
 	cMessage.AddString( "user", m->m_pzUser );
 	cMessage.AddBool( "all", m->m_bCloseAllOnQuit );
 	m->m_cServerLink.SendMessage( &cMessage );
@@ -469,7 +477,7 @@ status_t RegistrarManager::RegisterTypeIconFromRes( String zMimeType, String zIc
 		return( RegisterTypeIcon( zMimeType, zPath, bOverwrite ) );
 	
 	/* Access the resource stream */
-	os::File cSelf( open_image_file( get_image_id() ) );
+	os::File cSelf( open_image_file( this_image() ) );
 	os::Resources cCol( &cSelf );		
 	os::ResStream *pcStream = cCol.GetResourceStream( zIconRes );
 	if( pcStream == NULL )
@@ -606,20 +614,11 @@ status_t RegistrarManager::RegisterTypeHandler( String zMimeType, Path cHandler 
  *****************************************************************************/
 status_t RegistrarManager::RegisterAsTypeHandler( String zMimeType )
 {
-	status_t nError;
-	char zPath[PATH_MAX];
-	
-	int nFd = open_image_file( get_image_id() );
-	if( nFd < 0 )
+	String cPath = program_path();
+
+	if( cPath == "" )
 		return( -ENODEV );
-	
-	get_directory_path( nFd, zPath, PATH_MAX );
-	
-	nError = RegisterTypeHandler( zMimeType, os::Path( zPath ) );
-	
-	close( nFd );
-	
-	return( nError );
+	return( RegisterTypeHandler( zMimeType, os::Path( cPath ) ) );
 }
 
 
@@ -991,7 +990,7 @@ public:
 						/* Execute */
 						if( fork() == 0 )
 						{
-							set_thread_priority( -1, 0 );
+							setpriority( PRIO_PROCESS, 0, 0 );
 							execlp( zHandler.c_str(), zHandler.c_str(), zFile.c_str(), NULL );
 						}
 						PostMessage( os::M_QUIT );
@@ -1055,7 +1054,7 @@ status_t RegistrarManager::Launch( Window* pcParentWindow, String zFile, bool bV
 		{
 			if( fork() == 0 )
 			{
-				set_thread_priority( -1, 0 );
+				setpriority( PRIO_PROCESS, 0, 0 );
 				execlp( zFile.c_str(), zFile.c_str(), NULL, NULL );
 			}
 			delete( pcImage );
@@ -1072,7 +1071,7 @@ status_t RegistrarManager::Launch( Window* pcParentWindow, String zFile, bool bV
 			/* Execute */
 			if( fork() == 0 )
 			{
-				set_thread_priority( -1, 0 );
+				setpriority( PRIO_PROCESS, 0, 0 );
 				execlp( zDefaultHandler.c_str(), zDefaultHandler.c_str(), cPath.GetPath().c_str(), NULL );
 			}
 			delete( pcImage );

@@ -60,7 +60,7 @@ int NodeMonitor::_CreateMonitor( const Directory & cDir, const String & cPath, u
 	{
 		return ( -1 );
 	}
-	int nFile = based_open( cDir.GetFileDescriptor(), cPath.c_str(  ), O_RDONLY, nFlags );
+	int nFile = openat( cDir.GetFileDescriptor(), cPath.c_str(  ), O_RDONLY, nFlags );
 
 	if( nFile < 0 )
 	{
@@ -78,7 +78,7 @@ int NodeMonitor::_CreateMonitor( const FileReference & cRef, uint32_t nFlags, co
 	{
 		return ( -1 );
 	}
-	int nFile = based_open( cRef.GetDirectory().GetFileDescriptor(  ), cRef.GetName(  ).c_str(  ), O_RDONLY );
+	int nFile = openat( cRef.GetDirectory().GetFileDescriptor(  ), cRef.GetName(  ).c_str(  ), O_RDONLY );
 
 	if( nFile < 0 )
 	{
@@ -234,7 +234,11 @@ status_t NodeMonitor::Unset()
 {
 	if( m->m_nMonitor >= 0 )
 	{
-		return ( delete_node_monitor( m->m_nMonitor ) );
+		status_t nError = delete_node_monitor( m->m_nMonitor );
+
+		/* the number is free again: the destructor must not delete it */
+		m->m_nMonitor = -1;
+		return ( nError );
 	}
 	else
 	{
@@ -338,6 +342,15 @@ status_t NodeMonitor::SetTo( const FSNode * pcNode, uint32_t nFlags, const Messe
 status_t NodeMonitor::SetTo( const FSNode * pcNode, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	return ( SetTo( pcNode, nFlags, Messenger( pcHandler, pcLooper ) ) );
+}
+
+/** \brief Tell whether the monitor is set.
+ * \return true if the node monitor watches a node, false if it was never
+ *	set, setting it failed, or it was unset.
+ */
+bool NodeMonitor::IsValid() const
+{
+	return ( m->m_nMonitor >= 0 );
 }
 
 int NodeMonitor::GetMonitor() const

@@ -21,7 +21,8 @@
 #ifndef __F_STORAGE_NODEMONITOR_H__
 #define __F_STORAGE_NODEMONITOR_H__
 
-#include <atheos/filesystem.h>
+#include <syllable/types.h>
+#include <syllable/filesystem.h>
 #include <util/string.h>
 
 namespace os {

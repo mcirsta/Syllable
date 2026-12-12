@@ -23,7 +23,7 @@
 #include <gui/guidefines.h>
 #include <util/string.h>
 #include <util/flattenable.h>
-#include <atheos/types.h>
+#include <syllable/types.h>
 
 namespace os {
 

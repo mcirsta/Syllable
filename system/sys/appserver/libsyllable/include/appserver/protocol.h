@@ -22,7 +22,7 @@
 #define	DEVICES_DISPLAY_PACKETS_H
 
 #include <string.h>
-#include <atheos/types.h>
+#include <syllable/types.h>
 
 #include <gui/gfxtypes.h>
 #include <gui/font.h>

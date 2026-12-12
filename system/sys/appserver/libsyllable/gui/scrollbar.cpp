@@ -19,7 +19,7 @@
  */
 
 #include <assert.h>
-#include <atheos/types.h>
+#include <syllable/types.h>
 
 #include <gui/scrollbar.h>
 #include <util/looper.h>

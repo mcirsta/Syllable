@@ -18,8 +18,7 @@
  *  MA 02111-1307, USA
  */
 
-#include <atheos/types.h>
-#include <atheos/kernel.h>
+#include <syllable/types.h>
 #include <gui/requesters.h>
 #include <gui/layoutview.h>
 #include <gui/textview.h>

@@ -20,6 +20,7 @@
 #ifndef	GUI_INVOKER_HPP
 #define	GUI_INVOKER_HPP
 
+#include <stddef.h>
 #include <sys/types.h>
 #include <util/messenger.h>
 

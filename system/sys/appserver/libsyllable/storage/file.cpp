@@ -99,7 +99,7 @@ File::File()
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-File::File( const String & cPath, int nOpenMode ):FSNode( cPath, nOpenMode & ~O_NOTRAVERSE )
+File::File( const String & cPath, int nOpenMode ):FSNode( cPath, nOpenMode & ~O_NOFOLLOW )
 {
 	_Init();
 
@@ -128,7 +128,7 @@ File::File( const String & cPath, int nOpenMode ):FSNode( cPath, nOpenMode & ~O_
  *****************************************************************************/
 
 
-File::File( const Directory & cDir, const String & cPath, int nOpenMode ):FSNode( cDir, cPath, nOpenMode & ~O_NOTRAVERSE )
+File::File( const Directory & cDir, const String & cPath, int nOpenMode ):FSNode( cDir, cPath, nOpenMode & ~O_NOFOLLOW )
 {
 	_Init();
 
@@ -154,7 +154,7 @@ File::File( const Directory & cDir, const String & cPath, int nOpenMode ):FSNode
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-File::File( const FileReference & cRef, int nOpenMode ):FSNode( cRef, nOpenMode & ~O_NOTRAVERSE )
+File::File( const FileReference & cRef, int nOpenMode ):FSNode( cRef, nOpenMode & ~O_NOFOLLOW )
 {
 	_Init();
 	if( S_ISDIR( GetMode( false ) ) )
@@ -268,7 +268,7 @@ status_t File::_FillBuffer( off_t nPos )
 
 	while( true )
 	{
-		ssize_t nLen = read_pos( GetFileDescriptor(), nPos, m->m_pBuffer, m->m_nBufferSize );
+		ssize_t nLen = pread( GetFileDescriptor(), m->m_pBuffer, m->m_nBufferSize, nPos );
 
 		if( nLen < 0 )
 		{
@@ -407,7 +407,7 @@ status_t File::Flush()
 
 		while( nSize > 0 )
 		{
-			ssize_t nLen = write_pos( GetFileDescriptor(), m->m_nBufPos + nOffset, m->m_pBuffer + nOffset, nSize );
+			ssize_t nLen = pwrite( GetFileDescriptor(), m->m_pBuffer + nOffset, nSize, m->m_nBufPos + nOffset );
 
 			if( nLen < 0 )
 			{
@@ -458,7 +458,7 @@ ssize_t File::ReadPos( off_t nPos, void *pBuffer, ssize_t nSize )
 
 	if( m->m_nBufferSize == 0 )
 	{
-		return ( read_pos( GetFileDescriptor(), nPos, pBuffer, nSize ) );
+		return ( pread( GetFileDescriptor(), pBuffer, nSize, nPos ) );
 	}
 	if( m->m_pBuffer == NULL )
 	{
@@ -479,7 +479,7 @@ ssize_t File::ReadPos( off_t nPos, void *pBuffer, ssize_t nSize )
 
 		if( m->m_nValidBufSize == 0 || nPos + nPreSize <= m->m_nBufPos || nPos > m->m_nBufPos + m->m_nValidBufSize )
 		{
-			ssize_t nLen = read_pos( GetFileDescriptor(), nPos, pBuffer, nPreSize );
+			ssize_t nLen = pread( GetFileDescriptor(), pBuffer, nPreSize, nPos );
 
 			if( nLen < 0 )
 			{
@@ -527,7 +527,7 @@ ssize_t File::WritePos( off_t nPos, const void *pBuffer, ssize_t nSize )
 
 	if( m->m_nBufferSize == 0 )
 	{
-		return ( write_pos( GetFileDescriptor(), nPos, pBuffer, nSize ) );
+		return ( pwrite( GetFileDescriptor(), pBuffer, nSize, nPos ) );
 	}
 	if( m->m_pBuffer == NULL )
 	{
@@ -548,7 +548,7 @@ ssize_t File::WritePos( off_t nPos, const void *pBuffer, ssize_t nSize )
 
 		if( m->m_nValidBufSize == 0 || nPos + nPreSize <= m->m_nBufPos || nPos > m->m_nBufPos + m->m_nValidBufSize )
 		{
-			ssize_t nLen = write_pos( GetFileDescriptor(), nPos, pBuffer, nPreSize );
+			ssize_t nLen = pwrite( GetFileDescriptor(), pBuffer, nPreSize, nPos );
 
 			if( nLen < 0 )
 			{

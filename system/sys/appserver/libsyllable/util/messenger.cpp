@@ -18,12 +18,12 @@
  *  MA 02111-1307, USA
  */
 
+#include <unistd.h>
 #include <stdio.h>
 #include <util/messenger.h>
 #include <util/looper.h>
 #include <util/message.h>
 
-#include <atheos/kernel.h>
 
 using namespace os;
 
@@ -79,7 +79,7 @@ Messenger::Messenger( const Handler * pcHandler, const Looper * pcLooper )
 	}
 	if( pcLooper != NULL )
 	{
-		m_hDestProc = get_process_id( NULL );
+		m_hDestProc = getpid();
 		m_hPort = pcLooper->GetMsgPort();
 		if( pcHandler != NULL )
 		{
@@ -236,7 +236,7 @@ Handler *Messenger::GetTarget( Looper ** ppcLooper ) const
 
 bool Messenger::IsTargetLocal() const
 {
-	return ( get_process_id( NULL ) == m_hDestProc );
+	return ( getpid() == m_hDestProc );
 }
 
 /** Check if the messenger is fully initialized.
@@ -327,7 +327,7 @@ status_t Messenger::SendMessage( Message * pcMsg, Message * pcReply, bigtime_t n
 			fprintf( stderr, "Error: Messenger::SendMessage() failed to create temporary message port\n" );
 		}
 	}
-	status_t nError = pcMsg->_Post( m_hPort, m_hHandlerID, hReplyPort, -1, get_process_id( NULL ) );
+	status_t nError = pcMsg->_Post( m_hPort, m_hHandlerID, hReplyPort, -1, getpid() );
 
 	if( nError < 0 )
 	{
@@ -392,7 +392,7 @@ status_t Messenger::SendMessage( Message * pcMsg, Handler * pcReplyHandler, bigt
 		{
 			hReplyPort = pcLooper->GetMsgPort();
 			nReplyToken = pcReplyHandler->m_nToken;
-			hReplyProc = get_process_id( NULL );
+			hReplyProc = getpid();
 		}
 	}
 	status_t nError = pcMsg->_Post( m_hPort, m_hHandlerID, hReplyPort, nReplyToken, hReplyProc );

@@ -21,7 +21,7 @@
 #include <stdio.h>
 
 #include <gui/listview.h>
-#include <atheos/time.h>
+#include <time.h>
 
 #include <gui/scrollbar.h>
 #include <gui/button.h>

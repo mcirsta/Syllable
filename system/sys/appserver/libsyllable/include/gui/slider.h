@@ -23,7 +23,7 @@
 
 #include <limits.h>
 
-#include <atheos/types.h>
+#include <syllable/types.h>
 #include <gui/control.h>
 
 namespace os

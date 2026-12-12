@@ -21,7 +21,7 @@
 #define	GUI_ARRAY_HPP
 
 #include <stdio.h>
-#include <atheos/types.h>
+#include <syllable/types.h>
 #include <sys/types.h>
 
 template<class T> class	Array

@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include "detached_thread.h"
 #include <gui/requesters.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -212,7 +213,7 @@ static bool OperationDeleteFile( const char *pzPath, ProgressRequester * pcProgr
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-static int32_t DelFileThread( void *pData )
+static void *DelFileThread( void *pData )
 {
 	DeleteFileParams_s *psArgs = ( DeleteFileParams_s * ) pData;
 
@@ -238,7 +239,7 @@ static int32_t DelFileThread( void *pData )
 			delete( psArgs );
 			
 			
-			return ( 1 );
+			return ( NULL );
 		}
 		if( S_ISDIR( sStat.st_mode ) )
 		{
@@ -275,7 +276,7 @@ static int32_t DelFileThread( void *pData )
 		delete( psArgs->m_pcMsg );
 		delete( psArgs );
 
-		return ( 1 );
+		return ( NULL );
 	}
 
 
@@ -307,7 +308,7 @@ static int32_t DelFileThread( void *pData )
 	delete( psArgs->m_pcMsg );
 	delete( psArgs );
 
-	return ( 0 );
+	return ( NULL );
 }
 
 //----------------------------------------------------------------------------
@@ -320,10 +321,5 @@ static int32_t DelFileThread( void *pData )
 void os::delete_files( const std::vector < os::String > &cPaths, const Messenger & cMsgTarget, Message* pcFinishMsg )
 {
 	DeleteFileParams_s *psParams = new DeleteFileParams_s( cPaths, cMsgTarget, pcFinishMsg );
-	thread_id hTread = spawn_thread( "delete_file_thread", (void*)DelFileThread, 0, 0, psParams );
-
-	if( hTread >= 0 )
-	{
-		resume_thread( hTread );
-	}
+	start_detached_thread( DelFileThread, psParams );
 }

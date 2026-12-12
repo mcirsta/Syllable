@@ -18,10 +18,9 @@
  *  MA 02111-1307, USA
  */
  
-#include <atheos/types.h>
-#include <atheos/kernel.h>
-#include <atheos/image.h>
-#include <atheos/cdrom.h>
+#include <limits.h>
+#include "detached_thread.h"
+#include <syllable/types.h>
 #include <gui/requesters.h>
 #include <gui/layoutview.h>
 #include <gui/textview.h>
@@ -186,16 +185,17 @@ public:
 	{
 		os::String zDevice = zPath;
 		os::String zMountPoint = "/Unknown";
-		fs_info sInfo;
-		
 		/* Check if mounted between the scan and now */
 		if( m_pcScanner->CheckMounted( zPath ) )
 			return;
 			
 		
 		/* Try to read the volume name */
-		if( probe_fs( zDevice.c_str(), &sInfo ) == 0 && strlen( sInfo.fi_volume_name ) > 0 &&
-			strcmp( sInfo.fi_volume_name, "/" ) )
+		/* Not yet: probe_fs(), which asks the file system drivers for the
+		 * volume's name, is not among Syllable's own calls (open item). */
+		fs_info sInfo;
+		memset( &sInfo, 0, sizeof( sInfo ) );
+		if( strlen( sInfo.fi_volume_name ) > 0 && strcmp( sInfo.fi_volume_name, "/" ) )
 		{
 			zMountPoint = os::String( "/" ) + os::String( sInfo.fi_volume_name );
 		}
@@ -516,7 +516,7 @@ struct UnmountDialogParams_s
 	os::String m_zPath;
 };
 
-int32_t UnmountThread( void *pData )
+void *UnmountThread( void *pData )
 {
 	bool bEject = false;
 	UnmountDialogParams_s *psArgs = ( UnmountDialogParams_s * ) pData;
@@ -541,7 +541,7 @@ int32_t UnmountThread( void *pData )
 	}
 	
 	
-	if( unmount( psArgs->m_zPath.c_str(), false ) < 0 )
+	if( umount( psArgs->m_zPath.c_str() ) < 0 )
 	{
 		os::String cErrMsg;
 		os::Catalog* pcCatalog = os::Application::GetInstance()->GetApplicationLocale()->GetLocalizedSystemCatalog( "libsyllable.catalog" );
@@ -563,12 +563,9 @@ int32_t UnmountThread( void *pData )
 	{
 		//printf( "Eject %s\n", zDevice.c_str() );
 		/* Eject */
-		nFD = open( zDevice.c_str(), O_RDWR );
-		if( nFD )
-		{
-			ioctl( nFD, CD_EJECT, NULL );
-			close( nFD );
-		}
+		/* Not yet: the CD drivers know only Syllable's own CD_EJECT,
+		 * not Linux's CDROMEJECT, and <linux/cdrom.h> is not among the
+		 * kernel's headers (open item). */
 	}
 				
 out:
@@ -577,7 +574,7 @@ out:
 	delete( psArgs->m_pcMsg );
 	delete( psArgs );
 
-	return ( 0 );
+	return ( NULL );
 }
 
 
@@ -688,10 +685,5 @@ Window* Volumes::MountDialog( const Messenger & cMsgTarget, Message* pcMountMsg 
 void Volumes::Unmount( String cMountPoint, const Messenger & cMsgTarget, Message* pcFinishMsg )
 {
 	UnmountDialogParams_s *psParams = new UnmountDialogParams_s( cMountPoint, cMsgTarget, pcFinishMsg );
-	thread_id hThread = spawn_thread( "unmount_thread", (void*)UnmountThread, 0, 0, psParams );
-
-	if( hThread >= 0 )
-	{
-		resume_thread( hThread );
-	}
+	start_detached_thread( UnmountThread, psParams );
 }
