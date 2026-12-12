@@ -34,7 +34,6 @@
 
 #include <appserver/protocol.h>
 
-#include <macros.h>
 
 using namespace os;
 

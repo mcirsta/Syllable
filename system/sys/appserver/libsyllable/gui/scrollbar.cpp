@@ -24,7 +24,6 @@
 #include <gui/scrollbar.h>
 #include <util/looper.h>
 #include <util/message.h>
-#include <macros.h>
 
 #include "stdbitmaps.h"
 

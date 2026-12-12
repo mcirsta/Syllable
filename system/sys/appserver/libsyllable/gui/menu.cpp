@@ -19,6 +19,7 @@
  */
 
 
+#include <unistd.h>
 #include <stdio.h>
 #include <assert.h>
 #include <gui/desktop.h>
@@ -27,7 +28,6 @@
 #include <gui/font.h>
 #include <gui/bitmap.h>
 #include <util/message.h>
-#include <atheos/kernel.h>
 #include <typeinfo>
 #include <iostream>
 
@@ -2599,7 +2599,7 @@ MenuWindow::MenuWindow( const Rect & cFrame, Menu * pcMenu ):Window( cFrame, "me
 	// might still own it, so we must wait til it terminates.
 	while( pcMenu->GetWindow() != NULL )
 	{
-		snooze( 50000 );
+		usleep( 50000 );
 	}
 	m_pcMenu = pcMenu;
 	AddChild( pcMenu );

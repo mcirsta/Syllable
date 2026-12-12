@@ -25,7 +25,6 @@
 #include <gui/font.h>
 #include <gui/window.h>
 
-#include <macros.h>
 
 using namespace os;
 

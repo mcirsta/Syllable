@@ -21,7 +21,6 @@
 #include <gui/stringview.h>
 #include <gui/font.h>
 
-#include <macros.h>
 #include <string>
 
 using namespace os;

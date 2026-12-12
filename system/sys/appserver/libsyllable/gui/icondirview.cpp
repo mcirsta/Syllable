@@ -18,6 +18,9 @@
  *  MA 02111-1307, USA
  */
 
+#include "../util/monotonic_time.h"
+#include <sys/resource.h>
+#include <limits.h>
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -142,7 +145,7 @@ DirKeeper::DirKeeper( const Messenger & cTarget, const String& cPath ):Looper( "
 	m_nPendingReplies = 0;
 	m_bLayoutNecessary = false;
 	m_bWaitForLayoutReply = false;
-	m_nLastLayout = get_system_time() - LAYOUT_TIME;
+	m_nLastLayout = monotonic_time() - LAYOUT_TIME;
 }
 
 status_t DirKeeper::GetNode( os::String zPath, os::FSNode* pcNode, bool* pbBrokenLink )
@@ -204,7 +207,7 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 	case M_LAYOUT_UPDATED:
 		{
 			m_bWaitForLayoutReply = false;
-			m_nLastLayout = get_system_time();
+			m_nLastLayout = monotonic_time();
 			break;
 		}
 	
@@ -532,14 +535,14 @@ bool DirKeeper::Idle()
 				{
 					if( m_nPendingReplies > 0 )
 					{
-						if( get_system_time() - m_nLastLayout > LAYOUT_TIME && !m_bWaitForLayoutReply )
+						if( monotonic_time() - m_nLastLayout > LAYOUT_TIME && !m_bWaitForLayoutReply )
 						{
 							/* Update regulary */
 							Message cMsg( IconDirectoryView::M_LAYOUT );
 							m_cTarget.SendMessage( &cMsg );
 							m_bWaitForLayoutReply = true;
 							m_bLayoutNecessary = false;
-							m_nLastLayout = get_system_time();
+							m_nLastLayout = monotonic_time();
 						}
 					}
 				}
@@ -572,7 +575,7 @@ bool DirKeeper::Idle()
 			/* Final layout */			
 			Message cMsg( IconDirectoryView::M_LAYOUT );
 			m_cTarget.SendMessage( &cMsg );
-			m_nLastLayout = get_system_time();
+			m_nLastLayout = monotonic_time();
 			m_bWaitForLayoutReply = true;
 			m_bLayoutNecessary = false;
 		}
@@ -1063,8 +1066,9 @@ void IconDirectoryView::Invoked( uint nIcon, os::IconData* pcIconData )
 				{
 					os::Path cPath( m->m_cPath );
 					cPath.Append( pcData->m_zPath.c_str() );
-					set_thread_priority( -1, 0 );
-					execlp( cPath.GetPath().c_str(), cPath.GetPath().c_str(), NULL, NULL );
+					setpriority( PRIO_PROCESS, 0, 0 );
+					execlp( cPath.GetPath().c_str(), cPath.GetPath().c_str(), NULL );
+					_exit( 1 );	/* not the rest of this program in the child */
 				}
 			}
 		}
@@ -1649,9 +1653,9 @@ void IconDirectoryView::HandleMessage( Message * pcMessage )
 		}
 	case M_LAYOUT:
 	{
-//		bigtime_t nTime = get_system_time();
+//		bigtime_t nTime = monotonic_time();
 		Layout();
-//		printf( "Relayout took %i\n", (int)( get_system_time() - nTime ) );
+//		printf( "Relayout took %i\n", (int)( monotonic_time() - nTime ) );
 		if( m->m_pcDirKeeper )
 			m->m_pcDirKeeper->PostMessage( DirKeeper::M_LAYOUT_UPDATED, m->m_pcDirKeeper, m->m_pcDirKeeper );
 		break;

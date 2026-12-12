@@ -19,8 +19,7 @@
  */
 
 #include <stdio.h>
-#include <atheos/kernel.h>
-#include <atheos/areas.h>
+#include <syllable/areas.h>
 
 #include <appserver/protocol.h>
 #include <gui/desktop.h>

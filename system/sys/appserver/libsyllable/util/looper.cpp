@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include "monotonic_time.h"
 #include <stdio.h>
 #include <signal.h>
 #include <errno.h>
@@ -48,14 +49,6 @@ using namespace os;
  * data: the time of the next timer has changed. */
 static const uint32_t LOOPER_WAKE_UP = 0xffffffff;
 
-/* Microseconds since the system started */
-static bigtime_t now()
-{
-	struct timespec sTime;
-
-	clock_gettime( CLOCK_MONOTONIC, &sTime );
-	return ( bigtime_t( sTime.tv_sec ) * 1000000 + sTime.tv_nsec / 1000 );
-}
 
 /* What Wait() and Terminate() wait on: the end of the looper's thread. The
  * thread deletes the looper on its way out, so this outlives it; a value
@@ -164,7 +157,7 @@ static std::map <port_id, Looper * >g_cLooperPortMap;
 Looper::TimerNode::TimerNode( Handler * pcHandler, int nID, bigtime_t nPeriode, bool bOneShot )
 {
 	m_nPeriode = nPeriode;
-	m_nTimeout = now() + nPeriode;
+	m_nTimeout = monotonic_time() + nPeriode;
 	m_pcHandler = pcHandler;
 	m_nID = nID;
 	m_bOnShot = bOneShot;
@@ -1797,7 +1790,7 @@ void Looper::_Loop()
 			}
 			else
 			{
-				bigtime_t nCurTime = now();
+				bigtime_t nCurTime = monotonic_time();
 
 				if( nCurTime < m->m_pcFirstTimer->m_nTimeout )
 				{
@@ -1822,7 +1815,7 @@ void Looper::_Loop()
 		}
 
 		Lock();
-		bigtime_t nCurTime = now();
+		bigtime_t nCurTime = monotonic_time();
 
 		m->m_pcFirstRestartTimer = NULL;
 

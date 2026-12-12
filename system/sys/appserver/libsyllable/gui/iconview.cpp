@@ -18,6 +18,8 @@
  *  MA 02111-1307, USA
  */
  
+#include "../util/monotonic_time.h"
+#include <algorithm>
 #include <time.h>
 #include <gui/image.h>
 #include <gui/font.h>
@@ -1173,7 +1175,7 @@ public:
 		
 		
 		/* Check if we have a double click */
-		if( nButtons == 1 && !m->m_bMouseSelectedIcon && get_system_time() - m->m_nLastClick < 500000 && m->m_cIcons[nIcon]->m_bSelected && !( GetQualifiers() & os::QUAL_CTRL ) )
+		if( nButtons == 1 && !m->m_bMouseSelectedIcon && monotonic_time() - m->m_nLastClick < 500000 && m->m_cIcons[nIcon]->m_bSelected && !( GetQualifiers() & os::QUAL_CTRL ) )
 		{
 			/* Invoke */
 			m->Lock();
@@ -1186,7 +1188,7 @@ public:
 		}
 		
 		/* Save values */
-		m->m_nLastClick = get_system_time();
+		m->m_nLastClick = monotonic_time();
 		if( nIcon >= 0 )
 			m->m_bMouseDownOverIcon = true;
 		
@@ -1427,7 +1429,7 @@ public:
 				if( isprint( nChar ) )  /* TODO: accept non-latin characters also */
 				{
 					m->Lock();
-					bigtime_t nTime = get_system_time();
+					bigtime_t nTime = monotonic_time();
 					bool bNewSearch = false;
 
 					/* If we haven't pressed a key for a while, or we have pressed the same key twice, start a new search from the next icon */

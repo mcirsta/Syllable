@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <limits.h>
 #include <assert.h>
 #include <stdio.h>
 
@@ -30,7 +31,6 @@
 #include <gui/bitmap.h>
 #include <gui/menu.h>
 #include <gui/exceptions.h>
-#include <macros.h>
 #include <gui/desktop.h>
 #include <util/shortcutkey.h>
 

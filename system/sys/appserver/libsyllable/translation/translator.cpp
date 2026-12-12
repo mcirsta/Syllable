@@ -18,9 +18,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <dlfcn.h>
 #include <stdio.h>
-#include <atheos/kernel.h>
-#include <atheos/image.h>
 
 #include <string.h>
 
@@ -40,7 +39,7 @@ static TranslatorFactory *g_pcDefaultFactory = NULL;
 
 struct Plugin
 {
-	int m_nLibrary;
+	void* m_hLibrary;
 	  std::vector < TranslatorNode * >m_cNodes;
 };
 
@@ -81,9 +80,9 @@ void TranslatorFactory::LoadAll()
 
 			cPath += cName;
 
-			int nLib = load_library( cPath.c_str(), 0 );
+			void* hLib = dlopen( cPath.c_str(), RTLD_NOW | RTLD_LOCAL );
 
-			if( nLib < 0 )
+			if( hLib == NULL )
 			{
 				fprintf( stderr, "failed to load translator %s\n", cPath.c_str() );
 				continue;
@@ -91,32 +90,30 @@ void TranslatorFactory::LoadAll()
 			get_translator_count *pGetTransCount;
 			get_translator_node *pGetTrans;
 
-			int nError;
-
-			nError = get_symbol_address( nLib, "get_translator_count", -1, ( void ** )&pGetTransCount );
-			if( nError < 0 )
+			pGetTransCount = ( get_translator_count * )dlsym( hLib, "get_translator_count" );
+			if( pGetTransCount == NULL )
 			{
 				fprintf( stderr, "Translator %s does not export entry point get_translator_count()\n", cName.c_str() );
-				unload_library( nLib );
+				dlclose( hLib );
 				continue;
 			}
-			nError = get_symbol_address( nLib, "get_translator_node", -1, ( void ** )&pGetTrans );
-			if( nError < 0 )
+			pGetTrans = ( get_translator_node * )dlsym( hLib, "get_translator_node" );
+			if( pGetTrans == NULL )
 			{
 				fprintf( stderr, "Translator %s does not export entry point get_translator_node()\n", cName.c_str() );
-				unload_library( nLib );
+				dlclose( hLib );
 				continue;
 			}
 			int nTransCount = pGetTransCount();
 
 			if( nTransCount == 0 )
 			{
-				unload_library( nLib );
+				dlclose( hLib );
 				continue;
 			}
 			Plugin *pcPlugin = new Plugin;
 
-			pcPlugin->m_nLibrary = nLib;
+			pcPlugin->m_hLibrary = hLib;
 			m->m_cPlugins.push_back( pcPlugin );
 
 			for( int i = 0; i < nTransCount; ++i )

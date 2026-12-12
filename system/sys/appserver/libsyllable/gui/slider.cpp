@@ -29,7 +29,6 @@
 
 #include <util/message.h>
 
-#include <macros.h>
 
 using namespace os;
 

@@ -1,3 +1,4 @@
+#include <string.h>
 #include "fontrequesterview.h"
 
 FontRequesterView::FontRequesterView(FontHandle* pcHandle, bool bEnableAdvanced) : LayoutView(Rect(0,0,1,1),"font_layout",NULL,CF_FOLLOW_ALL)

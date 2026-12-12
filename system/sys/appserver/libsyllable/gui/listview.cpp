@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include "../util/monotonic_time.h"
 #include <stdio.h>
 
 #include <gui/listview.h>
@@ -859,7 +860,7 @@ void ListViewContainer::MouseDown( const Point & cPosition, uint32_t nButton )
 
 		bool bDoubleClick = false;
 
-		bigtime_t nCurTime = get_system_time();
+		bigtime_t nCurTime = monotonic_time();
 
 		if( nHitRow == m_nLastHitRow && nCurTime - m_nMouseDownTime < 500000 )
 		{
