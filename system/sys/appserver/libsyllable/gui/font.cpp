@@ -51,7 +51,7 @@ void Font::_CommonInit()
 
 	assert( Application::GetInstance() != NULL );
 
-	atomic_set( &m_nRefCount, 1 );
+	m_nRefCount = 1;
 	m_sProps.m_vSize = 0.0f;
 	m_sProps.m_vShear = 0.0f;
 	m_sProps.m_vRotation = 0.0f;
@@ -117,7 +117,7 @@ Font::Font( const font_properties & sProps )
 Font::~Font()
 {
 	assert( Application::GetInstance() != NULL );
-	assert( atomic_read( &m_nRefCount ) == 0 );
+	assert( m_nRefCount == 0 );
 
 	Message cReq( AR_DELETE_FONT );
 
@@ -148,12 +148,12 @@ Font & Font::operator=( const Font & cOther )
 
 void Font::AddRef()
 {
-	atomic_inc( &m_nRefCount );
+	m_nRefCount++;
 }
 
 void Font::Release()
 {
-	if( atomic_dec_and_test( &m_nRefCount ) )
+	if( --m_nRefCount == 0 )
 	{
 		delete this;
 	}

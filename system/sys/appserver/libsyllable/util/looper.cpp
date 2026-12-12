@@ -24,13 +24,17 @@
 #include <string.h>
 #include <malloc.h>
 #include <cassert>
-#include <atheos/types.h>
+#include <syllable/types.h>
 
-#include <atheos/semaphore.h>
-#include <atheos/kernel.h>
-#include <atheos/time.h>
-#include <atheos/filesystem.h>
-#include <atheos/msgport.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#include <time.h>
+#include <atomic>
+#include <memory>
+#include <syllable/filesystem.h>
+#include <syllable/msgport.h>
 #include <gui/guidefines.h>
 #include <util/looper.h>
 #include <util/message.h>
@@ -39,6 +43,84 @@
 #include <util/string.h>
 
 using namespace os;
+
+/* A message the looper sends to its own port to wake its thread, with no
+ * data: the time of the next timer has changed. */
+static const uint32_t LOOPER_WAKE_UP = 0xffffffff;
+
+/* Microseconds since the system started */
+static bigtime_t now()
+{
+	struct timespec sTime;
+
+	clock_gettime( CLOCK_MONOTONIC, &sTime );
+	return ( bigtime_t( sTime.tv_sec ) * 1000000 + sTime.tv_nsec / 1000 );
+}
+
+/* What Wait() and Terminate() wait on: the end of the looper's thread. The
+ * thread deletes the looper on its way out, so this outlives it; a value
+ * of a thread-specific key holds the thread's share, and its destructor,
+ * which runs however the thread ends, marks the end. */
+class LooperEnd
+{
+      public:
+	LooperEnd() : m_bDone( false )
+	{
+		pthread_mutex_init( &m_sMutex, NULL );
+		pthread_cond_init( &m_sCond, NULL );
+	}
+	~LooperEnd()
+	{
+		pthread_cond_destroy( &m_sCond );
+		pthread_mutex_destroy( &m_sMutex );
+	}
+	void Wait()
+	{
+		pthread_mutex_lock( &m_sMutex );
+		while( m_bDone == false )
+		{
+			pthread_cond_wait( &m_sCond, &m_sMutex );
+		}
+		pthread_mutex_unlock( &m_sMutex );
+	}
+	void Done()
+	{
+		pthread_mutex_lock( &m_sMutex );
+		m_bDone = true;
+		pthread_cond_broadcast( &m_sCond );
+		pthread_mutex_unlock( &m_sMutex );
+	}
+      private:
+	pthread_mutex_t m_sMutex;
+	pthread_cond_t m_sCond;
+	bool m_bDone;
+};
+
+static pthread_key_t g_hLooperEndKey;
+static pthread_once_t g_hLooperEndOnce = PTHREAD_ONCE_INIT;
+
+static void looper_thread_ended( void *pData )
+{
+	std::shared_ptr<LooperEnd> *pcEnd = static_cast<std::shared_ptr<LooperEnd> *>( pData );
+
+	( *pcEnd )->Done();
+	delete pcEnd;
+}
+
+/* Linux takes 15 bytes of a thread's name, and refuses a longer one */
+static void set_thread_name( const char *pzName )
+{
+	char zName[16];
+
+	strncpy( zName, pzName, sizeof( zName ) - 1 );
+	zName[sizeof( zName ) - 1] = '\0';
+	pthread_setname_np( pthread_self(), zName );
+}
+
+static void make_looper_end_key()
+{
+	pthread_key_create( &g_hLooperEndKey, looper_thread_ended );
+}
 
 class Looper::Private
 {
@@ -62,6 +144,8 @@ class Looper::Private
 	int m_nID;
 	int m_nPriority;
 	thread_id m_hThread;
+	std::shared_ptr<LooperEnd> m_pcEnd;
+	sem_t m_sStarted;		/* Run() waits for the thread to be known */
 	port_id m_hPort;
 	mutable Locker m_cDefaultMutex;
 	Locker *m_pcMutex;
@@ -80,7 +164,7 @@ static std::map <port_id, Looper * >g_cLooperPortMap;
 Looper::TimerNode::TimerNode( Handler * pcHandler, int nID, bigtime_t nPeriode, bool bOneShot )
 {
 	m_nPeriode = nPeriode;
-	m_nTimeout = get_system_time() + nPeriode;
+	m_nTimeout = now() + nPeriode;
 	m_pcHandler = pcHandler;
 	m_nID = nID;
 	m_bOnShot = bOneShot;
@@ -107,10 +191,10 @@ Looper::TimerNode::TimerNode( Handler * pcHandler, int nID, bigtime_t nPeriode, 
 
 Looper::Looper( const String & cName, int nPriority, int nPortSize ):Handler( cName )
 {
-	static atomic_t nLastID = ATOMIC_INIT(1);
+	static std::atomic<int> nLastID( 1 );
 
 	m = new Private( cName );
-	m->m_nID = atomic_inc_and_read( &nLastID );
+	m->m_nID = ++nLastID;
 	m->m_nPriority = nPriority;
 	m->m_hThread = -1;
 	m->m_hPort = create_port( ( String( "l:" ) + cName ).c_str(), nPortSize );
@@ -198,9 +282,12 @@ port_id Looper::_GetPort() const
 void Looper::SetName( const String & cName )
 {
 	m->m_cName = cName;
-	if( m->m_hThread != -1 )
+	/* A thread can name only itself here: another's name is set through
+	 * /proc on Linux, which Syllable does not have. A looper's thread takes
+	 * the name it has when it starts. */
+	if( m->m_hThread != -1 && m->m_hThread == gettid() )
 	{
-		rename_thread( m->m_hThread, cName.c_str() );
+		set_thread_name( cName.c_str() );
 	}
 }
 
@@ -385,7 +472,7 @@ proc_id Looper::GetProcess() const
 	}
 	else
 	{
-		return ( get_thread_proc( m->m_hThread ) );
+		return ( getpid() );
 	}
 }
 
@@ -503,10 +590,10 @@ status_t Looper::SafeLock()
 			nError = Lock( 5000LL );
 			if( nError < 0 )
 			{
-				if( errno == ETIME || errno == EINTR )
+				if( errno == ETIMEDOUT || errno == EINTR )
 				{
 					g_cLooperListMutex.Unlock();
-					snooze( 5000LL );
+					usleep( 5000 );
 					g_cLooperListMutex.Lock();
 					continue;
 				}
@@ -790,7 +877,7 @@ void Looper::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 			Unlock();
 			delete this;
 
-			exit_thread( 0 );
+			pthread_exit( NULL );
 		}
 		break;
 	default:
@@ -1180,27 +1267,26 @@ void Looper::Quit()
 void Looper::Terminate()
 {
 	if( SafeLock() == 0 ) {
-		if( get_thread_id( NULL ) == m->m_hThread )
+		if( gettid() == m->m_hThread )
 		{
 			delete this;
-	
-			exit_thread( 0 );
+
+			pthread_exit( NULL );
 		}
 		else
 		{
 			if( m->m_hThread != -1 ) {
+				/* the looper is gone when its thread ends */
+				std::shared_ptr<LooperEnd> pcEnd = m->m_pcEnd;
 				Message cMsg( M_TERMINATE );
-		
+
 				PostMessage( &cMsg );
-				
+
 				Unlock();
-				
-				while( wait_for_thread( m->m_hThread ) < 0 )
+
+				if( pcEnd )
 				{
-					if( errno != EINTR )
-					{
-						break;
-					}
+					pcEnd->Wait();
 				}
 			} else {
 				delete this;
@@ -1248,14 +1334,22 @@ void Looper::SpoolMessages()
 
 thread_id Looper::Run()
 {
-	m->m_hThread = spawn_thread( m->m_cName.c_str(), (void*)_Entry, m->m_nPriority, 0, this );
-	if( m->m_hThread != -1 )
+	pthread_attr_t sAttr;
+	pthread_t hThread;
+
+	pthread_once( &g_hLooperEndOnce, make_looper_end_key );
+	m->m_pcEnd = std::make_shared<LooperEnd>();
+	sem_init( &m->m_sStarted, 0, 0 );
+	pthread_attr_init( &sAttr );
+	pthread_attr_setdetachstate( &sAttr, PTHREAD_CREATE_DETACHED );
+	if( pthread_create( &hThread, &sAttr, _Entry, this ) == 0 )
 	{
-		resume_thread( m->m_hThread );
-		g_cLooperListMutex.Lock();
-		g_cLooperThreadMap[m->m_hThread] = this;
-		g_cLooperListMutex.Unlock();
+		/* _Entry() sets m_hThread */
+		while( sem_wait( &m->m_sStarted ) < 0 && errno == EINTR )
+			;
 	}
+	pthread_attr_destroy( &sAttr );
+	sem_destroy( &m->m_sStarted );
 	Unlock();
 	return ( m->m_hThread );
 }
@@ -1281,9 +1375,18 @@ int Looper::Wait() const
 		errno = EINVAL;
 		return ( -1 );
 	}
+	else if( !m->m_pcEnd )
+	{
+		/* the thread is not one Run() started */
+		errno = EINVAL;
+		return ( -1 );
+	}
 	else
 	{
-		return ( wait_for_thread( m->m_hThread ) );
+		std::shared_ptr<LooperEnd> pcEnd = m->m_pcEnd;
+
+		pcEnd->Wait();
+		return ( 0 );
 	}
 }
 
@@ -1583,9 +1686,9 @@ void Looper::_InsertTimer( TimerNode * pcTimer )
 	*ppcTmp = pcTimer;
 	pcTimer->m_pcNext = NULL;
       done:
-	if( bWakeup )
+	if( bWakeup && m->m_hThread != gettid() )
 	{
-		resume_thread( m->m_hThread );
+		send_msg( m->m_hPort, LOOPER_WAKE_UP, NULL, 0 );
 	}
 }
 
@@ -1595,6 +1698,10 @@ void Looper::_DecodeMessage( uint32_t nCode, const void *pData )
 	{
 		Message *pcMsg;
 
+		if( nCode == LOOPER_WAKE_UP )
+		{
+			return;
+		}
 		if( nCode != M_NODE_MONITOR )
 		{
 			pcMsg = new Message( pData );
@@ -1690,7 +1797,7 @@ void Looper::_Loop()
 			}
 			else
 			{
-				bigtime_t nCurTime = get_system_time();
+				bigtime_t nCurTime = now();
 
 				if( nCurTime < m->m_pcFirstTimer->m_nTimeout )
 				{
@@ -1715,7 +1822,7 @@ void Looper::_Loop()
 		}
 
 		Lock();
-		bigtime_t nCurTime = get_system_time();
+		bigtime_t nCurTime = now();
 
 		m->m_pcFirstRestartTimer = NULL;
 
@@ -1835,9 +1942,21 @@ void Looper::_Loop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32_t Looper::_Entry( void *pData )
+void *Looper::_Entry( void *pData )
 {
 	Looper *pcThis = ( Looper * ) pData;
+
+	/* Known to the other loopers, then Run() goes on. Syllable's
+	 * priority is the nice value times -5; a nice value below 0 needs
+	 * the super user, so a display priority is not had otherwise. */
+	pcThis->m->m_hThread = gettid();
+	g_cLooperListMutex.Lock();
+	g_cLooperThreadMap[pcThis->m->m_hThread] = pcThis;
+	g_cLooperListMutex.Unlock();
+	pthread_setspecific( g_hLooperEndKey, new std::shared_ptr<LooperEnd>( pcThis->m->m_pcEnd ) );
+	set_thread_name( pcThis->m->m_cName.c_str() );
+	setpriority( PRIO_PROCESS, 0, -pcThis->m->m_nPriority / 5 );
+	sem_post( &pcThis->m->m_sStarted );
 
 //      signal( SIGHUP, SIG_IGN );
 //      signal( SIGINT, SIG_IGN );
@@ -1851,7 +1970,7 @@ uint32_t Looper::_Entry( void *pData )
 
 	delete pcThis;
 
-	return ( 0 );
+	return ( NULL );
 }
 
 void Looper::__LO_reserved1__()

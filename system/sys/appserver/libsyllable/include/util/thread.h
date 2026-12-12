@@ -21,7 +21,10 @@
 #define __F_UTIL_THREAD_H__
 
 #include <string>
-#include <atheos/threads.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <syllable/types.h>
+#include <syllable/threads.h>
 #include <util/exceptions.h>
 
 namespace os {
@@ -32,7 +35,7 @@ namespace os {
 /** Thread class
  * \ingroup util
  * \par Description:
- *	This class is a wrapper class for Syllable threads, meant to simplify
+ *	This class is a wrapper class for pthreads, meant to simplify
  *	the use of threads.
  * \par
  *	To use it, you create a subclass of Thread, and override the Run()
@@ -84,7 +87,6 @@ class Thread
     virtual ~Thread();
 
     void		Start();
-    void		Stop();
 
     void		WaitFor();
 
@@ -109,8 +111,14 @@ class Thread
     void		Delay( uint32_t nMicros );
 
     private:
-    static int32_t	_Entry( void* pvoid );
-    thread_id		m_iThread;
+    static void*	_Entry( void* pvoid );
+    thread_id		m_iThread;	/* gettid() of the thread */
+    pthread_t		m_hThread;
+    sem_t		m_sStarted;
+    bool		m_bRunning;	/* started and not waited for */
+    std::string		m_cName;
+    int			m_nPriority;
+    int			m_nStackSize;
 };
 
 typedef errno_exception ThreadException;

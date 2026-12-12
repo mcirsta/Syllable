@@ -21,7 +21,8 @@
 #ifndef __F_GUI_FONT_H__
 #define __F_GUI_FONT_H__
 
-#include <atheos/types.h>
+#include <atomic>
+#include <syllable/types.h>
 #include <gui/point.h>
 #include <util/locker.h>
 #include <util/string.h>
@@ -648,7 +649,7 @@ private:
     status_t			_SetProperties(const font_properties& sProps);
 	void				_InitFontProperties();
     
-	atomic_t			m_nRefCount;
+	std::atomic<int>		m_nRefCount;
     bool				m_bIsValid;
 
     port_id				m_hReplyPort;

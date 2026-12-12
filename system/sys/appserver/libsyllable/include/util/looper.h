@@ -21,9 +21,9 @@
 #ifndef	__F_UTIL_LOOPER_H__
 #define	__F_UTIL_LOOPER_H__
 
-#include <atheos/types.h>
-#include <atheos/threads.h>
-#include <atheos/msgport.h>
+#include <syllable/types.h>
+#include <syllable/threads.h>
+#include <syllable/msgport.h>
 #include <util/handler.h>
 #include <util/messagequeue.h>
 #include <util/locker.h>
@@ -155,7 +155,7 @@ private:
     void	  _DecodeMessage( uint32_t nCode, const void* pData );
     Handler*	  _FindHandler( int nToken ) const;
     void	  _Loop( void );
-    static uint32_t _Entry( void* pData );
+    static void*  _Entry( void* pData );
     port_id	  _GetPort() const;
     void	  _InsertTimer( TimerNode* pcTimer );
     void	  _SetThread( thread_id hThread );

@@ -20,13 +20,11 @@
 #ifndef __F_ATHEOS_LOCKER_H__
 #define __F_ATHEOS_LOCKER_H__
 
-#include <stdio.h>
 #include <errno.h>
-#include <sys/debug.h>
-#include <atheos/types.h>
-#include <atheos/semaphore.h>
-#include <atheos/threads.h>
-#include <atheos/atomic.h>
+#include <pthread.h>
+#include <time.h>
+#include <unistd.h>
+#include <syllable/types.h>
 
 namespace os
 {
@@ -34,10 +32,12 @@ namespace os
 }
 #endif
 
-/** 
+/**
  * \ingroup util
  * \par Description:
- *
+ *	A recursive mutex: the thread that holds it can lock it again, and
+ *	holds it until it unlocks it as many times. A pthread mutex.
+ *	Lock() and Unlock() return 0, or -1 with errno set.
  * \sa
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
@@ -45,16 +45,19 @@ namespace os
 class Locker
 {
 public:
+    /* Every Locker is recursive, as it always was; the name and
+     * bInterruptible are kept for the callers and not used. */
     Locker( const char* pzName, bool bRecursive = true, bool bInterruptible = false )
     {
-	if ( !bRecursive ) bRecursive = false;
-	m_hSema = create_semaphore( pzName, 0, /*(bRecursive) ? SEM_RECURSIVE :*/ 0 );
-	atomic_set( &m_nLock, 0 );
+	pthread_mutexattr_t sAttr;
+	pthread_mutexattr_init( &sAttr );
+	pthread_mutexattr_settype( &sAttr, PTHREAD_MUTEX_RECURSIVE );
+	pthread_mutex_init( &m_sMutex, &sAttr );
+	pthread_mutexattr_destroy( &sAttr );
+	m_nOwner = -1;
 	m_nNestCount = 0;
-	  // FIXME: Check for errors.
-	m_bInterruptible = bInterruptible;
     }
-    ~Locker() { delete_semaphore( m_hSema ); }
+    ~Locker() { pthread_mutex_destroy( &m_sMutex ); }
     inline int    Lock() const;
     inline int    Lock( bigtime_t nTimeout ) const;
     inline int    Unlock() const;
@@ -64,14 +67,13 @@ public:
 private:
     Locker( const Locker& );
     Locker& operator=(const Locker&);
-    bool      m_bInterruptible;
-    sem_id    m_hSema;
+    inline int	_Locked( int nError ) const;
+    mutable pthread_mutex_t m_sMutex;
     mutable thread_id m_nOwner;
-    mutable atomic_t  m_nLock;
     mutable int	      m_nNestCount;
 };
 
-/** 
+/**
  * \ingroup util
  * \par Description:
  *
@@ -88,158 +90,88 @@ private:
     Locker* m_pcMutex;
 };
 
-int Locker::Lock() const
+int Locker::_Locked( int nError ) const
 {
-    thread_id nMyThread = get_thread_id( NULL );
-    int nError;
-
-    if ( m_nOwner == nMyThread ) {
-	m_nNestCount++;
-	nError = 0;
-    } else {
-	if ( atomic_inc_and_read( &m_nLock ) > 0 ) {
-	    for (;;) {
-		nError = lock_semaphore( m_hSema );
-		if ( nError >= 0 || errno != EINTR ) {
-		    break;
-		}
-	    }
-	    if ( nError < 0 ) {
-		atomic_dec( &m_nLock );
-	    } else {
-		m_nOwner = nMyThread;
-		m_nNestCount = 1;
-	    }
-	} else {
-	    nError = 0;
-	    m_nOwner = nMyThread;
-	    m_nNestCount = 1;
-	}
+    if ( nError != 0 ) {
+	errno = nError;
+	return( -1 );
     }
-    return( nError );
+    m_nOwner = gettid();
+    m_nNestCount++;
+    return( 0 );
 }
 
+int Locker::Lock() const
+{
+    return( _Locked( pthread_mutex_lock( &m_sMutex ) ) );
+}
+
+/* nTimeout is in microseconds from now; it fails with ETIMEDOUT. */
 int Locker::Lock( bigtime_t nTimeout ) const
 {
-    thread_id nMyThread = get_thread_id( NULL );
-    int nError;
-
-    if ( m_nOwner == nMyThread ) {
-	m_nNestCount++;
-	nError = 0;
-    } else {
-	if ( atomic_inc_and_read( &m_nLock ) > 0 ) {
-	    for (;;) {
-		nError = lock_semaphore_x( m_hSema, 1, 0, nTimeout );
-		if ( nError >= 0 || errno != EINTR ) {
-		    break;
-		}
-	    }
-	    if ( nError < 0 ) {
-		atomic_dec( &m_nLock );
-	    } else {
-		m_nOwner = nMyThread;
-		m_nNestCount = 1;
-	    }
-	} else {
-	    nError = 0;
-	    m_nOwner = nMyThread;
-	    m_nNestCount = 1;
-	}
+    if ( nTimeout == INFINITE_TIMEOUT ) {
+	return( Lock() );
     }
-    return( nError );
+    struct timespec sEnd;
+    clock_gettime( CLOCK_REALTIME, &sEnd );
+    sEnd.tv_sec += nTimeout / 1000000;
+    sEnd.tv_nsec += ( nTimeout % 1000000 ) * 1000;
+    if ( sEnd.tv_nsec >= 1000000000 ) {
+	sEnd.tv_sec++;
+	sEnd.tv_nsec -= 1000000000;
+    }
+    return( _Locked( pthread_mutex_timedlock( &m_sMutex, &sEnd ) ) );
 }
 
 int Locker::Unlock() const
 {
-#if 0
-    return( unlock_semaphore( m_hSema ) );
-#else
-    int nError;
-
-    if ( m_nNestCount > 1 ) {
-	m_nNestCount--;
-	return( 0 );
-    } else {
-	m_nOwner = -1;
-	m_nNestCount = 0;
-    
-	if ( !atomic_dec_and_test( &m_nLock ) ) {
-	    nError = unlock_semaphore( m_hSema );
-	} else {
-	    nError = 0;
-	}
-	return( nError );
+    if ( m_nOwner != gettid() ) {
+	errno = EPERM;
+	return( -1 );
     }
-#endif
+    if ( --m_nNestCount == 0 ) {
+	m_nOwner = -1;
+    }
+    int nError = pthread_mutex_unlock( &m_sMutex );
+    if ( nError != 0 ) {
+	errno = nError;
+	return( -1 );
+    }
+    return( 0 );
 }
 
 inline bool Locker::IsLocked() const
 {
-    return( m_nNestCount > 0 && m_nOwner == get_thread_id(NULL) );
+    return( m_nNestCount > 0 && m_nOwner == gettid() );
 }
-/*
-class gate
-{
-public:
 
-  int Lock()       { return( lock_semaphore( m_hSema ) ); }
-  int Unlock()     { return( unlock_semaphore( m_hSema ) ); }
-
-  int Close()      { return( lock_semaphore_x( m_hSema, 100000000, 0, INFINITE_TIMEOUT ) ); }
-  int Open()       { return( unlock_semaphore_x( m_hSema, 100000000, 0 ) ); }
-  
-private:
-  Locker  m_cGateMutex;
-  Locker  m_cMutex;
-};
-
-int gate::Lock()
-{
-    m_cMutex.Lock();
-
-    while ( m_nRWLockCnt > 0 ) {
-    
-    }
-  
-    if ( m_nRLockCnt > 0 
-  
-	 m_cMutex.Unlock();
-	 }
-    */
-
-
-/** 
+/**
  * \ingroup util
  * \par Description:
- *
- * \sa
- * \author	Kurt Skauen (kurt@atheos.cx)
+ *	A gate: any number of threads pass it together (Lock()), but none
+ *	while one has closed it (Close()). A pthread read-write lock. The
+ *	name and the flags are kept for the callers and not used.
+ *	Each returns 0, or -1 with errno set.
  *****************************************************************************/
-    
-    class Gate
-    {
-    public:
-	Gate( const char* pzName, bool bRecursive = true, bool bInterruptible = false )
-	{
-	    m_hSema = create_semaphore( pzName, 100000000, (bRecursive) ? SEM_RECURSIVE : 0 );
-	      // FIXME: Check for errors.
-	    m_bInterruptible = bInterruptible;
-	}
-	~Gate() { delete_semaphore( m_hSema ); }
-	int Lock() const       { return( lock_semaphore( m_hSema ) ); }
-	int Unlock() const     { return( unlock_semaphore( m_hSema ) ); }
 
-	int Close() const     { return( lock_semaphore_x( m_hSema, 100000000, 0, INFINITE_TIMEOUT ) ); }
-	int Open() const      { return( unlock_semaphore_x( m_hSema, 100000000, 0 ) ); }
-  
-    private:
-	bool m_bInterruptible;
-	sem_id m_hSema;
-    };
+class Gate
+{
+public:
+    Gate( const char* pzName, bool bRecursive = true, bool bInterruptible = false ) { pthread_rwlock_init( &m_sLock, NULL ); }
+    ~Gate() { pthread_rwlock_destroy( &m_sLock ); }
+    int Lock() const       { return( _Result( pthread_rwlock_rdlock( &m_sLock ) ) ); }
+    int Unlock() const     { return( _Result( pthread_rwlock_unlock( &m_sLock ) ) ); }
 
-}
+    int Close() const     { return( _Result( pthread_rwlock_wrlock( &m_sLock ) ) ); }
+    int Open() const      { return( _Result( pthread_rwlock_unlock( &m_sLock ) ) ); }
+
+private:
+    Gate( const Gate& );
+    Gate& operator=(const Gate&);
+    static int _Result( int nError ) { if ( nError != 0 ) { errno = nError; return( -1 ); } return( 0 ); }
+    mutable pthread_rwlock_t m_sLock;
+};
+
+} // end of namespace
 
 #endif // __F_ATHEOS_LOCKER_H__
-
-
