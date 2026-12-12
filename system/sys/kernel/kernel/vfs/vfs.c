@@ -1801,6 +1801,7 @@ IoContext_s *fs_clone_io_context( IoContext_s * psSrc )
 		atomic_inc( &psCtx->ic_psCurDir->i_nCount );
 	}
 	psCtx->ic_psBinDir = psSrc->ic_psBinDir;
+	psCtx->ic_nBinNode = psSrc->ic_nBinNode;
 	if ( psCtx->ic_psBinDir != NULL )
 	{
 		atomic_inc( &psCtx->ic_psBinDir->i_nCount );
@@ -5691,6 +5692,55 @@ status_t get_dirname( Inode_s *psInode, char *pzPath, size_t nBufSize )
 	}
 	put_inode( psInode );
 	return ( ( nError >= 0 ) ? nPathLen : nError );
+}
+
+/* The path from the root of the node nNode of the directory psDir: the
+ * directory's path and the name the node has there, which its directory
+ * entries tell. The length is returned.
+ */
+status_t get_child_path( Inode_s *psDir, ino_t nNode, char *pzPath, size_t nBufSize )
+{
+	struct kernel_dirent sDirEnt;
+	int nPathLen = 0;
+	int nDir;
+	int nError;
+
+	if ( psDir != CURRENT_PROC->pr_psIoContext->ic_psRootDir )
+	{
+		nPathLen = get_dirname( psDir, pzPath, nBufSize );
+		if ( nPathLen < 0 )
+		{
+			return ( nPathLen );
+		}
+	}
+	LOCK_INODE_RO( psDir );
+	nDir = open_inode( true, psDir, FDT_DIR, O_RDONLY );
+	UNLOCK_INODE_RO( psDir );
+	if ( nDir < 0 )
+	{
+		return ( nDir );
+	}
+	nError = -ENOENT;
+	while ( getdents( nDir, &sDirEnt, sizeof( sDirEnt ) ) == 1 )
+	{
+		if ( sDirEnt.d_ino != nNode || strcmp( sDirEnt.d_name, "." ) == 0 || strcmp( sDirEnt.d_name, ".." ) == 0 )
+		{
+			continue;
+		}
+		if ( nPathLen + 1 + sDirEnt.d_namlen >= nBufSize )
+		{
+			nError = -ENAMETOOLONG;
+			break;
+		}
+		pzPath[nPathLen] = '/';
+		memcpy( pzPath + nPathLen + 1, sDirEnt.d_name, sDirEnt.d_namlen );
+		nPathLen += 1 + sDirEnt.d_namlen;
+		pzPath[nPathLen] = '\0';
+		nError = nPathLen;
+		break;
+	}
+	close( nDir );
+	return ( nError );
 }
 
 status_t get_directory_path( int nFD, char *pzBuffer, int nBufLen )

@@ -37,6 +37,7 @@
 static FileSysDesc_s *load_filesystem( const char *pzName, const char *pzDevicePath );
 
 bool init_dev_fs( void );
+void init_proc_fs( void );
 void init_pty( void );
 int init_fifo( void );
 
@@ -2236,6 +2237,7 @@ void init_vfs_module( void )
 
 	mount_root_fs();
 	init_dev_fs();
+	init_proc_fs();
 
 	mkdir( "/dev", 0 );
 	do_mount( "", "/dev", "_device_fs", 0, FSID_DEV, NULL );

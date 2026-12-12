@@ -41,6 +41,7 @@
 #include <inc/mman.h>
 #include <inc/intel.h>
 #include <inc/smp.h>
+#include <vfs/vfs.h>
 
 #define MAX_ARGS_PER_NODE 500
 
@@ -298,6 +299,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 	ArgCopy_s *psEnvCopy = NULL;
 	ArgCopy_s *psArgCopy = NULL;
 	ArgCopy_s *psArgNode;
+	Inode_s *psBinDir;
 	int nArgCount;
 	int nArgSize;
 	const char *pzLibraryPath;
@@ -339,7 +341,10 @@ int sys_execve( SysCallRegs_s *psRegs )
 	psThread = CURRENT_THREAD;
 	psProc = psThread->tr_psProcess;
 
-	nFile = open( pzPath, O_RDONLY );
+	/* The directory the file is in, after a link at the end of the path,
+	 * becomes the program's (IoContext_s::ic_psBinDir).
+	 */
+	nFile = extended_open( true, NULL, pzPath, &psBinDir, O_RDONLY, 0 );
 
 	if ( nFile < 0 )
 	{
@@ -351,17 +356,20 @@ int sys_execve( SysCallRegs_s *psRegs )
 	{
 		printk( "Error: sys_execve() failed to stat %s\n", pzPath );
 		close( nFile );
+		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( nError );
 	}
 	close( nFile );
 	if ( S_ISDIR( sStat.st_mode ) )
 	{
+		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( -EISDIR );
 	}
 	if ( !S_ISREG( sStat.st_mode ) )
 	{
+		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( -EINVAL );
 	}
@@ -374,6 +382,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 	if ( psEnvCopy == NULL && envv != NULL )
 	{
 		printk( "Error: execve() failed to clone environment %p\n", envv );
+		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( -ENOMEM );
 	}
@@ -382,12 +391,22 @@ int sys_execve( SysCallRegs_s *psRegs )
 	{
 		printk( "Error: execve() failed to clone argument list\n" );
 		free_arg_copy( psEnvCopy );
+		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( -ENOMEM );
 	}
 #ifdef __PROFILE_EXEC
 	nTime2 = read_pentium_clock();
 #endif
+	/* past the point of no return: the program's file, for "^/" paths
+	 * and /proc/self/exe
+	 */
+	if ( psProc->pr_psIoContext->ic_psBinDir != NULL )
+	{
+		put_inode( psProc->pr_psIoContext->ic_psBinDir );
+	}
+	psProc->pr_psIoContext->ic_psBinDir = psBinDir;
+	psProc->pr_psIoContext->ic_nBinNode = sStat.st_ino;
 	close_all_images( psProc->pr_psImageContext );
 
 #ifdef __PROFILE_EXEC

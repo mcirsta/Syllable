@@ -8,6 +8,7 @@
  * system: one for each directory it has. /tmp and /run are in memory;
  * /run holds what the running system writes for others to read, such as
  * /run/resolv.conf, the name servers, which /etc/resolv.conf is a link to.
+ * /proc is the kernel's proc file system.
  * The system log, toybox's syslogd, is started first
  * and waited for until programs can log; see start_log(). The start-up
  * script /etc/rc is run if there is one. When there is a network card, the DHCP client is
@@ -96,6 +97,11 @@ static void make_places( void )
 		{
 			printf( "init: %s: %s\n", apzMemory[i], strerror( errno ) );
 		}
+	}
+	/* the kernel's view of the processes, as on Linux */
+	if ( mkdir( "/proc", 0555 ) < 0 || mount( "proc", "/proc", "proc", 0, NULL ) < 0 )
+	{
+		printf( "init: /proc: %s\n", strerror( errno ) );
 	}
 }
 

@@ -44,4 +44,17 @@ device: 0
 directory: . .. files test.sh
 done
 exit status 0
+/proc/self/exe: /boot/test/files
+/proc/self/exe from /tmp: /boot/test/files
+the program's file: ELF
+/proc/self: . .. exe
+/proc/self/exe: /boot/test/files
+/proc/self/exe from /tmp: /boot/test/files
+the program's file: ELF
+/proc/self: . .. exe
+/proc/self/exe: /tmp/prog
+/proc/self/exe from /tmp: /tmp/prog
+the program's file: ELF
+/proc/self: . .. exe
+/proc/self/exe after a rename: /tmp/moved
 TEST END

@@ -205,6 +205,53 @@ static int compare_names( const void *pA, const void *pB )
 	return strcmp( *( char *const * )pA, *( char *const * )pB );
 }
 
+/* /proc/self/exe, the program's file from the root, whatever path the
+ * program was started by and whatever its current directory */
+static void proc_self( void )
+{
+	char zPath[256];
+	char zMagic[4];
+	struct dirent *psEntry;
+	DIR *pDir;
+	ssize_t nLen;
+	int nFile;
+
+	nLen = readlink( "/proc/self/exe", zPath, sizeof( zPath ) - 1 );
+	zPath[nLen < 0 ? 0 : nLen] = '\0';
+	printf( "/proc/self/exe: %s\n", nLen < 0 ? strerror( errno ) : zPath );
+	if ( chdir( "/tmp" ) == 0 )
+	{
+		nLen = readlink( "/proc/self/exe", zPath, sizeof( zPath ) - 1 );
+		zPath[nLen < 0 ? 0 : nLen] = '\0';
+		printf( "/proc/self/exe from /tmp: %s\n", nLen < 0 ? strerror( errno ) : zPath );
+	}
+	nFile = open( "/proc/self/exe", O_RDONLY );
+	printf( "the program's file: %s\n", nFile >= 0 && read( nFile, zMagic, 4 ) == 4 && memcmp( zMagic, "\177ELF", 4 ) == 0 ? "ELF" : strerror( errno ) );
+	if ( nFile >= 0 )
+	{
+		close( nFile );
+	}
+	pDir = opendir( "/proc/self" );
+	printf( "/proc/self:" );
+	while ( pDir != NULL && ( psEntry = readdir( pDir ) ) != NULL )
+	{
+		printf( " %s", psEntry->d_name );
+	}
+	printf( "\n" );
+	if ( pDir != NULL )
+	{
+		closedir( pDir );
+	}
+	/* the path is made when it is read: it follows a rename */
+	if ( strncmp( zPath, "/tmp/", 5 ) == 0 && rename( zPath, "/tmp/moved" ) == 0 )
+	{
+		nLen = readlink( "/proc/self/exe", zPath, sizeof( zPath ) - 1 );
+		zPath[nLen < 0 ? 0 : nLen] = '\0';
+		printf( "/proc/self/exe after a rename: %s\n", nLen < 0 ? strerror( errno ) : zPath );
+		unlink( "/tmp/moved" );
+	}
+}
+
 int main( int argc, char **argv )
 {
 	char zLine[64];
@@ -221,6 +268,12 @@ int main( int argc, char **argv )
 	int nFile;
 	int nCount = 0;
 	int i;
+
+	if ( argc > 1 && strcmp( argv[1], "proc" ) == 0 )
+	{
+		proc_self();
+		return 0;
+	}
 
 	/* memory */
 	if ( pSmall == NULL || pLarge == NULL )

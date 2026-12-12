@@ -95,6 +95,7 @@ typedef struct
 	Inode_s *ic_psRootDir;
 	Inode_s *ic_psCurDir;
 	Inode_s *ic_psBinDir;
+	ino_t ic_nBinNode;	/* the program's file in ic_psBinDir */
 	Inode_s *ic_psCtrlTTY;
 	FileLockRec_s *ic_psFirstLock;
 	int ic_nCount;
@@ -267,6 +268,7 @@ int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, ti
 int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode, bool bFollowMount, bool bFollowSymlink );
 
 status_t get_dirname( Inode_s *psInode, char *pzPath, size_t nBufSize );
+status_t get_child_path( Inode_s *psDir, ino_t nNode, char *pzPath, size_t nBufSize );
 
 int lock_inode_record( Inode_s *psInode, off_t nStart, off_t nEnd, int nMode, bool bWait );
 int unlock_inode_record( Inode_s *psInode, off_t nStart, off_t nEnd );
