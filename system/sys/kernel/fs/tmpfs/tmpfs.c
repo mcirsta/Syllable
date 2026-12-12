@@ -1156,6 +1156,7 @@ static int tfs_mkdir( void *pVolume, void *pDir, const char *pzName, int nNameLe
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psDir = pDir;
 	TmpFSInode_s *psNode;
+	ino_t nInode = 0;
 	int nError = 0;
 
 	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
@@ -1173,8 +1174,13 @@ static int tfs_mkdir( void *pVolume, void *pDir, const char *pzName, int nNameLe
 		nError = -ENOMEM;
 		goto error;
 	}
+	nInode = psNode->ti_nInodeNum;
 error:
 	TFS_VOLUME_UNLOCK( psVolume );
+	if ( nError == 0 )
+	{
+		notify_node_monitors( NWEVENT_CREATED, psVolume->tv_nDevNum, psDir->ti_nInodeNum, 0, nInode, pzName, nNameLen );
+	}
 	return ( nError );
 }
 
@@ -1197,6 +1203,7 @@ static int tfs_rmdir( void *pVolume, void *pDir, const char *pzName, int nNameLe
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psDir = pDir;
 	TmpFSInode_s *psNode = NULL;
+	ino_t nInode = 0;
 	int nError = 0;
 
 	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
@@ -1221,6 +1228,7 @@ static int tfs_rmdir( void *pVolume, void *pDir, const char *pzName, int nNameLe
 	/* tfs_delete_node() wants the node unlocked: one that is still in use
 	 * stays, and must not stay locked by a thread that has moved on
 	 */
+	nInode = psNode->ti_nInodeNum;
 	TFS_INODE_UNLOCK( psNode );
 	tfs_delete_node( psNode );
 	psNode = NULL;
@@ -1230,6 +1238,10 @@ error:
 		TFS_INODE_UNLOCK( psNode );
 	}
 	TFS_VOLUME_UNLOCK( psVolume );
+	if ( nError == 0 )
+	{
+		notify_node_monitors( NWEVENT_DELETED, psVolume->tv_nDevNum, psDir->ti_nInodeNum, 0, nInode, pzName, nNameLen );
+	}
 	return ( nError );
 }
 
@@ -1252,6 +1264,7 @@ static int tfs_unlink( void *pVolume, void *pDir, const char *pzName, int nNameL
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psDir = pDir;
 	TmpFSInode_s *psNode = NULL;
+	ino_t nInode = 0;
 	int nError = 0;
 
 	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
@@ -1271,6 +1284,7 @@ static int tfs_unlink( void *pVolume, void *pDir, const char *pzName, int nNameL
 	/* tfs_delete_node() wants the node unlocked: one that is still in use
 	 * stays, and must not stay locked by a thread that has moved on
 	 */
+	nInode = psNode->ti_nInodeNum;
 	TFS_INODE_UNLOCK( psNode );
 	tfs_delete_node( psNode );
 	psNode = NULL;
@@ -1280,6 +1294,10 @@ error:
 		TFS_INODE_UNLOCK( psNode );
 	}
 	TFS_VOLUME_UNLOCK( psVolume );
+	if ( nError == 0 )
+	{
+		notify_node_monitors( NWEVENT_DELETED, psVolume->tv_nDevNum, psDir->ti_nInodeNum, 0, nInode, pzName, nNameLen );
+	}
 	return ( nError );
 }
 
@@ -1343,6 +1361,10 @@ static int tfs_create( void *pVolume, void *pDir, const char *pzName, int nNameL
 error:
 	TFS_VOLUME_UNLOCK( psVolume );
 	kfree( psCookie );
+	if ( nError == 0 )
+	{
+		notify_node_monitors( NWEVENT_CREATED, psVolume->tv_nDevNum, psDir->ti_nInodeNum, 0, *pnInodeNum, pzName, nNameLen );
+	}
 	return ( nError );
 }
 
@@ -1363,6 +1385,8 @@ static int tfs_mknod( void *pVolume, void *pDir, const char *pzName, int nNameLe
 {
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psDir = pDir;
+	TmpFSInode_s *psNode;
+	ino_t nInode = 0;
 	int nError = 0;
 
 	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
@@ -1376,11 +1400,19 @@ static int tfs_mknod( void *pVolume, void *pDir, const char *pzName, int nNameLe
 	{
 		nError = -EEXIST;
 	}
-	else if( tfs_create_node( psDir, pzName, nNameLen, S_IFSOCK | ( nMode & S_IRWXUGO ) ) == NULL )
+	else if( ( psNode = tfs_create_node( psDir, pzName, nNameLen, S_IFSOCK | ( nMode & S_IRWXUGO ) ) ) == NULL )
 	{
 		nError = -ENOMEM;
 	}
+	else
+	{
+		nInode = psNode->ti_nInodeNum;
+	}
 	TFS_VOLUME_UNLOCK( psVolume );
+	if ( nError == 0 )
+	{
+		notify_node_monitors( NWEVENT_CREATED, psVolume->tv_nDevNum, psDir->ti_nInodeNum, 0, nInode, pzName, nNameLen );
+	}
 	return ( nError );
 }
 
@@ -1403,6 +1435,7 @@ static int tfs_symlink( void *pVolume, void *pDir, const char *pzName, int nName
 	TmpFSVolume_s *psVolume = pVolume;
 	TmpFSInode_s *psDir = pDir;
 	TmpFSInode_s *psNode;
+	ino_t nInode = 0;
 	int nError = 0;
 
 	TFS_TRACE("%s \"%s\"\n", __FUNCTION__, pzName);
@@ -1436,10 +1469,15 @@ static int tfs_symlink( void *pVolume, void *pDir, const char *pzName, int nName
 
 	strcpy( psNode->ti_pBuffer, pzNewPath );
 	psVolume->tv_nFSSize += psNode->ti_nSize;
+	nInode = psNode->ti_nInodeNum;
 	TFS_INODE_UNLOCK( psNode );
 
 error:
 	TFS_VOLUME_UNLOCK( psVolume );
+	if ( nError == 0 )
+	{
+		notify_node_monitors( NWEVENT_CREATED, psVolume->tv_nDevNum, psDir->ti_nInodeNum, 0, nInode, pzName, nNameLen );
+	}
 	return ( nError );
 }
 
@@ -1504,6 +1542,7 @@ static int tfs_rename( void *pVolume, void *pOldDir, const char *pzOldName, int 
 	TmpFSInode_s *psNewDir = pNewDir;
 	TmpFSInode_s *psNode;
 	TmpFSInode_s *psDstNode;
+	ino_t nInode;
 
 	TFS_TRACE("%s \"%s\"/\"%s\" -> \"%s\"/\"%s\"\n", __FUNCTION__, psOldDir->ti_zName, pzOldName, psNewDir->ti_zName, pzNewName);
 	TFS_TRACE("%s\n", __FUNCTION__);
@@ -1545,7 +1584,9 @@ static int tfs_rename( void *pVolume, void *pOldDir, const char *pzOldName, int 
 		tfs_tree_remove( psOldDir, psNode );
 		tfs_tree_insert( psNewDir, psNode );
 	}
+	nInode = psNode->ti_nInodeNum;
 	TFS_VOLUME_UNLOCK( psVolume );
+	notify_node_monitors( NWEVENT_MOVED, psVolume->tv_nDevNum, psOldDir->ti_nInodeNum, psNewDir->ti_nInodeNum, nInode, pzNewName, nNewNameLen );
 	return ( 0 );
 }
 
