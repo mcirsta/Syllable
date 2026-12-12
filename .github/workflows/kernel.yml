@@ -40,7 +40,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: deps/gcc-i386
-          key: gcc-${{ hashFiles('tools/build-gcc.sh', 'tools/gcc-patches/*', 'tools/gcc-*.sha256', 'tools/binutils-*.sha256', 'tools/musl.rev', 'tools/ssp_nonshared.c') }}
+          key: gcc-${{ hashFiles('tools/build-gcc.sh', 'tools/build-musl.sh', 'tools/gcc-patches/*', 'tools/gcc-*.sha256', 'tools/binutils-*.sha256', 'tools/musl.rev', 'tools/ssp_nonshared.c') }}
       - name: Build the compiler
         run: test -x deps/gcc-i386/bin/i386-linux-musl-g++ || tools/build-gcc.sh deps
       - name: Fetch bash, toybox and the libraries

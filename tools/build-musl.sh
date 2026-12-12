@@ -21,13 +21,15 @@ mkdir musl-build
 cd musl-build
 # Syllable's own calls (src/syllable) are declared in the kernel's headers
 # for programs, with the kernel's types: musl has no copy of them.
+# musl optimizes most of itself for size unless CFLAGS names a level:
+# ours is -O3, never for size (owner, 2026-12-12).
 ../musl/configure CC="gcc -m32" AR=ar RANLIB=ranlib --target=i386 \
-    CFLAGS="-isystem $tools/../system/sys/kernel/headers" \
+    CFLAGS="-O3 -isystem $tools/../system/sys/kernel/headers" \
     --prefix="$dir/musl-i386" --syslibdir="$dir/musl-i386/lib" > configure.log
 make -j"$(nproc)" > make.log 2>&1
 make install > install.log 2>&1
 # the stack protector's __stack_chk_fail_local, which libc.so cannot give
 # (ssp_nonshared.c); GCC for musl links it into everything (build-gcc.sh)
-gcc -m32 -O2 -fPIC -fno-stack-protector -c -o ssp_nonshared.o "$tools/ssp_nonshared.c"
+gcc -m32 -O3 -fPIC -fno-stack-protector -c -o ssp_nonshared.o "$tools/ssp_nonshared.c"
 ar rcs "$dir/musl-i386/lib/libssp_nonshared.a" ssp_nonshared.o
 echo "musl: $dir/musl-i386"

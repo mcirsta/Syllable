@@ -8,6 +8,29 @@ set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_SKIP_RPATH ON)
 enable_testing()
 
+# Two builds (owner, 2026-12-12): Release, the default, optimizes with
+# -O3; Debug does not optimize at all and keeps everything for GDB. No
+# part is built for size. SYLLABLE_OPT holds the options for the
+# programs built here with our GCC; the kernel and its drivers get the
+# same through CMAKE_C_FLAGS_<type>, and the libraries built with their
+# own CMake through their build type.
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Release or Debug" FORCE)
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(SYLLABLE_OPT -O3)
+elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(SYLLABLE_OPT -O0 -g)
+else()
+    message(FATAL_ERROR "CMAKE_BUILD_TYPE is ${CMAKE_BUILD_TYPE}: use Release or Debug")
+endif()
+string(REPLACE ";" " " SYLLABLE_OPT_TEXT "${SYLLABLE_OPT}")
+# Without CMake's own -DNDEBUG, which the kernel never had.
+foreach(lang C ASM)
+    set(CMAKE_${lang}_FLAGS_RELEASE -O3)
+    set(CMAKE_${lang}_FLAGS_DEBUG "-O0 -g")
+endforeach()
+
 set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # The compiler's own freestanding headers (stdarg.h, stddef.h).
@@ -37,7 +60,7 @@ target_compile_options(kernel_cflags INTERFACE
     -mgeneral-regs-only         # kernel code must not use FPU/SSE registers
     -fno-strict-aliasing        # kernel C dialect; removal planned later (docs/development-practice.md)
     -fno-optimize-sibling-calls # from the old Makefile; under investigation, to be removed
-    -O2 -Wall -Wstrict-prototypes -Wcast-align)
+    -Wall -Wstrict-prototypes -Wcast-align)
 # Nothing in the kernel reads the unwind tables (.eh_frame). A Debug build
 # keeps them for GDB.
 target_compile_options(kernel_cflags INTERFACE
@@ -380,7 +403,7 @@ function(add_musl_test name)
     set(program ${CMAKE_CURRENT_BINARY_DIR}/${name}_test/${name})
     add_custom_command(OUTPUT ${program}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
-        COMMAND ${MUSL_CC} -O2 -Wall -o ${program} ${tests}/${name}.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${program} ${tests}/${name}.c
         DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(${name} ALL DEPENDS ${program})
@@ -407,6 +430,13 @@ if(SYLLABLE_USERLAND)
     add_musl_test(syllable_info)
     # the names and priorities of threads, with Linux's calls
     add_musl_test(thread_names)
+    # opening the tray of a second CD drive. Its disc is the kernel's file,
+    # no file system: a disc of the system would be taken for the one to
+    # start from.
+    set(MUSL_TEST_HARDWARE -drive
+        file=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so,media=cdrom,if=ide,index=3)
+    add_musl_test(cdrom_eject)
+    unset(MUSL_TEST_HARDWARE)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"
@@ -423,25 +453,18 @@ if(SYLLABLE_USERLAND)
     set(cxx ${CMAKE_CURRENT_BINARY_DIR}/cxx_test/cxx)
     add_custom_command(OUTPUT ${cxx}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/cxx_test
-        COMMAND ${SYLLABLE_CXX} -O2 -Wall -o ${cxx} ${tests}/cxx.cpp
+        COMMAND ${SYLLABLE_CXX} ${SYLLABLE_OPT} -Wall -o ${cxx} ${tests}/cxx.cpp
         DEPENDS ${tests}/cxx.cpp ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++
         VERBATIM)
     add_custom_target(cxx ALL DEPENDS ${cxx})
     add_musl_program_test(cxx ${cxx})
 
     # hello.c again, as a static position-independent program.
-    # opening the tray of a second CD drive. Its disc is the kernel's file,
-    # no file system: a disc of the system would be taken for the one to
-    # start from.
-    set(MUSL_TEST_HARDWARE -drive
-        file=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so,media=cdrom,if=ide,index=3)
-    add_musl_test(cdrom_eject)
-    unset(MUSL_TEST_HARDWARE)
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
     set(hello_pie ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test/hello_pie)
     add_custom_command(OUTPUT ${hello_pie}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test
-        COMMAND ${SYLLABLE_CC} -static-pie -fPIE -O2 -Wall -o ${hello_pie} ${tests}/hello.c
+        COMMAND ${SYLLABLE_CC} -static-pie -fPIE ${SYLLABLE_OPT} -Wall -o ${hello_pie} ${tests}/hello.c
         DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(hello_pie ALL DEPENDS ${hello_pie})
@@ -454,11 +477,11 @@ if(SYLLABLE_USERLAND)
     add_custom_command(OUTPUT ${dynamic}/dynamic ${dynamic}/dynamic_pie
                               ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so
         COMMAND ${CMAKE_COMMAND} -E make_directory ${dynamic}
-        COMMAND ${SYLLABLE_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
-        COMMAND ${SYLLABLE_CC} -O2 -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
-        COMMAND ${SYLLABLE_CC} ${SYLLABLE_NO_PIE} -O2 -Wall -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
+        COMMAND ${SYLLABLE_CC} ${SYLLABLE_OPT} -Wall -shared -fPIC -o ${dynamic}/libdynamic_lib.so ${tests}/dynamic_lib.c
+        COMMAND ${SYLLABLE_CC} ${SYLLABLE_OPT} -Wall -shared -fPIC -o ${dynamic}/dynamic_plugin.so ${tests}/dynamic_plugin.c
+        COMMAND ${SYLLABLE_CC} ${SYLLABLE_NO_PIE} ${SYLLABLE_OPT} -Wall -rdynamic -o ${dynamic}/dynamic ${tests}/dynamic.c
                 -L${dynamic} -ldynamic_lib
-        COMMAND ${SYLLABLE_CC} -O2 -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
+        COMMAND ${SYLLABLE_CC} ${SYLLABLE_OPT} -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
                 -L${dynamic} -ldynamic_lib
         DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
                 ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
@@ -499,11 +522,13 @@ if(SYLLABLE_USERLAND)
     file(COPY_FILE ${libs_toolchain}.new ${libs_toolchain} ONLY_IF_DIFFERENT)
     # add_library_port(name stamp dir option...) builds the source in
     # SYLLABLE_LIBS_SOURCE/dir and installs it; stamp is a file the
-    # install makes, and libs_depends what it needs first.
+    # install makes, and libs_depends what it needs first. The libraries
+    # have the same names in a Debug build: libpng and FreeType would add
+    # a "d".
     function(add_library_port name stamp dir)
         add_custom_command(OUTPUT ${stamp}
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${libs_build}/${name}
-            COMMAND sh -c "${CMAKE_COMMAND} -S ${SYLLABLE_LIBS_SOURCE}/${dir} -B ${libs_build}/${name} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF $* > ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --build ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --install ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1" options ${ARGN}
+            COMMAND sh -c "${CMAKE_COMMAND} -S ${SYLLABLE_LIBS_SOURCE}/${dir} -B ${libs_build}/${name} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF $* > ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --build ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --install ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1" options ${ARGN}
             DEPENDS ${libs_toolchain} ${libs_depends} ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
             COMMENT "Building ${name} against musl (log: ${libs_build}/${name}.log)"
             VERBATIM)
@@ -514,17 +539,18 @@ if(SYLLABLE_USERLAND)
         -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF)
     set(libs_depends ${SYLLABLE_LIBS}/lib/libz.a)
     add_library_port(libpng ${SYLLABLE_LIBS}/lib/libpng16.a libpng-1.6.59
-        -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DZLIB_ROOT=${SYLLABLE_LIBS})
+        -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DZLIB_ROOT=${SYLLABLE_LIBS}
+        -DPNG_DEBUG_POSTFIX=)
     set(libs_depends ${SYLLABLE_LIBS}/lib/libz.a ${SYLLABLE_LIBS}/lib/libpng16.a)
     add_library_port(freetype ${SYLLABLE_LIBS}/lib/libfreetype.a freetype-2.15.0
         -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON
-        -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON)
+        -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON -DDISABLE_FORCE_DEBUG_POSTFIX=ON)
 
     # a program linked with all three
     set(libs_test ${CMAKE_CURRENT_BINARY_DIR}/libs_test)
     add_custom_command(OUTPUT ${libs_test}/libs
         COMMAND ${CMAKE_COMMAND} -E make_directory ${libs_test}
-        COMMAND ${MUSL_CC} -O2 -Wall -I${SYLLABLE_LIBS}/include -I${SYLLABLE_LIBS}/include/freetype2
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include -I${SYLLABLE_LIBS}/include/freetype2
                 -o ${libs_test}/libs ${tests}/libs.c
                 -L${SYLLABLE_LIBS}/lib -lfreetype -lpng16 -lz
         DEPENDS ${tests}/libs.c ${SYLLABLE_LIBS}/lib/libfreetype.a ${SYLLABLE_LIBS}/lib/libpng16.a
@@ -540,7 +566,7 @@ if(SYLLABLE_USERLAND)
     set(libsyllable_source ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable)
     set(libsyllable_build ${libs_build}/libsyllable)
     add_custom_target(libsyllable ALL
-        COMMAND sh -c "( test -f ${libsyllable_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${libsyllable_source} -B ${libsyllable_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} ) > ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --build ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --install ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 || { cat ${libs_build}/libsyllable.log; exit 1; }"
+        COMMAND sh -c "( test -f ${libsyllable_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${libsyllable_source} -B ${libsyllable_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} ) > ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --build ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --install ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 || { cat ${libs_build}/libsyllable.log; exit 1; }"
         BYPRODUCTS ${SYLLABLE_LIBS}/lib/libsyllable.so.8
         COMMENT "Building libsyllable (log: ${libs_build}/libsyllable.log)"
         VERBATIM)
@@ -550,7 +576,7 @@ if(SYLLABLE_USERLAND)
     set(libsyllable_test ${CMAKE_CURRENT_BINARY_DIR}/libsyllable_test)
     add_custom_command(OUTPUT ${libsyllable_test}/libsyllable
         COMMAND ${CMAKE_COMMAND} -E make_directory ${libsyllable_test}
-        COMMAND ${SYLLABLE_CXX_DYNAMIC} -O2 -Wall -I${SYLLABLE_LIBS}/include
+        COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include
                 -o ${libsyllable_test}/libsyllable ${tests}/libsyllable.cpp
                 -L${SYLLABLE_LIBS}/lib -lsyllable
         DEPENDS ${tests}/libsyllable.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
@@ -576,7 +602,7 @@ if(SYLLABLE_USERLAND)
             COMMAND ${CMAKE_COMMAND} -E make_directory ${dir}/build
             COMMAND ${CMAKE_COMMAND} -E chdir ${dir}/build
                     ${SYLLABLE_BASH_SOURCE}/configure --quiet "CC=${cc_text}"
-                    CC_FOR_BUILD=${CMAKE_C_COMPILER} CFLAGS=-O2
+                    CC_FOR_BUILD=${CMAKE_C_COMPILER} "CFLAGS=${SYLLABLE_OPT_TEXT}"
                     --host=i386-linux-musl --build=${CMAKE_HOST_SYSTEM_PROCESSOR}-pc-linux-gnu
                     --without-bash-malloc
             COMMAND sh -c "make -C ${dir}/build -j${bash_jobs} > ${dir}/make.log 2>&1"
@@ -604,7 +630,8 @@ if(SYLLABLE_USERLAND)
     # for files and text, one program with a link for each command.
     # tools/toybox.config lists the commands. It builds in its source
     # directory, so that is copied, and our patches, tools/toybox-patches,
-    # are applied to the copy.
+    # are applied to the copy. Its default OPTIMIZE is for size (-Os):
+    # ours keeps the rest of it.
     set(toybox_dir ${CMAKE_CURRENT_BINARY_DIR}/toybox)
     file(GLOB toybox_patches ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/toybox-patches/*.patch)
     set(toybox_config ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/toybox.config)
@@ -616,6 +643,7 @@ if(SYLLABLE_USERLAND)
         COMMAND sh -c "for p in \"$@\"; do patch -s -p1 -d ${toybox_dir}/build < \"$p\" || exit 1; done" patches ${toybox_patches}
         COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_CURRENT_BINARY_DIR}/musl-cc HOSTCC=${CMAKE_C_COMPILER}
                 PREFIX=${toybox_dir}/bin
+                "OPTIMIZE=${SYLLABLE_OPT_TEXT} -ffunction-sections -fdata-sections -fno-strict-aliasing"
                 sh -c "cd ${toybox_dir}/build && make allnoconfig KCONFIG_ALLCONFIG=${toybox_config} > ../make.log 2>&1 && make install_flat >> ../make.log 2>&1"
         DEPENDS ${toybox_config} ${toybox_patches} ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
                 ${CMAKE_CURRENT_BINARY_DIR}/musl-cc
@@ -642,15 +670,15 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
                 ${image_dir}/root/var/log ${image_dir}/root/usr/lib
-        COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
-        COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
-        COMMAND ${MUSL_CC} -O2 -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
         # Limine's installer, which the install library runs
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${image_dir}/root/sbin/limine
-        COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/attr ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c
-        COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/index ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c
-        COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/query ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c
-        COMMAND ${SYLLABLE_CC} -O2 -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/bin/attr ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/bin/index ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/bin/query ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c
+        COMMAND ${SYLLABLE_CC} ${SYLLABLE_OPT} -Wall -pie -fPIE -o ${image_dir}/root/bin/hello ${tests}/hello.c
         COMMAND cp -a ${toybox_dir}/bin/. ${image_dir}/root/bin
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${image_dir}/root/bin/bash
         # system() and popen() run /bin/sh
@@ -709,7 +737,7 @@ if(SYLLABLE_USERLAND)
         list(GET tool 0 name)
         list(GET tool 1 source)
         add_custom_command(OUTPUT ${host_dir}/${name}
-            COMMAND ${MUSL_CC} -static -O2 -Wall -mincoming-stack-boundary=2
+            COMMAND ${MUSL_CC} -static ${SYLLABLE_OPT} -Wall -mincoming-stack-boundary=2
                     -o ${host_dir}/${name} ${afs_dir}/host/${source}
                     ${afs_dir}/host/host_io.c ${host_dir}/afs_host.o
             DEPENDS ${afs_dir}/host/${source} ${afs_dir}/host/host_io.c
@@ -723,7 +751,7 @@ if(SYLLABLE_USERLAND)
     set(limine_dir ${CMAKE_SOURCE_DIR}/../../boot/limine)
     add_custom_command(OUTPUT ${host_dir}/limine
         COMMAND ${CMAKE_COMMAND} -E make_directory ${host_dir}
-        COMMAND ${MUSL_CC} -static -O2 -std=c99 -D_FILE_OFFSET_BITS=64
+        COMMAND ${MUSL_CC} -static ${SYLLABLE_OPT} -std=c99 -D_FILE_OFFSET_BITS=64
                 -o ${host_dir}/limine ${limine_dir}/limine.c
         DEPENDS ${limine_dir}/limine.c ${limine_dir}/limine-bios-hdd.h
                 ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
@@ -785,7 +813,7 @@ if(SYLLABLE_USERLAND)
             if(NOT TARGET disk_program_${name})
                 add_custom_command(OUTPUT ${program}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
-                    COMMAND ${MUSL_CC} -O2 -Wall -o ${program} ${tests}/${name}.c
+                    COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${program} ${tests}/${name}.c
                     DEPENDS ${tests}/${name}.c ${SYLLABLE_KERNEL_HEADERS}/syllable/framebuffer.h ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
                     VERBATIM)
                 add_custom_target(disk_program_${name} ALL DEPENDS ${program})
@@ -814,7 +842,7 @@ if(SYLLABLE_USERLAND)
         set(install_dir ${CMAKE_CURRENT_BINARY_DIR}/libinstall)
         add_custom_command(OUTPUT ${install_dir}/libinstall.a
             COMMAND ${CMAKE_COMMAND} -E make_directory ${install_dir}
-            COMMAND ${MUSL_CC} -O2 -Wall -c -o ${install_dir}/install.o ${libinstall_dir}/install.c
+            COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -c -o ${install_dir}/install.o ${libinstall_dir}/install.c
             COMMAND ${CMAKE_COMMAND} -E rm -f ${install_dir}/libinstall.a
             COMMAND ${CMAKE_AR} rcs ${install_dir}/libinstall.a ${install_dir}/install.o
             DEPENDS ${libinstall_dir}/install.c ${libinstall_dir}/install.h ${SYLLABLE_GCC}
@@ -822,7 +850,7 @@ if(SYLLABLE_USERLAND)
         add_custom_command(OUTPUT ${install_dir}/install.iso
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${install_dir}/cd
             COMMAND ${CMAKE_COMMAND} -E make_directory ${install_dir}/cd
-            COMMAND ${MUSL_CC} -O2 -Wall -I${libinstall_dir} -o ${install_dir}/cd/install
+            COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -I${libinstall_dir} -o ${install_dir}/cd/install
                     ${tests}/install.c ${install_dir}/libinstall.a
             COMMAND xorriso -as mkisofs -quiet -R -o ${install_dir}/install.iso ${install_dir}/cd
             DEPENDS ${tests}/install.c ${install_dir}/libinstall.a

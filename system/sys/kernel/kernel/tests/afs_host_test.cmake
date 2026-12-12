@@ -38,8 +38,19 @@ function(damage name command)
     endif()
 endfunction()
 
-# 16 MB: the damage below is written where this layout has its blocks.
-run("mkfs.afs" works ${MKFS} -s 16M -L Test -d ${TREE} ${WORK}/test.img)
+# 16 MB: the damage below is written where this layout has its blocks, and
+# the end of the volume must stay free. So the files are those of our image
+# without /usr/lib, whose C++ libraries are most of its size and change with
+# the compiler and the build type.
+set(small ${WORK}/small)
+execute_process(COMMAND cp -a ${TREE} ${small})
+file(REMOVE_RECURSE ${small}/usr/lib)
+execute_process(COMMAND du -sm ${small} OUTPUT_VARIABLE small_mb)
+string(REGEX MATCH "^[0-9]+" small_mb "${small_mb}")
+if(small_mb GREATER 8)
+    message(FATAL_ERROR "The files for the 16 MB volume are ${small_mb} MB: more than 8 MB leaves its end used")
+endif()
+run("mkfs.afs" works ${MKFS} -s 16M -L Test -d ${small} ${WORK}/test.img)
 check(test.img 0)
 
 # A volume of 16384 blocks of 1024 bytes: the bitmap is blocks 34 and 35, the
@@ -144,7 +155,7 @@ endif()
 run("afscp ls and get changed the image" works cmp ${WORK}/before.img ${WORK}/test.img)
 file(CHMOD ${WORK}/test.img PERMISSIONS OWNER_READ OWNER_WRITE)
 run("What afscp read is not what mkfs.afs was given" works
-    diff -r --no-dereference ${TREE} ${WORK}/read)
+    diff -r --no-dereference ${small} ${WORK}/read)
 
 # a file of more than one block run, a mode and a time
 execute_process(COMMAND sh -c "head -c 3000000 /dev/urandom > ${WORK}/big && chmod 640 ${WORK}/big && touch -d @1000000 ${WORK}/big")
