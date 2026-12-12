@@ -14,6 +14,12 @@
 # libssp_nonshared.a, which build-musl.sh installs, into everything: the
 # one patch in tools/gcc-patches.
 #
+# libstdc++ is built for size (-Os), and without a time-zone database of
+# its own: std::chrono reads the system's, in /usr/share/zoneinfo. Its
+# stripped libstdc++.so.6 is then 1.99 MB instead of 2.88 MB (open item
+# 107). Dropping the old ABI of std::string as well
+# (--disable-libstdcxx-dual-abi) does not build in GCC 16.2.
+#
 # usage: build-gcc.sh DIR
 set -e
 [ $# -eq 1 ] || { echo "usage: $0 DIR" >&2; exit 2; }
@@ -60,6 +66,8 @@ cd gcc-build
     --enable-default-ssp \
     --disable-multilib --disable-nls --disable-libsanitizer --disable-libgomp \
     --disable-libquadmath --disable-libitm --disable-libvtv --disable-libssp \
+    --with-libstdcxx-zoneinfo=no --disable-libstdcxx-pch \
+    CXXFLAGS_FOR_TARGET="-Os -g" \
     > configure.log
 make -j"$(nproc)" > make.log 2>&1
 make install > install.log 2>&1
