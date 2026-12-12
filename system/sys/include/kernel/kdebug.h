@@ -26,6 +26,7 @@ void trace_stack( uint32 nEIP, uint32* pStack );
 
 int  sys_debug_write( int nPort, const char* pBuffer, int nSize );
 int  sys_debug_read( int nPort, char* pBuffer, int nSize );
+int  sys_syslog( int nType, char* pBuffer, int nLen );
 void debug_write( const char* pBuffer, int nSize );
 
 int dbprintf( int nPort, const char* pzFmt, ... ) __attribute__ ((format (printf, 2, 3)));

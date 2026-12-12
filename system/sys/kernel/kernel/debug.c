@@ -33,6 +33,8 @@
 #include <macros.h>
 
 #include <inc/sysbase.h>
+#include <inc/scheduler.h>
+#include <kernel/areas.h>
 #include <inc/intel.h>
 #include <inc/swap.h>
 
@@ -265,6 +267,118 @@ static LocalBuffer_s g_asBuffers[DB_PORT_COUNT] = {
 	{sizeof( g_anBuf15 ), 0, 0, 0, -1, g_anBuf15}
 };
 
+/*
+ * The kernel's log as it is kept in memory: the last sizeof( g_anBuf08 )
+ * bytes written to debug port 0, which printk() writes to. When it is full
+ * the oldest text gives way. Positions count the bytes written since the
+ * start, modulo 2^32. Two readers go on through it, each from its own
+ * place: debug_read() of port 8, and Linux's syslog() call, which klogd
+ * uses to pass the log to the system log. Each line begins as Linux's do,
+ * with a level and the time since the start, "<6>[    1.234567] ", which
+ * dmesg needs; the kernel's messages have no levels, so the level is
+ * always 6, information. g_sDebugSpinLock guards it.
+ */
+#define KLOG_PORT	( DB_PORT_COUNT / 2 )
+#define KLOG_SIZE	( (uint32)sizeof( g_anBuf08 ) )
+
+static uint32 g_nKLogEnd;	/* bytes written */
+static uint32 g_nKLogSyslog;	/* where syslog()'s reading goes on */
+static uint32 g_nKLogDebug;	/* where debug_read( KLOG_PORT ) goes on */
+static uint32 g_nKLogClear;	/* where reading all of it starts, after a clear */
+static bool g_bKLogNewLine = true;	/* the next byte begins a line */
+
+/* the place nPos, or the oldest text kept if that has given way */
+static uint32 klog_from( uint32 nPos )
+{
+	return ( ( g_nKLogEnd - nPos > KLOG_SIZE ) ? g_nKLogEnd - KLOG_SIZE : nPos );
+}
+
+static void klog_put( const void *pData, uint32 nLen )
+{
+	const uint8 *pnData = pData;
+
+	while ( nLen > 0 )
+	{
+		uint32 nAt = g_nKLogEnd % KLOG_SIZE;
+		uint32 nPart = min( nLen, KLOG_SIZE - nAt );
+
+		memcpy( g_anBuf08 + nAt, pnData, nPart );
+		g_nKLogEnd += nPart;
+		pnData += nPart;
+		nLen -= nPart;
+	}
+}
+
+static void klog_write( const void *pData, int nLen )
+{
+	const char *pzData = pData;
+
+	while ( nLen > 0 )
+	{
+		const char *pzEnd;
+		int nPart;
+
+		if ( g_bKLogNewLine )
+		{
+			/* The time is read once, without the timer's sequence lock:
+			 * printk() can be called where the timer holds it. A time
+			 * read while it changes is off, in this line only. */
+			bigtime_t nTime = ( g_sSysBase.ex_nBootTime == 0 ) ? 0 : g_sSysBase.ex_nRealTime - g_sSysBase.ex_nBootTime;
+			char zPrefix[32];
+
+			if ( nTime < 0 )
+			{
+				nTime = 0;
+			}
+			klog_put( zPrefix, sprintf( zPrefix, "<6>[%5u.%06u] ", ( uint32 )( nTime / 1000000 ), ( uint32 )( nTime % 1000000 ) ) );
+			g_bKLogNewLine = false;
+		}
+		pzEnd = memchr( pzData, '\n', nLen );
+		nPart = ( pzEnd != NULL ) ? pzEnd - pzData + 1 : nLen;
+		klog_put( pzData, nPart );
+		g_bKLogNewLine = ( pzEnd != NULL );
+		pzData += nPart;
+		nLen -= nPart;
+	}
+	if ( g_asBuffers[KLOG_PORT].lb_hReadWait >= 0 )
+	{
+		wakeup_sem( g_asBuffers[KLOG_PORT].lb_hReadWait, true );
+	}
+}
+
+static void klog_copy( uint32 nPos, void *pDst, uint32 nLen )
+{
+	uint8 *pnDst = pDst;
+
+	while ( nLen > 0 )
+	{
+		uint32 nAt = nPos % KLOG_SIZE;
+		uint32 nPart = min( nLen, KLOG_SIZE - nAt );
+
+		memcpy( pnDst, g_anBuf08 + nAt, nPart );
+		nPos += nPart;
+		pnDst += nPart;
+		nLen -= nPart;
+	}
+}
+
+/* waits, with g_sDebugSpinLock held, until there is text past *pnPos */
+static int klog_wait( uint32 *pnPos, int *pnFlg )
+{
+	while ( ( *pnPos = klog_from( *pnPos ) ) == g_nKLogEnd )
+	{
+		status_t nError;
+
+		nError = spinunlock_and_suspend( g_asBuffers[KLOG_PORT].lb_hReadWait, &g_sDebugSpinLock, *pnFlg, INFINITE_TIMEOUT );
+		*pnFlg = spinlock_disable( &g_sDebugSpinLock );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+	}
+	return ( 0 );
+}
+
 static void write_buffer( LocalBuffer_s * psBuffer, const void *pData, int nLen )
 {
 	if ( nLen > psBuffer->lb_nBufSize - psBuffer->lb_nCurSize )
@@ -424,7 +538,14 @@ static int write_packet( int nPort, const char *pBuffer, int nSize )
 	{
 		sHdr.dp_nPort = nPort - DB_PORT_COUNT / 2;
 	}
-	write_buffer( &g_asBuffers[sHdr.dp_nPort], pBuffer, nSize );
+	if ( sHdr.dp_nPort == KLOG_PORT )
+	{
+		klog_write( pBuffer, nSize );
+	}
+	else
+	{
+		write_buffer( &g_asBuffers[sHdr.dp_nPort], pBuffer, nSize );
+	}
 //    add_buffer( &sHdr );
 
 	return ( nSize );
@@ -491,9 +612,137 @@ int sys_debug_read( int nPort, char *pBuffer, int nSize )
 
 	nFlg = spinlock_disable( &g_sDebugSpinLock );
 
-	nBytesRead = read_buffer( &g_asBuffers[nPort], pBuffer, nSize, &nFlg );
+	if ( nPort == KLOG_PORT )
+	{
+		nBytesRead = klog_wait( &g_nKLogDebug, &nFlg );
+		if ( nBytesRead >= 0 )
+		{
+			nBytesRead = min( ( uint32 )max( nSize, 0 ), g_nKLogEnd - g_nKLogDebug );
+			klog_copy( g_nKLogDebug, pBuffer, nBytesRead );
+			g_nKLogDebug += nBytesRead;
+		}
+	}
+	else
+	{
+		nBytesRead = read_buffer( &g_asBuffers[nPort], pBuffer, nSize, &nFlg );
+	}
 	spinunlock_enable( &g_sDebugSpinLock, nFlg );
 	return ( nBytesRead );
+}
+
+/* the types of syslog(), as Linux numbers them */
+enum
+{
+	SYSLOG_ACTION_CLOSE,
+	SYSLOG_ACTION_OPEN,
+	SYSLOG_ACTION_READ,
+	SYSLOG_ACTION_READ_ALL,
+	SYSLOG_ACTION_READ_CLEAR,
+	SYSLOG_ACTION_CLEAR,
+	SYSLOG_ACTION_CONSOLE_OFF,
+	SYSLOG_ACTION_CONSOLE_ON,
+	SYSLOG_ACTION_CONSOLE_LEVEL,
+	SYSLOG_ACTION_SIZE_UNREAD,
+	SYSLOG_ACTION_SIZE_BUFFER
+};
+
+/**
+ * syslog(), Linux's call for the kernel's log, as klogctl() makes it: READ
+ * waits for text past where it last read and takes it; READ_ALL gives the
+ * newest that fits, from the last CLEAR on, and leaves it. The kernel's
+ * messages have no levels and the screen shows the log until the shell
+ * starts, so the three CONSOLE types change nothing. Only the super user
+ * may do more than READ_ALL and SIZE_BUFFER, as on Linux when dmesg is not
+ * restricted.
+ */
+int sys_syslog( int nType, char *pBuffer, int nLen )
+{
+	Process_s *psProc = CURRENT_PROC;
+	uint32 nPos = 0;
+	uint32 nCount;
+	char *pzCopy;
+	int nError = 0;
+	int nFlg;
+
+	if ( nType > SYSLOG_ACTION_OPEN && nType != SYSLOG_ACTION_READ_ALL && nType != SYSLOG_ACTION_SIZE_BUFFER &&
+	     psProc->pr_nEUID != 0 && g_sSysBase.ex_bSingleUserMode == false )
+	{
+		return ( -EPERM );
+	}
+	switch ( nType )
+	{
+	case SYSLOG_ACTION_CLOSE:
+	case SYSLOG_ACTION_OPEN:
+	case SYSLOG_ACTION_CONSOLE_OFF:
+	case SYSLOG_ACTION_CONSOLE_ON:
+		return ( 0 );
+	case SYSLOG_ACTION_CONSOLE_LEVEL:
+		return ( ( nLen < 1 || nLen > 8 ) ? -EINVAL : 0 );
+	case SYSLOG_ACTION_SIZE_BUFFER:
+		return ( KLOG_SIZE );
+	case SYSLOG_ACTION_SIZE_UNREAD:
+		nFlg = spinlock_disable( &g_sDebugSpinLock );
+		nCount = g_nKLogEnd - klog_from( g_nKLogSyslog );
+		spinunlock_enable( &g_sDebugSpinLock, nFlg );
+		return ( nCount );
+	case SYSLOG_ACTION_CLEAR:
+		nFlg = spinlock_disable( &g_sDebugSpinLock );
+		g_nKLogClear = g_nKLogEnd;
+		spinunlock_enable( &g_sDebugSpinLock, nFlg );
+		return ( 0 );
+	case SYSLOG_ACTION_READ:
+	case SYSLOG_ACTION_READ_ALL:
+	case SYSLOG_ACTION_READ_CLEAR:
+		break;
+	default:
+		return ( -EINVAL );
+	}
+
+	if ( pBuffer == NULL || nLen < 0 )
+	{
+		return ( -EINVAL );
+	}
+	if ( nLen == 0 )
+	{
+		return ( 0 );
+	}
+	nCount = min( ( uint32 )nLen, KLOG_SIZE );
+	pzCopy = kmalloc( nCount, MEMF_KERNEL | MEMF_OKTOFAILHACK );
+	if ( pzCopy == NULL )
+	{
+		return ( -ENOMEM );
+	}
+	nFlg = spinlock_disable( &g_sDebugSpinLock );
+	if ( nType == SYSLOG_ACTION_READ )
+	{
+		nError = klog_wait( &g_nKLogSyslog, &nFlg );
+		if ( nError >= 0 )
+		{
+			nPos = g_nKLogSyslog;
+			nCount = min( nCount, g_nKLogEnd - nPos );
+			g_nKLogSyslog += nCount;
+		}
+	}
+	else
+	{
+		nCount = min( nCount, g_nKLogEnd - klog_from( g_nKLogClear ) );
+		nPos = g_nKLogEnd - nCount;	/* the newest that fits */
+		if ( nType == SYSLOG_ACTION_READ_CLEAR )
+		{
+			g_nKLogClear = g_nKLogEnd;
+		}
+	}
+	if ( nError >= 0 )
+	{
+		klog_copy( nPos, pzCopy, nCount );
+	}
+	spinunlock_enable( &g_sDebugSpinLock, nFlg );
+	if ( nError >= 0 )
+	{
+		nError = ( memcpy_to_user( pBuffer, pzCopy, nCount ) < 0 ) ? -EFAULT : ( int )nCount;
+	}
+	kfree( pzCopy );
+	return ( nError );
 }
 
 static void receive_serial_data( void )

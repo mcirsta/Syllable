@@ -2879,6 +2879,7 @@ static const void *const g_apLinuxCalls[] = {
 	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
 	[88] = sys_linux_reboot,
+	[103] = sys_syslog,
 	[104] = sys_setitimer,
 	[105] = sys_getitimer,
 	[120] = _sys_linux_clone,
