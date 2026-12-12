@@ -367,6 +367,8 @@ if(SYLLABLE_USERLAND)
         -device rtl8139,netdev=net0)
     set(MUSL_TEST_HOSTS ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_hosts)
     add_musl_test(internet)
+    # dhcpc of the image, with QEMU's DHCP server
+    add_musl_program_test(dhcp ${SYLLABLE_IMAGE_ROOT}/sbin/dhcpc)
     unset(MUSL_TEST_HARDWARE)
     unset(MUSL_TEST_HOSTS)
 
@@ -487,12 +489,17 @@ if(SYLLABLE_USERLAND)
     # own files added.
     set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
     set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
+    # Syllable's DHCP client
+    set(dhcpc_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/dhcpc)
+    set(dhcpc_sources ${dhcpc_dir}/client.c ${dhcpc_dir}/dhcp.c ${dhcpc_dir}/packet.c
+        ${dhcpc_dir}/interface.c ${dhcpc_dir}/state.c ${dhcpc_dir}/inbound.c ${dhcpc_dir}/ntp.c)
     add_custom_command(OUTPUT ${image_dir}/syllable.iso
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
+        COMMAND ${MUSL_CC} -O2 -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
         # Limine's installer, which the install library runs
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${image_dir}/root/sbin/limine
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/bin/attr ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c
@@ -509,7 +516,7 @@ if(SYLLABLE_USERLAND)
         # the name servers are written while the system runs: init makes /run
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run/resolv.conf ${image_dir}/root/etc/resolv.conf
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${init_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox

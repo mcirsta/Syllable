@@ -1,0 +1,13 @@
+TEST BEGIN
+cat: /etc/resolv.conf: No such file or directory
+no name server yet: 1
+dhcpc: 0
+nameserver 10.0.2.3
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         10.0.2.2        0.0.0.0         UG    0      0        0 -
+127.0.0.0       *               255.0.0.0       U     0      0        0 loopback
+10.0.2.0        *               255.255.255.0   U     0      0        0 eth0
+hello
+wget: 0
+TEST END
