@@ -477,6 +477,8 @@ if(SYLLABLE_USERLAND)
         "set(CMAKE_SYSTEM_PROCESSOR i386)\n"
         "set(CMAKE_C_COMPILER ${SYLLABLE_GCC})\n"
         "set(CMAKE_C_FLAGS_INIT \"-isystem ${SYLLABLE_KERNEL_HEADERS}\")\n"
+        "set(CMAKE_CXX_COMPILER ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++)\n"
+        "set(CMAKE_CXX_FLAGS_INIT \"-isystem ${SYLLABLE_KERNEL_HEADERS}\")\n"
         "set(CMAKE_FIND_ROOT_PATH ${SYLLABLE_LIBS} ${MUSL_PREFIX})\n"
         "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
         "set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)\n"
@@ -518,6 +520,31 @@ if(SYLLABLE_USERLAND)
         VERBATIM)
     add_custom_target(libs_program ALL DEPENDS ${libs_test}/libs)
     add_musl_program_test(libs ${libs_test}/libs)
+
+    # libsyllable (../appserver/libsyllable), the C++ library of Syllable's
+    # programs, with its own CMake, into SYLLABLE_LIBS. It is built each
+    # time: its ninja builds what changed, and the install copies only
+    # what changed.
+    set(libsyllable_source ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable)
+    set(libsyllable_build ${libs_build}/libsyllable)
+    add_custom_target(libsyllable ALL
+        COMMAND sh -c "( test -f ${libsyllable_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${libsyllable_source} -B ${libsyllable_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} ) > ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --build ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --install ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 || { cat ${libs_build}/libsyllable.log; exit 1; }"
+        BYPRODUCTS ${SYLLABLE_LIBS}/lib/libsyllable.a
+        COMMENT "Building libsyllable (log: ${libs_build}/libsyllable.log)"
+        VERBATIM)
+
+    # a program of its messages, loopers, files and threads
+    set(libsyllable_test ${CMAKE_CURRENT_BINARY_DIR}/libsyllable_test)
+    add_custom_command(OUTPUT ${libsyllable_test}/libsyllable
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${libsyllable_test}
+        COMMAND ${SYLLABLE_CXX} -O2 -Wall -I${SYLLABLE_LIBS}/include
+                -o ${libsyllable_test}/libsyllable ${tests}/libsyllable.cpp
+                -L${SYLLABLE_LIBS}/lib -lsyllable
+        DEPENDS ${tests}/libsyllable.cpp ${SYLLABLE_LIBS}/lib/libsyllable.a
+                ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+        VERBATIM)
+    add_custom_target(libsyllable_program ALL DEPENDS ${libsyllable_test}/libsyllable)
+    add_musl_program_test(libsyllable ${libsyllable_test}/libsyllable)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our

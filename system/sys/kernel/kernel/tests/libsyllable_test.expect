@@ -1,0 +1,24 @@
+TEST BEGIN
+flattened: code 7 number 42 text hello
+looper thread 1
+message: 5, in the looper's thread 1
+timer 3
+create file: 0
+attribute: 10 text/htmln, type string 1
+attribute name: type
+read: abc
+create link: 0
+link: file
+directory path: /tmp/lsy
+directory: . .. file link
+node monitor valid 1
+node monitor: event 1, name new
+node monitor unset, valid 0
+thread: sum 55
+sleeper: id 1
+sleeper: terminated, id -1
+program file: 1 ELF 1
+looper terminated
+cleanup: 0
+exit status 0
+TEST END
