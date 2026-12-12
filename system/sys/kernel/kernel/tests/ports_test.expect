@@ -1,0 +1,14 @@
+TEST BEGIN
+next message 6 bytes
+message 42 "hello"
+empty port: timed out
+port "test port" holds 15, has 0
+private port not found: ENOENT
+public port found 1
+area of 12288 bytes, at its address 1
+clone elsewhere 1, reads "in the third page"
+area reads "written in the clone"
+child sent 7 "in the third page", wrote "from the child", exit 0
+deleted port: EINVAL
+exit status 0
+TEST END

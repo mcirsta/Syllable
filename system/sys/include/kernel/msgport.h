@@ -42,5 +42,8 @@ port_id sys_find_port( const char* pzPortname );
 size_t sys_get_msg_size( port_id hPort );
 
 port_id	 sys_get_app_server_port( void );
+int sys_set_app_server_port( port_id hPort );
+status_t sys_get_port_info( port_id hPort, port_info * psInfo );
+status_t sys_get_next_port_info( port_info * psInfo );
 
 #endif	/* __F_KERNEL_MSGPORTS_H__ */

@@ -18,19 +18,22 @@
  */
 
 /*
- * The calls that Linux does not have: making a file system, the types of
+ * The calls that Linux does not have: message ports, areas, the types of
  * attributes, indexes and the like. A program that has Linux's calls
  * (linux_calls.c) has these too. Their numbers start at 4096, where Linux's
  * own will not come: the number of a call is its place in the table below
  * plus 4096, and once given it is never changed. The C library has their
  * functions in src/syllable, with the names Syllable has always had, and
  * their numbers as SYS_syllable_* in src/syllable/syscall_syllable.h, apart
- * from Linux's.
+ * from Linux's. They mean what they mean in the old native interface
+ * (syscall.s), where most of them also are, at other numbers.
  * docs/system-calls.md tells the three kinds apart.
  */
 
 #include <kernel/types.h>
 #include <posix/errno.h>
+#include <kernel/areas.h>
+#include <kernel/msgport.h>
 #include <kernel/filesystem.h>
 #include <kernel/fs_attribs.h>
 #include <atheos/fs_attribs.h>
@@ -110,4 +113,25 @@ const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT] = {
 	[5] = sys_syllable_stat_index,
 	[6] = sys_list_indexes,
 	[7] = sys_query,
+	/* message ports */
+	[8] = sys_create_port,		/* 4104 */
+	[9] = sys_delete_port,
+	[10] = sys_send_msg,
+	[11] = sys_get_msg,
+	[12] = sys_raw_send_msg_x,
+	[13] = sys_raw_get_msg_x,
+	[14] = sys_get_msg_size,
+	[15] = sys_get_port_info,
+	[16] = sys_get_next_port_info,
+	[17] = sys_make_port_public,
+	[18] = sys_make_port_private,
+	[19] = sys_find_port,
+	[20] = sys_get_app_server_port,
+	[21] = sys_set_app_server_port,
+	/* areas */
+	[22] = sys_create_area,		/* 4118 */
+	[23] = sys_clone_area,
+	[24] = sys_delete_area,
+	[25] = sys_remap_area,
+	[26] = sys_get_area_info,
 };

@@ -381,6 +381,8 @@ if(SYLLABLE_USERLAND)
     add_musl_test(spawn)
     add_musl_test(sockets)
     add_musl_test(locals)
+    # Syllable's own calls: message ports and areas
+    add_musl_test(ports)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"

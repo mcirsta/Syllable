@@ -856,7 +856,9 @@ port_id sys_find_port( const char *pzPortname )
 	port_id hPort;
 
 	hPort = find_port( pzPortname );
-	return ( hPort );
+	/* find_port() gives -1 when there is none: an error code for the
+	 * caller, as every other call gives. */
+	return ( ( hPort < 0 ) ? -ENOENT : hPort );
 }
 
 
