@@ -804,6 +804,28 @@ Inode_s *get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount )
 	return ( do_get_inode( nDevNum, nInoNum, bCrossMount, true ) );
 }
 
+/* The i-node if someone holds it, with one more reference, or NULL. The
+ * file system is never asked for it: one that was just deleted may be gone
+ * there already.
+ */
+Inode_s *get_inode_in_use( kdev_t nDevNum, ino_t nInoNum )
+{
+	Inode_s *psInode;
+
+	LOCK( g_hInodeHashSem );
+	psInode = hash_lookup_inode( &g_sHashTable, nDevNum, nInoNum );
+	if ( psInode != NULL && ( psInode->i_bBusy || atomic_read( &psInode->i_nCount ) == 0 ) )
+	{
+		psInode = NULL;
+	}
+	if ( psInode != NULL )
+	{
+		atomic_inc( &psInode->i_nCount );
+	}
+	UNLOCK( g_hInodeHashSem );
+	return ( psInode );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:

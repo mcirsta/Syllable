@@ -201,7 +201,14 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 		return ( -ENAMETOOLONG );
 	}
 
-	if ( nNode != 0 && nEvent != NWEVENT_CREATED )
+	/* A deleted node can have monitors only if someone holds it, as each
+	 * monitor does: one that nobody holds may be gone from its file system.
+	 */
+	if ( nNode != 0 && nEvent == NWEVENT_DELETED )
+	{
+		psInode = get_inode_in_use( nDevice, nNode );
+	}
+	else if ( nNode != 0 && nEvent != NWEVENT_CREATED )
 	{
 		psInode = get_inode( nDevice, nNode, false );
 		if ( psInode == NULL )
@@ -256,7 +263,7 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 					send_msg_x( psMonitor->nm_hPortID, M_NODE_MONITOR, psEvent, psEvent->nw_nTotalSize, 100000LL );
 				}
 			}
-			if ( nEvent == NWEVENT_DELETED )
+			if ( nEvent == NWEVENT_DELETED && psInode != NULL )
 			{
 				for ( psMonitor = psInode->i_psFirstMonitor; psMonitor != NULL; psMonitor = psMonitor->nm_psNextInInode )
 				{
