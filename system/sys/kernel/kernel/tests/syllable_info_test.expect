@@ -2,6 +2,7 @@ TEST BEGIN
 system "syllable", a processor, memory 1, boot time 1
 /tmp is mounted
 /tmp: driver "tmpfs", same device 1, block size 1
+get_directory_path: 4 "/tmp"
 event code ok 1, event 1, data 0x1234, name "new"
 event code ok 1, event 3, data 0x1234, name "renamed"
 event code ok 1, event 2, data 0x1234, name "renamed"

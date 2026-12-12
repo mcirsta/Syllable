@@ -79,6 +79,9 @@ int main( void )
 	}
 	fstat( nDir, &sStat );
 	printf( "/tmp: driver \"%s\", same device %d, block size %d\n", sFs.fi_driver_name, sFs.fi_dev == ( int )sStat.st_dev, sFs.fi_block_size > 0 );
+	memset( zPath, 'x', sizeof( zPath ) );
+	i = get_directory_path( nDir, zPath, sizeof( zPath ) );
+	printf( "get_directory_path: %d \"%s\"\n", i, zPath );
 	close( nDir );
 
 	/* a node monitor on a directory */

@@ -58,7 +58,7 @@ The headers have:
 
 | Header | Calls |
 |---|---|
-| `<syllable/filesystem.h>` | `initialize_fs`, `stat_attr`, `write_attr`, `create_index`, `remove_index`, `stat_index`, `list_indexes`, `query`, `get_mount_point_count`, `get_mount_point`, `get_fs_info`, `watch_node`, `delete_node_monitor` |
+| `<syllable/filesystem.h>` | `initialize_fs`, `stat_attr`, `write_attr`, `create_index`, `remove_index`, `stat_index`, `list_indexes`, `query`, `get_directory_path`, `get_mount_point_count`, `get_mount_point`, `get_fs_info`, `watch_node`, `delete_node_monitor` |
 | `<syllable/msgport.h>` | `create_port`, `delete_port`, `send_msg`, `get_msg`, `send_msg_x`, `get_msg_x`, `raw_send_msg_x`, `raw_get_msg_x`, `get_msg_size`, `get_port_info`, `get_next_port_info`, `make_port_public`, `make_port_private`, `find_port`, `set_app_server_port`, `get_app_server_port` |
 | `<syllable/areas.h>` | `create_area`, `clone_area`, `delete_area`, `remap_area`, `get_area_info` |
 | `<syllable/sysinfo.h>` | `get_system_info` |

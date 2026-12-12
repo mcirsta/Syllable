@@ -61,6 +61,7 @@ status_t sys_get_fs_info( int nVersion, int nFile, fs_info * psInfo );
 status_t sys_get_system_info( system_info * psInfo, int nVersion );
 status_t sys_get_thread_info( const thread_id hThread, thread_info * const psInfo );
 status_t sys_get_pci_info( PCI_Info_s * psInfo, int nIndex );
+status_t sys_get_directory_path( int nFD, char *pzBuffer, int nBufLen );
 
 /* write_attr(): the whole value of an attribute, with a type. One that is
  * there with another type is removed first: the file system keeps the type
@@ -154,4 +155,5 @@ const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT] = {
 	[32] = sys_get_system_info,
 	[33] = sys_get_thread_info,
 	[34] = sys_get_pci_info,
+	[35] = sys_get_directory_path,	/* 4131 */
 };

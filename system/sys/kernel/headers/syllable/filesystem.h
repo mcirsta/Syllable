@@ -102,6 +102,9 @@ int query(const char *__volume, const struct query_term *__terms, int __count, s
 /* The volumes that are mounted. get_mount_point() writes the path of the
  * __index'th, from 0, to __buf. */
 #ifndef __KERNEL__
+/* The full path of the directory __fd is open on, in __buf, with its zero.
+ * Returns the length of the path. */
+int get_directory_path(int __fd, char *__buf, int __len);
 int get_mount_point_count(void);
 int get_mount_point(int __index, char *__buf, int __len);
 #endif
