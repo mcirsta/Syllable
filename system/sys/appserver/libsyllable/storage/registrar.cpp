@@ -18,7 +18,6 @@
  *  MA 02111-1307, USA
  */
 
-#include <sys/auxv.h>
 #include <stdlib.h>
 #include <limits.h>
 #include <sys/resource.h>
@@ -193,15 +192,15 @@ os::String RegistrarAppList::GetCategory( int nIndex )
 }
 
 
-/* The full path of the program, from the path it was started by
- * (AT_EXECFN); "" if there is none. */
+/* The full path of the program (/proc/self/exe); "" if there is none. */
 static String program_path()
 {
 	char zPath[PATH_MAX];
-	const char *pzProgram = ( const char * )getauxval( AT_EXECFN );
+	ssize_t nLen = readlink( "/proc/self/exe", zPath, sizeof( zPath ) - 1 );
 
-	if( pzProgram == NULL || realpath( pzProgram, zPath ) == NULL )
+	if( nLen < 0 )
 		return( "" );
+	zPath[nLen] = '\0';
 	return( zPath );
 }
 

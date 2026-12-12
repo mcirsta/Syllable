@@ -20,11 +20,10 @@
 #include <stddef.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/auxv.h>
 #include <util/image.h>
 
-/* The program's path is the one it was started by (AT_EXECFN), which the
- * C library gives dladdr() too. */
+/* The program's file is /proc/self/exe; a library's is the path the C
+ * library loaded it from. */
 int os::open_image_file( const void *pImage )
 {
 	const char *pzPath = NULL;
@@ -32,7 +31,7 @@ int os::open_image_file( const void *pImage )
 
 	if( pImage == NULL )
 	{
-		pzPath = ( const char * )getauxval( AT_EXECFN );
+		pzPath = "/proc/self/exe";
 	}
 	else if( dladdr( pImage, &sInfo ) != 0 )
 	{

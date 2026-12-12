@@ -21,8 +21,8 @@
 #include <unistd.h>
 #include <assert.h>
 #include <sys/xattr.h>
-#include <sys/auxv.h>
 #include <libgen.h>
+#include <limits.h>
 #include <vector>
 #include <storage/fsnode.h>
 #include <storage/filereference.h>
@@ -78,19 +78,19 @@ static int copy_fd( int nFD )
 	return ( dup( nFD ) );
 }
 
-/* The directory the program is in, for paths that start with "^/": the
- * kernel gives the path the program was started by (AT_EXECFN). */
+/* The directory the program is in, for paths that start with "^/": that
+ * of /proc/self/exe. */
 static int open_program_directory()
 {
-	const char *pzProgram = ( const char * )getauxval( AT_EXECFN );
+	char zPath[PATH_MAX];
+	ssize_t nLen = readlink( "/proc/self/exe", zPath, sizeof( zPath ) - 1 );
 
-	if( pzProgram == NULL )
+	if( nLen < 0 )
 	{
-		errno = ENOENT;
 		return ( -1 );
 	}
-	String cPath( pzProgram );
-	return ( open( dirname( const_cast<char*>( cPath.c_str() ) ), O_RDONLY | O_DIRECTORY | O_CLOEXEC ) );
+	zPath[nLen] = '\0';
+	return ( open( dirname( zPath ), O_RDONLY | O_DIRECTORY | O_CLOEXEC ) );
 }
 
 /* The name of the extended attribute that is Syllable's attribute cName */
