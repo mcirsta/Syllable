@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include <util/handler.h>
@@ -63,7 +64,7 @@ Handler::~Handler()
 	{
 		if( m_pcLooper->RemoveHandler( this ) == false )
 		{
-			dbprintf( "Handler::~Handler() failed to remove handler %p from looper\n", this );
+			fprintf( stderr, "Handler::~Handler() failed to remove handler %p from looper\n", this );
 		}
 	}
 	for( MsgFilterList::iterator i = m_cFilterList.begin(); i != m_cFilterList.end(  ); ++i )
@@ -135,7 +136,7 @@ String Handler::GetName() const
  * \author Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
 
-const uint32 Handler::GetToken()
+const uint32_t Handler::GetToken()
 {
 	return ( m_nToken );
 }
@@ -237,7 +238,7 @@ void Handler::AddFilter( MessageFilter * pcFilter )
 {
 	if( pcFilter == NULL )
 	{
-		dbprintf( "Error: Handler::AddFilter() called with a NULL pointer\n" );
+		fprintf( stderr, "Error: Handler::AddFilter() called with a NULL pointer\n" );
 		return;
 	}
 	if( pcFilter->m_pcHandler != NULL )
@@ -260,12 +261,12 @@ void Handler::RemoveFilter( MessageFilter * pcFilter )
 {
 	if( pcFilter->m_pcHandler != this )
 	{
-		dbprintf( "Error: Handler::RemoveFilter() attempt to remove filter not belonging to us\n" );
+		fprintf( stderr, "Error: Handler::RemoveFilter() attempt to remove filter not belonging to us\n" );
 		return;
 	}
 	if( pcFilter->m_bGlobalFilter )
 	{
-		dbprintf( "Error: Handler::RemoveFilter() attempt to remove a common filter using RemoveFilter()\n" );
+		fprintf( stderr, "Error: Handler::RemoveFilter() attempt to remove a common filter using RemoveFilter()\n" );
 		return;
 	}
 	m_cFilterList.erase( pcFilter->m_cIterator );

@@ -45,7 +45,7 @@ private:
     Sprite& operator=( const Sprite& );
     Sprite( const Sprite& );
 
-    uint32 m_nHandle;
+    uint32_t m_nHandle;
     Point m_cPosition;
 };
 

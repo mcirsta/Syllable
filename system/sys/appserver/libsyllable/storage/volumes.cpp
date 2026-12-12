@@ -59,15 +59,15 @@
 using namespace os;
 
 
-static uint8 g_aCDImage[] = {
+static uint8_t g_aCDImage[] = {
 #include "../gui/pixmaps/cd.h"
 };
 
-static uint8 g_aDiskImage[] = {
+static uint8_t g_aDiskImage[] = {
 #include "../gui/pixmaps/disk.h"
 };
 
-static uint8 g_aFloppyImage[] = {
+static uint8_t g_aFloppyImage[] = {
 #include "../gui/pixmaps/floppy.h"
 };
 
@@ -91,7 +91,7 @@ public:
 	~MountDialogScanner();
 	void ScanPath( os::Path cPath, int nDepth, MemFile* pcSource );
 	bool CheckMounted( os::String zDevice );
-	int32 Run();
+	int32_t Run();
 private:
 	MountDialogWin* m_pcWin;
 	os::Catalog*	m_pcCatalog;
@@ -473,7 +473,7 @@ void MountDialogScanner::ScanPath( os::Path cPath, int nDepth, MemFile* pcSource
 	}
 }
 	
-int32 MountDialogScanner::Run()
+int32_t MountDialogScanner::Run()
 {
 	m_pcWin->Lock();
 	m_pcWin->m_pcDisks->Clear();
@@ -516,7 +516,7 @@ struct UnmountDialogParams_s
 	os::String m_zPath;
 };
 
-int32 UnmountThread( void *pData )
+int32_t UnmountThread( void *pData )
 {
 	bool bEject = false;
 	UnmountDialogParams_s *psArgs = ( UnmountDialogParams_s * ) pData;

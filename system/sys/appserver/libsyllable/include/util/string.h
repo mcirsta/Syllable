@@ -51,7 +51,7 @@ public:
     enum { npos = -1 };
 public:
     String();
-//    String( uint32 nID, Catalog *pcCatalog = NULL );
+//    String( uint32_t nID, Catalog *pcCatalog = NULL );
     String( int nLen, char nFiller );
     String( const char* pzString );
     String( const char* pzString, int nLen );

@@ -23,7 +23,7 @@
 #include <typeinfo>
 using namespace os;
 
-uint8 arrow_image[] = {
+uint8_t arrow_image[] = {
 #include "pixmaps/arrow.hex"
 };
 	
@@ -209,7 +209,7 @@ private:
  * \param nFlags		-	Deteremines what flags will be sent to the popupmenu. Default is WID_WILL_DRAW | WID_CLEAR_BACKGROUND | WID_FULL_UPDATE_ON_RESIZE
  * \author	Rick Caudill (syllable_desktop@hotpop.com)
  *****************************************************************************/
-PopupMenu::PopupMenu(const Rect& cFrame, const String& cName, const String& cLabel, Menu* pcMenu, Image* pcIcon,uint32 nResizeMask,uint32 nFlags):View(cFrame,cName.c_str(),nResizeMask,nFlags)
+PopupMenu::PopupMenu(const Rect& cFrame, const String& cName, const String& cLabel, Menu* pcMenu, Image* pcIcon,uint32_t nResizeMask,uint32_t nFlags):View(cFrame,cName.c_str(),nResizeMask,nFlags)
 {	
 	m = new Private;
 	m->SetIcon(pcIcon);
@@ -395,7 +395,7 @@ void PopupMenu::Paint(const Rect& cRect)
 } /*end Paint() */
 
 /* MouseDown()*/
-void PopupMenu::MouseDown(const Point& cPos, uint32 nButtons)
+void PopupMenu::MouseDown(const Point& cPos, uint32_t nButtons)
 {
 	if (IsEnabled())
 	{
@@ -415,7 +415,7 @@ void PopupMenu::MouseDown(const Point& cPos, uint32 nButtons)
 } /*end MouseDown() */
 
 /* MouseUp() */
-void PopupMenu::MouseUp( const Point & cPos, uint32 nButtons, Message * pcData )
+void PopupMenu::MouseUp( const Point & cPos, uint32_t nButtons, Message * pcData )
 {
 	if (IsEnabled())
 	{
@@ -429,7 +429,7 @@ void PopupMenu::MouseUp( const Point & cPos, uint32 nButtons, Message * pcData )
 } /*end MouseUp() */
 
 /* MouseDown() */
-void PopupMenu::MouseMove( const Point & cPos, int nCode, uint32 nButtons, Message * pcData )
+void PopupMenu::MouseMove( const Point & cPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( !IsEnabled() )
 	{

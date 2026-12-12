@@ -203,8 +203,8 @@ class View : public Handler
 {
 public:
     View( const Rect& cFrame, const String& cTitle,
-	  uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-	  uint32 nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
+	  uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+	  uint32_t nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
 	
     virtual ~View();
 
@@ -219,11 +219,11 @@ public:
 
     virtual void	Paint( const Rect& cUpdateRect );
   
-    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
-    virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
-    virtual void	KeyUp( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void	MouseDown( const Point& cPosition, uint32_t nButtons );
+    virtual void	MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
+    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
+    virtual void	KeyUp( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 
     virtual void	FrameMoved( const Point& cDelta );
     virtual void	FrameSized( const Point& cDelta );
@@ -278,8 +278,8 @@ public:
 	void		SetContextMenu( Menu* pcMenu );
 	Menu*		GetContextMenu() const;
   
-    uint32		GetQualifiers() const;
-    void		GetMouse( Point* pcPosition, uint32* pnButtons ) const;
+    uint32_t		GetQualifiers() const;
+    void		GetMouse( Point* pcPosition, uint32_t* pnButtons ) const;
     void		SetMousePos( const Point& cPosition );
 
     void		BeginDrag( Message* pcData, const Point& cOffset, const Bitmap* pcBitmap,
@@ -287,11 +287,11 @@ public:
     void		BeginDrag( Message* pcData, const Point& cOffset, const Rect& cBounds,
 				   Handler* pcReplyTarget = NULL );
   
-    void		SetFlags( uint32 nFlags );
-    uint32		GetFlags( uint32 nMask = ~0L )	const;
+    void		SetFlags( uint32_t nFlags );
+    uint32_t		GetFlags( uint32_t nMask = ~0L )	const;
 
-    void		SetResizeMask( uint32 nFlags );
-    uint32		GetResizeMask()	const;
+    void		SetResizeMask( uint32_t nFlags );
+    uint32_t		GetResizeMask()	const;
     
     void		Show( bool bVisible = true );
     void		Hide() { Show( false ); }
@@ -394,20 +394,20 @@ public:
     void		FillRect( const Rect& cRect, Color32_s sColor );	// WARNING: Will leave HiColor at sColor
     void		DrawBitmap( const Bitmap* pcBitmap, const Rect& cSrcRect, const Rect& cDstRect );
     void		EraseRect( const Rect& cRect );
-    void		DrawFrame( const Rect& cRect, uint32 nFlags );
+    void		DrawFrame( const Rect& cRect, uint32_t nFlags );
 
     void		DrawString( const Point& cPos, const String& cString );
     void		DrawString( const String& cString );
     void		DrawString( const char *pzStr, int Len = -1 );
-    void		DrawText( const Rect& cPos, const String& cString, uint32 nFlags = 0 );
-    void		DrawSelectedText( const Rect& cPos, const String& cString, const IPoint& cSel1, const IPoint& cSel2, uint32 nMode = SEL_CHAR, uint32 nFlags = 0 );
+    void		DrawText( const Rect& cPos, const String& cString, uint32_t nFlags = 0 );
+    void		DrawSelectedText( const Rect& cPos, const String& cString, const IPoint& cSel1, const IPoint& cSel2, uint32_t nMode = SEL_CHAR, uint32_t nFlags = 0 );
 
 	void		GetSelection( const String &cClipboard = "__system_clipboard__" );
 
       // Font functions.
     void            	GetTruncatedStrings( const char** pazStringArray,
 					     int    nStringCount,
-					     uint32 nMode,
+					     uint32_t nMode,
 					     float  nWidth,
 					     char** pazResultArray ) const;
 
@@ -416,7 +416,7 @@ public:
     void		GetStringWidths( const char** apzStringArray, const int* anLengthArray,
 					 int nStringCount, float* avWidthArray ) const;
 
-    Point		GetTextExtent( const String& cString, uint32 nFlags = 0, int nTargetWidth = -1 ) const;
+    Point		GetTextExtent( const String& cString, uint32_t nFlags = 0, int nTargetWidth = -1 ) const;
 
     int			GetStringLength( const String& cString, float vWidth, bool bIncludeLast = false ) const;
     int			GetStringLength( const char* pzString, int nLen, float vWidth, bool bIncludeLast = false ) const;

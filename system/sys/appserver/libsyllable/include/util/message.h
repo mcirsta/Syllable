@@ -100,20 +100,20 @@ public:
     void	SetCode( int nCode )  { m_nCode	= nCode;	}
 
     size_t	GetFlattenedSize( void ) const;
-    status_t	Flatten( uint8* pBuffer, size_t nSize ) const;
-    status_t	Unflatten( const uint8* pBuffer );
+    status_t	Flatten( uint8_t* pBuffer, size_t nSize ) const;
+    status_t	Unflatten( const uint8_t* pBuffer );
 
     status_t	AddData( const char* pzName, int nType, const void* pData,
-			 uint32 nSize, bool bFixedSize = true, int nMaxCountHint = 1 );
+			 uint32_t nSize, bool bFixedSize = true, int nMaxCountHint = 1 );
 
     status_t	AddObject( const char* pzName, const Flattenable& cVal );
 
     status_t	AddMessage( const char* pzName, const Message* pcVal );
     status_t	AddPointer( const char* pzName, const void* pVal );
-    status_t	AddInt8( const char* pzName, int8 nVal );
-    status_t	AddInt16( const char* pzName, int16 nVal );
-    status_t	AddInt32( const char* pzName, int32 nVal );
-    status_t	AddInt64( const char* pzName, int64 nVal );
+    status_t	AddInt8( const char* pzName, int8_t nVal );
+    status_t	AddInt16( const char* pzName, int16_t nVal );
+    status_t	AddInt32( const char* pzName, int32_t nVal );
+    status_t	AddInt64( const char* pzName, int64_t nVal );
     status_t	AddBool( const char* pzName, bool bVal );
     status_t	AddFloat( const char* pzName, float vVal );
     status_t	AddDouble( const char* pzName, double vVal );
@@ -133,10 +133,10 @@ public:
 
     status_t	FindMessage( const char* pzName, Message* ppcVal, int nIndex = 0 ) const;
     status_t	FindPointer( const char* pzName, void** ppVal, int nIndex = 0 ) const;
-    status_t	FindInt8( const char* pzName, int8* pnVal, int nIndex = 0 ) const;
-    status_t	FindInt16( const char* pzName, int16* pnVal, int nIndex = 0 ) const;
-    status_t	FindInt32( const char* pzName, int32* pnVal, int nIndex = 0 ) const;
-    status_t	FindInt64( const char* pzName, int64* pnVal, int nIndex = 0 ) const;
+    status_t	FindInt8( const char* pzName, int8_t* pnVal, int nIndex = 0 ) const;
+    status_t	FindInt16( const char* pzName, int16_t* pnVal, int nIndex = 0 ) const;
+    status_t	FindInt32( const char* pzName, int32_t* pnVal, int nIndex = 0 ) const;
+    status_t	FindInt64( const char* pzName, int64_t* pnVal, int nIndex = 0 ) const;
     status_t	FindBool( const char* pzName, bool* pbVal, int nIndex = 0 ) const;
     status_t	FindFloat( const char* pzName, float* pvVal, int nIndex = 0 ) const;
     status_t	FindDouble( const char* pzName, double* pvVal, int nIndex = 0 ) const;
@@ -151,7 +151,7 @@ public:
     status_t	FindVariant( const char* pzName, Variant* pcVal, int nIndex = 0 ) const;
     
     template<class T> status_t FindInt(  const char* pzName, T* pnVal, int nIndex = 0 ) const {
-	int32 nValue;
+	int32_t nValue;
 	status_t nError = FindInt32( pzName, &nValue, nIndex );
 	if ( nError >= 0 ) {
 	    *pnVal = nValue;
@@ -197,7 +197,7 @@ private:
 	int		nChunkSize;	// Size of each element in a fixed size array, or 0 if the size can vary between elements
 	int		nCount;		// Number of elements in array
 	int		nTypeCode;	// What kind of data to be found in the array
-	uint8		nNameLength;	// Number of bytes in the name string
+	uint8_t		nNameLength;	// Number of bytes in the name string
 	  // nNameLength sized name follows
 	  // Array of Chunk_s structs (or raw data chunks if fixed size) follows
     };
@@ -208,16 +208,16 @@ private:
     };
     
     Chunk_s*	 _GetChunkAddr( DataArray_s* psArray, int nIndex )  const;
-    uint8*	 _CreateArray(  const char* pzName, int nType, const void* pData, uint32 nSize,
+    uint8_t*	 _CreateArray(  const char* pzName, int nType, const void* pData, uint32_t nSize,
 				bool bFixedSize = true, int nMaxCountHint = 1 );
-    uint8*	 _ExpandArray( DataArray_s* psArray, const void* pData, uint32 nSize );
+    uint8_t*	 _ExpandArray( DataArray_s* psArray, const void* pData, uint32_t nSize );
   
     void	 _AddArray( DataArray_s* psArray );
     void	 _RemoveArray( DataArray_s* psArray );
     DataArray_s* _FindArray( const char* pzName, int nType ) const;
 
     void	 _SetReplyHandler( Handler* pcHandler );
-    status_t	 _Post( port_id hPort, uint32 nTargetToken, port_id hReplyPort = -1,
+    status_t	 _Post( port_id hPort, uint32_t nTargetToken, port_id hReplyPort = -1,
 			int nReplyTarget = -1, proc_id hReplyProc = -1 );
     status_t	 _ReadPort( port_id hPort, bigtime_t nTimeOut = INFINITE_TIMEOUT );
     int		 _GetStaticSize( void ) const { return( sizeof(m_nCode) + sizeof(m_nFlags) + sizeof(m_nTargetToken) + sizeof(m_nReplyToken) + sizeof(m_hReplyProc) + sizeof(m_hReplyPort) + sizeof( int ) ); }
@@ -228,7 +228,7 @@ private:
     Message*	 m_pcNext;
 
     int		 m_nCode;
-    uint32	 m_nFlags;
+    uint32_t	 m_nFlags;
     int		 m_nTargetToken;
 
     int		 m_nReplyToken;

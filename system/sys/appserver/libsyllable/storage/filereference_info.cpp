@@ -165,16 +165,16 @@ public:
 					break;
 					case ATTR_TYPE_INT32:
 					{
-						int32 nVal = 0;
-						if( cNode.ReadAttr( zAttribute, sInfo.ai_type, &nVal, 0, sizeof( int32 ) ) != sizeof( int32 ) )
+						int32_t nVal = 0;
+						if( cNode.ReadAttr( zAttribute, sInfo.ai_type, &nVal, 0, sizeof( int32_t ) ) != sizeof( int32_t ) )
 							break;
 						sAttrib.zValue = os::Variant( nVal ).AsString();
 					}
 					break;
 					case ATTR_TYPE_INT64:
 					{
-						int64 nVal = 0;
-						if( cNode.ReadAttr( zAttribute, sInfo.ai_type, &nVal, 0, sizeof( int64 ) ) != sizeof( int64 ) )
+						int64_t nVal = 0;
+						if( cNode.ReadAttr( zAttribute, sInfo.ai_type, &nVal, 0, sizeof( int64_t ) ) != sizeof( int64_t ) )
 							break;
 						/* Special handling for the Media::Length attribute */
 						if( zAttribute == "Media::Length" )
@@ -365,7 +365,7 @@ public:
 		m_pcTypeSelector->AppendItem( GS( ID_MSG_FILEINFO_WINDOW_FILETYPE_DROPDOWN_EXECUTABLE, "Executable" ) );
 		if( !bBlockTypeSelection && pcManager )
 		{
-			for( int32 i = 0; i < pcManager->GetTypeCount(); i++ )
+			for( int32_t i = 0; i < pcManager->GetTypeCount(); i++ )
 			{
 				os::Message cMsg = pcManager->GetType( i );
 				os::String zRType;

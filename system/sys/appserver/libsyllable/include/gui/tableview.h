@@ -73,7 +73,7 @@ class	TableView : public View
 {
 public:
   TableView( const Rect& cFrame, const String& cName, const String& cTitle,
-	     int nWidth, int nHeight, uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP );
+	     int nWidth, int nHeight, uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP );
   ~TableView();
 
     // From View:

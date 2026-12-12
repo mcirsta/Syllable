@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <gui/colorrequester.h>
 #include <gui/colorselector.h>
 #include <gui/button.h>
@@ -101,7 +102,7 @@ void ColorRequester::HandleMessage(Message* pcMessage)
 				m->m_pcTarget->SendMessage( &cMsg );
 			}
 			else
-				dbprintf("No place to send messages to.\n");
+				fprintf( stderr, "No place to send messages to.\n");
 
 			Show(false);			
 			break;
@@ -117,7 +118,7 @@ void ColorRequester::HandleMessage(Message* pcMessage)
 				m->m_pcTarget->SendMessage( &cMsg );
 			}
 			else
-				dbprintf("No place to send messages to.\n");
+				fprintf( stderr, "No place to send messages to.\n");
 			
 			Show(false);
 			break;
@@ -132,7 +133,7 @@ void ColorRequester::HandleMessage(Message* pcMessage)
 				m->m_pcTarget->SendMessage( &cMsg );
 			}
 			else
-				dbprintf("No place to send messages to.\n");
+				fprintf( stderr, "No place to send messages to.\n");
 
 			break;
 		}
@@ -153,7 +154,7 @@ bool ColorRequester::OkToQuit()
 		m->m_pcTarget->SendMessage( &cMsg );
 	}
 	else
-		dbprintf("No place to send messages to.\n");
+		fprintf( stderr, "No place to send messages to.\n");
 
 	Show(false);
 	return ( false );

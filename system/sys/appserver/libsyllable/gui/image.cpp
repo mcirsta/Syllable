@@ -103,7 +103,7 @@ Rect Image::GetBounds( void ) const
 	return Rect( 0, 0, z.x - 1, z.y - 1 );
 }
 
-status_t Image::ApplyFilter( uint32 nFilterID )
+status_t Image::ApplyFilter( uint32_t nFilterID )
 {
 	return ApplyFilter( Message( nFilterID ) );
 }
@@ -162,7 +162,7 @@ class BitmapImage::Private
 	}
 
 	/** Make sure that the bitmap was allocated with the right flags, change otherwise */
-	void AssertBitmapFlags( uint32 nFlags )
+	void AssertBitmapFlags( uint32_t nFlags )
 	{
 		AssertBitmap();
 		if( ( m_nBitmapFlags & nFlags ) != nFlags ) {
@@ -188,7 +188,7 @@ class BitmapImage::Private
 	Bitmap*	m_pcBitmap;
 
 	/** Bitmap Flags (see os::Bitmap) */
-	uint32	m_nBitmapFlags;
+	uint32_t	m_nBitmapFlags;
 
 	/** View for rendering to the bitmap */
 	View*	m_pcView;
@@ -205,7 +205,7 @@ class BitmapImage::Private
  *       these must be called before operations such as BitmapImage::Draw(), BitmapImage::GetSize() etc can be used.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-BitmapImage::BitmapImage( uint32 nFlags )
+BitmapImage::BitmapImage( uint32_t nFlags )
 {
 	m = new BitmapImage::Private;
 	m->m_nBitmapFlags = nFlags;
@@ -217,7 +217,7 @@ BitmapImage::BitmapImage( uint32 nFlags )
  *  \param	nFlags Bitmap flags, see os::Bitmap.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-BitmapImage::BitmapImage( const BitmapImage & cSource, uint32 nFlags )
+BitmapImage::BitmapImage( const BitmapImage & cSource, uint32_t nFlags )
 {
 	m = new BitmapImage::Private;
 	m->m_nBitmapFlags = nFlags;
@@ -239,7 +239,7 @@ BitmapImage::BitmapImage( const BitmapImage & cSource, uint32 nFlags )
  *  \sa Load(), os::Bitmap
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-BitmapImage::BitmapImage( StreamableIO * pcSource, uint32 nFlags )
+BitmapImage::BitmapImage( StreamableIO * pcSource, uint32_t nFlags )
 {
 	m = new BitmapImage::Private;
 	m->m_nBitmapFlags = nFlags;
@@ -256,7 +256,7 @@ BitmapImage::BitmapImage( StreamableIO * pcSource, uint32 nFlags )
  *  \sa os::color_space, os::Bitmap
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-BitmapImage::BitmapImage( const uint8 *pData, const IPoint & cSize, color_space eColorSpace, uint32 nFlags )
+BitmapImage::BitmapImage( const uint8_t *pData, const IPoint & cSize, color_space eColorSpace, uint32_t nFlags )
 {
 	m = new BitmapImage::Private;
 	m->m_nBitmapFlags = nFlags;
@@ -323,7 +323,7 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 
 	try
 	{
-		uint8 buffer[8192];
+		uint8_t buffer[8192];
 		uint frameSize = 0;
 		int x = 0;
 		int y = 0;
@@ -370,14 +370,14 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 					frameSize = frameHeader.bf_data_size;
 				}
 
-				uint8 frameBuffer[8192];
+				uint8_t frameBuffer[8192];
 
 				bytesRead = trans->Read( frameBuffer, std::min( frameSize, sizeof( frameBuffer ) ) );
 				if( bytesRead <= 0 )
 					break;
 
 				frameSize -= bytesRead;
-				uint8 *DstRaster = m->m_pcBitmap->LockRaster();
+				uint8_t *DstRaster = m->m_pcBitmap->LockRaster();
 				int SrcOffset = 0;
 
 				for( ; y <= frameHeader.bf_frame.bottom && bytesRead > 0; )
@@ -433,7 +433,7 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 status_t BitmapImage::Save( StreamableIO * pcDest, const String & cType )
 {
 	if( !(m->m_nBitmapFlags & Bitmap::SHARE_FRAMEBUFFER) ) {
-		dbprintf( "BitmapImage::Save() called without SHARE_FRAMEBUFFER flag!\n" );
+		fprintf( stderr, "BitmapImage::Save() called without SHARE_FRAMEBUFFER flag!\n" );
 		return( -1 );
 	}
 
@@ -445,7 +445,7 @@ status_t BitmapImage::Save( StreamableIO * pcDest, const String & cType )
 
 	try
 	{
-		uint8 buffer[8192];
+		uint8_t buffer[8192];
 
 		int error = factory->FindTranslator( TRANSLATOR_TYPE_IMAGE, cType, NULL, 0, &trans );
 
@@ -485,7 +485,7 @@ status_t BitmapImage::Save( StreamableIO * pcDest, const String & cType )
 
 		//      printf("Adding bitmap: %ld bytes\n", cFrameHeader.bf_data_size);
 
-		uint8 *DstRaster = m->m_pcBitmap->LockRaster();
+		uint8_t *DstRaster = m->m_pcBitmap->LockRaster();
 
 		trans->AddData( DstRaster, cFrameHeader.bf_data_size, true );
 
@@ -516,7 +516,7 @@ void BitmapImage::Draw( const Point & cPos, View * pcView )
 	if( !m->m_pcBitmap || !pcView )
 		return;
 
-/*	dbprintf("Drawing Image: %p, %d x %d to view: %p\n",  m->m_pcBitmap,
+/*	fprintf( stderr, "Drawing Image: %p, %d x %d to view: %p\n",  m->m_pcBitmap,
 		(int)GetSize().x, (int)GetSize().y, pcView );*/
 
 	Rect cSource( 0, 0, GetSize().x - 1, GetSize(  ).y - 1 );
@@ -625,10 +625,10 @@ void BitmapImage::ResizeCanvas( const Point& cSize )
  * If it isn't, this method will try to re-allocate the bitmap, changing this flag.
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-uint32* BitmapImage::operator[]( int row )
+uint32_t* BitmapImage::operator[]( int row )
 {
 	m->AssertBitmapFlags( Bitmap::SHARE_FRAMEBUFFER );
-	return (uint32*)( m->m_pcBitmap->LockRaster() + m->m_pcBitmap->GetBytesPerRow() * row );
+	return (uint32_t*)( m->m_pcBitmap->LockRaster() + m->m_pcBitmap->GetBytesPerRow() * row );
 }
 
 /** Flush the render queue, and wait til the rendering is done.
@@ -702,7 +702,7 @@ status_t BitmapImage::ApplyFilter( const Message & cFilterData )
 	case F_GLOW:
 		{
 			Color32_s c1 = 0xFFFFFFFF, c2 = 0x3FDDAA00;
-			int32 radius = 4;
+			int32_t radius = 4;
 
 			cFilterData.FindColor32( "innerColor", &c1 );
 			cFilterData.FindColor32( "outerColor", &c2 );
@@ -733,12 +733,12 @@ status_t BitmapImage::ApplyFilter( const Message & cFilterData )
  *****************************************************************************/
 status_t BitmapImage::GrayFilter( void )
 {
-	uint8 *bytes;
-	uint32 numbytes;
+	uint8_t *bytes;
+	uint32_t numbytes;
 	Color32_s col( get_default_color( COL_NORMAL ) );
-	uint8 r = ( col.red + 255 ) / 2;
-	uint8 g = ( col.green + 255 ) / 2;
-	uint8 b = ( col.blue + 255 ) / 2;
+	uint8_t r = ( col.red + 255 ) / 2;
+	uint8_t g = ( col.green + 255 ) / 2;
+	uint8_t b = ( col.blue + 255 ) / 2;
 
 	if( !m->m_pcBitmap )
 		return -2;
@@ -750,15 +750,15 @@ status_t BitmapImage::GrayFilter( void )
 	bytes = m->m_pcBitmap->LockRaster();
 	if( bytes )
 	{
-		uint32 i;
+		uint32_t i;
 
 		for( i = 0; i < numbytes; i += 4 )
 		{
-			uint8 average = ( bytes[i] + bytes[i + 1] + bytes[i + 2] ) / 3;
+			uint8_t average = ( bytes[i] + bytes[i + 1] + bytes[i + 2] ) / 3;
 
-			bytes[i] = ( uint8 )CLAMP255( ( average + r ) / 2 );
-			bytes[i + 1] = ( uint8 )CLAMP255( ( average + g ) / 2 );
-			bytes[i + 2] = ( uint8 )CLAMP255( ( average + b ) / 2 );
+			bytes[i] = ( uint8_t )CLAMP255( ( average + r ) / 2 );
+			bytes[i + 1] = ( uint8_t )CLAMP255( ( average + g ) / 2 );
+			bytes[i + 2] = ( uint8_t )CLAMP255( ( average + b ) / 2 );
 		}
 	}
 	m->m_pcBitmap->UnlockRaster();
@@ -775,12 +775,12 @@ status_t BitmapImage::GrayFilter( void )
  *****************************************************************************/
 status_t BitmapImage::HighlightFilter( void )
 {
-	uint8 *bytes;
-	uint32 numbytes;
+	uint8_t *bytes;
+	uint32_t numbytes;
 	Color32_s col( get_default_color( COL_SEL_WND_BORDER ) );
-	uint8 r = col.red;
-	uint8 g = col.green;
-	uint8 b = col.blue;
+	uint8_t r = col.red;
+	uint8_t g = col.green;
+	uint8_t b = col.blue;
 
 	if( !m->m_pcBitmap )
 		return -2;
@@ -792,13 +792,13 @@ status_t BitmapImage::HighlightFilter( void )
 	bytes = m->m_pcBitmap->LockRaster();
 	if( bytes )
 	{
-		uint32 i;
+		uint32_t i;
 
 		for( i = 0; i < numbytes; i += 4 )
 		{
-			bytes[i] = ( uint8 )CLAMP255( ( bytes[i] + r ) / 2 );
-			bytes[i + 1] = ( uint8 )CLAMP255( ( bytes[i + 1] + g ) / 2 );
-			bytes[i + 2] = ( uint8 )CLAMP255( ( bytes[i + 2] + b ) / 2 );
+			bytes[i] = ( uint8_t )CLAMP255( ( bytes[i] + r ) / 2 );
+			bytes[i + 1] = ( uint8_t )CLAMP255( ( bytes[i + 1] + g ) / 2 );
+			bytes[i + 2] = ( uint8_t )CLAMP255( ( bytes[i + 2] + b ) / 2 );
 		}
 	}
 	m->m_pcBitmap->UnlockRaster();
@@ -808,11 +808,11 @@ status_t BitmapImage::HighlightFilter( void )
 
 status_t BitmapImage::ColorizeFilter( Color32_s cColor )
 {
-	uint8 *bytes;
-	uint32 numbytes;
-	uint8 r = cColor.red;
-	uint8 g = cColor.green;
-	uint8 b = cColor.blue;
+	uint8_t *bytes;
+	uint32_t numbytes;
+	uint8_t r = cColor.red;
+	uint8_t g = cColor.green;
+	uint8_t b = cColor.blue;
 
 	if( !m->m_pcBitmap )
 		return -2;
@@ -824,13 +824,13 @@ status_t BitmapImage::ColorizeFilter( Color32_s cColor )
 	bytes = m->m_pcBitmap->LockRaster();
 	if( bytes )
 	{
-		uint32 i;
+		uint32_t i;
 
 		for( i = 0; i < numbytes; i += 4 )
 		{
-			bytes[i] = ( uint8 )CLAMP255( ( bytes[i] + r ) / 2 );
-			bytes[i + 1] = ( uint8 )CLAMP255( ( bytes[i + 1] + g ) / 2 );
-			bytes[i + 2] = ( uint8 )CLAMP255( ( bytes[i + 2] + b ) / 2 );
+			bytes[i] = ( uint8_t )CLAMP255( ( bytes[i] + r ) / 2 );
+			bytes[i + 1] = ( uint8_t )CLAMP255( ( bytes[i + 1] + g ) / 2 );
+			bytes[i + 2] = ( uint8_t )CLAMP255( ( bytes[i + 2] + b ) / 2 );
 		}
 	}
 	m->m_pcBitmap->UnlockRaster();
@@ -862,14 +862,14 @@ status_t BitmapImage::GlowFilter( Color32_s cInnerColor, Color32_s cOuterColor, 
 
 	m->AssertBitmapFlags( Bitmap::SHARE_FRAMEBUFFER );
 
-	uint8 *pSrc = m->m_pcBitmap->LockRaster();
+	uint8_t *pSrc = m->m_pcBitmap->LockRaster();
 
 	if( !pSrc )
 		return -2;
 
-	int32 nWidth = ( uint32 )GetSize().x;
-	int32 nHeight = ( uint32 )GetSize().y;
-	int32 nBytesPerRow = m->m_pcBitmap->GetBytesPerRow();
+	int32_t nWidth = ( uint32_t )GetSize().x;
+	int32_t nHeight = ( uint32_t )GetSize().y;
+	int32_t nBytesPerRow = m->m_pcBitmap->GetBytesPerRow();
 
 	Bitmap *pcDestBmap;
 
@@ -877,15 +877,15 @@ status_t BitmapImage::GlowFilter( Color32_s cInnerColor, Color32_s cOuterColor, 
 	if( !pcDestBmap )
 		return -2;
 
-	uint8 *pDest = pcDestBmap->LockRaster();
+	uint8_t *pDest = pcDestBmap->LockRaster();
 
-	int32 x, y;
+	int32_t x, y;
 
 	memset( pDest, 0x00, pcDestBmap->GetBytesPerRow() * nHeight );
 
 	for( y = 0; y < nHeight; y++ )
 	{
-		uint8 *d = &pDest[y * nBytesPerRow];
+		uint8_t *d = &pDest[y * nBytesPerRow];
 
 		for( x = 0; x < nWidth; x++ )
 		{
@@ -932,22 +932,22 @@ status_t BitmapImage::GlowFilter( Color32_s cInnerColor, Color32_s cOuterColor, 
 
 	for( y = 0; y < nHeight; y++ )
 	{
-		uint8 *d = &pDest[y * nBytesPerRow];
+		uint8_t *d = &pDest[y * nBytesPerRow];
 
 		for( x = 0; x < nWidth; x++ )
 		{
-			uint8 d3 = d[3];
+			uint8_t d3 = d[3];
 
 			if( d3 )
 			{
 				//if( d3 > nRadius ) d3 = nRadius;
-				d[0] = ( uint8 )( cOuterColor.blue + d3 * blue );
-				d[1] = ( uint8 )( cOuterColor.green + d3 * green );
-				d[2] = ( uint8 )( cOuterColor.red + d3 * red );
-				d[3] = ( uint8 )( cOuterColor.alpha + d3 * alpha );
+				d[0] = ( uint8_t )( cOuterColor.blue + d3 * blue );
+				d[1] = ( uint8_t )( cOuterColor.green + d3 * green );
+				d[2] = ( uint8_t )( cOuterColor.red + d3 * red );
+				d[3] = ( uint8_t )( cOuterColor.alpha + d3 * alpha );
 			}
-			uint8 b = pSrc[y * nBytesPerRow + x * 4 + 3];
-			uint8 a = 255 - b;
+			uint8_t b = pSrc[y * nBytesPerRow + x * 4 + 3];
+			uint8_t a = 255 - b;
 
 			d[0] = ( d[0] * a + pSrc[y * nBytesPerRow + x * 4 + 0] * b ) >> 8;
 			d[1] = ( d[1] * a + pSrc[y * nBytesPerRow + x * 4 + 1] * b ) >> 8;
@@ -1014,12 +1014,12 @@ void BitmapImage::UnlockBitmap( void )
  * \sa os::View, os::Bitmap, os::View::DrawBitmap()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-status_t BitmapImage::AlphaToOverlay( uint32 cTransparentColor )
+status_t BitmapImage::AlphaToOverlay( uint32_t cTransparentColor )
 {
-	uint32 *data;
-	uint32 numbytes;
+	uint32_t *data;
+	uint32_t numbytes;
 
-	uint32 tcol = cTransparentColor & 0xFFFFFF00;
+	uint32_t tcol = cTransparentColor & 0xFFFFFF00;
 
 	if( !m->m_pcBitmap )
 		return -2;
@@ -1033,14 +1033,14 @@ status_t BitmapImage::AlphaToOverlay( uint32 cTransparentColor )
 
 	numbytes = m->m_pcBitmap->GetBytesPerRow() * ( int )( m->m_pcBitmap->GetBounds(  ).Height(  ) + 1 );
 
-	data = ( uint32 * )m->m_pcBitmap->LockRaster();
+	data = ( uint32_t * )m->m_pcBitmap->LockRaster();
 	if( data )
 	{
-		uint32 i;
+		uint32_t i;
 
 		for( i = 0; i < numbytes / 4; i++ )
 		{
-			if( ( ( uint8 )( data[i] >> 24 ) ) < 0x3F )
+			if( ( ( uint8_t )( data[i] >> 24 ) ) < 0x3F )
 			{
 				data[i] = cTransparentColor;
 			}
@@ -1066,11 +1066,11 @@ status_t BitmapImage::AlphaToOverlay( uint32 cTransparentColor )
  *  \sa os::color_space, os::Bitmap
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-void BitmapImage::SetBitmapData( const uint8 *pData, const IPoint & cSize, color_space eColorSpace, uint32 nFlags )
+void BitmapImage::SetBitmapData( const uint8_t *pData, const IPoint & cSize, color_space eColorSpace, uint32_t nFlags )
 {
 	m->m_nBitmapFlags = (nFlags | Bitmap::SHARE_FRAMEBUFFER);
 	Bitmap *bmap = new Bitmap( cSize.x, cSize.y, eColorSpace, m->m_nBitmapFlags );
-	uint8 *dest = bmap->LockRaster();
+	uint8_t *dest = bmap->LockRaster();
 
 	memcpy( dest, pData, ( int )( bmap->GetBytesPerRow() * cSize.y ) );
 	m->SetBitmap( bmap );
@@ -1084,7 +1084,7 @@ void BitmapImage::SetBitmapData( const uint8 *pData, const IPoint & cSize, color
  *****************************************************************************/
 BitmapImage & BitmapImage::operator=( const BitmapImage & cSource )
 {
-	uint8 *source;
+	uint8_t *source;
 
 	source = cSource.m->m_pcBitmap->LockRaster();
 	if( source == NULL ) return *this;    /* Source does not have SHARE_FRAMEBUFFER flag; can't access the raster data */
@@ -1113,7 +1113,7 @@ struct contrib
 {
 	int sourcepos;
 	float floatweight;
-	int32 weight;
+	int32_t weight;
 };
 
 /** \internal */
@@ -1273,9 +1273,9 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 	int tmpbitmap_width = dstbitmap_width;
 	int tmpbitmap_height = srcbitmap_height;
 
-	uint32 *srcbitmap_bits = ( uint32 * )srcbitmap->LockRaster();
-	uint32 *dstbitmap_bits = ( uint32 * )dstbitmap->LockRaster();
-	uint32 *tmpbitmap_bits = new uint32[tmpbitmap_width * tmpbitmap_height];
+	uint32_t *srcbitmap_bits = ( uint32_t * )srcbitmap->LockRaster();
+	uint32_t *dstbitmap_bits = ( uint32_t * )dstbitmap->LockRaster();
+	uint32_t *tmpbitmap_bits = new uint32_t[tmpbitmap_width * tmpbitmap_height];
 
 	int srcbitmap_bpr = srcbitmap->GetBytesPerRow() / 4;
 	int dstbitmap_bpr = dstbitmap->GetBytesPerRow() / 4;
@@ -1289,23 +1289,23 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 
 	for( int iy = 0; iy < tmpbitmap_height; iy++ )
 	{
-		uint32 *src_bits = srcbitmap_bits + iy * srcbitmap_bpr;
-		uint32 *dst_bits = tmpbitmap_bits + iy * tmpbitmap_bpr;
+		uint32_t *src_bits = srcbitmap_bits + iy * srcbitmap_bpr;
+		uint32_t *dst_bits = tmpbitmap_bits + iy * tmpbitmap_bpr;
 
 		for( int ix = 0; ix < tmpbitmap_width; ix++ )
 		{
-			int32 rweight;
-			int32 gweight;
-			int32 bweight;
-			int32 aweight;
+			int32_t rweight;
+			int32_t gweight;
+			int32_t bweight;
+			int32_t aweight;
 
 			rweight = gweight = bweight = aweight = 0;
 
 			for( int ix2 = 0; ix2 < contriblists[ix].contribcnt; ix2++ )
 			{
 				const contrib & scontrib = contriblists[ix].contribs[ix2];
-				uint32 color = src_bits[scontrib.sourcepos];
-				int32 weight = scontrib.weight;
+				uint32_t color = src_bits[scontrib.sourcepos];
+				int32_t weight = scontrib.weight;
 
 				rweight += ( ( color ) & 0xff ) * weight;
 				gweight += ( ( color >> 8 ) & 0xff ) * weight;
@@ -1327,7 +1327,7 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 	contriblists = CalcFilterWeight( yscale, filterwidth, srcbitmap_height, dstbitmap_height, filterfunc );
 
 	// help cache coherency:
-	uint32 *bitmaprow = new uint32[tmpbitmap_height];
+	uint32_t *bitmaprow = new uint32_t[tmpbitmap_height];
 
 	for( int ix = 0; ix < dstbitmap_width; ix++ )
 	{
@@ -1336,18 +1336,18 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 
 		for( int iy = 0; iy < dstbitmap_height; iy++ )
 		{
-			int32 rweight;
-			int32 gweight;
-			int32 bweight;
-			int32 aweight;
+			int32_t rweight;
+			int32_t gweight;
+			int32_t bweight;
+			int32_t aweight;
 
 			rweight = gweight = bweight = aweight = 0;
 
 			for( int iy2 = 0; iy2 < contriblists[iy].contribcnt; iy2++ )
 			{
 				const contrib & scontrib = contriblists[iy].contribs[iy2];
-				uint32 color = bitmaprow[scontrib.sourcepos];
-				int32 weight = scontrib.weight;
+				uint32_t color = bitmaprow[scontrib.sourcepos];
+				int32_t weight = scontrib.weight;
 
 				rweight += ( ( color ) & 0xff ) * weight;
 				gweight += ( ( color >> 8 ) & 0xff ) * weight;

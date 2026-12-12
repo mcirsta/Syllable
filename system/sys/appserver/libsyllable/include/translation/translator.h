@@ -49,7 +49,7 @@ struct BitmapHeader
 {
     size_t	bh_header_size;
     size_t	bh_data_size;
-    uint32	bh_flags;
+    uint32_t	bh_flags;
     IRect	bh_bounds;
     int		bh_frame_count;
     int		bh_bytes_per_row;
@@ -60,7 +60,7 @@ struct BitmapFrameHeader
 {
     size_t 	bf_header_size;
     size_t 	bf_data_size;
-    uint32  	bf_time_stamp;
+    uint32_t  	bf_time_stamp;
     color_space bf_color_space;
     int		bf_bytes_per_row;
     IRect	bf_frame;

@@ -43,19 +43,19 @@ struct Color32_s
     Color32_s( int r, int g, int b, int a=255 ) {
 	red = r; green = g; blue=b; alpha=a;
     }
-    Color32_s( uint32 c ) {
-    	red = (uint8)(c >> 16);
-       	green = (uint8)(c >> 8);
-       	blue = (uint8)(c);
-       	alpha = (uint8)(c >> 24);
+    Color32_s( uint32_t c ) {
+    	red = (uint8_t)(c >> 16);
+       	green = (uint8_t)(c >> 8);
+       	blue = (uint8_t)(c);
+       	alpha = (uint8_t)(c >> 24);
     }
-    operator uint32() const {
+    operator uint32_t() const {
     	return ( ( alpha << 24 ) | ( red << 16 ) | ( green << 8 ) | blue );
     }
-    uint8 red;
-    uint8 green;
-    uint8 blue;
-    uint8 alpha;
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+    uint8_t alpha;
 };
 
 typedef Color32_s Color32;

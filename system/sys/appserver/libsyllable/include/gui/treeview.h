@@ -80,8 +80,8 @@ protected:
 
 	void				_SetOwner( TreeView* pcOwner );
 
-	void				_SetLinePositions( uint32 nLPos );
-	uint32				_GetLinePositions( ) const;
+	void				_SetLinePositions( uint32_t nLPos );
+	uint32_t				_GetLinePositions( ) const;
 
 	void				_SetLastSibling( bool bIsLast );
 
@@ -124,8 +124,8 @@ public:
 	Image*				GetIcon() const;
 
 
-	uint32				GetTextFlags() const;
-	void				SetTextFlags( uint32 nTextFlags ) const;
+	uint32_t				GetTextFlags() const;
+	void				SetTextFlags( uint32_t nTextFlags ) const;
 
 private:
     virtual void		__TVS_reserved1__();
@@ -149,9 +149,9 @@ private:
 class TreeView : public ListView
 {
 public:  
-	TreeView( const Rect& cFrame, const String& cTitle, uint32 nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
-                    uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-                    uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	TreeView( const Rect& cFrame, const String& cTitle, uint32_t nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
+                    uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+                    uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 
     ~TreeView();     
 

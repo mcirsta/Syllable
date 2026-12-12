@@ -13,7 +13,7 @@ class TreeViewNode::Private
 	bool		m_bExpanded;		// Node is expanded
 	uint		m_nIndent;			// Indentation depth
 	TreeView*	m_pcOwner;
-	uint32		m_nLPos;			// Trunk lines
+	uint32_t		m_nLPos;			// Trunk lines
 	bool		m_bLastSibling;		// true if this is the last sibling
 									// (means that the last trunk segment is of half length)
 };
@@ -134,7 +134,7 @@ TreeView* TreeViewNode::GetOwner() const
  * \sa _GetLinePositions()
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/	
-void TreeViewNode::_SetLinePositions( uint32 nLPos )
+void TreeViewNode::_SetLinePositions( uint32_t nLPos )
 {
 	m->m_nLPos = nLPos;
 }
@@ -144,7 +144,7 @@ void TreeViewNode::_SetLinePositions( uint32 nLPos )
  * \sa _SetLinePositions()
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/	
-uint32 TreeViewNode::_GetLinePositions() const
+uint32_t TreeViewNode::_GetLinePositions() const
 {
 	return m->m_nLPos;
 }
@@ -249,7 +249,7 @@ class TreeViewStringNode::Private
 	public:
     std::vector< std::pair<String,float> > m_cStrings;
     Image*	m_pcIcon;
-	uint32	m_nTextFlags;
+	uint32_t	m_nTextFlags;
     
     Private() {
     	m_pcIcon = NULL;
@@ -322,12 +322,12 @@ float TreeViewStringNode::GetHeight( View* pcView )
     return cSize.y;
 }
 
-uint32 TreeViewStringNode::GetTextFlags() const
+uint32_t TreeViewStringNode::GetTextFlags() const
 {
 	return m->m_nTextFlags;
 }
 
-void TreeViewStringNode::SetTextFlags( uint32 nTextFlags ) const
+void TreeViewStringNode::SetTextFlags( uint32_t nTextFlags ) const
 {
 	m->m_nTextFlags = nTextFlags;
 }
@@ -438,7 +438,7 @@ void TreeViewStringNode::Paint( const Rect& cFrame, View* pcView, uint nColumn,
 	if( nColumn == 0 && pcOwner && pcOwner->GetDrawTrunk() ) {
 		pcView->SetFgColor( 0, 0, 0 );
 
-		uint32 bits = _GetLinePositions();
+		uint32_t bits = _GetLinePositions();
 		int i = 0;
 		for( ; bits ; bits >>= 1, i++ ) {
 			if( bits & 1 ) {
@@ -556,8 +556,8 @@ class TreeView::Private
     }
 };
 
-TreeView::TreeView( const Rect& cFrame, const String& cName, uint32 nModeFlags,
-                    uint32 nResizeMask, uint32 nFlags )
+TreeView::TreeView( const Rect& cFrame, const String& cName, uint32_t nModeFlags,
+                    uint32_t nResizeMask, uint32_t nFlags )
         : ListView( cFrame, cName, nModeFlags, nResizeMask, nFlags ) {
     m = new Private;
 }
@@ -720,7 +720,7 @@ void TreeView::_ConnectLines()	// Scan through the tree and connect the treetrun
 {
 	uint			count = GetRowCount();
 	uint			i;
-	uint32			bits = 0;
+	uint32_t			bits = 0;
 	uint			depth = 33;
 
 	for( i = count; i; i-- )

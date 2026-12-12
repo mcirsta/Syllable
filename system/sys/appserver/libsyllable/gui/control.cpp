@@ -39,7 +39,7 @@ class Control::Private
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-Control::Control( const Rect & cFrame, const String & cName, const String & cLabel, Message * pcMsg, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, nFlags ), Invoker( pcMsg, NULL )
+Control::Control( const Rect & cFrame, const String & cName, const String & cLabel, Message * pcMsg, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cName, nResizeMask, nFlags ), Invoker( pcMsg, NULL )
 {
 	m = new Private;
 	m->m_bIsEnabled = true;

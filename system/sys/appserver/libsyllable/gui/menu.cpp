@@ -42,7 +42,7 @@
 #define SUB_MENU_ARROW_W 5
 #define SUB_MENU_ARROW_H 8
 
-uint8 nSubMenuArrowData[] = {
+uint8_t nSubMenuArrowData[] = {
 	#include "pixmaps/submenu.hex"
 };
 
@@ -926,7 +926,7 @@ void MenuSeparator::SetHighlighted( bool bHighlighted )
  * \sa os::Menu, os::MenuSeparator
  * \author Kurt Skauen(with modifications by Rick Caudill).
   *****************************************************************************/
-Menu::Menu( Rect cFrame, const String& cTitle, MenuLayout_e eLayout, uint32 nResizeMask, uint32 nFlags ):View( cFrame, "_menu_", nResizeMask, nFlags & ~WID_FULL_UPDATE_ON_RESIZE )
+Menu::Menu( Rect cFrame, const String& cTitle, MenuLayout_e eLayout, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, "_menu_", nResizeMask, nFlags & ~WID_FULL_UPDATE_ON_RESIZE )
 {
 	m = new Private;
 	
@@ -1689,7 +1689,7 @@ void Menu::InvalidateLayout()
 			break;
 	
 		case ITEMS_CUSTOM_LAYOUT:
-			dbprintf( "Error: ITEMS_CUSTOM_LAYOUT not supported\n" );
+			fprintf( stderr, "Error: ITEMS_CUSTOM_LAYOUT not supported\n" );
 			break;
 	}
 }
@@ -1723,7 +1723,7 @@ MenuItem *Menu::Track( const Point & cScreenPos )
 
 	m->m_bIsTracking = true;
 
-	uint32 nCode;
+	uint32_t nCode;
 	MenuItem *pcSelItem;
 
 	get_msg( m->m_hTrackPort, &nCode, &pcSelItem, sizeof( &pcSelItem ) );
@@ -1839,7 +1839,7 @@ void Menu::WindowActivated( bool bIsActive )
 
 			if( send_msg( m->m_hTrackPort, 1, &pcItem, sizeof( pcItem ) ) < 0 )
 			{
-				dbprintf( "Error: Menu::WindowActivated() failed to send message to m_hTrackPort\n" );
+				fprintf( stderr, "Error: Menu::WindowActivated() failed to send message to m_hTrackPort\n" );
 			}
 		}
 	}
@@ -1851,7 +1851,7 @@ void Menu::WindowActivated( bool bIsActive )
  * NOTE: Look at os::View documentation for this function
  * SEE ALSO:
  **************************************************************************/
-void Menu::MouseDown( const Point & cPosition, uint32 nButtons )
+void Menu::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
 
@@ -1902,7 +1902,7 @@ void Menu::MouseDown( const Point & cPosition, uint32 nButtons )
 
 				if( send_msg( m->m_hTrackPort, 1, &pcItem, sizeof( pcItem ) ) < 0 )
 				{
-					dbprintf( "Error: Menu::MouseDown() failed to send message to m_hTrackPort\n" );
+					fprintf( stderr, "Error: Menu::MouseDown() failed to send message to m_hTrackPort\n" );
 				}
 			}
 		}
@@ -1915,7 +1915,7 @@ void Menu::MouseDown( const Point & cPosition, uint32 nButtons )
  * NOTE: Look at os::View documentation for this function
  * SEE ALSO:
  **************************************************************************/
-void Menu::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void Menu::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
 
@@ -1945,7 +1945,7 @@ void Menu::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
 
 				if( send_msg( m->m_hTrackPort, 1, &pcItem, sizeof( pcItem ) ) < 0 )
 				{
-					dbprintf( "Error: Menu::WindowActivated() failed to send message to m_hTrackPort\n" );
+					fprintf( stderr, "Error: Menu::WindowActivated() failed to send message to m_hTrackPort\n" );
 				}
 			}
 		}
@@ -1959,7 +1959,7 @@ void Menu::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
  * NOTE: Look at os::View documentation for this function
  * SEE ALSO:
  **************************************************************************/
-void Menu::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
+void Menu::MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData )
 {
 	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
 	
@@ -2013,7 +2013,7 @@ void Menu::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Messa
  * NOTE: Look at os::View documentation for this function
  * SEE ALSO:
  **************************************************************************/
-void Menu::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void Menu::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
 
@@ -2194,7 +2194,7 @@ void Menu::_EndSession( MenuItem* pcSelItem )
 	{
 		if( send_msg( m->m_hTrackPort, 1, &pcSelItem, sizeof( &pcSelItem ) ) < 0 )
 		{
-			dbprintf( "Error: Menu::EndSession() failed to send message to m_hTrackPort\n" );
+			fprintf( stderr, "Error: Menu::EndSession() failed to send message to m_hTrackPort\n" );
 		}
 	}
 }

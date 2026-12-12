@@ -46,7 +46,7 @@ public:
 	bool m_bMonitorEnabled;
 	
 	port_id m_nRemotePort;
-	uint32 m_nRemoteHandler;
+	uint32_t m_nRemoteHandler;
 	int m_nRemoteMsgCode;
 	proc_id m_nRemoteProcess;
 	os::String m_zRemoteDescription;
@@ -119,7 +119,7 @@ Event::~Event()
  * \return 0 if successful.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-Event* Event::Register( String zID, String zDescription, os::Handler* pcTarget, int nMessageCode, uint32 nFlags )
+Event* Event::Register( String zID, String zDescription, os::Handler* pcTarget, int nMessageCode, uint32_t nFlags )
 {
 	Event* pcEvent = new Event();
 	
@@ -188,11 +188,11 @@ status_t Event::SetToRemote( String zID, int nIndex )
 		return( -ENOENT );
 	}
 	
-	int64 nTargetPort;
-	int64 nMessageCode;
-	int64 nToken = -1;
+	int64_t nTargetPort;
+	int64_t nMessageCode;
+	int64_t nToken = -1;
 	String zDesc;
-	int64 nProcess;
+	int64_t nProcess;
 	
 	cReply.FindInt64( "target", &nTargetPort );
 	cReply.FindInt64( "message_code", &nMessageCode );

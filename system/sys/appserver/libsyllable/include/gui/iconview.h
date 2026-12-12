@@ -73,7 +73,7 @@ public:
 	 *****************************************************************************/
 	enum view_type { VIEW_ICONS, VIEW_LIST, VIEW_DETAILS, VIEW_ICONS_DESKTOP };
 	
-	IconView( const Rect& cFrame, os::String zName, uint32 nResizeMask );
+	IconView( const Rect& cFrame, os::String zName, uint32_t nResizeMask );
 	~IconView();
 	
 	virtual void EnableStatusChanged( bool bIsEnabled );

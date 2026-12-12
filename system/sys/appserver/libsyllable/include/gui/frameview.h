@@ -43,8 +43,8 @@ class FrameView : public LayoutView
 {
 public:
     FrameView( const Rect& cFrame, const String& cName, const String& cLabel,
-	       uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-	       uint32 nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
+	       uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+	       uint32_t nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
 
     void	SetLabel( const String& cLabel );
     View*	SetLabel( View* pcLabel, bool bResizeToPreferred = true );
@@ -74,7 +74,7 @@ private:
     View* 	 m_pcLabelView;
     String  m_cLabelString;
 
-    uint32	__reserver[16];
+    uint32_t	__reserver[16];
     
 };
 

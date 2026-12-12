@@ -48,7 +48,7 @@ class TopView:public View
 	virtual void FrameMoved( const Point & cDelta );
 	virtual void FrameSized( const Point & cDelta );
 
-	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 	
 	bool m_bKeyDownRejected;
 
@@ -63,7 +63,7 @@ enum ShortcutDataFlags {
 };
 
 struct ShortcutData {
-	uint32		m_nFlags;
+	uint32_t		m_nFlags;
 	union {
 		Message*	m_pcMessage;
 		View*		m_pcView;
@@ -111,17 +111,17 @@ class Window::Private
 
 	String m_cTitle;
 	WR_Render_s *m_psRenderPkt;
-	uint32 m_nRndBufSize;
+	uint32_t m_nRndBufSize;
 
-	uint32 m_nFlags;
+	uint32_t m_nFlags;
 	int m_nMouseMoveRun;
-	int32 m_nMouseTransition;
+	int32_t m_nMouseTransition;
 	int m_hLayer;
 	port_id m_hLayerPort;
 	port_id m_hReplyPort;	// We direct replies to us to this port
 
 	bool m_bIsActive;
-	uint32 m_nButtons;
+	uint32_t m_nButtons;
 	Point m_cMousePos;
 
 	TopView *m_pcTopView;
@@ -168,7 +168,7 @@ void Window::_Cleanup()
 
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq, &cReply ) < 0 )
 		{
-			dbprintf( "Error: Window::_Cleanup() failed to send AR_CLOSE_WINDOW request to server\n" );
+			fprintf( stderr, "Error: Window::_Cleanup() failed to send AR_CLOSE_WINDOW request to server\n" );
 		}
 	}
 	delete m->m_psRenderPkt;
@@ -200,7 +200,7 @@ void Window::_Cleanup()
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-Window::Window( const Rect & cFrame, const String & cName, const String & cTitle, uint32 nFlags, uint32 nDesktopMask ):Looper( cName, DISPLAY_PRIORITY )	//, m_cTitle( cTitle )
+Window::Window( const Rect & cFrame, const String & cName, const String & cTitle, uint32_t nFlags, uint32_t nDesktopMask ):Looper( cName, DISPLAY_PRIORITY )	//, m_cTitle( cTitle )
 {
 	assert( Application::GetInstance() != NULL );
 //    Init();
@@ -304,7 +304,7 @@ Window::~Window()
 	_Cleanup();
 }
 
-void Window::SetFlags( uint32 nFlags )
+void Window::SetFlags( uint32_t nFlags )
 {
 	Flush();
 	if( m->m_hLayerPort >= 0 )
@@ -314,7 +314,7 @@ void Window::SetFlags( uint32 nFlags )
 		cReq.AddInt32( "flags", nFlags );
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq ) < 0 )
 		{
-			dbprintf( "Error: Window::SetFlags() failed to send request to server\n" );
+			fprintf( stderr, "Error: Window::SetFlags() failed to send request to server\n" );
 		}
 		else
 		{
@@ -323,7 +323,7 @@ void Window::SetFlags( uint32 nFlags )
 	}
 }
 
-uint32 Window::GetFlags() const
+uint32_t Window::GetFlags() const
 {
 	return ( m->m_nFlags );
 }
@@ -446,7 +446,7 @@ void Window::SetTitle( const String & cTitle )
 
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq ) < 0 )
 		{
-			dbprintf( "Error: Window::SetTitle() failed to send request to server\n" );
+			fprintf( stderr, "Error: Window::SetTitle() failed to send request to server\n" );
 		}
 	}
 }
@@ -468,7 +468,7 @@ void Window::SetIcon( Bitmap* pcIcon )
 {
 	if( pcIcon == NULL )
 	{
-		dbprintf( "Error: Window::SetIcon() called with empty icon\n" );
+		fprintf( stderr, "Error: Window::SetIcon() called with empty icon\n" );
 		return;
 	}
 
@@ -480,7 +480,7 @@ void Window::SetIcon( Bitmap* pcIcon )
 
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq, &cReply ) < 0 )
 		{
-			dbprintf( "Error: Window::SetIcon() failed to send request to server\n" );
+			fprintf( stderr, "Error: Window::SetIcon() failed to send request to server\n" );
 		}
 	}
 }
@@ -523,7 +523,7 @@ void Window::SetSizeLimits( const Point & cMinSize, const Point & cMaxSize )
 
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq ) < 0 )
 		{
-			dbprintf( "Error: Window::SetSizeLimits() failed to send request to server\n" );
+			fprintf( stderr, "Error: Window::SetSizeLimits() failed to send request to server\n" );
 		}
 	}
 }
@@ -542,7 +542,7 @@ void Window::SetAlignment( const IPoint & cSize, const IPoint & cSizeOffset, con
 
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq ) < 0 )
 		{
-			dbprintf( "Error: Window::SetAlignment() failed to send request to server\n" );
+			fprintf( stderr, "Error: Window::SetAlignment() failed to send request to server\n" );
 		}
 	}
 }
@@ -593,7 +593,7 @@ void Window::MakeFocus( bool bFocus )
 	cReq.AddBool( "focus", bFocus );
 	if( Messenger( m->m_hLayerPort ).SendMessage( &cReq ) < 0 )
 	{
-		dbprintf( "Error: Window::MakeFocus() failed to send WR_MAKE_FOCUS to server\n" );
+		fprintf( stderr, "Error: Window::MakeFocus() failed to send WR_MAKE_FOCUS to server\n" );
 	}
 }
 
@@ -950,14 +950,14 @@ void Window::AddShortcut( const ShortcutKey& cKey, View* pcView )
 void Window::RemoveShortcut( const ShortcutKey& cKey )
 {
 	if( cKey.IsValid() ) {
-//				dbprintf("valid\n");
+//				fprintf( stderr, "valid\n");
 		shortcut_map::iterator cItem = m->m_cShortcuts.find( cKey );
 		if( cItem != m->m_cShortcuts.end() ) {
 			if( ( (*cItem).second.m_nFlags & SDF_DELETE ) && ( (*cItem).second.m_pcMessage ) ) {
-//				dbprintf("del: %p\n",(*cItem).second.m_pcMessage);
+//				fprintf( stderr, "del: %p\n",(*cItem).second.m_pcMessage);
 				delete (*cItem).second.m_pcMessage;
 			}
-//				dbprintf("erase\n");
+//				fprintf( stderr, "erase\n");
 			m->m_cShortcuts.erase( cItem );
 		}
 	}
@@ -1001,7 +1001,7 @@ void Window::_HandleActivate( bool bIsActive, const Point & cMousePos )
 	
 	if( NULL == m->m_pcTopView )
 	{
-		dbprintf( "Error: Window::_HandleActivate() m->m_pcTopView == NULL\n" );
+		fprintf( stderr, "Error: Window::_HandleActivate() m->m_pcTopView == NULL\n" );
 	}
 
 	m->m_pcTopView->_WindowActivated( m->m_bIsActive );
@@ -1039,7 +1039,7 @@ void Window::Flush()
 	m->m_psRenderPkt->hReply = -1;
 	if( send_msg( m->m_hLayerPort, WR_RENDER, m->m_psRenderPkt, sizeof( WR_Render_s ) + m->m_nRndBufSize - RENDER_BUFFER_SIZE ) )
 	{
-		dbprintf( "Error: Window::Flush() failed to send WR_RENDER request to server\n" );
+		fprintf( stderr, "Error: Window::Flush() failed to send WR_RENDER request to server\n" );
 	}
 	m->m_psRenderPkt->nCount = 0;
 	m->m_nRndBufSize = 0;
@@ -1072,7 +1072,7 @@ void Window::Sync()
 	{
 		if( get_msg( m->m_hReplyPort, NULL, NULL, 0 ) < 0 )
 		{
-			dbprintf( "Error: Window::Sync() failed to get reply\n" );
+			fprintf( stderr, "Error: Window::Sync() failed to get reply\n" );
 		}
 	}
 	m->m_psRenderPkt->nCount = 0;
@@ -1087,7 +1087,7 @@ void Window::Sync()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void *Window::_AllocRenderCmd( uint32 nCmd, const View * pcView, uint32 nSize )
+void *Window::_AllocRenderCmd( uint32_t nCmd, const View * pcView, uint32_t nSize )
 {
 	void *pObj = NULL;
 	
@@ -1117,7 +1117,7 @@ void *Window::_AllocRenderCmd( uint32 nCmd, const View * pcView, uint32 nSize )
 	}
 	else
 	{
-		dbprintf( "Error: View::_AllocRenderCmd() packet to big!\n" );
+		fprintf( stderr, "Error: View::_AllocRenderCmd() packet to big!\n" );
 	}
 	return ( pObj );
 }
@@ -1154,7 +1154,7 @@ View *Window::FindView( const Point & cPos ) const
 	return ( pcView );
 }
 
-void Window::_CallMouseMoved( View * pcView, uint32 nButtons, int nWndTransit, Message * pcData, bool bUnderMouse )
+void Window::_CallMouseMoved( View * pcView, uint32_t nButtons, int nWndTransit, Message * pcData, bool bUnderMouse )
 {
 	while( pcView != NULL && pcView->_GetMouseMoveRun() == m->m_nMouseMoveRun )
 	{
@@ -1204,7 +1204,7 @@ void Window::_CallMouseMoved( View * pcView, uint32 nButtons, int nWndTransit, M
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Window::_MouseEvent( const Point & cNewPos, uint32 nButtons, Message * pcData, bool bReEntered )
+void Window::_MouseEvent( const Point & cNewPos, uint32_t nButtons, Message * pcData, bool bReEntered )
 {
 	View *pcFocusChild;
 	View *pcMouseView;
@@ -1286,7 +1286,7 @@ View *Window::_GetNextTabView( View * pcCurrent )
 	View *pcClosest = NULL;
 	View *pcLowestOrder = NULL;
 
-//	dbprintf( "Window::_GetNextTabView( %ld ) : %s\n", nFocusOrder, pcCurrent->GetName().c_str() );
+//	fprintf( stderr, "Window::_GetNextTabView( %ld ) : %s\n", nFocusOrder, pcCurrent->GetName().c_str() );
 
 	for( i = cMap.begin(); i != cMap.end(  ); ++i )
 	{
@@ -1295,7 +1295,7 @@ View *Window::_GetNextTabView( View * pcCurrent )
 
 		if( pcView == NULL || pcView == pcCurrent )
 		{
-//			dbprintf( "- %ld = pcCurrent or NULL\n", x );
+//			fprintf( stderr, "- %ld = pcCurrent or NULL\n", x );
 			continue;
 		}
 		int nOrder = pcView->GetTabOrder();
@@ -1306,7 +1306,7 @@ View *Window::_GetNextTabView( View * pcCurrent )
 		}
 		if( nOrder >= nFocusOrder )
 		{
-//			dbprintf( "- %ld = nOrder (%ld) >= nFocusOrder (%ld)\n", x, nOrder, nFocusOrder );
+//			fprintf( stderr, "- %ld = nOrder (%ld) >= nFocusOrder (%ld)\n", x, nOrder, nFocusOrder );
 			/* If two views have the same order number, then we can order them arbitrarily - we do it easily by comparing the pointers. */
 			if( nOrder < nClosest || (nOrder == nClosest && (uint)pcView > (uint)pcClosest) )
 			{
@@ -1316,7 +1316,7 @@ View *Window::_GetNextTabView( View * pcCurrent )
 		}
 		if( nOrder < nLowestOrder || ( nOrder == nLowestOrder && (uint)pcView > (uint)pcLowestOrder ) )
 		{
-//			dbprintf( "- %ld = nOrder (%ld) < nLowestOrder (%ld)\n", x, nOrder, nLowestOrder );
+//			fprintf( stderr, "- %ld = nOrder (%ld) < nLowestOrder (%ld)\n", x, nOrder, nLowestOrder );
 			nLowestOrder = nOrder;
 			pcLowestOrder = pcView;
 		}
@@ -1341,7 +1341,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 		{
 		case M_MOUSE_DOWN:
 			{
-				int32 nButton;
+				int32_t nButton;
 				
 				pcMsg->FindPoint( "_scr_pos", &m->m_cMousePos );
 
@@ -1372,13 +1372,13 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				}
 				else
 				{
-					dbprintf( "Error: _buttons not found\n" );
+					fprintf( stderr, "Error: _buttons not found\n" );
 				}
 				break;
 			}
 		case M_MOUSE_UP:
 			{
-				int32 nButton;
+				int32_t nButton;
 				
 				pcMsg->FindPoint( "_scr_pos", &m->m_cMousePos );				
 
@@ -1417,12 +1417,12 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 			{
 				MessageQueue *pcQueue = GetMessageQueue();
 
-				int32 nButtons;
+				int32_t nButtons;
 				pcMsg->FindInt32( "_buttons", &nButtons );
 				m->m_nButtons = nButtons;
 				if( pcMsg->FindInt32( "_transit", &m->m_nMouseTransition ) != 0 )
 				{
-					dbprintf( "Warning: Window::DispatchMessage() could not find '_transit' in M_MOUSE_MOVED message\n" );
+					fprintf( stderr, "Warning: Window::DispatchMessage() could not find '_transit' in M_MOUSE_MOVED message\n" );
 				}
 				bool bDoProcess = true;
 				
@@ -1431,11 +1431,11 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 
 				if( pcNextMsg != NULL )
 				{
-					int32 nTransition;
+					int32_t nTransition;
 
 					if( pcMsg->FindInt32( "_transit", &nTransition ) != 0 )
 					{
-						dbprintf( "Warning: Window::DispatchMessage() could not find '_transit' in M_MOUSE_MOVED message\n" );
+						fprintf( stderr, "Warning: Window::DispatchMessage() could not find '_transit' in M_MOUSE_MOVED message\n" );
 					}
 					if( nTransition == m->m_nMouseTransition )
 					{
@@ -1460,7 +1460,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					}
 					else
 					{
-						dbprintf( "ERROR : Could not find Point in mouse move message\n" );
+						fprintf( stderr, "ERROR : Could not find Point in mouse move message\n" );
 					}
 				}
 				break;
@@ -1484,23 +1484,23 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 			}
 		case M_KEY_DOWN:
 			{
-				int32 nQualifier;
+				int32_t nQualifier;
 				const char *pzString;
 				const char *pzRawString;
 
 				if( pcMsg->FindInt32( "_qualifiers", &nQualifier ) != 0 )
 				{
-					dbprintf( "Error: Window::DispatchMessage() could not find '_qualifiers' member in M_KEY_DOWN message\n" );
+					fprintf( stderr, "Error: Window::DispatchMessage() could not find '_qualifiers' member in M_KEY_DOWN message\n" );
 					break;
 				}
 				if( pcMsg->FindString( "_string", &pzString ) != 0 )
 				{
-					dbprintf( "Error: Window::DispatchMessage() could not find '_string' member in M_KEY_DOWN message\n" );
+					fprintf( stderr, "Error: Window::DispatchMessage() could not find '_string' member in M_KEY_DOWN message\n" );
 					break;
 				}
 				if( pcMsg->FindString( "_raw_string", &pzRawString ) != 0 )
 				{
-					dbprintf( "Error: Window::DispatchMessage() could not find '_raw_string' member in M_KEY_DOWN message\n" );
+					fprintf( stderr, "Error: Window::DispatchMessage() could not find '_raw_string' member in M_KEY_DOWN message\n" );
 					break;
 				}
 
@@ -1516,7 +1516,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 					int nFocusOrder = pcFocusChild->GetTabOrder();
 
 /*					if( pzString[0] == '\t' ) {	// debug
-						dbprintf( "TAB! Focus order = %d\n", nFocusOrder );
+						fprintf( stderr, "TAB! Focus order = %d\n", nFocusOrder );
 					}*/
 
 					if( nFocusOrder >= 0 && pzString[0] == '\t' )
@@ -1562,23 +1562,23 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 
 				if( pcFocusChild != NULL )
 				{
-					int32 nQualifier;
+					int32_t nQualifier;
 					const char *pzString;
 					const char *pzRawString;
 
 					if( pcMsg->FindInt32( "_qualifiers", &nQualifier ) != 0 )
 					{
-						dbprintf( "Error: Window::DispatchMessage() could not find '_qualifiers' member in M_KEY_UP message\n" );
+						fprintf( stderr, "Error: Window::DispatchMessage() could not find '_qualifiers' member in M_KEY_UP message\n" );
 						break;
 					}
 					if( pcMsg->FindString( "_string", &pzString ) != 0 )
 					{
-						dbprintf( "Error: Window::DispatchMessage() could not find '_string' member in M_KEY_UP message\n" );
+						fprintf( stderr, "Error: Window::DispatchMessage() could not find '_string' member in M_KEY_UP message\n" );
 						break;
 					}
 					if( pcMsg->FindString( "_raw_string", &pzRawString ) != 0 )
 					{
-						dbprintf( "Error: Window::DispatchMessage() could not find '_raw_string' member in M_KEY_UP message\n" );
+						fprintf( stderr, "Error: Window::DispatchMessage() could not find '_raw_string' member in M_KEY_UP message\n" );
 						break;
 					}
 					if( m->m_pcDefaultButton != NULL && pzString[0] == VK_ENTER && pzString[1] == '\0' )
@@ -1622,7 +1622,7 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 				}
 				else
 				{
-					dbprintf( "Error: Could not find rectangle in paint message\n" );
+					fprintf( stderr, "Error: Could not find rectangle in paint message\n" );
 				}
 				send_msg( m->m_hLayerPort, WR_PAINT_FINISHED, NULL, 0 );
 				break;
@@ -1645,13 +1645,13 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 
 				if( pcMsg->FindRect( "_new_frame", &cNewFrame ) != 0 )
 				{
-					dbprintf( "Error: Could not find '_new_frame' in M_WINDOW_FRAME_CHANGED message\n" );
+					fprintf( stderr, "Error: Could not find '_new_frame' in M_WINDOW_FRAME_CHANGED message\n" );
 					break;
 				}
 				SetFrame( cNewFrame, false );
 				if( send_msg( m->m_hLayerPort, WR_WND_MOVE_REPLY, NULL, 0 ) < 0 )
 				{
-					dbprintf( "Error: Window::DispatchMessage() failed to send WR_WND_MOVE_REPLY to server\n" );
+					fprintf( stderr, "Error: Window::DispatchMessage() failed to send WR_WND_MOVE_REPLY to server\n" );
 				}
 				break;
 			}
@@ -1661,28 +1661,28 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 
 				if( pcMsg->FindBool( "_is_active", &bIsActive ) != 0 )
 				{
-					dbprintf( "Error: Failed to find '_is_active' member in M_WINDOW_ACTIVATED message\n" );
+					fprintf( stderr, "Error: Failed to find '_is_active' member in M_WINDOW_ACTIVATED message\n" );
 				}
 
 				if( pcMsg->FindPoint( "_scr_pos", &m->m_cMousePos ) != 0 )
 				{
-					dbprintf( "Error: Failed to find '_scr_pos' member in M_WINDOW_ACTIVATED message\n" );
+					fprintf( stderr, "Error: Failed to find '_scr_pos' member in M_WINDOW_ACTIVATED message\n" );
 				}
 				_HandleActivate( bIsActive, m->m_cMousePos );
 				break;
 			}
 		case M_DESKTOP_ACTIVATED:
 			{
-				int32 nDesktop;
+				int32_t nDesktop;
 				bool bActivated;
 
 				if( pcMsg->FindInt32( "_new_desktop", &nDesktop ) != 0  )
 				{
-					dbprintf( "Error: Failed to find '_new_desktop' member in M_DESKTOP_ACTIVATED message\n" );
+					fprintf( stderr, "Error: Failed to find '_new_desktop' member in M_DESKTOP_ACTIVATED message\n" );
 				} 
 				if( pcMsg->FindBool( "_activated", &bActivated ) != 0  )
 				{
-					dbprintf( "Error: Failed to find '_activated' member in M_DESKTOP_ACTIVATED message\n" );
+					fprintf( stderr, "Error: Failed to find '_activated' member in M_DESKTOP_ACTIVATED message\n" );
 				} 
 				
 				DesktopActivated( nDesktop, bActivated );
@@ -1691,16 +1691,16 @@ void Window::DispatchMessage( Message * pcMsg, Handler * pcHandler )
 		case M_SCREENMODE_CHANGED:
 			{
 				IPoint cPoint;
-				int32 nColorSpace;
+				int32_t nColorSpace;
 
 				if( pcMsg->FindIPoint( "_new_resolution", &cPoint ) != 0 )
 				{
-					dbprintf( "Error: Failed to find '_new_resolution' member in M_SCREENMODE_CHANGED message\n" );
+					fprintf( stderr, "Error: Failed to find '_new_resolution' member in M_SCREENMODE_CHANGED message\n" );
 				} 
 				
 				if( pcMsg->FindInt32( "_new_color_space", &nColorSpace ) != 0 )
 				{
-					dbprintf( "Error: Failed to find '_new_color_space' member in M_SCREENMODE_CHANGED message\n" );
+					fprintf( stderr, "Error: Failed to find '_new_color_space' member in M_SCREENMODE_CHANGED message\n" );
 				} 
 				enum color_space eSpace = ( enum color_space )nColorSpace;
 				ScreenModeChanged( cPoint, eSpace );
@@ -1742,7 +1742,7 @@ void Window::_DeleteViewFromServer( View * pcView )
 
 		if( Messenger( m->m_hLayerPort ).SendMessage( &cReq ) < 0 )
 		{
-			dbprintf( "Error: Window::_DeleteViewFromServer() failed to send message to server\n" );
+			fprintf( stderr, "Error: Window::_DeleteViewFromServer() failed to send message to server\n" );
 		}
 	}
 
@@ -1775,7 +1775,7 @@ void Window::_DeleteViewFromServer( View * pcView )
 	pcQueue->Unlock();
 }
 
-void Window::_HandleShortcuts( const char* pzString, const char* pzRawString, uint32 nQualifiers )
+void Window::_HandleShortcuts( const char* pzString, const char* pzRawString, uint32_t nQualifiers )
 {
 	ShortcutKey cKey( pzRawString, nQualifiers );
 
@@ -1825,12 +1825,12 @@ Point Window::_GetPenPosition( int nViewHandle )
 	{
 		if( get_msg( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ) ) < 0 )
 		{
-			dbprintf( "Error: Window::_GetPenPosition() failed to get reply\n" );
+			fprintf( stderr, "Error: Window::_GetPenPosition() failed to get reply\n" );
 		}
 	}
 	else
 	{
-		dbprintf( "Error: Window::_GetPenPosition() failed to send request to server\n" );
+		fprintf( stderr, "Error: Window::_GetPenPosition() failed to send request to server\n" );
 	}
 	return ( sReply.m_cPos );
 }
@@ -1872,7 +1872,7 @@ void Window::DesktopActivated( int nDesktop, bool bActive )
 {
 }
 
-void Window::DesktopsChanged( uint32 nOldDesktops, uint32 nNewDesktops )
+void Window::DesktopsChanged( uint32_t nOldDesktops, uint32_t nNewDesktops )
 {
 }
 
@@ -1891,7 +1891,7 @@ void TopView::FrameSized( const Point & cDelta )
 	m_pcWindow->FrameSized( cDelta );
 }
 
-void TopView::KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers )
+void TopView::KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers )
 {
 	/* It would be very risky to handle keyboard shortcuts here, so we'll use a flag */
 	/* to tell DispatchMessage() to do it. */

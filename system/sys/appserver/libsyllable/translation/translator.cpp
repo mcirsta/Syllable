@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <atheos/kernel.h>
 #include <atheos/image.h>
 
@@ -84,7 +85,7 @@ void TranslatorFactory::LoadAll()
 
 			if( nLib < 0 )
 			{
-				dbprintf( "failed to load translator %s\n", cPath.c_str() );
+				fprintf( stderr, "failed to load translator %s\n", cPath.c_str() );
 				continue;
 			}
 			get_translator_count *pGetTransCount;
@@ -95,14 +96,14 @@ void TranslatorFactory::LoadAll()
 			nError = get_symbol_address( nLib, "get_translator_count", -1, ( void ** )&pGetTransCount );
 			if( nError < 0 )
 			{
-				dbprintf( "Translator %s does not export entry point get_translator_count()\n", cName.c_str() );
+				fprintf( stderr, "Translator %s does not export entry point get_translator_count()\n", cName.c_str() );
 				unload_library( nLib );
 				continue;
 			}
 			nError = get_symbol_address( nLib, "get_translator_node", -1, ( void ** )&pGetTrans );
 			if( nError < 0 )
 			{
-				dbprintf( "Translator %s does not export entry point get_translator_node()\n", cName.c_str() );
+				fprintf( stderr, "Translator %s does not export entry point get_translator_node()\n", cName.c_str() );
 				unload_library( nLib );
 				continue;
 			}
@@ -241,9 +242,9 @@ struct Translator::Internal
 		if( m_pnBuffer )
 			delete[]m_pnBuffer;
 	}
-	void ResizeBuffer( uint32 nNewSize )
+	void ResizeBuffer( uint32_t nNewSize )
 	{
-		uint8 *tmp = new uint8[nNewSize];
+		uint8_t *tmp = new uint8_t[nNewSize];
 
 		memcpy( tmp, m_pnBuffer, m_nBufSize );
 		m_nBufSize = nNewSize;
@@ -255,9 +256,9 @@ struct Translator::Internal
 	DataReceiver *m_pcDataTarget;
 	bool m_bSendData;
 
-//    std::vector<uint8> m_cBuffer;
-	uint8 *m_pnBuffer;
-	uint32 m_nBufSize;
+//    std::vector<uint8_t> m_cBuffer;
+	uint8_t *m_pnBuffer;
+	uint32_t m_nBufSize;
 };
 
 

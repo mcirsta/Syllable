@@ -44,11 +44,11 @@ public:
 		F_FIXED			= 0x0001
 	};
 	StatusPanel();
-	StatusPanel( const String& cName, const String& cText, double vSize, uint32 nFlags );
+	StatusPanel( const String& cName, const String& cText, double vSize, uint32_t nFlags );
 	virtual ~StatusPanel();
 
-	uint32 GetFlags() const;
-	void SetFlags( uint32 nFlags );
+	uint32_t GetFlags() const;
+	void SetFlags( uint32_t nFlags );
 
 	double GetSize() const;
 	void SetSize( double vSize );
@@ -78,11 +78,11 @@ class StatusBar : public LayoutView
 {
 public:
     StatusBar( const Rect& cFrame, const String& cTitle,
-                    uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-                    uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+                    uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+                    uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     virtual ~StatusBar();
 
-	LayoutNode* AddPanel( const String& cName, const String& cText, double vSize = 0.0, uint32 nFlags = 0 );
+	LayoutNode* AddPanel( const String& cName, const String& cText, double vSize = 0.0, uint32_t nFlags = 0 );
 	LayoutNode* AddPanel( StatusPanel* pcPanel );
 
 	void SetText( const String& cName, const String& cText );

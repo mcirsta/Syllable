@@ -27,10 +27,10 @@ class GradientView::Private
 	BitmapImage*	m_pcBuffer;
 	Color32_s		m_cColor1;
 	Color32_s		m_cColor2;
-	uint32			m_nOrientation;
+	uint32_t			m_nOrientation;
 };
 
-GradientView::GradientView( const Rect& cRect, const String& cName, Color32_s cColor1, Color32_s cColor2, uint32 nOrientation, uint32 nResizeMask, uint32 nFlags )
+GradientView::GradientView( const Rect& cRect, const String& cName, Color32_s cColor1, Color32_s cColor2, uint32_t nOrientation, uint32_t nResizeMask, uint32_t nFlags )
 :View( cRect, cName, nResizeMask, nFlags )
 {
 	m = new Private;
@@ -154,17 +154,17 @@ void GradientView::_Render()
 	vG = ( (float)m->m_cColor1.green );
 	vB = ( (float)m->m_cColor1.blue );
 
-	uint8	*p;
+	uint8_t	*p;
 
 	if( m->m_nOrientation == VERTICAL ) {
 		for(y = 0; y < height; y++)
 		{
-			p = (uint8*)(*m->m_pcBuffer)[ y ];
+			p = (uint8_t*)(*m->m_pcBuffer)[ y ];
 			for(x = 0; x < width ; x++)
 			{
-				*p++ = (uint8)(vB);
-				*p++ = (uint8)(vG);
-				*p++ = (uint8)(vR);
+				*p++ = (uint8_t)(vB);
+				*p++ = (uint8_t)(vG);
+				*p++ = (uint8_t)(vR);
 				*p++ = 0xFF;
 			}
 			vR += vRD;
@@ -176,10 +176,10 @@ void GradientView::_Render()
 		{
 			for(y = 0; y < height ; y++)
 			{
-				p = ((uint8*)(*m->m_pcBuffer)[ y ]) + x*4;
-				*p++ = (uint8)(vB);
-				*p++ = (uint8)(vG);
-				*p++ = (uint8)(vR);
+				p = ((uint8_t*)(*m->m_pcBuffer)[ y ]) + x*4;
+				*p++ = (uint8_t)(vB);
+				*p++ = (uint8_t)(vG);
+				*p++ = (uint8_t)(vR);
 				*p = 0xFF;
 			}
 			vR += vRD;

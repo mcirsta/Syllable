@@ -17,13 +17,13 @@ namespace os
 class ColorWheel : public Control
 {
 	public:
-	ColorWheel( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor = 0xFFFFFFFF, uint32 nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	ColorWheel( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor = 0xFFFFFFFF, uint32_t nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 	~ColorWheel();
 
 	virtual void Paint( const Rect& cUpdateRect );
-	virtual void MouseDown( const Point& cPosition, uint32 nButtons );
-	virtual void MouseUp( const Point& cPosition, uint32 nButtons, Message * pcData );
-	virtual void MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData );
+	virtual void MouseDown( const Point& cPosition, uint32_t nButtons );
+	virtual void MouseUp( const Point& cPosition, uint32_t nButtons, Message * pcData );
+	virtual void MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData );
 	virtual Point GetPreferredSize( bool bLargest ) const;
 	virtual void FrameSized( const Point & cDelta );
 	virtual void EnableStatusChanged( bool );
@@ -54,9 +54,9 @@ class ColorWheel : public Control
 	virtual void 	_reserved5();
 
 	private:
-	inline bool _CalcWheelColor( int32 x, int32 y, uint32* col, bool bMargin );
-	bool _CalcWheelHSB( int32 x, int32 y, uint32* col );
-	uint32 _CalcColor32Val();
+	inline bool _CalcWheelColor( int32_t x, int32_t y, uint32_t* col, bool bMargin );
+	bool _CalcWheelHSB( int32_t x, int32_t y, uint32_t* col );
+	uint32_t _CalcColor32Val();
 	void _RenderKnob();
 	Point _CalcKnobPos();
 	void _RenderWheel();

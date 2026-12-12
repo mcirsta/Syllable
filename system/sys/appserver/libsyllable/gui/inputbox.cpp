@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <gui/inputbox.h>
 
 using namespace os;
@@ -146,7 +147,7 @@ public:
  * \param nFlags 		- The flags for the window
  * \author	Rick Caudill (rick@syllable.org)
  *****************************************************************************/
-InputBox::InputBox(os::Messenger* pcTarget, const os::String& cTitle,const os::String& cLabel, const os::String& cText,const os::String& cOkBut,const os::String& cCancelBut,bool bNumeric, uint32 nFlags) : Window(os::Rect(0,0,1,1),"input_box",cTitle,nFlags)
+InputBox::InputBox(os::Messenger* pcTarget, const os::String& cTitle,const os::String& cLabel, const os::String& cText,const os::String& cOkBut,const os::String& cCancelBut,bool bNumeric, uint32_t nFlags) : Window(os::Rect(0,0,1,1),"input_box",cTitle,nFlags)
 {
 	CenterInScreen();
 
@@ -304,7 +305,7 @@ bool InputBox::OkToQuit()
 		delete pcMsg;
 	}
 	else
-		dbprintf("InputBox::HandleMessage: No place to send messages to.\n");
+		fprintf( stderr, "InputBox::HandleMessage: No place to send messages to.\n");
 
 	Show(false);
 	return (false);
@@ -326,7 +327,7 @@ void InputBox::HandleMessage(os::Message* pcMessage)
 				delete pcMsg;
 			}
 			else
-				dbprintf("InputBox::HandleMessage: No place to send messages to.\n");
+				fprintf( stderr, "InputBox::HandleMessage: No place to send messages to.\n");
 
 			Show(false);			
 			break;
@@ -343,7 +344,7 @@ void InputBox::HandleMessage(os::Message* pcMessage)
 				delete pcMsg;
 			}
 			else
-				dbprintf("InputBox::HandleMessage: No place to send messages to.\n");
+				fprintf( stderr, "InputBox::HandleMessage: No place to send messages to.\n");
 			
 			Show(false);
 			break;

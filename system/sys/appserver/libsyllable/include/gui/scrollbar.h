@@ -47,7 +47,7 @@ class ScrollBar : public Control
 {
 public:
     ScrollBar( const Rect& cFrame, const String& cName, Message* pcMsg,
-	       float vMin = 0, float vMax = FLT_MAX, int nOrientation = VERTICAL, uint32 nResizeMask = 0 );
+	       float vMin = 0, float vMax = FLT_MAX, int nOrientation = VERTICAL, uint32_t nResizeMask = 0 );
     ~ScrollBar();
 
     void  SetScrollTarget( View* pcTarget );
@@ -63,10 +63,10 @@ public:
     // From View:
     virtual void	FrameSized( const Point& cDelta );
     
-    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
-    virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-	virtual void	KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers );
+    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void	MouseDown( const Point& cPosition, uint32_t nButtons );
+    virtual void	MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
+	virtual void	KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers );
     virtual void	WheelMoved( const Point& cDelta );
 	virtual void	Activated( bool bIsActive );
 

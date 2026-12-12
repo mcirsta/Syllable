@@ -45,7 +45,7 @@ class Control	: public View, public Invoker
 {
 public:
     Control( const Rect& cFrame, const String& cName, const String& cLabel, Message* pcMessage,
-	     uint32 nResizeMask, uint32 nFlags  = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
+	     uint32_t nResizeMask, uint32_t nFlags  = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
     ~Control();
 
       // From View:

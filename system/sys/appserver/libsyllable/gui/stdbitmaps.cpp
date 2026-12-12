@@ -36,7 +36,7 @@ struct BitmapDesc
 	int w;
 	int h;
 	int y;
-	uint8 anRaster[MAX_BM_SIZE];
+	uint8_t anRaster[MAX_BM_SIZE];
 };
 
 BitmapDesc g_asBitmapDescs[] = {
@@ -96,7 +96,7 @@ Bitmap *os::get_std_bitmap( int nBitmap, int nColor, Rect * pcRect )
 
 		g_pcBitmap = new Bitmap( nWidth, nHeight, CS_CMAP8, Bitmap::SHARE_FRAMEBUFFER );
 
-		uint8 *pRaster = g_pcBitmap->LockRaster();
+		uint8_t *pRaster = g_pcBitmap->LockRaster();
 		int nPitch = g_pcBitmap->GetBytesPerRow();
 
 		for( int i = 0; g_asBitmapDescs[i].w > 0; ++i )

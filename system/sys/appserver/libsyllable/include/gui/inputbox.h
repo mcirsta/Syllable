@@ -65,7 +65,7 @@ namespace os
     class InputBox : public os::Window
     {
     public:
-        InputBox(os::Messenger* pcTarget=NULL, const os::String& cTitle="InputBox",const os::String& cLabel="Please enter your value here:", const os::String& cText="",const os::String& cOkBut="_Okay", const os::String& cCancelBut="_Cancel",bool bNumeric=false,uint32 nFlags= os::WND_MODAL | os::WND_NOT_RESIZABLE | os::WND_NO_DEPTH_BUT | os::WND_NO_ZOOM_BUT);
+        InputBox(os::Messenger* pcTarget=NULL, const os::String& cTitle="InputBox",const os::String& cLabel="Please enter your value here:", const os::String& cText="",const os::String& cOkBut="_Okay", const os::String& cCancelBut="_Cancel",bool bNumeric=false,uint32_t nFlags= os::WND_MODAL | os::WND_NOT_RESIZABLE | os::WND_NO_DEPTH_BUT | os::WND_NO_ZOOM_BUT);
         ~InputBox();
 
         os::Variant GetValue() const;

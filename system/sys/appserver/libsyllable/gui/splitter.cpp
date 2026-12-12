@@ -40,7 +40,7 @@ namespace os_priv
 
 
 
-	static uint8 g_anMouseImgH[] = {
+	static uint8_t g_anMouseImgH[] = {
 		0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
 		0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
 
@@ -62,7 +62,7 @@ namespace os_priv
 
 	};
 
-	static uint8 g_anMouseImgV[] = {
+	static uint8_t g_anMouseImgV[] = {
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
 		0x00, 0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x00, 0x00,
 		0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00, 0x00,
@@ -73,7 +73,7 @@ namespace os_priv
 	};
 
 /*
-static uint8 g_anMouseImgV[]=
+static uint8_t g_anMouseImgV[]=
 {
     0x00,0x00,0x02,0x00,0x02,0x00,0x00,
     0x00,0x00,0x02,0x00,0x02,0x00,0x00,
@@ -108,7 +108,7 @@ static uint8 g_anMouseImgV[]=
 		Splitter *m_pSplitter;
 
 	      public:
-	        SplitterSeparator( const Rect & cFrame, const String & cName, Splitter * splitter, uint32 nResizeMask = CF_FOLLOW_TOP | CF_FOLLOW_LEFT | CF_FOLLOW_RIGHT ):View( cFrame, cName, nResizeMask ), m_eOrientation( HORIZONTAL ), m_pSplitter( splitter )
+	        SplitterSeparator( const Rect & cFrame, const String & cName, Splitter * splitter, uint32_t nResizeMask = CF_FOLLOW_TOP | CF_FOLLOW_LEFT | CF_FOLLOW_RIGHT ):View( cFrame, cName, nResizeMask ), m_eOrientation( HORIZONTAL ), m_pSplitter( splitter )
 		{
 		}
 
@@ -159,7 +159,7 @@ static uint8 g_anMouseImgV[]=
 		}
 
 
-		void MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+		void MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 		{
 
 
@@ -188,7 +188,7 @@ static uint8 g_anMouseImgV[]=
 			View::MouseMove( cNewPos, nCode, nButtons, pcData );
 		}
 
-		void MouseDown( const Point & cPosition, uint32 nButtons )
+		void MouseDown( const Point & cPosition, uint32_t nButtons )
 		{
 			if( nButtons == TRACK_BUTTON )
 			{
@@ -246,7 +246,7 @@ class Splitter::Private
 * \bug
 * \author Sebastien Keim (s.keim@laposte.net)
 */
-Splitter::Splitter( const Rect & cFrame, const String & cTitle, View * pView1, View * pView2, orientation eOrientation, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cTitle, nResizeMask, nFlags )
+Splitter::Splitter( const Rect & cFrame, const String & cTitle, View * pView1, View * pView2, orientation eOrientation, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cTitle, nResizeMask, nFlags )
 {
 
 	m = new Private;
@@ -638,7 +638,7 @@ void Splitter::StartTracking( Point position )
 	}
 }
 
-void Splitter::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void Splitter::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 /*	if( nCode & MOUSE_EXITED )
 	{
@@ -660,7 +660,7 @@ void Splitter::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Mes
 	View::MouseMove( cNewPos, nCode, nButtons, pcData );
 }
 
-void Splitter::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void Splitter::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	m->m_Tracking = false;
 	View::MouseUp( cPosition, nButtons, pcData );
@@ -679,7 +679,7 @@ Point Splitter::GetPreferredSize( bool bLargest ) const
 }
 
 
-void Splitter::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void Splitter::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 
 	switch ( pzString[0] )

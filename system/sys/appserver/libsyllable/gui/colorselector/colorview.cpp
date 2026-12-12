@@ -23,7 +23,7 @@ class ColorView::Private
 	Point		m_cTextSize;
 };
 
-ColorView::ColorView( const Rect& cRect, const String& cName, Color32_s cColor, uint32 nResizeMask, uint32 nFlags )
+ColorView::ColorView( const Rect& cRect, const String& cName, Color32_s cColor, uint32_t nResizeMask, uint32_t nFlags )
 :View( cRect, cName, nResizeMask, nFlags )
 {
 	m = new Private;

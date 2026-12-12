@@ -62,7 +62,7 @@ public:
     FileRequester( file_req_mode_t nMode = LOAD_REQ,
 		   Messenger* pcTarget = NULL,
 		   String cStartPath = "",
-		   uint32 nNodeType = NODE_FILE,
+		   uint32_t nNodeType = NODE_FILE,
 		   bool bMultiSelect = true,
 		   Message* pcMessage = NULL,
 		   FileFilter* pcFilter = NULL,

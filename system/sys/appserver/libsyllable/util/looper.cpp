@@ -418,7 +418,7 @@ status_t Looper::Lock()
 
 		if( nError < 0 )
 		{
-			dbprintf( "Looper::Lock() - failed to lock looper! Err = %s\n", strerror( errno ) );
+			fprintf( stderr, "Looper::Lock() - failed to lock looper! Err = %s\n", strerror( errno ) );
 			if( EINTR == errno )
 			{
 				continue;
@@ -871,7 +871,7 @@ void Looper::AddHandler( Handler * pcHandler )
 	}
 	else
 	{
-		dbprintf( "Warning: Attempt to add handler %d twice\n", pcHandler->m_nToken );
+		fprintf( stderr, "Warning: Attempt to add handler %d twice\n", pcHandler->m_nToken );
 	}
 }
 
@@ -891,7 +891,7 @@ bool Looper::RemoveHandler( Handler * pcHandler )
 {
 	if( this != pcHandler->m_pcLooper )
 	{
-		dbprintf( "Error : Attempt to remove handler not belonging to this looper\n" );
+		fprintf( stderr, "Error : Attempt to remove handler not belonging to this looper\n" );
 		return ( false );
 	}
 
@@ -908,7 +908,7 @@ bool Looper::RemoveHandler( Handler * pcHandler )
 
 	if( i == m->m_cHandlerMap.end() )
 	{
-		dbprintf( "Error: Looper::RemoveHandler() could not find handler %d in map!\n", pcHandler->m_nToken );
+		fprintf( stderr, "Error: Looper::RemoveHandler() could not find handler %d in map!\n", pcHandler->m_nToken );
 		return ( false );
 	}
 	else
@@ -947,7 +947,7 @@ Handler *Looper::FindHandler( const String & cName ) const
 			return ( pcHandler );
 		}
 	}
-	dbprintf( "Error: Looper::FindHandler() Unable to find handler %s\n", cName.c_str() );
+	fprintf( stderr, "Error: Looper::FindHandler() Unable to find handler %s\n", cName.c_str() );
 	return ( NULL );
 }
 
@@ -1024,7 +1024,7 @@ status_t Looper::PostMessage( Message * pcMsg )
 	nError = pcMsg->_Post( GetMsgPort(), ~0 );
 	if( nError < 0 )
 	{
-		dbprintf( "Error: Looper::PostMessage:1() failed to send message\n" );
+		fprintf( stderr, "Error: Looper::PostMessage:1() failed to send message\n" );
 	}
 	return ( nError );
 }
@@ -1041,7 +1041,7 @@ status_t Looper::PostMessage( Message * pcMsg )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Looper::PostMessage( uint32 nCode )
+status_t Looper::PostMessage( uint32_t nCode )
 {
 	Message cMsg( nCode );
 
@@ -1093,7 +1093,7 @@ status_t Looper::PostMessage( Message * pcMsg, Handler * pcHandler, Handler * pc
 
 	if( nError < 0 )
 	{
-		dbprintf( "Looper::PostMessage:2() failed to send message\n" );
+		fprintf( stderr, "Looper::PostMessage:2() failed to send message\n" );
 	}
 
 	return ( nError );
@@ -1119,7 +1119,7 @@ status_t Looper::PostMessage( Message * pcMsg, Handler * pcHandler, Handler * pc
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Looper::PostMessage( uint32 nCode, Handler * pcHandler, Handler * pcReplyTo )
+status_t Looper::PostMessage( uint32_t nCode, Handler * pcHandler, Handler * pcReplyTo )
 {
 	Message cMsg( nCode );
 
@@ -1221,8 +1221,8 @@ void Looper::Terminate()
 
 void Looper::SpoolMessages()
 {
-	uint8 *pBuffer = new uint8[8192];
-	uint32 nCode;
+	uint8_t *pBuffer = new uint8_t[8192];
+	uint32_t nCode;
 
 	while( get_msg_x( m->m_hPort, &nCode, pBuffer, 8192, 0 ) >= 0 )
 	{
@@ -1337,7 +1337,7 @@ void Looper::AddCommonFilter( MessageFilter * pcFilter )
 {
 	if( pcFilter == NULL )
 	{
-		dbprintf( "Error: Looper::AddCommonFilter() called with a NULL pointer\n" );
+		fprintf( stderr, "Error: Looper::AddCommonFilter() called with a NULL pointer\n" );
 		return;
 	}
 	if( pcFilter->m_pcHandler != NULL )
@@ -1360,12 +1360,12 @@ void Looper::RemoveCommonFilter( MessageFilter * pcFilter )
 {
 	if( pcFilter->m_pcHandler != this )
 	{
-		dbprintf( "Error: Looper::RemoveCommonFilter() attempt to remove filter not belonging to us\n" );
+		fprintf( stderr, "Error: Looper::RemoveCommonFilter() attempt to remove filter not belonging to us\n" );
 		return;
 	}
 	if( pcFilter->m_bGlobalFilter )
 	{
-		dbprintf( "Error: Looper::RemoveCommonFilter() attempt to remove a local filter using RemoveCommonFilter()\n" );
+		fprintf( stderr, "Error: Looper::RemoveCommonFilter() attempt to remove a local filter using RemoveCommonFilter()\n" );
 		return;
 	}
 	m->m_cCommonFilterList.erase( pcFilter->m_cIterator );
@@ -1550,7 +1550,7 @@ Handler *Looper::_FindHandler( int nToken ) const
 
 	if( i == m->m_cHandlerMap.end() )
 	{
-		dbprintf( "Error: Looper::_FindHandler() could not find handler %d\n", nToken );
+		fprintf( stderr, "Error: Looper::_FindHandler() could not find handler %d\n", nToken );
 		return ( NULL );
 	}
 	else
@@ -1589,7 +1589,7 @@ void Looper::_InsertTimer( TimerNode * pcTimer )
 	}
 }
 
-void Looper::_DecodeMessage( uint32 nCode, const void *pData )
+void Looper::_DecodeMessage( uint32_t nCode, const void *pData )
 {
 	try
 	{
@@ -1707,7 +1707,7 @@ void Looper::_Loop()
 		{
 			nTimeOut = 0;
 		}
-		uint32 nCode;
+		uint32_t nCode;
 
 		if( get_msg_x( m->m_hPort, &nCode, pBuffer, 8192, nTimeOut ) >= 0 )
 		{
@@ -1759,7 +1759,7 @@ void Looper::_Loop()
 		{
 			if( m->m_pcMsgQueue->Lock() == false )
 			{
-				dbprintf( "Error: Looper::_Loop() failed to lock message queue\n" );
+				fprintf( stderr, "Error: Looper::_Loop() failed to lock message queue\n" );
 				break;
 			}
 			m->m_pcCurrentMessage = m->m_pcMsgQueue->NextMessage();
@@ -1806,7 +1806,7 @@ void Looper::_Loop()
 				}
 				catch( ... )
 				{
-					dbprintf( "Error: Looper::_Loop() uncaught exception in Looper::DispatchMessage()\n" );
+					fprintf( stderr, "Error: Looper::_Loop() uncaught exception in Looper::DispatchMessage()\n" );
 				}
 				Unlock();
 			}
@@ -1822,7 +1822,7 @@ void Looper::_Loop()
 		}
 		catch( ... )
 		{
-			dbprintf( "Error: Looper::_Loop() uncaught exception in Looper::Idle()\n" );
+			fprintf( stderr, "Error: Looper::_Loop() uncaught exception in Looper::Idle()\n" );
 		}
 		Unlock();
 	}
@@ -1835,7 +1835,7 @@ void Looper::_Loop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32 Looper::_Entry( void *pData )
+uint32_t Looper::_Entry( void *pData )
 {
 	Looper *pcThis = ( Looper * ) pData;
 

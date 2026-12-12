@@ -212,7 +212,7 @@ static bool OperationDeleteFile( const char *pzPath, ProgressRequester * pcProgr
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-static int32 DelFileThread( void *pData )
+static int32_t DelFileThread( void *pData )
 {
 	DeleteFileParams_s *psArgs = ( DeleteFileParams_s * ) pData;
 

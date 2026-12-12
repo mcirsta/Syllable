@@ -71,7 +71,7 @@ public:
     
     const MsgFilterList& GetFilterList() const;
     
-	const uint32 GetToken();
+	const uint32_t GetToken();
 private:
     friend class Looper;
     friend class Message;
@@ -82,9 +82,9 @@ private:
     String	  m_cName;
     Handler*	  m_pcNextHandler;	// Next handler for unknown messages.
     Looper*	  m_pcLooper;
-    uint32	  m_nToken;
+    uint32_t	  m_nToken;
     MsgFilterList m_cFilterList;
-    uint32	__res[6];
+    uint32_t	__res[6];
 };
 
 }

@@ -150,8 +150,8 @@ public:
 	status_t RegisterAsTypeHandler( String zMimeType );
 	status_t ClearTypeHandlers( String zMimeType );
 
-	int32 GetTypeCount();
-	RegistrarFileType GetType( int32 nIndex );
+	int32_t GetTypeCount();
+	RegistrarFileType GetType( int32_t nIndex );
 	
 	status_t SetDefaultHandler( String zMimeType, Path zHandler );
 	

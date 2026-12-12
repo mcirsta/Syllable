@@ -526,7 +526,7 @@ status_t Resources::_LoadResourceList()
 			}
 			return ( -1 );
 		}
-		uint8 nNameLen;
+		uint8_t nNameLen;
 
 		nError = m->m_pcStream->Read( &nNameLen, 1 );
 		if( nError != 1 )
@@ -883,7 +883,7 @@ ResStream *Resources::CreateResource( const String & cName, const String & cType
 	{
 		return ( NULL );
 	}
-	uint8 nNameLen = cName.size();
+	uint8_t nNameLen = cName.size();
 
 	if( m->m_pcStream->Write( &nNameLen, 1 ) != 1 )
 	{

@@ -45,7 +45,7 @@ class Variant
 public:
     Variant();
     Variant( int nValue );
-    Variant( int64 nValue );
+    Variant( int64_t nValue );
     Variant( float vValue );
     Variant( double vValue );
     Variant( bool bValue );
@@ -61,10 +61,10 @@ public:
     Variant( const Variant& cOther );
     ~Variant();
 
-    void SetInt8( int8 nValue );
-    void SetInt16( int16 nValue );
-    void SetInt32( int32 nValue );
-    void SetInt64( int64 nValue );
+    void SetInt8( int8_t nValue );
+    void SetInt16( int16_t nValue );
+    void SetInt32( int32_t nValue );
+    void SetInt64( int64_t nValue );
     void SetFloat( float vValue );
     void SetDouble( double vValue );
     void SetBool( bool bValue );
@@ -77,10 +77,10 @@ public:
     void SetPointer( void* pValue  );
     void SetRaw( const void* pData, int nSize );
     
-    int8	AsInt8() const;
-    int16	AsInt16() const;
-    int32	AsInt32() const;
-    int64	AsInt64() const;
+    int8_t	AsInt8() const;
+    int16_t	AsInt16() const;
+    int32_t	AsInt32() const;
+    int64_t	AsInt64() const;
     float	AsFloat() const;
     double	AsDouble() const;
     bool	AsBool() const;
@@ -93,10 +93,10 @@ public:
     void*	AsPointer() const;
     void*	AsRaw( size_t* pnSize );
 
-    Variant& operator=( int8 nValue );
-    Variant& operator=( int16 nValue );
-    Variant& operator=( int32 nValue );
-    Variant& operator=( int64 nValue );
+    Variant& operator=( int8_t nValue );
+    Variant& operator=( int16_t nValue );
+    Variant& operator=( int32_t nValue );
+    Variant& operator=( int64_t nValue );
     Variant& operator=( float vValue );
     Variant& operator=( double vValue );
     Variant& operator=( bool bValue );
@@ -109,7 +109,7 @@ public:
     Variant& operator=( const Variant& cValue );
     
     operator int() const;
-    operator int64() const;
+    operator int64_t() const;
     operator float() const;
     operator double() const;
     operator bool() const;
@@ -133,8 +133,8 @@ private:
 
     type_code m_eType;
     union {
-	int32  nInt32;
-	int64  nInt64;
+	int32_t  nInt32;
+	int64_t  nInt64;
 	float  vFloat;
 	double vDouble;
 	bool   bBool;

@@ -63,15 +63,15 @@ public:
     typedef std::vector<String> buffer_type;
   
     TextView( const Rect& cFrame, const String& cTitle, const char* pzBuffer,
-	      uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-	      uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	      uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+	      uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     ~TextView();
 
-    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
-    virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
+    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void	MouseDown( const Point& cPosition, uint32_t nButtons );
+    virtual void	MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
     virtual void	WheelMoved( const Point& cDelta );
-    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 
     virtual void LabelChanged( const String& cNewLabel );
     virtual void EnableStatusChanged( bool bIsEnabled );
@@ -99,8 +99,8 @@ public:
     void  SetMaxUndoSize( int nSize );
 
 
-    uint32 GetEventMask() const;
-    void   SetEventMask( uint32 nMask );
+    uint32_t GetEventMask() const;
+    void   SetEventMask( uint32_t nMask );
     
     void  GetRegion( String* pcBuffer ) const;
 

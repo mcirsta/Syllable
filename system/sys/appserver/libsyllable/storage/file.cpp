@@ -46,7 +46,7 @@ class File::Private
 	}
 
     mutable Locker m_cMutex;
-    uint8* m_pBuffer;
+    uint8_t* m_pBuffer;
     int	   m_nBufferSize;
     int	   m_nValidBufSize;
     off_t  m_nPosition;
@@ -348,7 +348,7 @@ status_t File::SetBufferSize( int nBufferSize )
 		{
 			if( m->m_pBuffer != NULL )
 			{
-				uint8 *pNewBuffer = new uint8[nBufferSize];
+				uint8_t *pNewBuffer = new uint8_t[nBufferSize];
 
 				if( m->m_nValidBufSize > nBufferSize )
 				{
@@ -464,7 +464,7 @@ ssize_t File::ReadPos( off_t nPos, void *pBuffer, ssize_t nSize )
 	{
 		try
 		{
-			m->m_pBuffer = new uint8[m->m_nBufferSize];
+			m->m_pBuffer = new uint8_t[m->m_nBufferSize];
 		} catch( std::bad_alloc & cExc )
 		{
 			errno = ENOMEM;
@@ -488,7 +488,7 @@ ssize_t File::ReadPos( off_t nPos, void *pBuffer, ssize_t nSize )
 			nBytesRead += nLen;
 			nPos += nLen;
 			nSize -= nLen;
-			pBuffer = ( ( uint8 * )pBuffer ) + nLen;
+			pBuffer = ( ( uint8_t * )pBuffer ) + nLen;
 		}
 	}
 
@@ -516,7 +516,7 @@ ssize_t File::ReadPos( off_t nPos, void *pBuffer, ssize_t nSize )
 		nBytesRead += nCurLen;
 		nPos += nCurLen;
 		nSize -= nCurLen;
-		pBuffer = ( ( uint8 * )pBuffer ) + nCurLen;
+		pBuffer = ( ( uint8_t * )pBuffer ) + nCurLen;
 	}
 	return ( nBytesRead );
 }
@@ -533,7 +533,7 @@ ssize_t File::WritePos( off_t nPos, const void *pBuffer, ssize_t nSize )
 	{
 		try
 		{
-			m->m_pBuffer = new uint8[m->m_nBufferSize];
+			m->m_pBuffer = new uint8_t[m->m_nBufferSize];
 		} catch( std::bad_alloc & cExc )
 		{
 			errno = ENOMEM;
@@ -557,7 +557,7 @@ ssize_t File::WritePos( off_t nPos, const void *pBuffer, ssize_t nSize )
 			nBytesWritten += nLen;
 			nPos += nLen;
 			nSize -= nLen;
-			pBuffer = ( ( const uint8 * )pBuffer ) + nLen;
+			pBuffer = ( ( const uint8_t * )pBuffer ) + nLen;
 		}
 	}
 	if( nPos < m->m_nBufPos || nPos > m->m_nBufPos + m->m_nValidBufSize )
@@ -601,7 +601,7 @@ ssize_t File::WritePos( off_t nPos, const void *pBuffer, ssize_t nSize )
 		nBytesWritten += nCurLen;
 		nPos += nCurLen;
 		nSize -= nCurLen;
-		pBuffer = ( ( const uint8 * )pBuffer ) + nCurLen;
+		pBuffer = ( ( const uint8_t * )pBuffer ) + nCurLen;
 		m->m_bDirty = true;
 	}
 	return ( nBytesWritten );

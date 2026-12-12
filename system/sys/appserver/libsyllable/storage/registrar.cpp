@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <gui/stringview.h>
 #include <gui/treeview.h>
 #include <gui/button.h>
@@ -233,7 +234,7 @@ RegistrarManager::RegistrarManager() : Looper( "registrar_manager" )
 	int nPort;
 	if( ( nPort = find_port( "l:registrar" ) ) < 0 )
 	{
-		dbprintf( "Failed to connect to the registrar\n" );
+		fprintf( stderr, "Failed to connect to the registrar\n" );
 		throw os::errno_exception( "Failed to connect to the registrar" );
 		return;
 	}
@@ -249,7 +250,7 @@ RegistrarManager::RegistrarManager() : Looper( "registrar_manager" )
 	m->m_cServerLink.SendMessage( &cMessage, &cReply );
 	if( cReply.GetCode() != REGISTRAR_OK )
 	{
-		dbprintf( "Registrar rejected our login\n" );
+		fprintf( stderr, "Registrar rejected our login\n" );
 		throw os::errno_exception( "The registar rejected our login" );
 		return;
 	}
@@ -373,7 +374,7 @@ status_t RegistrarManager::RegisterType( String zMimeType, String zIdentifier, b
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Tried to register invalid file type\n" );
+			fprintf( stderr, "Error: Tried to register invalid file type\n" );
 			return( -1 );
 		}
 	} else {
@@ -402,7 +403,7 @@ status_t RegistrarManager::UnregisterType( String zMimeType )
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Tried to unrgister invalid file type\n" );
+			fprintf( stderr, "Error: Tried to unrgister invalid file type\n" );
 			return( -1 );
 		}
 	} else {
@@ -437,7 +438,7 @@ status_t RegistrarManager::RegisterTypeIcon( String zMimeType, Path cIcon, bool 
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Could not register icon\n" );
+			fprintf( stderr, "Error: Could not register icon\n" );
 			return( -1 );
 		}
 	} else
@@ -524,7 +525,7 @@ status_t RegistrarManager::RegisterTypeExtension( String zMimeType, String zExte
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Could not register extension\n" );
+			fprintf( stderr, "Error: Could not register extension\n" );
 			return( -1 );
 		}
 	} else
@@ -552,7 +553,7 @@ status_t RegistrarManager::ClearTypeExtensions( String zMimeType )
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Could not clear extensions\n" );
+			fprintf( stderr, "Error: Could not clear extensions\n" );
 			return( -1 );
 		}
 	} else
@@ -586,7 +587,7 @@ status_t RegistrarManager::RegisterTypeHandler( String zMimeType, Path cHandler 
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Could not register handler\n" );
+			fprintf( stderr, "Error: Could not register handler\n" );
 			return( -1 );
 		}
 	} else
@@ -641,7 +642,7 @@ status_t RegistrarManager::ClearTypeHandlers( String zMimeType )
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Could not clear handlers\n" );
+			fprintf( stderr, "Error: Could not clear handlers\n" );
 			return( -1 );
 		}
 	} else
@@ -657,9 +658,9 @@ status_t RegistrarManager::ClearTypeHandlers( String zMimeType )
  * \return The number of types.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-int32 RegistrarManager::GetTypeCount()
+int32_t RegistrarManager::GetTypeCount()
 {
-	int32 nCount;
+	int32_t nCount;
 	os::Message cReply;
 	os::Message cMessage( REGISTRAR_GET_TYPE_COUNT );
 	cMessage.AddInt64( "port", GetMsgPort() );
@@ -678,7 +679,7 @@ int32 RegistrarManager::GetTypeCount()
  * \sa GetTypeAndIcon()
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-RegistrarFileType RegistrarManager::GetType( int32 nIndex )
+RegistrarFileType RegistrarManager::GetType( int32_t nIndex )
 {
 	RegistrarFileType cReply;
 	os::Message cMessage( REGISTRAR_GET_TYPE );
@@ -688,7 +689,7 @@ RegistrarFileType RegistrarManager::GetType( int32 nIndex )
 	m->m_cServerLink.SendMessage( &cMessage, &cReply );
 	if( cReply.GetCode() != REGISTRAR_OK ) 
 	{
-		dbprintf( "Error: Invalid file type requested\n" );
+		fprintf( stderr, "Error: Invalid file type requested\n" );
 		return( cReply );
 	}
 	return( cReply );
@@ -718,7 +719,7 @@ status_t RegistrarManager::SetDefaultHandler( String zMimeType, Path zHandler )
 		m->m_cServerLink.SendMessage( &cMessage, &cReply );
 		if( cReply.GetCode() != REGISTRAR_OK ) 
 		{
-			dbprintf( "Error: Could not set default handler\n" );
+			fprintf( stderr, "Error: Could not set default handler\n" );
 			return( -1 );
 		}
 	} else
@@ -751,7 +752,7 @@ status_t RegistrarManager::GetTypeAndIcon( String zFile, Point cIconSize, String
 	m->m_cServerLink.SendMessage( &cMessage, &cReply );
 	if( cReply.GetCode() != REGISTRAR_OK ) 
 	{
-		dbprintf( "Error: Could not get type\n" );
+		fprintf( stderr, "Error: Could not get type\n" );
 			return( -1 );
 	}
 	
@@ -865,7 +866,7 @@ public:
 		m_pcHandlerList->SetInvokeMsg( new os::Message( 1 ) );
 		m_pcHandlerList->SetTarget( this );
 		
-		int32 nHandlerCount;
+		int32_t nHandlerCount;
 		
 		m_bHandlerValid.clear();
 		
@@ -875,7 +876,7 @@ public:
 		{
 			os::String zDefaultHandler;
 			cMessage.FindString( "default_handler", &zDefaultHandler );
-			for( int32 i = 0; i < nHandlerCount; i++ )
+			for( int32_t i = 0; i < nHandlerCount; i++ )
 			{
 				os::String zHandler;
 				cMessage.FindString( "handler", &zHandler, i );

@@ -18,7 +18,7 @@ class ImageView::Private
 	}
 
 	Image *m_pcImage;
-	uint32 m_nMode;
+	uint32_t m_nMode;
 };
 
 /** Constructor
@@ -35,7 +35,7 @@ class ImageView::Private
  * \sa os::Image, os::View
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-ImageView::ImageView( Rect cFrame, const String& cName, Image * pcImage, ImageMode eMode, uint32 nResizeMask, uint32 nFlags )
+ImageView::ImageView( Rect cFrame, const String& cName, Image * pcImage, ImageMode eMode, uint32_t nResizeMask, uint32_t nFlags )
 :View( cFrame, cName, nResizeMask, nFlags )
 {
 	m = new Private;

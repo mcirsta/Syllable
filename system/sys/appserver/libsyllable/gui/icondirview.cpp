@@ -62,23 +62,23 @@
 
 #define LAYOUT_TIME 800000
 
-static uint8 g_aCDImage[] = {
+static uint8_t g_aCDImage[] = {
 #include "pixmaps/cd.h"
 };
 
-static uint8 g_aDiskImage[] = {
+static uint8_t g_aDiskImage[] = {
 #include "pixmaps/disk.h"
 };
 
-static uint8 g_aFloppyImage[] = {
+static uint8_t g_aFloppyImage[] = {
 #include "pixmaps/floppy.h"
 };
 
-uint8 g_aFileImage[] = {
+uint8_t g_aFileImage[] = {
 #include "pixmaps/file.h"
 };
 
-uint8 g_aFolderImage[] = {
+uint8_t g_aFolderImage[] = {
 #include "pixmaps/folder.h"
 };
 
@@ -210,7 +210,7 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 	
 	case M_NODE_MONITOR:
 		{
-			int32 nEvent = -1;
+			int32_t nEvent = -1;
 
 			pcMessage->FindInt32( "event", &nEvent );
 			switch ( nEvent )
@@ -219,7 +219,7 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 				{
 					String cName;
 					dev_t nDevice;
-					int64 nInode;
+					int64_t nInode;
 					
 					//std::cout<<"CREATE"<<std::endl;
 
@@ -232,7 +232,7 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 			case NWEVENT_DELETED:
 				{
 					dev_t nDevice;
-					int64 nInode;
+					int64_t nInode;
 					//std::cout<<"DELETE"<<std::endl;
 
 					String cName;
@@ -246,7 +246,7 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 			case NWEVENT_STAT_CHANGED:
 				{
 					dev_t nDevice;
-					int64 nInode;
+					int64_t nInode;
 
 					String cName;
 
@@ -265,9 +265,9 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 			case NWEVENT_MOVED:
 				{
 					dev_t nDevice;
-					int64 nOldDir;
-					int64 nNewDir;
-					int64 nInode;
+					int64_t nOldDir;
+					int64_t nNewDir;
+					int64_t nInode;
 
 					String cName;
 
@@ -278,7 +278,7 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 					pcMessage->FindString( "name", &cName );
 
 
-					if( nInode == int64 ( m_pcCurrentDir->GetInode() ) )
+					if( nInode == int64_t ( m_pcCurrentDir->GetInode() ) )
 					{
 //						printf( "%Ld moved from %Ld to %Ld\n", nInode, nOldDir, nNewDir );
 					}
@@ -290,7 +290,7 @@ void DirKeeper::HandleMessage( Message * pcMessage )
 						}
 						else
 						{
-							if( nOldDir == int64 ( m_pcCurrentDir->GetInode() ) )
+							if( nOldDir == int64_t ( m_pcCurrentDir->GetInode() ) )
 							{
 								SendRemoveMsg( cName, nDevice, nInode );
 							}
@@ -748,7 +748,7 @@ int IconDirectoryView::Private::ProcessFileOps( os::Message* pcData, os::Path& c
  * \param nResizeMask - ResizeMask.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-IconDirectoryView::IconDirectoryView( const Rect & cFrame, const String& cPath, uint32 nResizeMask ):IconView( cFrame, "_icon_view", nResizeMask )
+IconDirectoryView::IconDirectoryView( const Rect & cFrame, const String& cPath, uint32_t nResizeMask ):IconView( cFrame, "_icon_view", nResizeMask )
 {
 	m = new IconDirectoryView::Private();
 	
@@ -843,7 +843,7 @@ bool IconDirectoryView::JobsPending() const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void IconDirectoryView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void IconDirectoryView::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	switch ( pzString[0] )
 	{
@@ -868,7 +868,7 @@ void IconDirectoryView::KeyDown( const char *pzString, const char *pzRawString, 
 			Message *pcMsg = pcLooper->GetCurrentMessage();
 
 			assert( pcMsg != NULL );
-			int32 nKeyCode;
+			int32_t nKeyCode;
 
 			if( pcMsg->FindInt32( "_raw_key", &nKeyCode ) != 0 )
 			{
@@ -1613,7 +1613,7 @@ void IconDirectoryView::HandleMessage( Message * pcMessage )
 	case M_REMOVE_ENTRY:
 		{
 			dev_t nDevice;
-			int64 nInode;
+			int64_t nInode;
 			bool bFound = false;
 
 //			int nCount = 0;
@@ -1886,7 +1886,7 @@ void IconDirectoryView::HandleMessage( Message * pcMessage )
 		os::Message* pcMsg = cClipboard.GetData();
 		if( pcMsg == NULL )
 		{
-			dbprintf( "IconDirView: Got PASTE message while clipboard empty!\n" );
+			fprintf( stderr, "IconDirView: Got PASTE message while clipboard empty!\n" );
 			cClipboard.Unlock();
 			break;
 		}
@@ -1932,7 +1932,7 @@ void IconDirectoryView::HandleMessage( Message * pcMessage )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void IconDirectoryView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void IconDirectoryView::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	if( pcData == NULL )
 	{
@@ -2037,7 +2037,7 @@ void IconDirectoryView::MouseUp( const Point & cPosition, uint32 nButtons, Messa
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void IconDirectoryView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void IconDirectoryView::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	
 	if( pcData == NULL )

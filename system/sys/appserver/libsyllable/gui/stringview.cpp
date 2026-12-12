@@ -38,7 +38,7 @@ class StringView::Private
 	String		m_cString;
 	IPoint		m_cMinSize;
 	IPoint		m_cMaxSize;
-    uint32		m_nAlign;
+    uint32_t		m_nAlign;
     bool		m_bHasBorder;
 };
 
@@ -46,15 +46,15 @@ class StringView::Private
  * \par Description:
  * 
  * \param cFrame, cName, nResizeMask, nFlags
- *	See os::View::View( const Rect &cFrame, const String &cTitle, uint32 nResizeMask, uint32 nFlags )
+ *	See os::View::View( const Rect &cFrame, const String &cTitle, uint32_t nResizeMask, uint32_t nFlags )
  * \param cString
  *  The text to be displayed in the StringView.
  * \param nAlign
  *  A bitmask of os::drawtext_flags specifying the alignment of the text within the view.
- * \sa os::View::View( const Rect &cFrame, const String &cTitle, uint32 nResizeMask, uint32 nFlags ), os::drawtext_flags
+ * \sa os::View::View( const Rect &cFrame, const String &cTitle, uint32_t nResizeMask, uint32_t nFlags ), os::drawtext_flags
  *****************************************************************************/
 
-StringView::StringView( Rect cFrame, const String& cName, const String& cString, uint32 nAlign, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, nFlags )
+StringView::StringView( Rect cFrame, const String& cName, const String& cString, uint32_t nAlign, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cName, nResizeMask, nFlags )
 {
 	m = new Private;
 	m->m_nAlign = nAlign;
@@ -65,7 +65,7 @@ StringView::StringView( Rect cFrame, const String& cName, const String& cString,
 
 /** Create a new StringView (deprecated).
  * \par Description:
- *  See StringView( Rect cFrame, const String& cName, const String& cString, uint32 nAlign, uint32 nResizeMask, uint32 nFlags ).
+ *  See StringView( Rect cFrame, const String& cName, const String& cString, uint32_t nAlign, uint32_t nResizeMask, uint32_t nFlags ).
  *  This constructor accepts a single alignment value from os::alignment, rather than a bitmask from os::drawtext_flags.
  *  Thus it does not provide as flexible alignment as the previous constructor; for instance, it is
  *   impossible to specify both horizontal and vertical alignment with this constructor.
@@ -74,9 +74,9 @@ StringView::StringView( Rect cFrame, const String& cName, const String& cString,
  *  A value from os::alignment specifying the alignment.
  * \note This constructor is deprecated and may be removed in future Syllable releases.
  *  The previous constructor should be used instead.
- * \sa os::StringView::StringView( const Rect &cFrame, const String &cTitle, const String& cString, uint32 nAlign, uint32 nResizeMask, uint32 nFlags ), os::alignment, os::drawtext_flags
+ * \sa os::StringView::StringView( const Rect &cFrame, const String &cTitle, const String& cString, uint32_t nAlign, uint32_t nResizeMask, uint32_t nFlags ), os::alignment, os::drawtext_flags
  *****************************************************************************/
-StringView::StringView( Rect cFrame, const String& cName, const String& cString, alignment eAlign, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, nFlags )
+StringView::StringView( Rect cFrame, const String& cName, const String& cString, alignment eAlign, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cName, nResizeMask, nFlags )
 {
 	m = new Private;
 	SetString( cString );
@@ -141,12 +141,12 @@ const String& StringView::GetString( void ) const
 	return ( m->m_cString );
 }
 
-uint32 StringView::GetAlignment() const
+uint32_t StringView::GetAlignment() const
 {
 	return m->m_nAlign;
 }
 
-void StringView::SetAlignment( uint32 nAlign )
+void StringView::SetAlignment( uint32_t nAlign )
 {
 	m->m_nAlign = nAlign;
 	Invalidate();

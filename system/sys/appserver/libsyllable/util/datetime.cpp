@@ -686,7 +686,7 @@ size_t DateTime::GetFlattenedSize( void ) const
 	return sizeof(m->GetFlattenedStruct());
 }
 
-status_t DateTime::Flatten( uint8* pBuffer, size_t nSize ) const
+status_t DateTime::Flatten( uint8_t* pBuffer, size_t nSize ) const
 {
 	FlattenStruct sProps = m->GetFlattenedStruct();
 	if( nSize >= sizeof(sProps) ) 
@@ -700,7 +700,7 @@ status_t DateTime::Flatten( uint8* pBuffer, size_t nSize ) const
 	}	
 }
 
-status_t DateTime::Unflatten( const uint8* pBuffer )
+status_t DateTime::Unflatten( const uint8_t* pBuffer )
 {
 	/* WARNING: this code unsafely assumes that sizeof(pBuffer) >= sizeof(FlattenStruct)! */
 	/* This method should be deprecated or removed in a future libsyllable version */

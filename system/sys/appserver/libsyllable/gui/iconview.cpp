@@ -1119,7 +1119,7 @@ public:
 		m->m_bMouseSelectedIcon = false;
 	}
 	
-	void MouseDown( const os::Point& cPosition, uint32 nButtons )
+	void MouseDown( const os::Point& cPosition, uint32_t nButtons )
 	{
 		int nIcon = 0;
 		
@@ -1194,7 +1194,7 @@ public:
 	}
 	
 	#define DRAG_START_DISTANCE 30
-	void MouseMove( const os::Point& cPosition, int nCode, uint32 nButtons, os::Message *pcData )
+	void MouseMove( const os::Point& cPosition, int nCode, uint32_t nButtons, os::Message *pcData )
 	{
 		
 		AutoLocker cLocker( m->m_pcIconLock );		
@@ -1251,7 +1251,7 @@ public:
 		os::View::MouseMove( cPosition, nCode, nButtons, pcData );
 	}
 	
-	void MouseUp( const os::Point& cPosition, uint32 nButtons, os::Message *pcData )
+	void MouseUp( const os::Point& cPosition, uint32_t nButtons, os::Message *pcData )
 	{
 		AutoLocker cLocker( m->m_pcIconLock );		
 		/* Handle deselection with pressed ctrl key. We cannot handle it in MouseDown()
@@ -1303,7 +1303,7 @@ public:
 		os::View::MouseUp( cPosition, nButtons, pcData );
 	}
 	
-	void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers )
+	void KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers )
 	{
 		AutoLocker cLocker( m->m_pcIconLock );		
 		/* Handle keyboard events */
@@ -1550,7 +1550,7 @@ private:
  *
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-IconView::IconView( const Rect& cFrame, os::String zName, uint32 nResizeMask )
+IconView::IconView( const Rect& cFrame, os::String zName, uint32_t nResizeMask )
 				: os::Control( cFrame, zName, "", NULL, nResizeMask )
 {
 	m = new IconView::Private( this );

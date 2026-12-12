@@ -50,13 +50,13 @@ class View;
 
 
 
-inline bool is_first_utf8_byte( uint8 nByte )
+inline bool is_first_utf8_byte( uint8_t nByte )
 {
     return( (nByte & 0x80) == 0 || (nByte & 0xc0) == 0xc0 );
     
 }
 
-inline int utf8_char_length( uint8 nFirstByte )
+inline int utf8_char_length( uint8_t nFirstByte )
 {
     return( ((0xe5000000 >> ((nFirstByte >> 3) & 0x1e)) & 3) + 1 );
 }
@@ -83,7 +83,7 @@ inline int utf8_to_unicode( const char* pzSource )
     
 }
 
-inline int unicode_to_utf8( char* pzDst, uint32 nChar )
+inline int unicode_to_utf8( char* pzDst, uint32_t nChar )
 {
     if ((nChar&0xff80) == 0) {
 	*pzDst = nChar;
@@ -191,13 +191,13 @@ enum
 struct font_properties
 {
     font_properties() : m_nFlags(FPF_SYSTEM), m_vSize(10.0f), m_vShear(0.0f), m_vRotation(0.0f) {}
-    font_properties( const String& cFamily, const String& cStyle, uint32 nFlags = FPF_SYSTEM,
+    font_properties( const String& cFamily, const String& cStyle, uint32_t nFlags = FPF_SYSTEM,
 		     float vSize = 10.0f, float vShear = 0.0f, float vRotation = 0.0f )
 	    : m_cFamily(cFamily), m_cStyle(cStyle), m_nFlags(nFlags), m_vSize(vSize), m_vShear(vShear), m_vRotation(vRotation) {}
     
     String	m_cFamily;
     String m_cStyle;
-    uint32	m_nFlags;
+    uint32_t	m_nFlags;
     float	m_vSize;
     float	m_vShear;
     float	m_vRotation;
@@ -369,7 +369,7 @@ public:
      *	Sets the face of the Font.  This function is not implemented yet!  
      * \author Kurt Skauen (kurt@atheos.cx) and Rick Caudill(syllable_desktop@hotpop.com)
 	 **************************************************************************/
-    void				SetFace( uint16 nFace );
+    void				SetFace( uint16_t nFace );
 
 	/** Sets the flags for the Font.
      * \par Description:
@@ -385,7 +385,7 @@ public:
      * \sa GetFlags()
      * \author Kurt Skauen (kurt@atheos.cx) and Rick Caudill(syllable_desktop@hotpop.com)
 	 **************************************************************************/
-    void				SetFlags( uint32 nFlags );
+    void				SetFlags( uint32_t nFlags );
 
 	/** Gets the Style of the Font...
      * \par Description:
@@ -462,7 +462,7 @@ public:
      * \sa SetFlags()
      * \author Kurt Skauen (kurt@atheos.cx) and Rick Caudill(syllable_desktop@hotpop.com)
 	 **************************************************************************/
-    uint32	    		GetFlags() const;
+    uint32_t	    		GetFlags() const;
 
 	/** Gets the direction of the Font.
      * \par Description:
@@ -481,7 +481,7 @@ public:
      * \sa 
      * \author Kurt Skauen (kurt@atheos.cx)
 	 **************************************************************************/
-    void				GetTruncatedStrings( const char *stringArray[],int32 numStrings,uint32 mode,float width,char *resultArray[]) const;
+    void				GetTruncatedStrings( const char *stringArray[],int32_t numStrings,uint32_t mode,float width,char *resultArray[]) const;
 
 	/** Gets the strings width....
      * \par Description:
@@ -517,7 +517,7 @@ public:
      * \sa 
      * \author
 	 **************************************************************************/
-    Point				GetTextExtent( const char* pzString, int nLength = -1, uint32 nFlags = 0, int nTargetWidth = -1 ) const;
+    Point				GetTextExtent( const char* pzString, int nLength = -1, uint32_t nFlags = 0, int nTargetWidth = -1 ) const;
 
 	/** 
      * \par Description:
@@ -526,7 +526,7 @@ public:
      * \sa 
      * \author
 	 **************************************************************************/
-    Point				GetTextExtent( const String& cString, uint32 nFlags = 0, int nTargetWidth = -1 ) const;
+    Point				GetTextExtent( const String& cString, uint32_t nFlags = 0, int nTargetWidth = -1 ) const;
     
 	/** 
      * \par Description:
@@ -535,7 +535,7 @@ public:
      * \sa 
      * \author
 	 **************************************************************************/    
-    void				GetTextExtents( const char** apzStringArray, const int* anLengthArray,int nStringCount, Point* acExtentArray, uint32 nFlags, int nTargetWidth = -1 ) const;
+    void				GetTextExtents( const char** apzStringArray, const int* anLengthArray,int nStringCount, Point* acExtentArray, uint32_t nFlags, int nTargetWidth = -1 ) const;
 
 	/** Gets the length of a string.
      * \par Description:
@@ -592,7 +592,7 @@ public:
      * \sa
      * \author Henrik Isaksason
 	 **************************************************************************/
-	std::vector<uint32>	GetSupportedCharacters() const;
+	std::vector<uint32_t>	GetSupportedCharacters() const;
 	
 	
 	/** Gets the Font handle ID.
@@ -617,7 +617,7 @@ public:
     static int			GetFamilyCount();
     static status_t		GetFamilyInfo( int nIndex, char* pzFamily ); 
     static int			GetStyleCount( const char* pzFamily );
-    static status_t		GetStyleInfo( const char* pzFamily, int nIndex, char* pzStyle, uint32* pnFlags = NULL );   
+    static status_t		GetStyleInfo( const char* pzFamily, int nIndex, char* pzStyle, uint32_t* pnFlags = NULL );   
     static status_t		GetBitmapSizes( const String& cFamily, const String& cStyle, size_list_t* pcList );
 
 	/** Scans for new fonts...
@@ -632,8 +632,8 @@ public:
 
 
 	virtual size_t		GetFlattenedSize( void ) const;
-	virtual status_t	Flatten( uint8* pBuffer, size_t nSize ) const;
-	virtual status_t	Unflatten( const uint8* pBuffer);
+	virtual status_t	Flatten( uint8_t* pBuffer, size_t nSize ) const;
+	virtual status_t	Unflatten( const uint8_t* pBuffer);
 	virtual int 		GetType(void) const { return T_FONT;}
 
 
@@ -654,9 +654,9 @@ private:
     port_id				m_hReplyPort;
 	
     int					m_hFontHandle;
-    uint8				m_nSpacing;
-    uint8				m_nEncoding;
-    uint16				__unused__;
+    uint8_t				m_nSpacing;
+    uint8_t				m_nEncoding;
+    uint16_t				__unused__;
     font_height			m_sHeight;
 	font_properties		m_sProps;
 };

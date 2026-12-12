@@ -44,7 +44,7 @@ class Button::Private {
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-Button::Button( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32 nResizeMask, uint32 nFlags )
+Button::Button( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32_t nResizeMask, uint32_t nFlags )
  : Control( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
 {
 	m = new Private;
@@ -115,7 +115,7 @@ bool Button::Invoked( Message * pcMessage )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Button::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void Button::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{
@@ -139,7 +139,7 @@ void Button::KeyDown( const char *pzString, const char *pzRawString, uint32 nQua
 	}
 }
 
-void Button::KeyUp( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void Button::KeyUp( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{
@@ -167,7 +167,7 @@ void Button::KeyUp( const char *pzString, const char *pzRawString, uint32 nQuali
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Button::MouseDown( const Point & cPosition, uint32 nButton )
+void Button::MouseDown( const Point & cPosition, uint32_t nButton )
 {
 	if( nButton != 1 || IsEnabled() == false )
 	{
@@ -196,7 +196,7 @@ void Button::MouseDown( const Point & cPosition, uint32 nButton )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Button::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
+void Button::MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData )
 {
 	if( nButton != 1 || IsEnabled() == false )
 	{
@@ -219,7 +219,7 @@ void Button::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData 
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Button::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
+void Button::MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( IsEnabled() == false )
 	{
@@ -229,7 +229,7 @@ void Button::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Mes
 
 	if( m->m_bClicked && m->m_eInputMode == InputModeNormal )
 	{
-		uint32 nButtons;
+		uint32_t nButtons;
 
 		GetMouse( NULL, &nButtons );
 
@@ -261,7 +261,7 @@ void Button::Paint( const Rect & cUpdateRect )
 
 	SetEraseColor( get_default_color( COL_NORMAL ) );
 
-	uint32 nFrameFlags = ( GetValue().AsBool(  ) && IsEnabled(  ) )? FRAME_RECESSED : FRAME_RAISED;
+	uint32_t nFrameFlags = ( GetValue().AsBool(  ) && IsEnabled(  ) )? FRAME_RECESSED : FRAME_RAISED;
 
 	if( IsEnabled() && ( HasFocus() || ( GetWindow(  )->GetDefaultButton(  ) == this ) ) )
 	{

@@ -8,7 +8,7 @@
 
 using namespace os;
 
-ShortcutKey::ShortcutKey( const String& cKey, uint32 nQualifiers )
+ShortcutKey::ShortcutKey( const String& cKey, uint32_t nQualifiers )
 {
 	const char *pzKey = cKey.c_str();
 	if( ( strncasecmp( pzKey, "ALT+", 4 ) == 0 ) ) {
@@ -26,7 +26,7 @@ ShortcutKey::ShortcutKey( const String& cKey, uint32 nQualifiers )
 	m_nQualifiers = nQualifiers;
 }
 
-ShortcutKey::ShortcutKey( const uint32 nKey, uint32 nQualifiers )
+ShortcutKey::ShortcutKey( const uint32_t nKey, uint32_t nQualifiers )
 {
 	m_nKey = nKey;
 	m_nQualifiers = nQualifiers;
@@ -51,7 +51,7 @@ ShortcutKey::~ShortcutKey()
 bool ShortcutKey::operator<( const ShortcutKey& c ) const
 {
 	if( !IsValid() || !c.IsValid() ) {
-		dbprintf( "ShortcutKey::operator<() called with invalid shortcut!\n" );
+		fprintf( stderr, "ShortcutKey::operator<() called with invalid shortcut!\n" );
 	}
 
 	if( m_nKey == c.m_nKey ) {
@@ -63,8 +63,8 @@ bool ShortcutKey::operator<( const ShortcutKey& c ) const
 
 bool ShortcutKey::operator==( const ShortcutKey& c ) const
 {
-	uint32 nOnes = m_nQualifiers | c.m_nQualifiers;
-	uint32 nZeros = m_nQualifiers & c.m_nQualifiers;
+	uint32_t nOnes = m_nQualifiers | c.m_nQualifiers;
+	uint32_t nZeros = m_nQualifiers & c.m_nQualifiers;
 
 	if( !IsValid() ) return false;
 	
@@ -99,25 +99,25 @@ bool ShortcutKey::IsValid() const
 
 void ShortcutKey::_SetKey( const char* pzKey )
 {
-	uint32 unicode = utf8_to_unicode( pzKey );
+	uint32_t unicode = utf8_to_unicode( pzKey );
 
 	m_nKey = towupper( unicode );
 }
 
-uint32 ShortcutKey::GetKeyCode() const
+uint32_t ShortcutKey::GetKeyCode() const
 {
 	return m_nKey;
 }
 
-uint32 ShortcutKey::GetQualifiers() const
+uint32_t ShortcutKey::GetQualifiers() const
 {
 	return m_nQualifiers;
 }
 
-status_t ShortcutKey::Flatten( uint8* pBuffer, size_t nSize ) const
+status_t ShortcutKey::Flatten( uint8_t* pBuffer, size_t nSize ) const
 {
 	if( nSize >= 16 ) {
-		uint32* p = (uint32*)pBuffer;
+		uint32_t* p = (uint32_t*)pBuffer;
 		p[0] = m_nKey;
 		p[1] = m_nQualifiers;
 		p[2] = 0;
@@ -128,9 +128,9 @@ status_t ShortcutKey::Flatten( uint8* pBuffer, size_t nSize ) const
 	}
 }
 
-status_t ShortcutKey::Unflatten( const uint8* pBuffer )
+status_t ShortcutKey::Unflatten( const uint8_t* pBuffer )
 {
-	uint32* p = (uint32*)pBuffer;
+	uint32_t* p = (uint32_t*)pBuffer;
 	m_nKey = p[0];
 	m_nQualifiers = p[1];
 	return 0;

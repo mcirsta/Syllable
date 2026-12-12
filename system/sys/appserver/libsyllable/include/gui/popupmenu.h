@@ -23,7 +23,7 @@ namespace os
 class PopupMenu : public View
 {
 public:	
-	PopupMenu(const Rect&,const String&,const String&, Menu *pcMenu=NULL, Image* pcImage=NULL, uint32 nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP,uint32 nFlags = WID_FULL_UPDATE_ON_RESIZE | WID_WILL_DRAW );
+	PopupMenu(const Rect&,const String&,const String&, Menu *pcMenu=NULL, Image* pcImage=NULL, uint32_t nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP,uint32_t nFlags = WID_FULL_UPDATE_ON_RESIZE | WID_WILL_DRAW );
 	~PopupMenu();
 
 	void			SetIcon(Image*);
@@ -36,9 +36,9 @@ public:
     
     //methods inherited from os::View		
 	virtual void 	Paint(const Rect&);
-	virtual void	MouseDown(const Point&, uint32);
-	virtual void    MouseUp(const Point& cPosition, uint32 nButtons, Message * pcData );
-	virtual void 	MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData );
+	virtual void	MouseDown(const Point&, uint32_t);
+	virtual void    MouseUp(const Point& cPosition, uint32_t nButtons, Message * pcData );
+	virtual void 	MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData );
 	Point			GetPreferredSize( bool bLargest ) const;
 
 private:

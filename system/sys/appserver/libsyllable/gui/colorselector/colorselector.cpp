@@ -60,7 +60,7 @@ class ColorSelector::Private
 	ColorView*		m_pcColorViewRGB;
 };
 
-ColorSelector::ColorSelector( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor, uint32 nResizeMask, uint32 nFlags )
+ColorSelector::ColorSelector( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor, uint32_t nResizeMask, uint32_t nFlags )
 :Control( cRect, cName, cName, pcMsg, nResizeMask, nFlags )
 {
 	m = new Private;
@@ -177,7 +177,7 @@ void ColorSelector::HandleMessage( Message *pcMsg )
 			break;
 		case MSG_REDSLIDER:
 			{
-				col.red = (uint8)( m->m_pcRedGradientSlider->GetValue().AsFloat() * 255 );
+				col.red = (uint8_t)( m->m_pcRedGradientSlider->GetValue().AsFloat() * 255 );
 				m->SetColor( col );
 				m->SetColorWheel( col );
 				Control::SetValue( col );
@@ -185,7 +185,7 @@ void ColorSelector::HandleMessage( Message *pcMsg )
 			break;
 		case MSG_GREENSLIDER:
 			{
-				col.green = (uint8)( m->m_pcGreenGradientSlider->GetValue().AsFloat() * 255 );
+				col.green = (uint8_t)( m->m_pcGreenGradientSlider->GetValue().AsFloat() * 255 );
 				m->SetColor( col );
 				m->SetColorWheel( col );
 				Control::SetValue( col );
@@ -193,7 +193,7 @@ void ColorSelector::HandleMessage( Message *pcMsg )
 			break;
 		case MSG_BLUESLIDER:
 			{
-				col.blue = (uint8)( m->m_pcBlueGradientSlider->GetValue().AsFloat() * 255 );
+				col.blue = (uint8_t)( m->m_pcBlueGradientSlider->GetValue().AsFloat() * 255 );
 				m->SetColor( col );
 				m->SetColorWheel( col );
 				Control::SetValue( col );

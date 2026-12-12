@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <assert.h>
 #include <errno.h>
 #include <string.h>
@@ -83,7 +84,7 @@ Application::Application( const char *pzName ):Looper( pzName )
 	}
 	else
 	{
-		dbprintf( "Application::Application() failed to send message to server: %s\n", strerror( errno ) );
+		fprintf( stderr, "Application::Application() failed to send message to server: %s\n", strerror( errno ) );
 	}
 	for( int i = 0; i < COL_COUNT; ++i )
 	{
@@ -139,7 +140,7 @@ Application::~Application()
 	
 	if( send_msg( m->m_hSrvAppPort, M_QUIT, NULL, 0 ) < 0 )
 	{
-		dbprintf( "Error: Application::~Application() failed to send M_QUIT request to server\n" );
+		fprintf( stderr, "Error: Application::~Application() failed to send M_QUIT request to server\n" );
 	}
 
 	delete_port( m->m_hReplyPort );
@@ -218,7 +219,7 @@ bool Application::SetCatalog( const String& cCatalogName )
 		SetCatalog( pcCat );
 		return true;
 	} else {
-		dbprintf( "Catalog '%s' not found\n", cCatalogName.c_str() );
+		fprintf( stderr, "Catalog '%s' not found\n", cCatalogName.c_str() );
 		return false;
 	}
 }
@@ -282,7 +283,7 @@ bigtime_t Application::GetIdleTime()
 
 	Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, &cReply );
 
-	int64 nTime;
+	int64_t nTime;
 
 	cReply.FindInt64( "idle_time", &nTime );
 
@@ -304,7 +305,7 @@ void Application::PushCursor( mouse_ptr_mode eMode, void *pImage, int nWidth, in
 			cReq.AddData( "image", T_ANY_TYPE, pImage, nWidth * nHeight * 4 );
 			break;
 		default:
-			dbprintf( "Application::PushCursor() got cursor with invalid mode: %i\n", (int)eMode );
+			fprintf( stderr, "Application::PushCursor() got cursor with invalid mode: %i\n", (int)eMode );
 			return;
 	}	
 
@@ -389,7 +390,7 @@ int Application::GetFontConfigNames( std::vector < String > *pcTable ) const
 	}
 	else
 	{
-		dbprintf( "Application::GetFontConfigNames() failed to send message to server: %s\n", strerror( errno ) );
+		fprintf( stderr, "Application::GetFontConfigNames() failed to send message to server: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 
@@ -419,13 +420,13 @@ int Application::GetDefaultFont( const String & cName, font_properties * psProps
 			cReply.FindFloat( "size", &psProps->m_vSize );
 			cReply.FindFloat( "shear", &psProps->m_vShear );
 			cReply.FindFloat( "rotation", &psProps->m_vRotation );
-			cReply.FindInt32( "flags", ( int32 * )&psProps->m_nFlags );
+			cReply.FindInt32( "flags", ( int32_t * )&psProps->m_nFlags );
 		}
 		return ( 0 );
 	}
 	else
 	{
-		dbprintf( "Application::GetFontConfigNames() failed to send message to server: %s\n", strerror( errno ) );
+		fprintf( stderr, "Application::GetFontConfigNames() failed to send message to server: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 
@@ -461,7 +462,7 @@ int Application::SetDefaultFont( const String & cName, const font_properties & s
 	}
 	else
 	{
-		dbprintf( "Application::GetDefaultFont() failed to send message to server: %s\n", strerror( errno ) );
+		fprintf( stderr, "Application::GetDefaultFont() failed to send message to server: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 }
@@ -496,7 +497,7 @@ int Application::AddDefaultFont( const String & cName, const font_properties & s
 	}
 	else
 	{
-		dbprintf( "Application::GetDefaultFont() failed to send message to server: %s\n", strerror( errno ) );
+		fprintf( stderr, "Application::GetDefaultFont() failed to send message to server: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 }
@@ -517,7 +518,7 @@ int Application::GetFontFamilyCount()
 
 	if( Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, &cReply ) < 0 )
 	{
-		dbprintf( "Error: Application::GetFontFamilyCount() failed to send message: %s\n", strerror( errno ) );
+		fprintf( stderr, "Error: Application::GetFontFamilyCount() failed to send message: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 	int nCount = -1;
@@ -550,7 +551,7 @@ status_t Application::GetFontFamily( int nIndex, char *pzFamily )
 
 	if( Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, &cReply ) < 0 )
 	{
-		dbprintf( "Error: Application::GetFontFamily() failed to send message: %s\n", strerror( errno ) );
+		fprintf( stderr, "Error: Application::GetFontFamily() failed to send message: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 
@@ -590,7 +591,7 @@ int Application::GetFontStyleCount( const char *pzFamily )
 
 	if( Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, &cReply ) < 0 )
 	{
-		dbprintf( "Error: Application::GetFontStyleCount() failed to send message: %s\n", strerror( errno ) );
+		fprintf( stderr, "Error: Application::GetFontStyleCount() failed to send message: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 	int nCount = 0;
@@ -612,7 +613,7 @@ int Application::GetFontStyleCount( const char *pzFamily )
  *
  *  \param pzFamily - Name of the family containing the style.
  *  \param nIndex - The index into the family's list of styles.
- *  \param pnFlags - Pointer to an uint32 that if not NULL will receive a
+ *  \param pnFlags - Pointer to an uint32_t that if not NULL will receive a
  *		     bitmask describing the font (see font_style_flags)
  *  \return
  *	If everyting when well 0 will be returned. Otherwise a negative number
@@ -622,7 +623,7 @@ int Application::GetFontStyleCount( const char *pzFamily )
  *  \author	Kurt Skauen (kurt.skauen@c2i.net)
     *//////////////////////////////////////////////////////////////////////////////
 
-status_t Application::GetFontStyle( const char *pzFamily, int nIndex, char *pzStyle, uint32 *pnFlags )
+status_t Application::GetFontStyle( const char *pzFamily, int nIndex, char *pzStyle, uint32_t *pnFlags )
 {
 	Message cReq( AR_GET_FONT_STYLE );
 	Message cReply;
@@ -633,7 +634,7 @@ status_t Application::GetFontStyle( const char *pzFamily, int nIndex, char *pzSt
 
 	if( Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, &cReply ) < 0 )
 	{
-		dbprintf( "Error: Application::GetFontStyle() failed to send message: %s\n", strerror( errno ) );
+		fprintf( stderr, "Error: Application::GetFontStyle() failed to send message: %s\n", strerror( errno ) );
 		return ( -1 );
 	}
 
@@ -668,7 +669,7 @@ status_t Application::GetFontStyle( const char *pzFamily, int nIndex, char *pzSt
  *  \author	Kurt Skauen (kurt.skauen@c2i.net)
     *//////////////////////////////////////////////////////////////////////////////
 
-uint32 Application::GetQualifiers()
+uint32_t Application::GetQualifiers()
 {
 	AR_GetQualifiers_s sReq( m->m_hReplyPort );
 	AR_GetQualifiersReply_s sReply;
@@ -678,14 +679,14 @@ uint32 Application::GetQualifiers()
 	if( send_msg( m->m_hSrvAppPort, AR_GET_QUALIFIERS, &sReq, sizeof( sReq ) ) != 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::GetQualifiers() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::GetQualifiers() failed to send request to server\n" );
 		return ( 0 );
 	}
 
 	if( get_msg( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ) ) < 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::GetQualifiers() failed to read reply from server\n" );
+		fprintf( stderr, "Error: Application::GetQualifiers() failed to read reply from server\n" );
 		return ( 0 );
 	}
 	Unlock();
@@ -699,7 +700,7 @@ uint32 Application::GetQualifiers()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-port_id Application::CreateWindow( View * pcTopView, const Rect & cFrame, const String & cTitle, uint32 nFlags, uint32 nDesktopMask, port_id hEventPort, int *phTopView )
+port_id Application::CreateWindow( View * pcTopView, const Rect & cFrame, const String & cTitle, uint32_t nFlags, uint32_t nDesktopMask, port_id hEventPort, int *phTopView )
 {
 	Message cReq( AR_OPEN_WINDOW );
 
@@ -754,7 +755,7 @@ port_id Application::CreateWindow( View * pcTopView, int hBitmapHandle, int *phT
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int Application::CreateBitmap( int nWidth, int nHeight, color_space eColorSpc, uint32 nFlags, int *phHandle, int *phArea )
+int Application::CreateBitmap( int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags, int *phHandle, int *phArea )
 {
 	AR_CreateBitmap_s sReq;
 	AR_CreateBitmapReply_s sReply;
@@ -770,14 +771,14 @@ int Application::CreateBitmap( int nWidth, int nHeight, color_space eColorSpc, u
 	if( send_msg( m->m_hSrvAppPort, AR_CREATE_BITMAP, &sReq, sizeof( sReq ) ) != 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::CreateBitmap() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::CreateBitmap() failed to send request to server\n" );
 		return ( -1 );
 	}
 
 	if( get_msg( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ) ) < 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::CreateBitmap() failed to read reply from server\n" );
+		fprintf( stderr, "Error: Application::CreateBitmap() failed to read reply from server\n" );
 		return ( -1 );
 	}
 	Unlock();
@@ -797,7 +798,7 @@ int Application::CreateBitmap( int nWidth, int nHeight, color_space eColorSpc, u
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int Application::CloneBitmap( int hHandle, int* phHandle, area_id* phArea, uint32 *pnFlags, int* pnWidth,
+int Application::CloneBitmap( int hHandle, int* phHandle, area_id* phArea, uint32_t *pnFlags, int* pnWidth,
 				int* pnHeight, color_space* peColorSpc )
 {
 	AR_CloneBitmap_s sReq;
@@ -811,14 +812,14 @@ int Application::CloneBitmap( int hHandle, int* phHandle, area_id* phArea, uint3
 	if( send_msg( m->m_hSrvAppPort, AR_CLONE_BITMAP, &sReq, sizeof( sReq ) ) != 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::CloneBitmap() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::CloneBitmap() failed to send request to server\n" );
 		return ( -1 );
 	}
 
 	if( get_msg( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ) ) < 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::CloneBitmap() failed to read reply from server\n" );
+		fprintf( stderr, "Error: Application::CloneBitmap() failed to read reply from server\n" );
 		return ( -1 );
 	}
 	Unlock();
@@ -848,7 +849,7 @@ int Application::DeleteBitmap( int nBitmap )
 
 	if( send_msg( m->m_hSrvAppPort, AR_DELETE_BITMAP, &sReq, sizeof( sReq ) ) != 0 )
 	{
-		dbprintf( "Error: Application::DeleteBitmap() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::DeleteBitmap() failed to send request to server\n" );
 		return ( -1 );
 	}
 	else
@@ -864,7 +865,7 @@ int Application::DeleteBitmap( int nBitmap )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int Application::CreateSprite( const Rect & cFrame, int nBitmapHandle, uint32 *pnHandle )
+int Application::CreateSprite( const Rect & cFrame, int nBitmapHandle, uint32_t *pnHandle )
 {
 	AR_CreateSprite_s sReq( m->m_hReplyPort, cFrame, nBitmapHandle );
 
@@ -873,7 +874,7 @@ int Application::CreateSprite( const Rect & cFrame, int nBitmapHandle, uint32 *p
 	if( send_msg( m->m_hSrvAppPort, AR_CREATE_SPRITE, &sReq, sizeof( sReq ) ) != 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::CreateSprite() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::CreateSprite() failed to send request to server\n" );
 		return ( -1 );
 	}
 
@@ -882,7 +883,7 @@ int Application::CreateSprite( const Rect & cFrame, int nBitmapHandle, uint32 *p
 	if( get_msg( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ) ) < 0 )
 	{
 		Unlock();
-		dbprintf( "Error: Application::CreateSprite() failed to read reply from server\n" );
+		fprintf( stderr, "Error: Application::CreateSprite() failed to read reply from server\n" );
 		return ( -1 );
 	}
 	Unlock();
@@ -898,13 +899,13 @@ int Application::CreateSprite( const Rect & cFrame, int nBitmapHandle, uint32 *p
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Application::DeleteSprite( uint32 nSprite )
+void Application::DeleteSprite( uint32_t nSprite )
 {
 	AR_DeleteSprite_s sReq( nSprite );
 
 	if( send_msg( m->m_hSrvAppPort, AR_DELETE_SPRITE, &sReq, sizeof( sReq ) ) != 0 )
 	{
-		dbprintf( "Error: Application::DeleteSprite() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::DeleteSprite() failed to send request to server\n" );
 	}
 }
 
@@ -915,13 +916,13 @@ void Application::DeleteSprite( uint32 nSprite )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Application::MoveSprite( uint32 nSprite, const Point & cNewPos )
+void Application::MoveSprite( uint32_t nSprite, const Point & cNewPos )
 {
 	AR_MoveSprite_s sReq( nSprite, cNewPos );
 
 	if( send_msg( m->m_hSrvAppPort, AR_MOVE_SPRITE, &sReq, sizeof( sReq ) ) != 0 )
 	{
-		dbprintf( "Error: Application::MoveSprite() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::MoveSprite() failed to send request to server\n" );
 	}
 }
 
@@ -946,7 +947,7 @@ int Application::SwitchDesktop( int nDesktop )
 	return ( Messenger( m->m_hServerPort ).SendMessage( &cReq ) );
 }
 
-void Application::SetScreenMode( int nDesktop, uint32 nValidityMask, screen_mode * psMode )
+void Application::SetScreenMode( int nDesktop, uint32_t nValidityMask, screen_mode * psMode )
 {
 	Message cReq( AR_SET_SCREEN_MODE );
 
@@ -971,7 +972,7 @@ void Application::SetWindowDecorator( const char *pzPath )
 	strcpy( sReq.m_zDecoratorPath, pzPath );
 	if( send_msg( m->m_hServerPort, DR_SET_WINDOW_DECORATOR, &sReq, sizeof( sReq ) ) != 0 )
 	{
-		dbprintf( "Error: Application::SetWindowDecorator() failed to send request to server\n" );
+		fprintf( stderr, "Error: Application::SetWindowDecorator() failed to send request to server\n" );
 	}
 }
 
@@ -1067,7 +1068,7 @@ int Application::GetCurrentKeyShortcuts(std::vector<os::KeyboardEvent> *pcTable)
 {
 	Message cReq( DR_REGISTERED_KEY_EVNTS );
 	Message cReply;
-	int32 count;
+	int32_t count;
 	
 	Messenger( m->m_hServerPort ).SendMessage( &cReq, &cReply );
 	
@@ -1176,7 +1177,7 @@ void Application::RemoveWindow( Window * pcWindow )
 
 	if( i == m->m_cWindows.end() )
 	{
-		dbprintf( "Error: Application::RemoveWindow() could not find window %p\n", pcWindow );
+		fprintf( stderr, "Error: Application::RemoveWindow() could not find window %p\n", pcWindow );
 	}
 
 	if( i != m->m_cWindows.end() )

@@ -41,7 +41,7 @@ class ProgressBar::Private {
  * \param nFlags      - Default is WID_WILL_DRAW | WID_CLEAR_BACKGROUND 
  * \author	Kurt Skauen
  *****************************************************************************/
-ProgressBar::ProgressBar( const Rect & cFrame, const String & cName, orientation eOrientation, uint32 nResizeMask, uint32 nFlags ) : View( cFrame, cName, nResizeMask, nFlags )
+ProgressBar::ProgressBar( const Rect & cFrame, const String & cName, orientation eOrientation, uint32_t nResizeMask, uint32_t nFlags ) : View( cFrame, cName, nResizeMask, nFlags )
 {
 	m = new Private;
 	m->m_vProgress = 0.0f;

@@ -105,7 +105,7 @@ private:
 	class Private;
 	Private *m;
 
-    void SetImage(uint32 nWidth, uint32 nHeight, uint8* pnBuffer);
+    void SetImage(uint32_t nWidth, uint32_t nHeight, uint8_t* pnBuffer);
 };
 
 

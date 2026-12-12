@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <gui/fontrequester.h>
 
 #include <util/application.h>
@@ -88,7 +89,7 @@ void FontRequester::HandleMessage(Message* pcMessage)
 				pcFont->Release();
 			}
 			else
-				dbprintf("No place to send messages to.\n");
+				fprintf( stderr, "No place to send messages to.\n");
 
 			Show(false);			
 			break;
@@ -104,7 +105,7 @@ void FontRequester::HandleMessage(Message* pcMessage)
 				m->m_pcTarget->SendMessage( &cMsg );
 			}
 			else
-				dbprintf("No place to send messages to.\n");
+				fprintf( stderr, "No place to send messages to.\n");
 			
 			Show(false);
 			break;
@@ -126,7 +127,7 @@ bool FontRequester::OkToQuit()
 		m->m_pcTarget->SendMessage( &cMsg );
 	}
 	else
-		dbprintf("No place to send messages to.\n");
+		fprintf( stderr, "No place to send messages to.\n");
 
 	Show(false);
 	return ( false );

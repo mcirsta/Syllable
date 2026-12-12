@@ -39,7 +39,7 @@ public:
     int		 m_nDesktop;
     screen_mode* m_psScreenMode;
     void*	 m_pFrameBuffer;
-    uint32	 unused[6];
+    uint32_t	 unused[6];
 
     area_id	m_hServerAreaID;
     area_id	m_hLocalAreaID;
@@ -57,7 +57,7 @@ Desktop::Desktop( int nDesktop )
 
 	Application::GetInstance()->LockDesktop( nDesktop, &cDesktopParams );
 
-	int32 nColorSpace;
+	int32_t nColorSpace;
 
 	m->m_pFrameBuffer = NULL;
 	m->m_hServerAreaID = -1;

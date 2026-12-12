@@ -108,7 +108,7 @@ public:
     virtual Point	GetSize( void ) const;
     Rect		GetBounds( void ) const;
 
-    virtual status_t	ApplyFilter( uint32 nFilterID );
+    virtual status_t	ApplyFilter( uint32_t nFilterID );
     virtual status_t	ApplyFilter( const Message& cFilterData );
 
 private:
@@ -146,10 +146,10 @@ private:
 class BitmapImage : public Image
 {
 public:
-    BitmapImage( uint32 nFlags = Bitmap::SHARE_FRAMEBUFFER );
-    BitmapImage( const BitmapImage &cSource, uint32 nFlags = Bitmap::SHARE_FRAMEBUFFER );
-    BitmapImage( StreamableIO* pcSource, uint32 nFlags = Bitmap::SHARE_FRAMEBUFFER );
-    BitmapImage( const uint8 *pData, const IPoint &cSize, color_space eColorSpace, uint32 nFlags = Bitmap::SHARE_FRAMEBUFFER );
+    BitmapImage( uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
+    BitmapImage( const BitmapImage &cSource, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
+    BitmapImage( StreamableIO* pcSource, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
+    BitmapImage( const uint8_t *pData, const IPoint &cSize, color_space eColorSpace, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
     virtual ~BitmapImage();
 
 	// From Image    
@@ -167,7 +167,7 @@ public:
     virtual Point	GetSize( void ) const;
 
 	// From BitmapImage
-    void			SetBitmapData( const uint8 *pData, const IPoint &cSize, color_space eColorSpace, uint32 nFlags = Bitmap::SHARE_FRAMEBUFFER );
+    void			SetBitmapData( const uint8_t *pData, const IPoint &cSize, color_space eColorSpace, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
 
     color_space		GetColorSpace() const;
     virtual status_t	SetColorSpace( color_space eColorSpace );
@@ -179,7 +179,7 @@ public:
 
 	virtual View* GetView();
 	virtual void ResizeCanvas( const Point& cSize );
-	virtual uint32* operator[]( int row );
+	virtual uint32_t* operator[]( int row );
 	void Sync();
 	void Flush();
 
@@ -189,7 +189,7 @@ public:
 
     status_t		GrayFilter( void );
     status_t		HighlightFilter( void );
-    status_t		AlphaToOverlay( uint32 cTransparentColor );
+    status_t		AlphaToOverlay( uint32_t cTransparentColor );
     status_t		GlowFilter( Color32_s cInnerColor, Color32_s cOuterColor, int nRadius );
     status_t		ColorizeFilter( Color32_s cColor );
 private:

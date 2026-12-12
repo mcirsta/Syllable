@@ -89,7 +89,7 @@ static void RemBorders( Rect * pcRect, const Rect & cBorders )
 	pcRect->Resize( cBorders.left, cBorders.top, -cBorders.right, -cBorders.bottom );
 }
 
-LayoutView::LayoutView( const Rect & cFrame, const String & cTitle, LayoutNode * pcRoot, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cTitle, nResizeMask, nFlags )
+LayoutView::LayoutView( const Rect & cFrame, const String & cTitle, LayoutNode * pcRoot, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cTitle, nResizeMask, nFlags )
 {
 	m = new Private;
 
@@ -242,7 +242,7 @@ void LayoutNode::AddChild( LayoutNode * pcChild )
 	{
 		if( m->m_cChildList[i] == pcChild )
 		{
-			dbprintf( "Error: LayoutNode::AddChild() node %s already added!\n", pcChild->GetName().c_str() );
+			fprintf( stderr, "Error: LayoutNode::AddChild() node %s already added!\n", pcChild->GetName().c_str() );
 			return;
 		}
 	}
@@ -261,7 +261,7 @@ void LayoutNode::RemoveChild( LayoutNode * pcChild )
 
 	if( i == m->m_cChildList.end() )
 	{
-		dbprintf( "Error: LayoutNode::RemoveChild() could not find children!\n" );
+		fprintf( stderr, "Error: LayoutNode::RemoveChild() could not find children!\n" );
 		return;
 	}
 	m->m_cChildList.erase( i );
@@ -543,7 +543,7 @@ LayoutNode *LayoutNode::FindNode( const String & cName, bool bRecursive, bool bI
 	if ( pcNode != NULL ) {								\
 	    pcNode->func;								\
 	} else {									\
-	    dbprintf( "Warning: LayoutNode::%s() could not find node '%s'\n", __FUNCTION__, name );	\
+	    fprintf( stderr, "Warning: LayoutNode::%s() could not find node '%s'\n", __FUNCTION__, name );	\
 	}										\
     }											\
     va_end( pArgs );									\
@@ -619,7 +619,7 @@ void LayoutNode::SameWidth( const char *pzName1, ... )
 
 	if( pcFirstNode == NULL )
 	{
-		dbprintf( "LayoutNode::SameWidth() failed to find node '%s'\n", pzName1 );
+		fprintf( stderr, "LayoutNode::SameWidth() failed to find node '%s'\n", pzName1 );
 		return;
 	}
 
@@ -629,7 +629,7 @@ void LayoutNode::SameWidth( const char *pzName1, ... )
 
 		if( pcNode == NULL )
 		{
-			dbprintf( "LayoutNode::SameWidth() failed to find node '%s'\n", pzName );
+			fprintf( stderr, "LayoutNode::SameWidth() failed to find node '%s'\n", pzName );
 			continue;
 		}
 		pcNode->AddToWidthRing( pcFirstNode );
@@ -654,7 +654,7 @@ void LayoutNode::SameHeight( const char *pzName1, ... )
 
 	if( pcFirstNode == NULL )
 	{
-		dbprintf( "LayoutNode::SameHeight() failed to find node '%s'\n", pzName1 );
+		fprintf( stderr, "LayoutNode::SameHeight() failed to find node '%s'\n", pzName1 );
 		return;
 	}
 
@@ -664,7 +664,7 @@ void LayoutNode::SameHeight( const char *pzName1, ... )
 
 		if( pcNode == NULL )
 		{
-			dbprintf( "LayoutNode::SameHeight() failed to find node '%s'\n", pzName );
+			fprintf( stderr, "LayoutNode::SameHeight() failed to find node '%s'\n", pzName );
 			continue;
 		}
 		pcNode->AddToHeightRing( pcFirstNode );
@@ -947,7 +947,7 @@ void VLayoutNode::Layout()
 			x = cBounds.right - cFrame.Width() - 1.0f;
 			break;
 		default:
-			dbprintf( "Error: VLayoutNode::Layout() node '%s' has invalid h-alignment %d\n", GetName().c_str(  ), GetHAlignment(  ) );
+			fprintf( stderr, "Error: VLayoutNode::Layout() node '%s' has invalid h-alignment %d\n", GetName().c_str(  ), GetHAlignment(  ) );
 		case ALIGN_CENTER:
 			x = cBounds.left + ( cBounds.Width() - cFrame.Width(  ) ) * 0.5f;
 			break;

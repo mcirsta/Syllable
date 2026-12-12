@@ -65,10 +65,10 @@ public:
 	void	SetFile( String cFilename );
 
     String	GetString( const char* pzName, const char* pzDefault = "", int nIndex = 0 ) const;
-    int8	GetInt8( const char* pzName, int8 nDefault, int nIndex = 0 ) const;
-    int16	GetInt16( const char* pzName, int16 nDefault, int nIndex = 0 ) const;
-    int32	GetInt32( const char* pzName, int32 nDefault, int nIndex = 0 ) const;
-    int64	GetInt64( const char* pzName, int64 nDefault, int nIndex = 0 ) const;
+    int8_t	GetInt8( const char* pzName, int8_t nDefault, int nIndex = 0 ) const;
+    int16_t	GetInt16( const char* pzName, int16_t nDefault, int nIndex = 0 ) const;
+    int32_t	GetInt32( const char* pzName, int32_t nDefault, int nIndex = 0 ) const;
+    int64_t	GetInt64( const char* pzName, int64_t nDefault, int nIndex = 0 ) const;
     bool	GetBool( const char* pzName, bool bDefault, int nIndex = 0 ) const;
     float	GetFloat( const char* pzName, float vDefault, int nIndex = 0 ) const;
     double	GetDouble( const char* pzName, double vDefault, int nIndex = 0 ) const;
@@ -83,12 +83,12 @@ public:
 	// be efficent to work with this concept of default values with messages,
 	// which can grow pretty big. Use Message::FindMessage() instead.
 
-    status_t	SetData( const char* pzName, int nType, const void* pData, uint32 nSize, int nIndex = 0, bool bFixedSize = true, int nMaxCountHint = 1 );
+    status_t	SetData( const char* pzName, int nType, const void* pData, uint32_t nSize, int nIndex = 0, bool bFixedSize = true, int nMaxCountHint = 1 );
     status_t	SetString( const char* pzName, const String& cValue, int nIndex = 0 );
-    status_t	SetInt8( const char* pzName, int8 cValue, int nIndex = 0 );
-    status_t	SetInt16( const char* pzName, int16 cValue, int nIndex = 0 );
-    status_t	SetInt32( const char* pzName, int32 cValue, int nIndex = 0 );
-    status_t	SetInt64( const char* pzName, int64 cValue, int nIndex = 0 );
+    status_t	SetInt8( const char* pzName, int8_t cValue, int nIndex = 0 );
+    status_t	SetInt16( const char* pzName, int16_t cValue, int nIndex = 0 );
+    status_t	SetInt32( const char* pzName, int32_t cValue, int nIndex = 0 );
+    status_t	SetInt64( const char* pzName, int64_t cValue, int nIndex = 0 );
     status_t	SetBool( const char* pzName, bool cValue, int nIndex = 0 );
     status_t	SetFloat( const char* pzName, float cValue, int nIndex = 0 );
     status_t	SetDouble( const char* pzName, double cValue, int nIndex = 0 );
@@ -102,13 +102,13 @@ public:
 
 private:
 
-    Chunk_s*	_ResizeChunk( DataArray_s* psArray, Chunk_s* psChunk, uint32 nSize );
+    Chunk_s*	_ResizeChunk( DataArray_s* psArray, Chunk_s* psChunk, uint32_t nSize );
     
     struct FileHeader {
-	uint32	nMagic;
-	uint32  nHeaderSize;
-	uint32	nVersion;
-	uint32	nSize;
+	uint32_t	nMagic;
+	uint32_t  nHeaderSize;
+	uint32_t	nVersion;
+	uint32_t	nSize;
     };
 
     class Private;

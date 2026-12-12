@@ -48,14 +48,14 @@ void CircularBuffer::Clear()
 		Block *psBlock = m_psFirstBlock;
 
 		m_psFirstBlock = psBlock->m_psNext;
-		delete[]reinterpret_cast < uint8 *>( psBlock );
+		delete[]reinterpret_cast < uint8_t *>( psBlock );
 	}
 	while( m_psFirstReserved != NULL )
 	{
 		Block *psBlock = m_psFirstReserved;
 
 		m_psFirstReserved = psBlock->m_psNext;
-		delete[]reinterpret_cast < uint8 *>( psBlock );
+		delete[]reinterpret_cast < uint8_t *>( psBlock );
 	}
 	m_nNumReserved = 0;
 	m_nTotalSize = 0;
@@ -80,7 +80,7 @@ CircularBuffer::Block * CircularBuffer::_AllocBlock()
 	{
 		try
 		{
-			psBlock = reinterpret_cast < Block * >( new uint8[sizeof( Block ) + m_nBlockSize] );
+			psBlock = reinterpret_cast < Block * >( new uint8_t[sizeof( Block ) + m_nBlockSize] );
 		}
 		catch( std::bad_alloc & )
 		{
@@ -130,12 +130,12 @@ status_t CircularBuffer::Write( const void *pBuffer, int nSize )
 		{
 			nCurLen = nSize;
 		}
-		memcpy( reinterpret_cast < uint8 *>( psBlock + 1 ) + psBlock->m_nEnd, pBuffer, nCurLen );
+		memcpy( reinterpret_cast < uint8_t *>( psBlock + 1 ) + psBlock->m_nEnd, pBuffer, nCurLen );
 
 		psBlock->m_nEnd += nCurLen;
 		nSize -= nCurLen;
 		m_nTotalSize += nCurLen;
-		pBuffer = reinterpret_cast < const uint8 *>( pBuffer ) + nCurLen;
+		pBuffer = reinterpret_cast < const uint8_t *>( pBuffer ) + nCurLen;
 	}
 	return ( 0 );
 }
@@ -152,13 +152,13 @@ ssize_t CircularBuffer::Read( void *pBuffer, int nSize )
 		if( nCurLen > nSize )
 		{
 			nCurLen = nSize;
-			memcpy( pBuffer, reinterpret_cast < uint8 *>( psBlock + 1 ) + psBlock->m_nStart, nCurLen );
+			memcpy( pBuffer, reinterpret_cast < uint8_t *>( psBlock + 1 ) + psBlock->m_nStart, nCurLen );
 
 			psBlock->m_nStart += nCurLen;
 		}
 		else
 		{
-			memcpy( pBuffer, reinterpret_cast < uint8 *>( psBlock + 1 ) + psBlock->m_nStart, nCurLen );
+			memcpy( pBuffer, reinterpret_cast < uint8_t *>( psBlock + 1 ) + psBlock->m_nStart, nCurLen );
 
 			m_psFirstBlock = psBlock->m_psNext;
 			if( m_nNumReserved < m_nMaxReserved )
@@ -169,7 +169,7 @@ ssize_t CircularBuffer::Read( void *pBuffer, int nSize )
 			}
 			else
 			{
-				delete[]reinterpret_cast < uint8 *>( psBlock );
+				delete[]reinterpret_cast < uint8_t *>( psBlock );
 			}
 			if( m_psFirstBlock == NULL )
 			{
@@ -179,7 +179,7 @@ ssize_t CircularBuffer::Read( void *pBuffer, int nSize )
 		nSize -= nCurLen;
 		m_nTotalSize -= nCurLen;
 		nBytesRead += nCurLen;
-		pBuffer = reinterpret_cast < uint8 *>( pBuffer ) + nCurLen;
+		pBuffer = reinterpret_cast < uint8_t *>( pBuffer ) + nCurLen;
 	}
 	return ( nBytesRead );
 }

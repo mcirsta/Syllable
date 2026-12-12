@@ -42,15 +42,15 @@ class StringView : public View
 {
 public:
     StringView( Rect cFrame, const String& cName, const String& cString,
-		uint32 nAlign = DTF_DEFAULT,
-		uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-		uint32 nFlags  = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+		uint32_t nAlign = DTF_DEFAULT,
+		uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+		uint32_t nFlags  = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 
-	/* Deprecated constructor using alignment eAlign instead of uint32 nAlign */
+	/* Deprecated constructor using alignment eAlign instead of uint32_t nAlign */
 	StringView( Rect cFrame, const String& cName, const String& cString,
 		alignment eAlign,
-		uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-		uint32 nFlags  = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+		uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+		uint32_t nFlags  = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 
     ~StringView();
 
@@ -65,12 +65,12 @@ public:
     void	 SetString( const String& cString );
     const String& GetString( void ) const;
 
-    void	 SetAlignment( uint32 nAlign );
-    uint32	 GetAlignment( void ) const;
+    void	 SetAlignment( uint32_t nAlign );
+    uint32_t	 GetAlignment( void ) const;
 
     bool HasBorder() const;
     void SetRenderBorder( bool bRender );
-    void SetRenderBorder( bool bRender, uint32 nBorder );
+    void SetRenderBorder( bool bRender, uint32_t nBorder );
 
     virtual void AttachedToWindow();
 

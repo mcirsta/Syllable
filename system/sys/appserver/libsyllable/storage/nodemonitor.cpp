@@ -40,7 +40,7 @@ class NodeMonitor::Private
 };
 
 
-int NodeMonitor::_CreateMonitor( const String & cPath, uint32 nFlags, const Messenger & cTarget )
+int NodeMonitor::_CreateMonitor( const String & cPath, uint32_t nFlags, const Messenger & cTarget )
 {
 	int nFile = open( cPath.c_str(), O_RDONLY );
 
@@ -54,7 +54,7 @@ int NodeMonitor::_CreateMonitor( const String & cPath, uint32 nFlags, const Mess
 	return ( nMonitor );
 }
 
-int NodeMonitor::_CreateMonitor( const Directory & cDir, const String & cPath, uint32 nFlags, const Messenger & cTarget )
+int NodeMonitor::_CreateMonitor( const Directory & cDir, const String & cPath, uint32_t nFlags, const Messenger & cTarget )
 {
 	if( cDir.IsValid() == false )
 	{
@@ -72,7 +72,7 @@ int NodeMonitor::_CreateMonitor( const Directory & cDir, const String & cPath, u
 	return ( nMonitor );
 }
 
-int NodeMonitor::_CreateMonitor( const FileReference & cRef, uint32 nFlags, const Messenger & cTarget )
+int NodeMonitor::_CreateMonitor( const FileReference & cRef, uint32_t nFlags, const Messenger & cTarget )
 {
 	if( cRef.IsValid() == false )
 	{
@@ -90,7 +90,7 @@ int NodeMonitor::_CreateMonitor( const FileReference & cRef, uint32 nFlags, cons
 	return ( nMonitor );
 }
 
-int NodeMonitor::_CreateMonitor( const FSNode * pcNode, uint32 nFlags, const Messenger & cTarget )
+int NodeMonitor::_CreateMonitor( const FSNode * pcNode, uint32_t nFlags, const Messenger & cTarget )
 {
 	if( pcNode->IsValid() == false )
 	{
@@ -109,7 +109,7 @@ NodeMonitor::NodeMonitor()
 	m = new Private;
 }
 
-NodeMonitor::NodeMonitor( const String & cPath, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+NodeMonitor::NodeMonitor( const String & cPath, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	m = new Private;
 
@@ -120,7 +120,7 @@ NodeMonitor::NodeMonitor( const String & cPath, uint32 nFlags, const Handler * p
 	}
 }
 
-NodeMonitor::NodeMonitor( const String & cPath, uint32 nFlags, const Messenger & cTarget )
+NodeMonitor::NodeMonitor( const String & cPath, uint32_t nFlags, const Messenger & cTarget )
 {
 	m = new Private;
 
@@ -131,7 +131,7 @@ NodeMonitor::NodeMonitor( const String & cPath, uint32 nFlags, const Messenger &
 	}
 }
 
-NodeMonitor::NodeMonitor( const Directory & cDir, const String & cPath, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+NodeMonitor::NodeMonitor( const Directory & cDir, const String & cPath, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	m = new Private;
 
@@ -146,7 +146,7 @@ NodeMonitor::NodeMonitor( const Directory & cDir, const String & cPath, uint32 n
 	}
 }
 
-NodeMonitor::NodeMonitor( const Directory & cDir, const String & cPath, uint32 nFlags, const Messenger & cTarget )
+NodeMonitor::NodeMonitor( const Directory & cDir, const String & cPath, uint32_t nFlags, const Messenger & cTarget )
 {
 	m = new Private;
 
@@ -161,7 +161,7 @@ NodeMonitor::NodeMonitor( const Directory & cDir, const String & cPath, uint32 n
 	}
 }
 
-NodeMonitor::NodeMonitor( const FileReference & cRef, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+NodeMonitor::NodeMonitor( const FileReference & cRef, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	m = new Private;
 
@@ -176,7 +176,7 @@ NodeMonitor::NodeMonitor( const FileReference & cRef, uint32 nFlags, const Handl
 	}
 }
 
-NodeMonitor::NodeMonitor( const FileReference & cRef, uint32 nFlags, const Messenger & cTarget )
+NodeMonitor::NodeMonitor( const FileReference & cRef, uint32_t nFlags, const Messenger & cTarget )
 {
 	m = new Private;
 
@@ -191,7 +191,7 @@ NodeMonitor::NodeMonitor( const FileReference & cRef, uint32 nFlags, const Messe
 	}
 }
 
-NodeMonitor::NodeMonitor( const FSNode * pcNode, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+NodeMonitor::NodeMonitor( const FSNode * pcNode, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	m = new Private;
 
@@ -206,7 +206,7 @@ NodeMonitor::NodeMonitor( const FSNode * pcNode, uint32 nFlags, const Handler * 
 	}
 }
 
-NodeMonitor::NodeMonitor( const FSNode * pcNode, uint32 nFlags, const Messenger & cTarget )
+NodeMonitor::NodeMonitor( const FSNode * pcNode, uint32_t nFlags, const Messenger & cTarget )
 {
 	m = new Private;
 
@@ -244,7 +244,7 @@ status_t NodeMonitor::Unset()
 
 }
 
-status_t NodeMonitor::SetTo( const String & cPath, uint32 nFlags, const Messenger & cTarget )
+status_t NodeMonitor::SetTo( const String & cPath, uint32_t nFlags, const Messenger & cTarget )
 {
 	int nNewMonitor = _CreateMonitor( cPath, nFlags, cTarget );
 
@@ -260,12 +260,12 @@ status_t NodeMonitor::SetTo( const String & cPath, uint32 nFlags, const Messenge
 	return ( 0 );
 }
 
-status_t NodeMonitor::SetTo( const String & cPath, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+status_t NodeMonitor::SetTo( const String & cPath, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	return ( SetTo( cPath, nFlags, Messenger( pcHandler, pcLooper ) ) );
 }
 
-status_t NodeMonitor::SetTo( const Directory & cDir, const String & cPath, uint32 nFlags, const Messenger & cTarget )
+status_t NodeMonitor::SetTo( const Directory & cDir, const String & cPath, uint32_t nFlags, const Messenger & cTarget )
 {
 	if( cDir.IsValid() == false )
 	{
@@ -285,12 +285,12 @@ status_t NodeMonitor::SetTo( const Directory & cDir, const String & cPath, uint3
 	return ( 0 );
 }
 
-status_t NodeMonitor::SetTo( const Directory & cDir, const String & cPath, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+status_t NodeMonitor::SetTo( const Directory & cDir, const String & cPath, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	return ( SetTo( cDir, cPath, nFlags, Messenger( pcHandler, pcLooper ) ) );
 }
 
-status_t NodeMonitor::SetTo( const FileReference & cRef, uint32 nFlags, const Messenger & cTarget )
+status_t NodeMonitor::SetTo( const FileReference & cRef, uint32_t nFlags, const Messenger & cTarget )
 {
 	if( cRef.IsValid() == false )
 	{
@@ -310,12 +310,12 @@ status_t NodeMonitor::SetTo( const FileReference & cRef, uint32 nFlags, const Me
 	return ( 0 );
 }
 
-status_t NodeMonitor::SetTo( const FileReference & cRef, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+status_t NodeMonitor::SetTo( const FileReference & cRef, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	return ( SetTo( cRef, nFlags, Messenger( pcHandler, pcLooper ) ) );
 }
 
-status_t NodeMonitor::SetTo( const FSNode * pcNode, uint32 nFlags, const Messenger & cTarget )
+status_t NodeMonitor::SetTo( const FSNode * pcNode, uint32_t nFlags, const Messenger & cTarget )
 {
 	if( pcNode->IsValid() == false )
 	{
@@ -335,7 +335,7 @@ status_t NodeMonitor::SetTo( const FSNode * pcNode, uint32 nFlags, const Messeng
 	return ( 0 );
 }
 
-status_t NodeMonitor::SetTo( const FSNode * pcNode, uint32 nFlags, const Handler * pcHandler, const Looper * pcLooper )
+status_t NodeMonitor::SetTo( const FSNode * pcNode, uint32_t nFlags, const Handler * pcHandler, const Looper * pcLooper )
 {
 	return ( SetTo( pcNode, nFlags, Messenger( pcHandler, pcLooper ) ) );
 }

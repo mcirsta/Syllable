@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <malloc.h>
 #include <assert.h>
 #include <atheos/kernel.h>
@@ -34,7 +35,7 @@ using namespace os;
 
 #define ARRAY_NAME( array )  reinterpret_cast<char*>(static_cast<DataArray_s*>(psArray)+1)
 #define FIRST_CHUNK( array ) reinterpret_cast<Chunk_s*>(ARRAY_NAME((array)) + (psArray)->nNameLength)
-#define CHUNK_DATA( chunk )  reinterpret_cast<uint8*>(static_cast<Chunk_s*>(chunk)+1)
+#define CHUNK_DATA( chunk )  reinterpret_cast<uint8_t*>(static_cast<Chunk_s*>(chunk)+1)
 
 /** Constructor
  * \par Description:
@@ -143,7 +144,7 @@ Message::Message( const void *pFlattenedData )
 	m_nFlags = 0;
 	m_nFlattenedSize = _GetStaticSize();
 
-	if( Unflatten( ( const uint8 * )pFlattenedData ) )
+	if( Unflatten( ( const uint8_t * )pFlattenedData ) )
 	{
 		throw( std::invalid_argument( "Invalid flatten buffer" ) );
 	}
@@ -217,19 +218,19 @@ size_t Message::GetFlattenedSize() const
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Message::Flatten( uint8 *pBuffer, size_t nSize ) const
+status_t Message::Flatten( uint8_t *pBuffer, size_t nSize ) const
 {
 	DataArray_s *psArray;
 	int nPos = _GetStaticSize();	// Position start after size, and code
 
 	assert( pBuffer != NULL );
 
-	( ( int32 * )pBuffer )[1] = m_nCode;
-	( ( int32 * )pBuffer )[2] = m_nTargetToken;
-	( ( int32 * )pBuffer )[3] = m_nReplyToken;
-	( ( int32 * )pBuffer )[4] = m_hReplyPort;
-	( ( int32 * )pBuffer )[5] = m_hReplyProc;
-	( ( int32 * )pBuffer )[6] = m_nFlags & ~REPLY_SENT;
+	( ( int32_t * )pBuffer )[1] = m_nCode;
+	( ( int32_t * )pBuffer )[2] = m_nTargetToken;
+	( ( int32_t * )pBuffer )[3] = m_nReplyToken;
+	( ( int32_t * )pBuffer )[4] = m_hReplyPort;
+	( ( int32_t * )pBuffer )[5] = m_hReplyProc;
+	( ( int32_t * )pBuffer )[6] = m_nFlags & ~REPLY_SENT;
 
 	for( psArray = m_psFirstArray; psArray != NULL; psArray = psArray->psNext )
 	{
@@ -263,7 +264,7 @@ status_t Message::Flatten( uint8 *pBuffer, size_t nSize ) const
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Message::Unflatten( const uint8 *pBuffer )
+status_t Message::Unflatten( const uint8_t *pBuffer )
 {
 	size_t nSize;
 
@@ -272,12 +273,12 @@ status_t Message::Unflatten( const uint8 *pBuffer )
 	MakeEmpty();
 
 	nSize = ( ( size_t * )pBuffer )[0];
-	m_nCode = ( ( int32 * )pBuffer )[1];
-	m_nTargetToken = ( ( int32 * )pBuffer )[2];
-	m_nReplyToken = ( ( int32 * )pBuffer )[3];
-	m_hReplyPort = ( ( int32 * )pBuffer )[4];
-	m_hReplyProc = ( ( int32 * )pBuffer )[5];
-	m_nFlags = ( ( int32 * )pBuffer )[6] & ~REPLY_SENT;
+	m_nCode = ( ( int32_t * )pBuffer )[1];
+	m_nTargetToken = ( ( int32_t * )pBuffer )[2];
+	m_nReplyToken = ( ( int32_t * )pBuffer )[3];
+	m_hReplyPort = ( ( int32_t * )pBuffer )[4];
+	m_hReplyProc = ( ( int32_t * )pBuffer )[5];
+	m_nFlags = ( ( int32_t * )pBuffer )[6] & ~REPLY_SENT;
 
 	size_t nPos = _GetStaticSize();	// Position start after size, and code
 
@@ -297,7 +298,7 @@ status_t Message::Unflatten( const uint8 *pBuffer )
 		}
 		else
 		{
-			dbprintf( "Message::Unflatten() out of memory\n" );
+			fprintf( stderr, "Message::Unflatten() out of memory\n" );
 			break;
 		}
 	}
@@ -305,7 +306,7 @@ status_t Message::Unflatten( const uint8 *pBuffer )
 
 	if( nPos != nSize )
 	{
-		dbprintf( "Message::Unflatten() mismatch between size %d, and bytes read %d\n", nSize, nPos );
+		fprintf( stderr, "Message::Unflatten() mismatch between size %d, and bytes read %d\n", nSize, nPos );
 		MakeEmpty();
 		errno = EINVAL;
 		return ( -1 );
@@ -329,27 +330,27 @@ Message::Chunk_s * Message::_GetChunkAddr( DataArray_s * psArray, int nIndex ) c
 	{
 		for( int i = 0; i < nIndex; ++i )
 		{
-			psChunk = reinterpret_cast < Chunk_s * >( reinterpret_cast < uint8 *>( psChunk ) + psChunk->nDataSize + sizeof( Chunk_s ) );
+			psChunk = reinterpret_cast < Chunk_s * >( reinterpret_cast < uint8_t *>( psChunk ) + psChunk->nDataSize + sizeof( Chunk_s ) );
 		}
 		return ( psChunk );
 	}
 	else
 	{
-		return ( reinterpret_cast < Chunk_s * >( reinterpret_cast < uint8 *>( psChunk ) + psArray->nChunkSize * nIndex ) );
+		return ( reinterpret_cast < Chunk_s * >( reinterpret_cast < uint8_t *>( psChunk ) + psArray->nChunkSize * nIndex ) );
 	}
 }
 
 /** \internal
  *****************************************************************************/
 
-uint8 *Message::_CreateArray( const char *pzName, int nType, const void *pData, uint32 nSize, bool bFixedSize, int nMaxCountHint )
+uint8_t *Message::_CreateArray( const char *pzName, int nType, const void *pData, uint32_t nSize, bool bFixedSize, int nMaxCountHint )
 {
 	assert( pzName != NULL );
 
 	DataArray_s *psArray;
 	int nNameLen = strlen( pzName );
 	int nTotalSize = sizeof( DataArray_s ) + nNameLen + nSize * nMaxCountHint;
-	uint8 *pBuffer;
+	uint8_t *pBuffer;
 
 	if( bFixedSize == false )
 	{
@@ -375,12 +376,12 @@ uint8 *Message::_CreateArray( const char *pzName, int nType, const void *pData, 
 
 	memcpy( ARRAY_NAME( psArray ), pzName, nNameLen );
 
-	Chunk_s *psChunk = FIRST_CHUNK( psArray );	// (Chunk_s*) (((uint8*)psArray) + ArrayHdrSize() + nNameLen);
+	Chunk_s *psChunk = FIRST_CHUNK( psArray );	// (Chunk_s*) (((uint8_t*)psArray) + ArrayHdrSize() + nNameLen);
 
 	if( bFixedSize )
 	{
 		psArray->nChunkSize = nSize;
-		pBuffer = ( uint8 * )psChunk;
+		pBuffer = ( uint8_t * )psChunk;
 	}
 	else
 	{
@@ -399,7 +400,7 @@ uint8 *Message::_CreateArray( const char *pzName, int nType, const void *pData, 
 /** \internal
  *****************************************************************************/
 
-uint8 *Message::_ExpandArray( DataArray_s * psArray, const void *pData, uint32 nSize )
+uint8_t *Message::_ExpandArray( DataArray_s * psArray, const void *pData, uint32_t nSize )
 {
 	int nNewSize = psArray->nCurSize + ( ( psArray->nChunkSize == 0 ) ? nSize + sizeof( Chunk_s ) : nSize );
 
@@ -424,12 +425,12 @@ uint8 *Message::_ExpandArray( DataArray_s * psArray, const void *pData, uint32 n
 		}
 	}
 
-	Chunk_s *psChunk = ( Chunk_s * ) ( ( ( uint8 * )psArray ) + psArray->nCurSize );
-	uint8 *pBuffer;
+	Chunk_s *psChunk = ( Chunk_s * ) ( ( ( uint8_t * )psArray ) + psArray->nCurSize );
+	uint8_t *pBuffer;
 
 	if( psArray->nChunkSize != 0 )
 	{
-		pBuffer = ( uint8 * )psChunk;
+		pBuffer = ( uint8_t * )psChunk;
 		psArray->nCurSize += nSize;
 		m_nFlattenedSize += nSize;
 	}
@@ -565,7 +566,7 @@ void Message::_RemoveArray( DataArray_s * psRemArray )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Message::AddData( const char *pzName, int nType, const void *pData, uint32 nSize, bool bFixedSize, int nMaxCountHint )
+status_t Message::AddData( const char *pzName, int nType, const void *pData, uint32_t nSize, bool bFixedSize, int nMaxCountHint )
 {
 	assert( pzName != NULL );
 	assert( pData != NULL );
@@ -574,7 +575,7 @@ status_t Message::AddData( const char *pzName, int nType, const void *pData, uin
 
 	if( psArray != NULL )
 	{
-		if( psArray->nChunkSize == 0 || uint32 ( psArray->nChunkSize ) == nSize )
+		if( psArray->nChunkSize == 0 || uint32_t ( psArray->nChunkSize ) == nSize )
 		{
 			// NOTE: The array may be moved in memory during expansion
 			if( _ExpandArray( psArray, pData, nSize ) != NULL )
@@ -652,8 +653,8 @@ status_t Message::RemoveData( const char *pzName, int nIndex )
 
 	if( nIndex != psArray->nCount - 1 )
 	{
-		uint8 *pFirstChunk = reinterpret_cast < uint8 *>( FIRST_CHUNK( psArray ) );
-		uint8 *pData = reinterpret_cast < uint8 *>( psChunk );
+		uint8_t *pFirstChunk = reinterpret_cast < uint8_t *>( FIRST_CHUNK( psArray ) );
+		uint8_t *pData = reinterpret_cast < uint8_t *>( psChunk );
 		int nCurSize = psArray->nCurSize - ( sizeof( DataArray_s ) + psArray->nNameLength );
 
 		memmove( pData, pData + nSize, nCurSize - ( pData - pFirstChunk ) - nSize );
@@ -727,7 +728,7 @@ status_t Message::AddObject( const char *pzName, const Flattenable& cVal )
 
 	psArray = _FindArray( pzName, cVal.GetType() );
 
-	uint8 *pBuffer;
+	uint8_t *pBuffer;
 
 	if( psArray == NULL )
 	{
@@ -782,7 +783,7 @@ status_t Message::AddMessage( const char *pzName, const Message * pcVal )
 
 	psArray = _FindArray( pzName, T_MESSAGE );
 
-	uint8 *pBuffer;
+	uint8_t *pBuffer;
 
 	if( psArray == NULL )
 	{
@@ -858,7 +859,7 @@ status_t Message::AddPointer( const char *pzName, const void *pVal )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Message::AddInt8( const char *pzName, int8 nVal )
+status_t Message::AddInt8( const char *pzName, int8_t nVal )
 {
 	return ( AddData( pzName, T_INT8, &nVal, sizeof( nVal ) ) );
 }
@@ -885,7 +886,7 @@ status_t Message::AddInt8( const char *pzName, int8 nVal )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Message::AddInt16( const char *pzName, int16 nVal )
+status_t Message::AddInt16( const char *pzName, int16_t nVal )
 {
 	return ( AddData( pzName, T_INT16, &nVal, sizeof( nVal ) ) );
 }
@@ -912,7 +913,7 @@ status_t Message::AddInt16( const char *pzName, int16 nVal )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Message::AddInt32( const char *pzName, int32 nVal )
+status_t Message::AddInt32( const char *pzName, int32_t nVal )
 {
 	return ( AddData( pzName, T_INT32, &nVal, sizeof( nVal ) ) );
 }
@@ -939,7 +940,7 @@ status_t Message::AddInt32( const char *pzName, int32 nVal )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Message::AddInt64( const char *pzName, int64 nVal )
+status_t Message::AddInt64( const char *pzName, int64_t nVal )
 {
 	return ( AddData( pzName, T_INT64, &nVal, sizeof( nVal ) ) );
 }
@@ -1153,7 +1154,7 @@ status_t Message::AddVariant( const char *pzName, const Variant & cVal )
 
 	psArray = _FindArray( pzName, T_VARIANT );
 
-	uint8 *pBuffer;
+	uint8_t *pBuffer;
 
 	if( psArray == NULL )
 	{
@@ -1230,7 +1231,7 @@ status_t Message::FindObject( const char *pzName, Flattenable & cVal, int nIndex
 	{
 		return ( nError );
 	}
-	return ( cVal.Unflatten( ( uint8 * )pBuffer ) );
+	return ( cVal.Unflatten( ( uint8_t * )pBuffer ) );
 }
 
 //----------------------------------------------------------------------------
@@ -1250,7 +1251,7 @@ status_t Message::FindMessage( const char *pzName, Message * pcVal, int nIndex )
 	{
 		return ( nError );
 	}
-	return ( pcVal->Unflatten( ( uint8 * )pBuffer ) );
+	return ( pcVal->Unflatten( ( uint8_t * )pBuffer ) );
 }
 
 //----------------------------------------------------------------------------
@@ -1286,7 +1287,7 @@ status_t Message::FindPointer( const char *pzName, void **ppVal, int nIndex ) co
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-status_t Message::FindInt8( const char *pzName, int8 *pnVal, int nIndex ) const
+status_t Message::FindInt8( const char *pzName, int8_t *pnVal, int nIndex ) const
 {
 	assert( pnVal != NULL );
 
@@ -1296,7 +1297,7 @@ status_t Message::FindInt8( const char *pzName, int8 *pnVal, int nIndex ) const
 	{
 		if( nIndex < psArray->nCount )
 		{
-			int8 *pnData = reinterpret_cast < int8 *>( FIRST_CHUNK( psArray ) );
+			int8_t *pnData = reinterpret_cast < int8_t *>( FIRST_CHUNK( psArray ) );
 
 			*pnVal = pnData[nIndex];
 			return ( 0 );
@@ -1312,7 +1313,7 @@ status_t Message::FindInt8( const char *pzName, int8 *pnVal, int nIndex ) const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-status_t Message::FindInt16( const char *pzName, int16 *pnVal, int nIndex ) const
+status_t Message::FindInt16( const char *pzName, int16_t *pnVal, int nIndex ) const
 {
 	assert( pnVal != NULL );
 
@@ -1322,7 +1323,7 @@ status_t Message::FindInt16( const char *pzName, int16 *pnVal, int nIndex ) cons
 	{
 		if( nIndex < psArray->nCount )
 		{
-			int16 *pnData = reinterpret_cast < int16 *>( FIRST_CHUNK( psArray ) );
+			int16_t *pnData = reinterpret_cast < int16_t *>( FIRST_CHUNK( psArray ) );
 
 			*pnVal = pnData[nIndex];
 			return ( 0 );
@@ -1338,7 +1339,7 @@ status_t Message::FindInt16( const char *pzName, int16 *pnVal, int nIndex ) cons
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-status_t Message::FindInt32( const char *pzName, int32 *pnVal, int nIndex ) const
+status_t Message::FindInt32( const char *pzName, int32_t *pnVal, int nIndex ) const
 {
 	assert( pnVal != NULL );
 
@@ -1348,7 +1349,7 @@ status_t Message::FindInt32( const char *pzName, int32 *pnVal, int nIndex ) cons
 	{
 		if( nIndex < psArray->nCount )
 		{
-			int32 *pnData = reinterpret_cast < int32 *>( FIRST_CHUNK( psArray ) );
+			int32_t *pnData = reinterpret_cast < int32_t *>( FIRST_CHUNK( psArray ) );
 
 			*pnVal = pnData[nIndex];
 			return ( 0 );
@@ -1357,7 +1358,7 @@ status_t Message::FindInt32( const char *pzName, int32 *pnVal, int nIndex ) cons
 	return ( -1 );
 }
 
-status_t Message::FindInt64( const char *pzName, int64 *pnVal, int nIndex ) const
+status_t Message::FindInt64( const char *pzName, int64_t *pnVal, int nIndex ) const
 {
 	assert( pnVal != NULL );
 
@@ -1367,7 +1368,7 @@ status_t Message::FindInt64( const char *pzName, int64 *pnVal, int nIndex ) cons
 	{
 		if( nIndex < psArray->nCount )
 		{
-			int64 *pnData = reinterpret_cast < int64 *>( FIRST_CHUNK( psArray ) );
+			int64_t *pnData = reinterpret_cast < int64_t *>( FIRST_CHUNK( psArray ) );
 
 			*pnVal = pnData[nIndex];
 			return ( 0 );
@@ -1668,7 +1669,7 @@ status_t Message::FindVariant( const char *pzName, Variant * pcVal, int nIndex )
 	{
 		return ( nError );
 	}
-	return ( pcVal->Unflatten( ( uint8 * )pBuffer, nSize ) );
+	return ( pcVal->Unflatten( ( uint8_t * )pBuffer, nSize ) );
 }
 
 //----------------------------------------------------------------------------
@@ -1828,13 +1829,13 @@ status_t Message::SendReply( Message * pcTheReply, Handler * pcReplyHandler, uin
 {
 	if( IsSourceWaiting() == false )
 	{
-		dbprintf( "Message::SendReply() source is not waiting\n" );
+		fprintf( stderr, "Message::SendReply() source is not waiting\n" );
 		errno = EINVAL;
 		return ( -1 );
 	}
 	if( m_hReplyPort < 0 )
 	{
-		dbprintf( "Error: Message::SendReply() source is waiting but reply-port is invalid: %d\n", m_hReplyPort );
+		fprintf( stderr, "Error: Message::SendReply() source is waiting but reply-port is invalid: %d\n", m_hReplyPort );
 		errno = EINVAL;
 		return ( -1 );
 	}
@@ -1857,7 +1858,7 @@ status_t Message::SendReply( Message * pcTheReply, Handler * pcReplyHandler, uin
 		}
 	}
 
-	uint32 nOldFlags = pcTheReply->m_nFlags;
+	uint32_t nOldFlags = pcTheReply->m_nFlags;
 
 	pcTheReply->m_nFlags |= IS_REPLY;
 	status_t nError = pcTheReply->_Post( m_hReplyPort, m_nReplyToken, hReplyPort, nReplyToken, hReplyProc );
@@ -1866,7 +1867,7 @@ status_t Message::SendReply( Message * pcTheReply, Handler * pcReplyHandler, uin
 
 	if( nError < 0 )
 	{
-		dbprintf( "Error: Message::SendReply:1() failed to send message\n" );
+		fprintf( stderr, "Error: Message::SendReply:1() failed to send message\n" );
 	}
 	return ( nError );
 }
@@ -1896,13 +1897,13 @@ status_t Message::SendReply( Message * pcTheReply, Message * pcReplyToReply, int
 {
 	if( IsSourceWaiting() == false )
 	{
-		dbprintf( "Message::SendReply() source is not waiting\n" );
+		fprintf( stderr, "Message::SendReply() source is not waiting\n" );
 		errno = EINVAL;
 		return ( -1 );
 	}
 	if( m_hReplyPort < 0 )
 	{
-		dbprintf( "Error: Message::SendReply() source is waiting but reply-port is invalid: %d\n", m_hReplyPort );
+		fprintf( stderr, "Error: Message::SendReply() source is waiting but reply-port is invalid: %d\n", m_hReplyPort );
 		errno = EINVAL;
 		return ( -1 );
 	}
@@ -1916,7 +1917,7 @@ status_t Message::SendReply( Message * pcTheReply, Message * pcReplyToReply, int
 		hReplyPort = create_port( "tmp_reply_port", DEFAULT_PORT_SIZE );
 		if( hReplyPort < 0 )
 		{
-			dbprintf( "Error: Message::SendReply() failed to create temporary message port\n" );
+			fprintf( stderr, "Error: Message::SendReply() failed to create temporary message port\n" );
 			return ( -1 );
 		}
 	}
@@ -1932,7 +1933,7 @@ status_t Message::SendReply( Message * pcTheReply, Message * pcReplyToReply, int
 	}
 	else
 	{
-		dbprintf( "Error: Message::SendReply:2() failed to send message\n" );
+		fprintf( stderr, "Error: Message::SendReply:2() failed to send message\n" );
 	}
 	if( -1 != hReplyPort )
 	{
@@ -1948,9 +1949,9 @@ status_t Message::SendReply( Message * pcTheReply, Message * pcReplyToReply, int
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-status_t Message::_Post( port_id hPort, uint32 nTarget, port_id hReplyPort, int nReplyTarget, proc_id hReplyProc )
+status_t Message::_Post( port_id hPort, uint32_t nTarget, port_id hReplyPort, int nReplyTarget, proc_id hReplyProc )
 {
-	uint8 *pBuffer;
+	uint8_t *pBuffer;
 
 	m_nTargetToken = nTarget;
 	m_nReplyToken = nReplyTarget;
@@ -1960,7 +1961,7 @@ status_t Message::_Post( port_id hPort, uint32 nTarget, port_id hReplyPort, int 
 
 	// Should'nt this be delayed til the message is received???????????????????????
 
-	uint32 nOldFlags = m_nFlags;
+	uint32_t nOldFlags = m_nFlags;
 
 	m_nFlags |= WAS_DELIVERED;
 
@@ -1975,7 +1976,7 @@ status_t Message::_Post( port_id hPort, uint32 nTarget, port_id hReplyPort, int 
 
 	try
 	{
-		pBuffer = new uint8[nSize];
+		pBuffer = new uint8_t[nSize];
 
 		nError = Flatten( pBuffer, nSize );
 		if( nError == 0 )
@@ -1983,18 +1984,18 @@ status_t Message::_Post( port_id hPort, uint32 nTarget, port_id hReplyPort, int 
 			nError = send_msg( hPort, m_nCode, pBuffer, nSize );
 			if( nError < 0 )
 			{
-				dbprintf( "Error: Message::_Post() failed to send message to %d\n", hPort );
+				fprintf( stderr, "Error: Message::_Post() failed to send message to %d\n", hPort );
 			}
 		}
 		else
 		{
-			dbprintf( "Error: Message failed to flatten itself\n" );
+			fprintf( stderr, "Error: Message failed to flatten itself\n" );
 		}
 		delete[]pBuffer;
 	}
 	catch( ... )
 	{
-		dbprintf( "Error: Message::_Post() failed to alloc memory for flatten buffer\n" );
+		fprintf( stderr, "Error: Message::_Post() failed to alloc memory for flatten buffer\n" );
 		nError = -1;
 		errno = ENOMEM;
 	}
@@ -2038,7 +2039,7 @@ void Message::_SetReplyHandler( Handler * pcHandler )
 
 status_t Message::_ReadPort( port_id hPort, bigtime_t nTimeOut )
 {
-	uint8 *pBuffer = new uint8[8192];	// FIXME: Check size first
+	uint8_t *pBuffer = new uint8_t[8192];	// FIXME: Check size first
 	int nError = -1;
 
 	if( get_msg_x( hPort, NULL, pBuffer, 8192, nTimeOut ) >= 0 )

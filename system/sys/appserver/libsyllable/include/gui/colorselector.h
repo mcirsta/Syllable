@@ -35,7 +35,7 @@ namespace os
 class ColorSelector : public Control
 {
 	public:
-	ColorSelector( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor = 0xFFFFFFFF, uint32 nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	ColorSelector( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor = 0xFFFFFFFF, uint32_t nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 	~ColorSelector();
 
 	virtual void HandleMessage( Message *pcMsg );

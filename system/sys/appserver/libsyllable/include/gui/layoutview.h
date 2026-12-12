@@ -168,7 +168,7 @@ private:
 
     Point m_cMinSize;
     Point m_cMaxSize;
-    uint32 _reserved[4];
+    uint32_t _reserved[4];
 };
 
 /** Vertical layout spacer
@@ -240,7 +240,7 @@ private:
     HLayoutNode& operator=( const HLayoutNode& );
     HLayoutNode( const HLayoutNode& );
 
-	uint32	_reserved[4];
+	uint32_t	_reserved[4];
 };
 
 /** Vertical Layout class
@@ -270,7 +270,7 @@ private:
     VLayoutNode& operator=( const VLayoutNode& );
     VLayoutNode( const VLayoutNode& );
 
-	uint32	_reserved[4];
+	uint32_t	_reserved[4];
 };
 
 /** Main class in the Syllable dynamic layout system
@@ -289,7 +289,7 @@ class LayoutView : public View
 {
 public:
     LayoutView( const Rect& cFrame, const String& cTitle, LayoutNode* pcRoot = NULL,
-		uint32 nResizeMask = CF_FOLLOW_ALL, uint32 nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
+		uint32_t nResizeMask = CF_FOLLOW_ALL, uint32_t nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
 	virtual ~LayoutView();
 	
     LayoutNode* GetRoot() const;

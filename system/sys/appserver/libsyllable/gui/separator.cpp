@@ -30,7 +30,7 @@ class Separator::Private
  * \param	nFlags Various flags to control the views behaviour.
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-Separator::Separator( Rect cFrame, const String& cName, orientation eOrientation, uint32 nResizeMask, uint32 nFlags )
+Separator::Separator( Rect cFrame, const String& cName, orientation eOrientation, uint32_t nResizeMask, uint32_t nFlags )
 :View( cFrame, cName, nResizeMask, nFlags )
 {
 	m = new Private;

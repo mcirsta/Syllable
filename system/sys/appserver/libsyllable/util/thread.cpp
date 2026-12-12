@@ -7,7 +7,7 @@
 
 using namespace os;
 
-int32 Thread::_Entry( void *pvoid )
+int32_t Thread::_Entry( void *pvoid )
 {
 	Thread *pThis = ( Thread * ) pvoid;
 
@@ -144,7 +144,7 @@ void Thread::Initialize( const char *pzName, int nPriority, int nStackSize )
  *	timer interrupts are configured.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-void Thread::Delay( uint32 nMicros )
+void Thread::Delay( uint32_t nMicros )
 {
 	snooze( nMicros );
 }

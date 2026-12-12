@@ -53,7 +53,7 @@ public:
 
     virtual status_t	SetMessage( Message* pcMessage );
     Message*		GetMessage() const;
-    uint32		GetCode() const;
+    uint32_t		GetCode() const;
 
     virtual bool Invoked( Message* pcMessage );
     virtual void TargetChanged( const Messenger& cOldTarget );

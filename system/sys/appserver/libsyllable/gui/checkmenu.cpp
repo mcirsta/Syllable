@@ -28,7 +28,7 @@ Bitmap *CheckMenu::s_pcCheckBitmap = NULL;
 #define CHECK_W 10
 #define CHECK_H 10
 
-static uint8 nCheckData[] = {
+static uint8_t nCheckData[] = {
 	0xff, 0xff, 0xff, 0xff,
 	0xff, 0xff, 0xff, 0xff,
 	0xff, 0xff, 0xff, 0xff,

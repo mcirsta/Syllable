@@ -180,14 +180,14 @@ enum
 
 typedef	struct
 {
-    uint32 nCmd;
-    uint32 nSize;
-    uint32 hViewToken;
+    uint32_t nCmd;
+    uint32_t nSize;
+    uint32_t hViewToken;
 } GRndHeader_s;
 
 struct GRndSetFlags_s : GRndHeader_s
 {
-    uint32 nFlags;
+    uint32_t nFlags;
 };
 
 struct GRndSetFrame_s : GRndHeader_s
@@ -271,7 +271,7 @@ typedef	struct
 {
     GRndHeader_s	sHdr;				/* Render header */
 	Rect			cPos;
-	uint32			nFlags;				/* Flags */
+	uint32_t			nFlags;				/* Flags */
     int				nLength;			/* Length of the string, or -1 if null terminated */
     char			zString[1];			/* String of nLength characters, or null terminated if nLength == -1	*/
 } GRndDrawText_s;
@@ -280,11 +280,11 @@ typedef	struct
 {
     GRndHeader_s	sHdr;				/* Render header */
 	Rect			cPos;
-	uint32			nFlags;				/* Flags */
+	uint32_t			nFlags;				/* Flags */
     int				nLength;			/* Length of the string, or -1 if null terminated */
 	IPoint			cSel1;				/* First point of the selection */
 	IPoint			cSel2;				/* Second point of the selection */
-	uint32			nMode;				/* Selection mode */
+	uint32_t			nMode;				/* Selection mode */
     char			zString[1];			/* String of nLength characters, or null terminated if nLength == -1	*/
 } GRndDrawSelectedText_s;
 
@@ -333,7 +333,7 @@ struct DR_GetClipboardDataReply_s
     int		m_nTotalSize;
     int		m_nFragmentSize;
     int		m_nOffset;
-    uint8	m_anBuffer[CLIPBOARD_FRAGMENT_SIZE];
+    uint8_t	m_anBuffer[CLIPBOARD_FRAGMENT_SIZE];
 };
 
 
@@ -344,7 +344,7 @@ struct DR_SetClipboardData_s
     int	    m_nFragmentSize;
     int		m_nOffset;
     port_id m_hReply;		// Just used as an source ID so the server wont interleave multi-package commits
-    uint8	m_anBuffer[CLIPBOARD_FRAGMENT_SIZE];
+    uint8_t	m_anBuffer[CLIPBOARD_FRAGMENT_SIZE];
 };
 
 struct DR_SetWindowDecorator_s
@@ -427,7 +427,7 @@ typedef struct
     port_id	 hReply;			/* Reply port handle */
     int		 hFontToken;		/* Font handle */
     int		 nStringCount;		/* Number of strings to measure */
-	uint32   nFlags;			/* Flags */
+	uint32_t   nFlags;			/* Flags */
 	int		 nTargetWidth;		/* Max. width; only valid when DTF_WRAP_SOFT is passed */
     StringHeader_s sFirstHeader;
       /*** nStringCount - 1, string headers follows	***/
@@ -446,7 +446,7 @@ typedef struct
 struct AR_CreateBitmap_s
 {
     port_id	hReply;
-    uint32	nFlags;
+    uint32_t	nFlags;
     int		nWidth;
     int		nHeight;
     color_space	eColorSpc;
@@ -470,7 +470,7 @@ struct AR_CloneBitmapReply_s
 {
 	int	    m_hHandle;
 	area_id m_hArea;
-	uint32	m_nFlags;
+	uint32_t	m_nFlags;
 	int		m_nWidth;
 	int		m_nHeight;
 	color_space	m_eColorSpc;
@@ -496,24 +496,24 @@ struct AR_CreateSprite_s
 struct AR_CreateSpriteReply_s
 {
     AR_CreateSpriteReply_s() {}
-    AR_CreateSpriteReply_s( uint32 nHandle, int nError ) { m_nHandle = nHandle; m_nError = nError; }
+    AR_CreateSpriteReply_s( uint32_t nHandle, int nError ) { m_nHandle = nHandle; m_nError = nError; }
   
-    uint32 m_nHandle;
+    uint32_t m_nHandle;
     int    m_nError;
 };
 
 struct AR_DeleteSprite_s
 {
-    AR_DeleteSprite_s( uint32 nHandle ) { m_nSprite = nHandle; }
-    uint32 m_nSprite;
+    AR_DeleteSprite_s( uint32_t nHandle ) { m_nSprite = nHandle; }
+    uint32_t m_nSprite;
 };
 
 struct AR_MoveSprite_s
 {
-    AR_MoveSprite_s( uint32 nHandle, const Point& cNewPos ) {
+    AR_MoveSprite_s( uint32_t nHandle, const Point& cNewPos ) {
 	m_nSprite = nHandle; m_cNewPos = cNewPos;
     }
-    uint32 m_nSprite;
+    uint32_t m_nSprite;
     Point m_cNewPos;
 };
 
@@ -526,8 +526,8 @@ struct AR_GetQualifiers_s
 struct AR_GetQualifiersReply_s
 {
     AR_GetQualifiersReply_s() {}
-    AR_GetQualifiersReply_s( uint32 nQualifiers ) { m_nQualifiers = nQualifiers; }
-    uint32	m_nQualifiers;
+    AR_GetQualifiersReply_s( uint32_t nQualifiers ) { m_nQualifiers = nQualifiers; }
+    uint32_t	m_nQualifiers;
 };
 
 struct AR_GetScreenModeCount_s
@@ -568,7 +568,7 @@ struct WR_Render_s : WR_Request_s
 {
     port_id	hReply;
     int		nCount;	/* Number of render instructions	*/
-    uint8	aBuffer[RENDER_BUFFER_SIZE];
+    uint8_t	aBuffer[RENDER_BUFFER_SIZE];
 };
 
 struct WR_GetPenPosition_s : WR_Request_s

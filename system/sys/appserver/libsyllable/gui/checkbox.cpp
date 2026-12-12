@@ -40,7 +40,7 @@ class CheckBox::Private {
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-CheckBox::CheckBox( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32 nResizeMask, uint32 nFlags ):Control( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
+CheckBox::CheckBox( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32_t nResizeMask, uint32_t nFlags ):Control( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
 {
 //	m = new Private;
 }
@@ -105,7 +105,7 @@ Point CheckBox::GetPreferredSize( bool bLargest ) const
 	}
 }
 
-void CheckBox::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void CheckBox::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{
@@ -124,7 +124,7 @@ void CheckBox::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 	}
 }
 
-void CheckBox::KeyUp( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void CheckBox::KeyUp( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	View::KeyUp( pzString, pzRawString, nQualifiers );
 }
@@ -136,7 +136,7 @@ void CheckBox::KeyUp( const char *pzString, const char *pzRawString, uint32 nQua
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void CheckBox::MouseDown( const Point & cPosition, uint32 nButtons )
+void CheckBox::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 
 	if( nButtons != 1 || IsEnabled() == false )
@@ -159,7 +159,7 @@ void CheckBox::MouseDown( const Point & cPosition, uint32 nButtons )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void CheckBox::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void CheckBox::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	View::MouseUp( cPosition, nButtons, pcData );
 }

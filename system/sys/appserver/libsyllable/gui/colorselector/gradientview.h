@@ -15,7 +15,7 @@ namespace os
 class GradientView : public View
 {
 	public:
-	GradientView( const Rect& cRect, const String& cName, Color32 cColor1 = 0xFFFFFFFF, Color32 cColor2 = 0xFF000000, uint32 nOrientation = VERTICAL, uint32 nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	GradientView( const Rect& cRect, const String& cName, Color32 cColor1 = 0xFFFFFFFF, Color32 cColor2 = 0xFF000000, uint32_t nOrientation = VERTICAL, uint32_t nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 	~GradientView();
 
 	virtual void Paint( const Rect& cUpdateRect );

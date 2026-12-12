@@ -47,7 +47,7 @@ namespace os {
 class MemFile : public SeekableIO {
     public:
     MemFile();
-    MemFile( const void *pData, uint32 nLen );
+    MemFile( const void *pData, uint32_t nLen );
     ~MemFile();
 
       // From StreamableIO
@@ -61,7 +61,7 @@ class MemFile : public SeekableIO {
     virtual off_t Seek( off_t nPos, int nMode );
 
       // From MemFile
-    virtual void SetSize( uint32 nSize );
+    virtual void SetSize( uint32_t nSize );
    
     private:
     class Private;

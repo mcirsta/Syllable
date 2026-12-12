@@ -172,7 +172,7 @@ class TabView::Private {
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-TabView::TabView( const Rect & cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, nFlags & ~WID_FULL_UPDATE_ON_RESIZE )
+TabView::TabView( const Rect & cFrame, const String& cName, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cName, nResizeMask, nFlags & ~WID_FULL_UPDATE_ON_RESIZE )
 {
 	m = new Private;
 
@@ -602,7 +602,7 @@ void TabView::SetSelection( uint nIndex, bool bNotify )
 	}
 }
 
-void TabView::MouseDown( const Point & cPosition, uint32 nButtons )
+void TabView::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 	if( m->m_cTabList.size() == 0 )
 	{
@@ -635,12 +635,12 @@ void TabView::MouseDown( const Point & cPosition, uint32 nButtons )
 	}
 }
 
-void TabView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void TabView::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	m->m_bMouseClicked = false;
 }
 
-void TabView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void TabView::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( ( nButtons & 0x01 ) && m->m_bMouseClicked )
 	{
@@ -698,7 +698,7 @@ void TabView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Mess
 }
 
 
-void TabView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void TabView::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	switch ( pzString[0] )
 	{

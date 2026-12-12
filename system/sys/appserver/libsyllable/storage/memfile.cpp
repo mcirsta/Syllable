@@ -19,23 +19,23 @@ class MemFile::Private
 	{
 		Block *m_psPrev;
 		Block *m_psNext;
-		uint32 m_nSize;
-		uint8 *m_pData;
+		uint32_t m_nSize;
+		uint8_t *m_pData;
 		bool m_bReadOnly;
 
-		Block( uint32 size, Block * prev )
+		Block( uint32_t size, Block * prev )
 		{
 			if( size )
-				m_pData = new uint8[size];
+				m_pData = new uint8_t[size];
 			m_nSize = size;
 			m_psPrev = prev;
 			m_psNext = NULL;
 			m_bReadOnly = false;
 		}
 
-		Block( uint32 size, const uint8 *buffer, Block * prev )
+		Block( uint32_t size, const uint8_t *buffer, Block * prev )
 		{
-			m_pData = ( uint8 * )buffer;
+			m_pData = ( uint8_t * )buffer;
 			m_nSize = size;
 			m_psPrev = prev;
 			m_psNext = NULL;
@@ -47,7 +47,7 @@ class MemFile::Private
 			if( m_bReadOnly )
 			{
 				//cout << "Making const node writable\n";
-				uint8 *p = new uint8[m_nSize];
+				uint8_t *p = new uint8_t[m_nSize];
 				memcpy( p, m_pData, m_nSize );
 				m_pData = p;
 
@@ -69,12 +69,12 @@ class MemFile::Private
 	{
 	}
 
-	void SetBfrSize( uint32 nSize )
+	void SetBfrSize( uint32_t nSize )
 	{
 		if( m_nSize < nSize )
 		{
 			nSize -= m_nSize;
-			uint32 v = ( nSize < MIN_BLOCK_SIZE ) ? MIN_BLOCK_SIZE : nSize;
+			uint32_t v = ( nSize < MIN_BLOCK_SIZE ) ? MIN_BLOCK_SIZE : nSize;
 			Block *nb = new Block( v, m_psLast );
 
 			if( m_psLast )
@@ -92,7 +92,7 @@ class MemFile::Private
 		{
 			std::cout << "Free" << std::endl;
 
-			uint32 v = nSize - m_nSize;
+			uint32_t v = nSize - m_nSize;
 
 			while( v > m_psLast->m_nSize )
 			{
@@ -113,7 +113,7 @@ class MemFile::Private
 /*	void PrintAll( void )
 	{
 		Block*	p = m_psFirst;
-		uint32	pos = 0;
+		uint32_t	pos = 0;
 		if( p ) do {
 			char bfr[256];
 			memcpy(bfr, p->m_pData, p->m_nSize);
@@ -124,9 +124,9 @@ class MemFile::Private
 		} while( p );
 	}	*/
 
-	uint32 Write( uint32 nPos, const uint8 *pData, uint32 nSize )
+	uint32_t Write( uint32_t nPos, const uint8_t *pData, uint32_t nSize )
 	{
-		uint32 nEnd = nSize + nPos;
+		uint32_t nEnd = nSize + nPos;
 
 		if( nEnd > m_nEOF )
 		{
@@ -137,16 +137,16 @@ class MemFile::Private
 			SetBfrSize( nEnd );
 		}
 		Block *p = m_psFirst;
-		uint32 pos = 0;
-		uint32 bfrpos = 0;
+		uint32_t pos = 0;
+		uint32_t bfrpos = 0;
 
 		if( p )
 			do
 			{
 				if( pos + p->m_nSize > nPos )
 				{
-					uint32 blockpos = pos < nPos ? nPos - pos : 0;
-					uint32 size = nSize > ( p->m_nSize - blockpos )? p->m_nSize - blockpos : nSize;
+					uint32_t blockpos = pos < nPos ? nPos - pos : 0;
+					uint32_t size = nSize > ( p->m_nSize - blockpos )? p->m_nSize - blockpos : nSize;
 
 					if( size )
 					{
@@ -168,19 +168,19 @@ class MemFile::Private
 		return bfrpos;
 	}
 
-	uint32 Read( uint32 nPos, uint8 *pData, uint32 nSize )
+	uint32_t Read( uint32_t nPos, uint8_t *pData, uint32_t nSize )
 	{
 		Block *p = m_psFirst;
-		uint32 pos = 0;
-		uint32 bfrpos = 0;
+		uint32_t pos = 0;
+		uint32_t bfrpos = 0;
 
 		if( p )
 			do
 			{
 				if( pos + p->m_nSize > nPos )
 				{
-					uint32 blockpos = pos < nPos ? nPos - pos : 0;
-					uint32 size = nSize > ( p->m_nSize - blockpos )? p->m_nSize - blockpos : nSize;
+					uint32_t blockpos = pos < nPos ? nPos - pos : 0;
+					uint32_t size = nSize > ( p->m_nSize - blockpos )? p->m_nSize - blockpos : nSize;
 
 					if( size )
 					{
@@ -205,9 +205,9 @@ class MemFile::Private
 		return bfrpos;
 	}
 
-	uint32 m_nSize;
-	uint32 m_nPos;
-	uint32 m_nEOF;
+	uint32_t m_nSize;
+	uint32_t m_nPos;
+	uint32_t m_nEOF;
 	Block *m_psFirst;
 	Block *m_psLast;
 };
@@ -252,10 +252,10 @@ MemFile::MemFile()
  *
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-MemFile::MemFile( const void *pData, uint32 nLen )
+MemFile::MemFile( const void *pData, uint32_t nLen )
 {
 	m = new Private;
-	m->m_psFirst = m->m_psLast = new Private::Block( nLen, ( const uint8 * )pData, NULL );
+	m->m_psFirst = m->m_psLast = new Private::Block( nLen, ( const uint8_t * )pData, NULL );
 	m->m_nEOF = m->m_nSize = nLen;
 }
 
@@ -277,7 +277,7 @@ ssize_t MemFile::Read( void *pBuffer, ssize_t nSize )
 {
 	ssize_t size;
 
-	size = m->Read( m->m_nPos, ( uint8 * )pBuffer, nSize );
+	size = m->Read( m->m_nPos, ( uint8_t * )pBuffer, nSize );
 	m->m_nPos += size;
 	return size;
 }
@@ -286,19 +286,19 @@ ssize_t MemFile::Write( const void *pBuffer, ssize_t nSize )
 {
 	ssize_t size;
 
-	size = m->Write( m->m_nPos, ( const uint8 * )pBuffer, nSize );
+	size = m->Write( m->m_nPos, ( const uint8_t * )pBuffer, nSize );
 	m->m_nPos += size;
 	return size;
 }
 
 ssize_t MemFile::ReadPos( off_t nPos, void *pBuffer, ssize_t nSize )
 {
-	return m->Read( nPos, ( uint8 * )pBuffer, nSize );
+	return m->Read( nPos, ( uint8_t * )pBuffer, nSize );
 }
 
 ssize_t MemFile::WritePos( off_t nPos, const void *pBuffer, ssize_t nSize )
 {
-	return m->Write( nPos, ( const uint8 * )pBuffer, nSize );
+	return m->Write( nPos, ( const uint8_t * )pBuffer, nSize );
 }
 
 off_t MemFile::Seek( off_t nPos, int nMode )
@@ -340,7 +340,7 @@ off_t MemFile::Seek( off_t nPos, int nMode )
  *
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-void MemFile::SetSize( uint32 nSize )
+void MemFile::SetSize( uint32_t nSize )
 {
 	m->SetBfrSize( nSize );
 }

@@ -58,8 +58,8 @@ public:
 	};
 public:
     ToolBar( const Rect& cFrame, const String& cTitle,
-                    uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-                    uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+                    uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+                    uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     virtual ~ToolBar();
 
 	LayoutNode* AddButton( const String& cName, const String& cText, Image* pcIcon, Message* pcMsg );

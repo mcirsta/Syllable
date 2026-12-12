@@ -79,7 +79,7 @@ private:
 class IconDirectoryView : public os::IconView
 {
 public:
-    IconDirectoryView( const Rect& cFrame, const String& cPath, uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP );
+    IconDirectoryView( const Rect& cFrame, const String& cPath, uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP );
     ~IconDirectoryView();
   
     void ReRead();
@@ -99,9 +99,9 @@ public:
     virtual void  HandleMessage( Message* pcMessage );
     virtual void  AttachedToWindow();
     virtual void  DetachedFromWindow();
-    virtual void  MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-	virtual void  MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void  MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
+	virtual void  MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 private:
     virtual void	__IDV_reserved1__();
     virtual void	__IDV_reserved2__();

@@ -104,10 +104,10 @@ private:
 		F_VISIBLE		= 0x08
 	};
 
-    uint16	m_nFlags;
+    uint16_t	m_nFlags;
     Variant m_cCookie;
-    uint16	m_nReserved1;
-    uint32	m_nReserved2[4];
+    uint16_t	m_nReserved1;
+    uint32_t	m_nReserved2[4];
 };
 
 /** 
@@ -144,7 +144,7 @@ private:
     ListViewStringRow( const ListViewStringRow& );
 
     std::vector< std::pair<String,float> > m_cStrings;
-    uint32	m_nReserved[4];
+    uint32_t	m_nReserved[4];
 };
 
 
@@ -175,9 +175,9 @@ public:
     typedef std::vector<ListViewRow*>::const_iterator const_iterator;
     typedef std::vector<int>			      column_map;
     
-    ListView( const Rect& cFrame, const String& cTitle, uint32 nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
-	      uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-	      uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+    ListView( const Rect& cFrame, const String& cTitle, uint32_t nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
+	      uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+	      uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     
     ~ListView();
 
@@ -213,7 +213,7 @@ public:
     void			InsertRow( int nPos, ListViewRow* pcRow, bool bUpdate = true );
     void			InsertRow( ListViewRow* pcRow, bool bUpdate = true );
     ListViewRow*		RemoveRow( int nIndex, bool bUpdate = true );
-    void			InvalidateRow( int nRow, uint32 nFlags );
+    void			InvalidateRow( int nRow, uint32_t nFlags );
     uint			GetRowCount() const;
     ListViewRow*		GetRow( const Point& cPos ) const;
     ListViewRow*		GetRow( uint nIndex ) const;
@@ -238,14 +238,14 @@ public:
     Message*			GetInvokeMsg() const;
     virtual void		Paint( const Rect& cUpdateRect );
     virtual void		FrameSized( const Point& cDelta );
-    virtual void		KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void		KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
     virtual void		AllAttached();
     virtual bool		HasFocus( void ) const;
 
 	virtual void		SortRows( std::vector<ListViewRow*>* pcRows, int nColumn );
-	virtual void		MouseDown(const Point&, uint32);
-	virtual void		MouseUp( const Point & cPosition, uint32 nButton, Message * pcData );
-	virtual void		MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData );
+	virtual void		MouseDown(const Point&, uint32_t);
+	virtual void		MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData );
+	virtual void		MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData );
 
     virtual void		Activated( bool bIsActive );
     virtual void		SetTabOrder( int nOrder = NEXT_TAB_ORDER );

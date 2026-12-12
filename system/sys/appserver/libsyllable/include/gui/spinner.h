@@ -44,7 +44,7 @@ class Spinner : public Control
 {
 public:
     Spinner( Rect cFrame, const String& cName, double vValue, Message* pcMessage,
-	     uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP, uint32 nFlags  = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
+	     uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP, uint32_t nFlags  = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
 
 	virtual ~Spinner();
 
@@ -75,9 +75,9 @@ public:
     virtual void EnableStatusChanged( bool bIsEnabled );
     virtual bool Invoked( Message* pcMessage );    
   
-    virtual void  MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void  MouseDown( const Point& cPosition, uint32 nButtons );
-    virtual void  MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
+    virtual void  MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void  MouseDown( const Point& cPosition, uint32_t nButtons );
+    virtual void  MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
     virtual void  WheelMoved( const Point& cDelta );
     virtual void  AllAttached();
     virtual void  FontChanged( Font* pcNewFont );
@@ -89,8 +89,8 @@ public:
     virtual void  FrameSized( const Point& cDelta );
     virtual Point GetPreferredSize( bool bLargest ) const;
 	virtual void  Activated( bool bIsActive );
-    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
-	virtual void  KeyUp( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
+	virtual void  KeyUp( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 
 private:
     virtual void	__SP_reserved1__();

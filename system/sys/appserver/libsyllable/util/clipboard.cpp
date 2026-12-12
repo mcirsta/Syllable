@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <atheos/kernel.h>
 #include <atheos/msgport.h>
 
@@ -180,7 +181,7 @@ void Clipboard::Clear()
  *****************************************************************************/
 Message *Clipboard::GetData()
 {
-	uint8* pBuffer = NULL;
+	uint8_t* pBuffer = NULL;
 	//if we are clear then
 	if( m->m_bCleared == true )
 	{
@@ -201,27 +202,27 @@ Message *Clipboard::GetData()
 		//send to the appserver that we want to get the clipboard data, if we don't get the data then we flag an error and exit
 		if( send_msg( m->m_hServerPort, DR_GET_CLIPBOARD_DATA, &sReq, sizeof( sReq ) ) != 0 )
 		{
-			dbprintf( "Error: Clipboard::GetData() failed to send request to server: %s\n", strerror( errno ) );
+			fprintf( stderr, "Error: Clipboard::GetData() failed to send request to server: %s\n", strerror( errno ) );
 			goto error;
 		}
 		
 		//get a reply from the appserver
 		if( get_msg( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ) ) < 0 )
 		{
-			dbprintf( "Error: Clipboard::GetData() failed to read reply from server: %s\n", strerror( errno ) );
+			fprintf( stderr, "Error: Clipboard::GetData() failed to read reply from server: %s\n", strerror( errno ) );
 			goto error;
 		}
 		
 		nTotalSize = sReply.m_nTotalSize;
 		if( nTotalSize > 0 && sReply.m_nTotalSize > sReply.m_nFragmentSize )
 		{
-		    pBuffer = new uint8[nTotalSize];
+		    pBuffer = new uint8_t[nTotalSize];
 		    while( nTotalTransferred < nTotalSize )
 		    {
 		    	/* Sanity check - appserver should send the fragments in order */
 		    	if( sReply.m_nOffset != nTotalTransferred )
 		    	{
-		    		dbprintf( "Error: Clipboard::GetData() received out-of-order fragments!\n" );
+		    		fprintf( stderr, "Error: Clipboard::GetData() received out-of-order fragments!\n" );
 		    		goto error;
 		    	}
 		    	
@@ -233,7 +234,7 @@ Message *Clipboard::GetData()
                 {
                     if( get_msg_x( m->m_hReplyPort, NULL, &sReply, sizeof( sReply ), 500000 ) < 0 )
                     {
-                        dbprintf( "Error: Clipboard::GetData() failed to read reply from server: %s\n", strerror( errno ) );
+                        fprintf( stderr, "Error: Clipboard::GetData() failed to read reply from server: %s\n", strerror( errno ) );
                         goto error;
                     }
                 }
@@ -241,7 +242,7 @@ Message *Clipboard::GetData()
 		    }
             if( m->m_cBuffer.Unflatten( pBuffer ) != 0 )
 			{
-				dbprintf( "Error: Clipboard::GetData() failed to unpack the message\n" );
+				fprintf( stderr, "Error: Clipboard::GetData() failed to unpack the message\n" );
 //				m->m_cBuffer.MakeEmpty();
 				goto error;
 			}
@@ -252,7 +253,7 @@ Message *Clipboard::GetData()
 			/* If there is just one fragment, unflatten it straight away */
 			if( m->m_cBuffer.Unflatten( sReply.m_anBuffer ) )
 			{
-				dbprintf( "Error: Clipboard::GetData() failed to unpack the message\n" );
+				fprintf( stderr, "Error: Clipboard::GetData() failed to unpack the message\n" );
 //				m->m_cBuffer.MakeEmpty();
 				goto error;
 			}
@@ -321,13 +322,13 @@ void Clipboard::Commit()
 		if( send_msg( m->m_hServerPort, DR_SET_CLIPBOARD_DATA, &sReq, sizeof( sReq ) - CLIPBOARD_FRAGMENT_SIZE + nSize ) < 0 )
 		{
 			//error out if the message fails
-			dbprintf( "Error: Clipboard::Commit() failed to send DR_SET_CLIPBOARD_DATA to server!\n" );
+			fprintf( stderr, "Error: Clipboard::Commit() failed to send DR_SET_CLIPBOARD_DATA to server!\n" );
 		}
 	}
 	else //if the size is > fragment size
 	{
 		//first declare a buffer with the size
-		uint8 *pBuffer = new uint8[nSize];
+		uint8_t *pBuffer = new uint8_t[nSize];
 
 		//flatten the message with buffer and the size
 		m->m_cBuffer.Flatten( pBuffer, nSize );
@@ -352,7 +353,7 @@ void Clipboard::Commit()
 			if( send_msg( m->m_hServerPort, DR_SET_CLIPBOARD_DATA, &sReq, sizeof( sReq ) - CLIPBOARD_FRAGMENT_SIZE + nCurSize ) != 0 )
 			{
 				//we have an error, so print out debug info then delete all stuff and return
-				dbprintf( "Error: Clipboard::Commit() failed to send buffer to server: %s\n", strerror( errno ) );
+				fprintf( stderr, "Error: Clipboard::Commit() failed to send buffer to server: %s\n", strerror( errno ) );
 				delete[]pBuffer;
 				return;
 			}

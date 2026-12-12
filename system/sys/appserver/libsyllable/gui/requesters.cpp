@@ -17,6 +17,7 @@
  *  Software Foundation, Inc., 59 Temple Place - Suite 330, Boston,
  *  MA 02111-1307, USA
  */
+#include <stdio.h>
 #include <gui/requesters.h>
 #include <gui/desktop.h>
 #include <gui/font.h>
@@ -731,7 +732,7 @@ static const struct
 	uint width;
 	uint height;
 	uint bytes_per_pixel;	/* 3:RGB, 4:RGBA */
-	uint8 pixel_data[32 * 32 * 4 + 1];
+	uint8_t pixel_data[32 * 32 * 4 + 1];
 } nInfo_Icon =
 {
 32, 32, 4,
@@ -1437,16 +1438,16 @@ Alert::Alert( const String & cTitle, const String & cText, alert_icon nAlertNum,
 	{
 
 	case ALERT_WARNING:
-		SetImage( nWarning_Icon.width, nWarning_Icon.height, ( uint8 * )nWarning_Icon.pixel_data );
+		SetImage( nWarning_Icon.width, nWarning_Icon.height, ( uint8_t * )nWarning_Icon.pixel_data );
 		break;
 	case ALERT_INFO:
-		SetImage( nTip_Icon.width, nTip_Icon.height, ( uint8 * )nTip_Icon.pixel_data );
+		SetImage( nTip_Icon.width, nTip_Icon.height, ( uint8_t * )nTip_Icon.pixel_data );
 		break;
 	case ALERT_QUESTION:
-		SetImage( nQuestion_Icon.width, nQuestion_Icon.height, ( uint8 * )nQuestion_Icon.pixel_data );
+		SetImage( nQuestion_Icon.width, nQuestion_Icon.height, ( uint8_t * )nQuestion_Icon.pixel_data );
 		break;
 	case ALERT_TIP:
-		SetImage( nTip_Icon.width, nTip_Icon.height, ( uint8*)nTip_Icon.pixel_data );
+		SetImage( nTip_Icon.width, nTip_Icon.height, ( uint8_t*)nTip_Icon.pixel_data );
 		break;
 	default:
 		break;
@@ -1524,7 +1525,7 @@ Alert::~Alert()
 
 void Alert::HandleMessage( Message * pcMessage )
 {
-	if( pcMessage->GetCode() < int32 ( m->m_pcView->m->m_cButtons.size(  ) ) )
+	if( pcMessage->GetCode() < int32_t ( m->m_pcView->m->m_cButtons.size(  ) ) )
 	{
 		if( m->m_hMsgPort >= 0 )
 		{
@@ -1538,7 +1539,7 @@ void Alert::HandleMessage( Message * pcMessage )
 
 				if( pcMsg == NULL )
 				{
-					dbprintf( "Error: Invoker registered with this Alert requester does not have a message!\n" );
+					fprintf( stderr, "Error: Invoker registered with this Alert requester does not have a message!\n" );
 				}
 				else
 				{
@@ -1564,7 +1565,7 @@ void Alert::HandleMessage( Message * pcMessage )
 
 int Alert::Go()
 {
-	uint32 nCode;
+	uint32_t nCode;
 	int nError;
 
 	m->m_hMsgPort = create_port( "alert_port", DEFAULT_PORT_SIZE );
@@ -1573,7 +1574,7 @@ int Alert::Go()
 	MakeFocus();
 	if( m->m_hMsgPort < 0 )
 	{
-		dbprintf( "Alert::WaitForSelection() failed to create message port\n" );
+		fprintf( stderr, "Alert::WaitForSelection() failed to create message port\n" );
 		PostMessage( M_QUIT );
 		return ( -1 );
 	}
@@ -1616,21 +1617,21 @@ void Alert::Go( Invoker * pcInvoker )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Alert::SetImage( uint32 nWidth, uint32 nHeight, uint8 *pnBuffer )
+void Alert::SetImage( uint32_t nWidth, uint32_t nHeight, uint8_t *pnBuffer )
 {
 
 	if( m->m_pcBitmap != 0 )
 		delete m->m_pcBitmap;
 
-	uint32 nBufferSize = nWidth * nHeight * 4;
+	uint32_t nBufferSize = nWidth * nHeight * 4;
 
 	m->m_pcBitmap = new Bitmap( nWidth, nHeight, CS_RGB32 );
 
 	Color32_s cBGCol = get_default_color( COL_NORMAL );
 
-	uint8 *pnRaster = m->m_pcBitmap->LockRaster();
+	uint8_t *pnRaster = m->m_pcBitmap->LockRaster();
 	
-	for( uint32 nByte = 0; nByte < nBufferSize; nByte += 4 )
+	for( uint32_t nByte = 0; nByte < nBufferSize; nByte += 4 )
 	{
 		( *pnRaster++ ) = pnBuffer[nByte + 2];
 		( *pnRaster++ ) = pnBuffer[nByte + 1];

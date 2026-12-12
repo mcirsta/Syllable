@@ -50,7 +50,7 @@
 
 #define HEAP_ALLOC(type, var)		m_eType = type;	\
 									m_uData.sBuffer.nSize = sizeof( var ); \
-									m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize]; \
+									m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize]; \
 									memcpy( m_uData.sBuffer.pBuffer, &var, m_uData.sBuffer.nSize );
 
 using namespace os;
@@ -70,7 +70,7 @@ Variant::Variant( int nValue )
 	m_uData.nInt32 = nValue;
 }
 
-Variant::Variant( int64 nValue )
+Variant::Variant( int64_t nValue )
 {
 	m_eType = T_INT64;
 	m_uData.nInt64 = nValue;
@@ -126,9 +126,9 @@ Variant::Variant( const Message & cValue )
 {
 	m_eType = T_MESSAGE;
 	m_uData.sBuffer.nSize = cValue.GetFlattenedSize();
-	m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+	m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 
-	cValue.Flatten( ( uint8 * )m_uData.sBuffer.pBuffer, m_uData.sBuffer.nSize );
+	cValue.Flatten( ( uint8_t * )m_uData.sBuffer.pBuffer, m_uData.sBuffer.nSize );
 }
 
 Variant::Variant( const Color32_s& cValue )
@@ -146,7 +146,7 @@ Variant::Variant( void *pData, int nSize )
 {
 	m_eType = T_RAW;
 	m_uData.sBuffer.nSize = nSize;
-	m_uData.sBuffer.pBuffer = new int8[nSize];
+	m_uData.sBuffer.pBuffer = new int8_t[nSize];
 
 	memcpy( m_uData.sBuffer.pBuffer, pData, nSize );
 }
@@ -181,7 +181,7 @@ void Variant::_Clear()
 	case T_POINT:
 	case T_IPOINT:
 	case T_COLOR32:
-		delete[]reinterpret_cast < int8 *>( m_uData.sBuffer.pBuffer );
+		delete[]reinterpret_cast < int8_t *>( m_uData.sBuffer.pBuffer );
 		break;
 	default:
 		break;
@@ -193,26 +193,26 @@ void Variant::_Clear()
 /*** SET METHODS **********************************************************/
 /**************************************************************************/
 
-void Variant::SetInt8( int8 nValue )
+void Variant::SetInt8( int8_t nValue )
 {
 	_Clear();
 	m_eType = T_INT8;
 	m_uData.nInt32 = nValue;
 }
 
-void Variant::SetInt16( int16 nValue )
+void Variant::SetInt16( int16_t nValue )
 {
 	_Clear();
 	m_eType = T_INT16;
 	m_uData.nInt32 = nValue;
 }
-void Variant::SetInt32( int32 nValue )
+void Variant::SetInt32( int32_t nValue )
 {
 	_Clear();
 	m_eType = T_INT32;
 	m_uData.nInt32 = nValue;
 }
-void Variant::SetInt64( int64 nValue )
+void Variant::SetInt64( int64_t nValue )
 {
 	_Clear();
 	m_eType = T_INT64;
@@ -283,7 +283,7 @@ void Variant::SetRaw( const void *pData, int nSize )
 	_Clear();
 	m_eType = T_RAW;
 	m_uData.sBuffer.nSize = nSize;
-	m_uData.sBuffer.pBuffer = new int8[nSize];
+	m_uData.sBuffer.pBuffer = new int8_t[nSize];
 
 	memcpy( m_uData.sBuffer.pBuffer, pData, nSize );
 }
@@ -292,7 +292,7 @@ void Variant::SetRaw( const void *pData, int nSize )
 /*** GET METHODS **********************************************************/
 /**************************************************************************/
 
-int8 Variant::AsInt8() const
+int8_t Variant::AsInt8() const
 {
 
 	switch ( m_eType )
@@ -328,7 +328,7 @@ int8 Variant::AsInt8() const
 		return ( 0 );
 	}
 }
-int16 Variant::AsInt16() const
+int16_t Variant::AsInt16() const
 {
 
 	switch ( m_eType )
@@ -364,7 +364,7 @@ int16 Variant::AsInt16() const
 		return ( 0 );
 	}
 }
-int32 Variant::AsInt32() const
+int32_t Variant::AsInt32() const
 {
 
 	switch ( m_eType )
@@ -376,13 +376,13 @@ int32 Variant::AsInt32() const
 	case T_INT32:
 		return ( m_uData.nInt32 );
 	case T_INT64:
-		return ( int32 ( m_uData.nInt64 ) );
+		return ( int32_t ( m_uData.nInt64 ) );
 	case T_BOOL:
-		return ( int32 ( m_uData.bBool ) );
+		return ( int32_t ( m_uData.bBool ) );
 	case T_FLOAT:
-		return ( int32 ( m_uData.vFloat ) );
+		return ( int32_t ( m_uData.vFloat ) );
 	case T_DOUBLE:
-		return ( int32 ( m_uData.vDouble ) );
+		return ( int32_t ( m_uData.vDouble ) );
 	case T_STRING:
 		{
 			int nValue;
@@ -397,33 +397,33 @@ int32 Variant::AsInt32() const
 			}
 		}
     case T_COLOR32:
-		return ( uint32 ( *reinterpret_cast < Color32 * >( m_uData.sBuffer.pBuffer ) ) );
+		return ( uint32_t ( *reinterpret_cast < Color32 * >( m_uData.sBuffer.pBuffer ) ) );
 	default:
 		return ( 0 );
 	}
 }
 
-int64 Variant::AsInt64() const
+int64_t Variant::AsInt64() const
 {
 	switch ( m_eType )
 	{
 	case T_POINTER:
-		return ( int64 ( m_uData.pData ) );
+		return ( int64_t ( m_uData.pData ) );
 	case T_INT8:
 	case T_INT16:
 	case T_INT32:
-		return ( int64 ( m_uData.nInt32 ) );
+		return ( int64_t ( m_uData.nInt32 ) );
 	case T_INT64:
 		return ( m_uData.nInt64 );
 	case T_BOOL:
-		return ( int64 ( m_uData.bBool ) );
+		return ( int64_t ( m_uData.bBool ) );
 	case T_FLOAT:
-		return ( int64 ( m_uData.vFloat ) );
+		return ( int64_t ( m_uData.vFloat ) );
 	case T_DOUBLE:
-		return ( int64 ( m_uData.vDouble ) );
+		return ( int64_t ( m_uData.vDouble ) );
 	case T_STRING:
 		{
-			int64 nValue;
+			int64_t nValue;
 
 			if( sscanf( m_uData.pzString, "%Ld", &nValue ) == 1 )
 			{
@@ -435,7 +435,7 @@ int64 Variant::AsInt64() const
 			}
 		}
     case T_COLOR32:
-		return ( uint32 ( *reinterpret_cast < Color32 * >( m_uData.sBuffer.pBuffer ) ) );
+		return ( uint32_t ( *reinterpret_cast < Color32 * >( m_uData.sBuffer.pBuffer ) ) );
 	default:
 		return ( 0 );
 	}
@@ -697,7 +697,7 @@ Color32 Variant::AsColor32() const
 	case T_INT32:
 		return ( Color32( m_uData.nInt32 ) );
 	case T_INT64:
-		return ( Color32( uint32( m_uData.nInt64 ) ) );
+		return ( Color32( uint32_t( m_uData.nInt64 ) ) );
 	case T_COLOR32:
 		return ( *reinterpret_cast < Color32 * >( m_uData.sBuffer.pBuffer ) );
 	default:
@@ -756,7 +756,7 @@ Variant & Variant::operator=( const Variant & cOther )
 	case T_IRECT:
 	case T_COLOR32:
 		m_uData.sBuffer.nSize = cOther.m_uData.sBuffer.nSize;
-		m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+		m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 		memcpy( m_uData.sBuffer.pBuffer, cOther.m_uData.sBuffer.pBuffer, m_uData.sBuffer.nSize );
 		break;
 	default:
@@ -766,25 +766,25 @@ Variant & Variant::operator=( const Variant & cOther )
 	return ( *this );
 }
 
-Variant & Variant::operator=( int8 nValue )
+Variant & Variant::operator=( int8_t nValue )
 {
 	SetInt8( nValue );
 	return ( *this );
 }
 
-Variant & Variant::operator=( int16 nValue )
+Variant & Variant::operator=( int16_t nValue )
 {
 	SetInt16( nValue );
 	return ( *this );
 }
 
-Variant & Variant::operator=( int32 nValue )
+Variant & Variant::operator=( int32_t nValue )
 {
 	SetInt32( nValue );
 	return ( *this );
 }
 
-Variant & Variant::operator=( int64 nValue )
+Variant & Variant::operator=( int64_t nValue )
 {
 	SetInt64( nValue );
 	return ( *this );
@@ -849,7 +849,7 @@ Variant::operator  int ()
     {
 	    return ( AsInt32() );
     }
-    Variant::operator  int64 () const
+    Variant::operator  int64_t () const
 {
 	return ( AsInt64() );
 }
@@ -926,7 +926,7 @@ bool Variant::operator==( const Variant & cOther ) const
 	case T_MESSAGE:
 		return ( false );
 	case T_COLOR32:
-		return ( ( cOther.m_eType == T_COLOR32 ) && (int32)(AsColor32()) == (int32)(cOther.AsColor32()) );
+		return ( ( cOther.m_eType == T_COLOR32 ) && (int32_t)(AsColor32()) == (int32_t)(cOther.AsColor32()) );
 	case T_RECT:
 		return ( ( cOther.m_eType == T_RECT || cOther.m_eType == T_IRECT ) && AsRect() == cOther.AsRect(  ) );
 	case T_POINT:
@@ -1002,7 +1002,7 @@ status_t Variant::Flatten( void *pBuffer, size_t nBufSize ) const
 	}
 
 	*( ( int * )pBuffer ) = m_eType;
-	pBuffer = ( ( int8 * )pBuffer ) + sizeof( int );
+	pBuffer = ( ( int8_t * )pBuffer ) + sizeof( int );
 	nLen -= sizeof( int );
 
 	switch ( m_eType )
@@ -1012,7 +1012,7 @@ status_t Variant::Flatten( void *pBuffer, size_t nBufSize ) const
 			int nLen = strlen( m_uData.pzString ) + 1;
 
 			*( ( int * )pBuffer ) = nLen;
-			pBuffer = ( ( int8 * )pBuffer ) + sizeof( int );
+			pBuffer = ( ( int8_t * )pBuffer ) + sizeof( int );
 			memcpy( pBuffer, m_uData.pzString, nLen );
 			break;
 		}
@@ -1044,7 +1044,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 	case T_MESSAGE:
 	case T_VARIANT:
 	case T_RAW:
-		delete[]reinterpret_cast < int8 *>( m_uData.sBuffer.pBuffer );
+		delete[]reinterpret_cast < int8_t *>( m_uData.sBuffer.pBuffer );
 
 		break;
 	default:
@@ -1058,7 +1058,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 		return ( -1 );
 	}
 	m_eType = ( type_code ) ( *( ( int * )pBuffer ) );
-	pBuffer = ( ( int8 * )pBuffer ) + sizeof( int );
+	pBuffer = ( ( int8_t * )pBuffer ) + sizeof( int );
 	nBufSize -= sizeof( int );
 
 	int nError = 0;
@@ -1132,7 +1132,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 				break;
 			}
 			int nSize = ( *( ( int * )pBuffer ) );
-			pBuffer = ( ( int8 * )pBuffer ) + sizeof( int );
+			pBuffer = ( ( int8_t * )pBuffer ) + sizeof( int );
 			if( nBufSize < nSize + sizeof( int ) )
 			{
 				errno = EINVAL;
@@ -1152,7 +1152,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 			break;
 		}
 		m_uData.sBuffer.nSize = sizeof( IRect );
-		m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+		m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 
 		memcpy( m_uData.sBuffer.pBuffer, pBuffer, m_uData.sBuffer.nSize );
 		break;
@@ -1164,7 +1164,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 			break;
 		}
 		m_uData.sBuffer.nSize = sizeof( IPoint );
-		m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+		m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 
 		memcpy( m_uData.sBuffer.pBuffer, pBuffer, m_uData.sBuffer.nSize );
 		break;
@@ -1178,7 +1178,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 			break;
 		}
 		m_uData.sBuffer.nSize = sizeof( Color32_s );
-		m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+		m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 
 		memcpy( m_uData.sBuffer.pBuffer, pBuffer, m_uData.sBuffer.nSize );
 		break;
@@ -1190,7 +1190,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 			break;
 		}
 		m_uData.sBuffer.nSize = sizeof( Rect );
-		m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+		m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 
 		memcpy( m_uData.sBuffer.pBuffer, pBuffer, m_uData.sBuffer.nSize );
 		break;
@@ -1202,7 +1202,7 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 			break;
 		}
 		m_uData.sBuffer.nSize = sizeof( Point );
-		m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+		m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 
 		memcpy( m_uData.sBuffer.pBuffer, pBuffer, m_uData.sBuffer.nSize );
 		break;;
@@ -1218,14 +1218,14 @@ status_t Variant::Unflatten( const void *pBuffer, size_t nBufSize )
 			break;
 		}
 		m_uData.sBuffer.nSize = ( *( ( int * )pBuffer ) );
-		pBuffer = ( ( int8 * )pBuffer ) + sizeof( int );
+		pBuffer = ( ( int8_t * )pBuffer ) + sizeof( int );
 		if( nBufSize < sizeof( int ) + m_uData.sBuffer.nSize )
 		{
 			errno = EINVAL;
 			nError = -1;
 			break;
 		}
-		m_uData.sBuffer.pBuffer = new int8[m_uData.sBuffer.nSize];
+		m_uData.sBuffer.pBuffer = new int8_t[m_uData.sBuffer.nSize];
 
 		memcpy( m_uData.sBuffer.pBuffer, pBuffer, m_uData.sBuffer.nSize );
 		break;

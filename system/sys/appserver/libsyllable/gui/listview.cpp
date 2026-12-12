@@ -114,7 +114,7 @@ namespace os
 	    ScrollBar*	       m_pcHScroll;
 	    Message*	       m_pcSelChangeMsg;
 	    Message*	       m_pcInvokeMsg;
-	    uint32 m_nModeFlags;
+	    uint32_t m_nModeFlags;
 	
 		Private() {
 			m_pcMainView = NULL;
@@ -139,9 +139,9 @@ namespace os
 		virtual void Paint( const Rect & cUpdateRect );
 		void Refresh( const Rect & cUpdateRect );
 
-		virtual void MouseDown(const Point&, uint32);
-		virtual void MouseMove(const Point&,int,uint32,Message*);
-		virtual void MouseUp(const Point&,uint32, Message*);
+		virtual void MouseDown(const Point&, uint32_t);
+		virtual void MouseMove(const Point&,int,uint32_t,Message*);
+		virtual void MouseUp(const Point&,uint32_t, Message*);
 
 	      private:
 		  friend class ListViewHeader;
@@ -158,13 +158,13 @@ namespace os
 		friend class ListViewRow;
 		friend class ListViewCol;
 
-		  ListViewHeader( ListView * pcParent, const Rect & cFrame, uint32 nModeFlags );
+		  ListViewHeader( ListView * pcParent, const Rect & cFrame, uint32_t nModeFlags );
 		void DrawButton( const char *pzTitle, const Rect & cFrame, Font * pcFont, font_height * psFontHeight );
 		virtual void Paint( const Rect & cUpdateRect );
 
-		virtual void MouseDown( const Point & cPosition, uint32 nButton );
-		virtual void MouseUp( const Point & cPosition, uint32 nButton, Message * pcData );
-		virtual void MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData );
+		virtual void MouseDown( const Point & cPosition, uint32_t nButton );
+		virtual void MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData );
+		virtual void MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData );
 		virtual void FrameSized( const Point & cDelta );
 		virtual void ViewScrolled( const Point & cDelta );
 
@@ -191,12 +191,12 @@ namespace os
 		enum
 		{ AUTOSCROLL_TIMER = 1 };
 
-		  ListViewContainer( ListView * pcListView, const Rect & cFrame, uint32 nModeFlags );
+		  ListViewContainer( ListView * pcListView, const Rect & cFrame, uint32_t nModeFlags );
 		  ~ListViewContainer();
 		int InsertColumn( const char *pzTitle, int nWidth, int nPos = -1 );
 		int InsertRow( int nPos, ListViewRow * pcRow, bool bUpdate );
 		ListViewRow *RemoveRow( int nIndex, bool bUpdate );
-		void InvalidateRow( int nRow, uint32 nFlags, bool bImidiate = false );
+		void InvalidateRow( int nRow, uint32_t nFlags, bool bImidiate = false );
 		void Clear();
 		int GetRowIndex( float y ) const;
 		void MakeVisible( int nRow, bool bCenter );
@@ -205,16 +205,16 @@ namespace os
 		void LayoutRows();
 
 		virtual void FrameSized( const Point & cDelta );
-		virtual void MouseDown( const Point & cPosition, uint32 nButton );
-		virtual void MouseUp( const Point & cPosition, uint32 nButton, Message * pcData );
-		virtual void MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData );
+		virtual void MouseDown( const Point & cPosition, uint32_t nButton );
+		virtual void MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData );
+		virtual void MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData );
 		virtual void WheelMoved( const Point & cDelta );
 		virtual void Paint( const Rect & cUpdateRect );
 		virtual void TimerTick( int nID );
 		virtual void DetachedFromWindow( void );
 		virtual bool HasFocus( void ) const;
 
-		bool HandleKey( char nChar, uint32 nQualifiers );
+		bool HandleKey( char nChar, uint32_t nQualifiers );
 		void LayoutColumns();
 		ListViewCol *GetColumn( int nCol ) const
 		{
@@ -231,7 +231,7 @@ namespace os
 		  std::vector < int >m_cColMap;
 		  std::vector < ListViewRow * >m_cRows;
 		ListView *m_pcListView;
-		uint32 m_nModeFlags;
+		uint32_t m_nModeFlags;
 		Rect m_cSelectRect;
 		bool m_bIsSelecting;
 		bool m_bMouseMoved;
@@ -664,17 +664,17 @@ void ListViewCol::Paint( const Rect & cUpdateRect )
 	}
 }
 
-void ListViewCol::MouseDown(const Point& cPos, uint32 nButtons)
+void ListViewCol::MouseDown(const Point& cPos, uint32_t nButtons)
 {
 	m_pcParent->MouseDown( cPos + GetFrame().LeftTop(), nButtons );
 }
 
-void ListViewCol::MouseUp(const Point& cPos, uint32 nButtons, Message* pcData)
+void ListViewCol::MouseUp(const Point& cPos, uint32_t nButtons, Message* pcData)
 {
 	m_pcParent->MouseUp( cPos + GetFrame().LeftTop(), nButtons, pcData );
 }
 
-void ListViewCol::MouseMove(const Point& cPos,int nCode,uint32 nButtons, Message* pcData)
+void ListViewCol::MouseMove(const Point& cPos,int nCode,uint32_t nButtons, Message* pcData)
 {
 	m_pcParent->MouseMove( cPos + GetFrame().LeftTop(), nCode, nButtons, pcData );
 }
@@ -686,7 +686,7 @@ void ListViewCol::MouseMove(const Point& cPos,int nCode,uint32 nButtons, Message
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-ListViewContainer::ListViewContainer( ListView * pcListView, const Rect & cFrame, uint32 nModeFlags ):View( cFrame, "main_view", CF_FOLLOW_NONE, WID_WILL_DRAW | WID_DRAW_ON_CHILDREN )
+ListViewContainer::ListViewContainer( ListView * pcListView, const Rect & cFrame, uint32_t nModeFlags ):View( cFrame, "main_view", CF_FOLLOW_NONE, WID_WILL_DRAW | WID_DRAW_ON_CHILDREN )
 {
 	m_pcListView = pcListView;
 	m_vVSpacing = 3.0f;
@@ -832,7 +832,7 @@ void ListViewContainer::StopScroll()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListViewContainer::MouseDown( const Point & cPosition, uint32 nButton )
+void ListViewContainer::MouseDown( const Point & cPosition, uint32_t nButton )
 {
 	MakeFocus( true );
 
@@ -871,7 +871,7 @@ void ListViewContainer::MouseDown( const Point & cPosition, uint32 nButton )
 
 		m_nMouseDownTime = nCurTime;
 
-		uint32 nQualifiers = Application::GetInstance()->GetQualifiers(  );
+		uint32_t nQualifiers = Application::GetInstance()->GetQualifiers(  );
 
 		if( ( nQualifiers & QUAL_SHIFT ) && ( m_nModeFlags & ListView::F_MULTI_SELECT ) )
 		{
@@ -940,7 +940,7 @@ void ListViewContainer::MouseDown( const Point & cPosition, uint32 nButton )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListViewContainer::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
+void ListViewContainer::MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData )
 {
 	m_bMousDownSeen = false;
 
@@ -980,7 +980,7 @@ void ListViewContainer::MouseUp( const Point & cPosition, uint32 nButton, Messag
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListViewContainer::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void ListViewContainer::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	m_bMouseMoved = true;
 	if( pcData != NULL )
@@ -1237,7 +1237,7 @@ void ListViewContainer::TimerTick( int nID )
  * \sa ListView::KeyDown()
  * \author Kurt Skauen, Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-bool ListViewContainer::HandleKey( char nChar, uint32 nQualifiers )
+bool ListViewContainer::HandleKey( char nChar, uint32_t nQualifiers )
 {
 	if( m_cRows.empty() )
 	{
@@ -1858,7 +1858,7 @@ void ListViewContainer::Paint( const Rect & cUpdateRect )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListViewContainer::InvalidateRow( int nRow, uint32 nFlags, bool bImediate )
+void ListViewContainer::InvalidateRow( int nRow, uint32_t nFlags, bool bImediate )
 {
 	float vTotRowHeight = m_cRows[nRow]->m_vHeight + m_vVSpacing;
 	float y = m_cRows[nRow]->m_vYPos;
@@ -2265,7 +2265,7 @@ bool ListViewContainer::ClearSelection()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-ListViewHeader::ListViewHeader( ListView * pcParent, const Rect & cFrame, uint32 nModeFlags ):
+ListViewHeader::ListViewHeader( ListView * pcParent, const Rect & cFrame, uint32_t nModeFlags ):
 View( cFrame, "header_view", CF_FOLLOW_LEFT | CF_FOLLOW_TOP, 0 )
 {
 	m_pcParent = pcParent;
@@ -2364,7 +2364,7 @@ void ListViewHeader::Paint( const Rect & cUpdateRect )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListViewHeader::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void ListViewHeader::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( pcData != NULL )
 	{
@@ -2440,7 +2440,7 @@ void ListViewHeader::ViewScrolled( const Point & cDelta )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListViewHeader::MouseDown( const Point & cPosition, uint32 nButton )
+void ListViewHeader::MouseDown( const Point & cPosition, uint32_t nButton )
 {
 	if( m_pcMainView->m_cColMap.empty() )
 	{
@@ -2485,7 +2485,7 @@ void ListViewHeader::MouseDown( const Point & cPosition, uint32 nButton )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListViewHeader::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
+void ListViewHeader::MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData )
 {
 	m_nSizeColumn = -1;
 
@@ -2631,7 +2631,7 @@ void ListViewHeader::Layout()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-ListView::ListView( const Rect & cFrame, const String& cTitle, uint32 nModeFlags, uint32 nResizeMask, uint32 nFlags ):Control( cFrame, cTitle, "", NULL, nResizeMask, nFlags )
+ListView::ListView( const Rect & cFrame, const String& cTitle, uint32_t nModeFlags, uint32_t nResizeMask, uint32_t nFlags ):Control( cFrame, cTitle, "", NULL, nResizeMask, nFlags )
 {
 	m = new Private;
 
@@ -2787,7 +2787,7 @@ void ListView::AllAttached()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void ListView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void ListView::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( m->m_pcMainView->HandleKey( pzString[0], nQualifiers ) == false )
 	{
@@ -3253,7 +3253,7 @@ ListViewRow *ListView::RemoveRow( int nIndex, bool bUpdate )
  *	\param	nFlags Flags. Use INV_VISUAL.
  * \author Kurt Skauen
  *****************************************************************************/
-void ListView::InvalidateRow( int nRow, uint32 nFlags )
+void ListView::InvalidateRow( int nRow, uint32_t nFlags )
 {
 	m->m_pcMainView->InvalidateRow( nRow, nFlags );
 	Flush();
@@ -3682,17 +3682,17 @@ void ListView::SortRows( std::vector < ListViewRow * >*pcRows, int nColumn )
 	std::sort( pcRows->begin(), pcRows->end(  ), RowContentPred( nColumn ) );
 }
 
-void ListView::MouseDown(const Point& cPos,uint32 nButtons)
+void ListView::MouseDown(const Point& cPos,uint32_t nButtons)
 {
 	View::MouseDown(cPos,nButtons);
 }
 
-void ListView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void ListView::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	View::MouseMove(cNewPos,nCode,nButtons,pcData);
 }
 
-void ListView::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
+void ListView::MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData )
 {
 	View::MouseUp(cPosition,nButton,pcData);
 }

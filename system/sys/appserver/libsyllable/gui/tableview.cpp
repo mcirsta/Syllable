@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <assert.h>
 #include <gui/window.h>
 #include <gui/tableview.h>
@@ -206,7 +207,7 @@ void TableCell::Layout( void )
 		cPos.x += m_cSize.x - cBounds.Width() + 1.0f - m_nRightBorder;
 		break;
 	    default:
-		dbprintf( "Error: TableCell::Layout() invalid horizontal alignment %d\n", m_eHorAlign);
+		fprintf( stderr, "Error: TableCell::Layout() invalid horizontal alignment %d\n", m_eHorAlign);
 		break;
 	}
 
@@ -222,7 +223,7 @@ void TableCell::Layout( void )
 		cPos.y += m_cSize.y - cBounds.Height() + 1.0f - m_nBottomBorder;
 		break;
 	    default:
-		dbprintf( "Error: TableCell::Layout() invalid vertical alignment %d\n", m_eHorAlign);
+		fprintf( stderr, "Error: TableCell::Layout() invalid vertical alignment %d\n", m_eHorAlign);
 		break;
 	}
 	m_pcView->SetFrame( (cBounds + cPos).Floor() );
@@ -240,7 +241,7 @@ void TableCell::Layout( void )
 //----------------------------------------------------------------------------
 
 TableView::TableView( const Rect& cFrame, const String& cName, const String& cTitle,
-		      int nNumCols, int nNumRows, uint32 nResizeMask )
+		      int nNumCols, int nNumRows, uint32_t nResizeMask )
     : View( cFrame, cName, nResizeMask, WID_WILL_DRAW )
 {
     if ( !cTitle.empty() && !( cTitle == "" ) )

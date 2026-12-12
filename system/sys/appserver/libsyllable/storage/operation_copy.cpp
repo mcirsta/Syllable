@@ -611,7 +611,7 @@ bool OperationCopyFile( const char *pzDst, const char *pzSrc, bool *pbReplaceFil
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-static int32 CopyFileThread( void *pData )
+static int32_t CopyFileThread( void *pData )
 {
 	CopyFileParams_s *psParams = ( CopyFileParams_s * ) pData;
 

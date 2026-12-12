@@ -238,7 +238,7 @@ static bool OperationMoveFile( const char *pzDst, const char *pzSrc, bool *pbRep
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32 MoveFileThread( void *pData )
+int32_t MoveFileThread( void *pData )
 {
 	MoveFileParams_s *psParams = ( MoveFileParams_s * ) pData;
 	

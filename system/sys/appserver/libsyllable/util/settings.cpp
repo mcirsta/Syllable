@@ -113,7 +113,7 @@ class Settings::Private
 		m_bUserStream = m_pcIO != NULL;
 	}
 
-	status_t GetStream( uint32 mode = O_RDONLY )
+	status_t GetStream( uint32_t mode = O_RDONLY )
 	{
 		if( m_bUserStream )
 		{
@@ -229,9 +229,9 @@ status_t Settings::Load( void )
 
 				if( fh.nSize > 0 && fh.nSize < 0x800000 )
 				{
-					uint8 *bfr = new uint8[fh.nSize];
+					uint8_t *bfr = new uint8_t[fh.nSize];
 
-					if( ( uint32 )m->m_pcIO->Read( bfr, fh.nSize ) == fh.nSize )
+					if( ( uint32_t )m->m_pcIO->Read( bfr, fh.nSize ) == fh.nSize )
 					{
 						Unflatten( bfr );
 						ret = 0;
@@ -262,7 +262,7 @@ status_t Settings::Save( void ) const
 		fh.nHeaderSize = sizeof( fh );
 		fh.nSize = GetFlattenedSize();
 		m->m_pcIO->Write( &fh, sizeof( fh ) );
-		uint8 *bfr = new uint8[fh.nSize];
+		uint8_t *bfr = new uint8_t[fh.nSize];
 
 		Flatten( bfr, fh.nSize );
 		m->m_pcIO->Write( bfr, fh.nSize );
@@ -404,9 +404,9 @@ String Settings::GetString( const char *pzName, const char *pzDefault, int nInde
  *        parameter to specify which one you want.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-int8 Settings::GetInt8( const char *pzName, int8 nDefault, int nIndex ) const
+int8_t Settings::GetInt8( const char *pzName, int8_t nDefault, int nIndex ) const
 {
-	int8 v;
+	int8_t v;
 
 	if( FindInt8( pzName, &v, nIndex ) < 0 )
 	{
@@ -426,9 +426,9 @@ int8 Settings::GetInt8( const char *pzName, int8 nDefault, int nIndex ) const
  *        parameter to specify which one you want.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-int16 Settings::GetInt16( const char *pzName, int16 nDefault, int nIndex ) const
+int16_t Settings::GetInt16( const char *pzName, int16_t nDefault, int nIndex ) const
 {
-	int16 v;
+	int16_t v;
 
 	if( FindInt16( pzName, &v, nIndex ) < 0 )
 	{
@@ -448,9 +448,9 @@ int16 Settings::GetInt16( const char *pzName, int16 nDefault, int nIndex ) const
  *        parameter to specify which one you want.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-int32 Settings::GetInt32( const char *pzName, int32 nDefault, int nIndex ) const
+int32_t Settings::GetInt32( const char *pzName, int32_t nDefault, int nIndex ) const
 {
-	int32 v;
+	int32_t v;
 
 	if( FindInt32( pzName, &v, nIndex ) < 0 )
 	{
@@ -470,9 +470,9 @@ int32 Settings::GetInt32( const char *pzName, int32 nDefault, int nIndex ) const
  *        parameter to specify which one you want.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-int64 Settings::GetInt64( const char *pzName, int64 nDefault, int nIndex ) const
+int64_t Settings::GetInt64( const char *pzName, int64_t nDefault, int nIndex ) const
 {
-	int64 v;
+	int64_t v;
 
 	if( FindInt64( pzName, &v, nIndex ) < 0 )
 	{
@@ -777,7 +777,7 @@ status_t Settings::SetString( const char *pzName, const String & cValue, int nIn
 	return SetData( pzName, T_STRING, cValue.c_str(), cValue.size(  ) + 1, nIndex, false );
 }
 
-/** Add or change an int8 member.
+/** Add or change an int8_t member.
  * \par Description:
  *	Add or change a 8 bit integer value.
  * \par
@@ -806,12 +806,12 @@ status_t Settings::SetString( const char *pzName, const String & cValue, int nIn
  *	os::Message::FindData()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-status_t Settings::SetInt8( const char *pzName, int8 nValue, int nIndex )
+status_t Settings::SetInt8( const char *pzName, int8_t nValue, int nIndex )
 {
 	return SetData( pzName, T_INT8, &nValue, sizeof( nValue ), nIndex, true );
 }
 
-/** Add or change an int16 member.
+/** Add or change an int16_t member.
  * \par Description:
  *	Add or change a 16 bit integer value.
  * \par
@@ -840,12 +840,12 @@ status_t Settings::SetInt8( const char *pzName, int8 nValue, int nIndex )
  *	os::Message::FindData()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-status_t Settings::SetInt16( const char *pzName, int16 nValue, int nIndex )
+status_t Settings::SetInt16( const char *pzName, int16_t nValue, int nIndex )
 {
 	return SetData( pzName, T_INT16, &nValue, sizeof( nValue ), nIndex, true );
 }
 
-/** Add or change an int32 member.
+/** Add or change an int32_t member.
  * \par Description:
  *	Add or change a 32 bit integer value.
  * \par
@@ -874,12 +874,12 @@ status_t Settings::SetInt16( const char *pzName, int16 nValue, int nIndex )
  *	os::Message::FindData()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-status_t Settings::SetInt32( const char *pzName, int32 nValue, int nIndex )
+status_t Settings::SetInt32( const char *pzName, int32_t nValue, int nIndex )
 {
 	return SetData( pzName, T_INT32, &nValue, sizeof( nValue ), nIndex, true );
 }
 
-/** Add or change an int64 member.
+/** Add or change an int64_t member.
  * \par Description:
  *	Add or change a 64 bit integer value.
  * \par
@@ -908,7 +908,7 @@ status_t Settings::SetInt32( const char *pzName, int32 nValue, int nIndex )
  *	os::Message::FindData()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-status_t Settings::SetInt64( const char *pzName, int64 nValue, int nIndex )
+status_t Settings::SetInt64( const char *pzName, int64_t nValue, int nIndex )
 {
 	return SetData( pzName, T_INT64, &nValue, sizeof( nValue ), nIndex, true );
 }
@@ -1239,7 +1239,7 @@ status_t Settings::SetMessage( const char *pzName, const Message & cValue, int n
 			psChunk = _ResizeChunk( psArray, psChunk, nSize );
 			if( psChunk )
 			{
-				cValue.Flatten( ( uint8 * )psChunk + 4, ( uint32 )nSize );
+				cValue.Flatten( ( uint8_t * )psChunk + 4, ( uint32_t )nSize );
 				return 0;
 			}
 			errno = ENOMEM;
@@ -1310,7 +1310,7 @@ status_t Settings::SetMessage( const char *pzName, const Message & cValue, int n
  * \sa os::Message::FindData(), os::Message::SetData()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-status_t Settings::SetData( const char *pzName, int nType, const void *pData, uint32 nSize, int nIndex, bool bFixedSize, int nMaxCountHint )
+status_t Settings::SetData( const char *pzName, int nType, const void *pData, uint32_t nSize, int nIndex, bool bFixedSize, int nMaxCountHint )
 {
 	DataArray_s *psArray = _FindArray( pzName, nType );
 
@@ -1325,7 +1325,7 @@ status_t Settings::SetData( const char *pzName, int nType, const void *pData, ui
 	{
 		if( bFixedSize )
 		{
-			memcpy( ( uint8 * )psArray + sizeof( DataArray_s ) + psArray->nNameLength + nIndex * psArray->nChunkSize, pData, nSize );
+			memcpy( ( uint8_t * )psArray + sizeof( DataArray_s ) + psArray->nNameLength + nIndex * psArray->nChunkSize, pData, nSize );
 			return 0;
 		}
 		else
@@ -1355,9 +1355,9 @@ status_t Settings::SetData( const char *pzName, int nType, const void *pData, ui
 /** \internal
  * Expand or shrink a chunk (a part of a variable-size element data array).
  */
-Message::Chunk_s * Settings::_ResizeChunk( Message::DataArray_s * psArray, Message::Chunk_s * psChunk, uint32 nSize )
+Message::Chunk_s * Settings::_ResizeChunk( Message::DataArray_s * psArray, Message::Chunk_s * psChunk, uint32_t nSize )
 {
-	if( nSize != ( uint32 )psChunk->nDataSize )
+	if( nSize != ( uint32_t )psChunk->nDataSize )
 	{
 		int nNewSize = psArray->nCurSize + nSize - psChunk->nDataSize;
 		DataArray_s *psNewArray = ( DataArray_s * ) malloc( nNewSize );
@@ -1365,10 +1365,10 @@ Message::Chunk_s * Settings::_ResizeChunk( Message::DataArray_s * psArray, Messa
 		if( psNewArray != NULL )
 		{
 			_RemoveArray( psArray );
-			uint32 nChunkStart = ( ( uint32 )psChunk - ( uint32 )psArray );
-			uint32 nCurChunkEnd = nChunkStart + psChunk->nDataSize + 4;
-			uint32 nNewChunkEnd = nCurChunkEnd + nSize - psChunk->nDataSize;
-			int32 nSizeAfterChunk = ( nNewSize - nNewChunkEnd );
+			uint32_t nChunkStart = ( ( uint32_t )psChunk - ( uint32_t )psArray );
+			uint32_t nCurChunkEnd = nChunkStart + psChunk->nDataSize + 4;
+			uint32_t nNewChunkEnd = nCurChunkEnd + nSize - psChunk->nDataSize;
+			int32_t nSizeAfterChunk = ( nNewSize - nNewChunkEnd );
 
 			// Copy all the stuff before the chunk we want to resize
 			memcpy( psNewArray, psArray, nChunkStart );
@@ -1376,14 +1376,14 @@ Message::Chunk_s * Settings::_ResizeChunk( Message::DataArray_s * psArray, Messa
 			// Copy all the stuff (if any) after the chunk we want to resize
 			if( nSizeAfterChunk > 0 )
 			{
-				memcpy( ( ( uint8 * )psNewArray + nNewChunkEnd ), ( ( uint8 * )psChunk + psChunk->nDataSize + 4 ), nSizeAfterChunk );
+				memcpy( ( ( uint8_t * )psNewArray + nNewChunkEnd ), ( ( uint8_t * )psChunk + psChunk->nDataSize + 4 ), nSizeAfterChunk );
 			}
 
 			// Set the size field of the resized chunk
-			( ( Chunk_s * ) ( ( uint8 * )psNewArray + nChunkStart ) )->nDataSize = nSize;
+			( ( Chunk_s * ) ( ( uint8_t * )psNewArray + nChunkStart ) )->nDataSize = nSize;
 
 			// Clear the contents
-			memset( ( ( uint8 * )psNewArray + nChunkStart + 4 ), '\0', nSize );
+			memset( ( ( uint8_t * )psNewArray + nChunkStart + 4 ), '\0', nSize );
 
 			// Calculate total size
 			m_nFlattenedSize = m_nFlattenedSize - psArray->nCurSize + nNewSize;
@@ -1395,7 +1395,7 @@ Message::Chunk_s * Settings::_ResizeChunk( Message::DataArray_s * psArray, Messa
 			psArray->nMaxSize = nNewSize;
 			psArray->nCurSize = nNewSize;
 
-			Chunk_s *psNewChunk = ( Chunk_s * ) ( ( uint8 * )psArray + nChunkStart );
+			Chunk_s *psNewChunk = ( Chunk_s * ) ( ( uint8_t * )psArray + nChunkStart );
 
 			_AddArray( psArray );
 

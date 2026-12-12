@@ -31,7 +31,7 @@
 
 using namespace os;
 
-static uint8 g_anArrow[] = {
+static uint8_t g_anArrow[] = {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
 	0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff,
 	0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
@@ -54,10 +54,10 @@ public:
 	DropdownView( DropdownMenu* pcParent );
 
 	virtual void	Paint( const Rect& cUpdateRect );
-	virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
-	virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-	virtual void	MouseMove( const Point& cPosition, int nCode, uint32 nButtons, Message* pcData );
-	virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+	virtual void	MouseDown( const Point& cPosition, uint32_t nButtons );
+	virtual void	MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
+	virtual void	MouseMove( const Point& cPosition, int nCode, uint32_t nButtons, Message* pcData );
+	virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 	virtual void	AllAttached();
 	virtual void	Activated( bool bIsActive );
 	virtual void	WheelMoved( const Point& cDelta );
@@ -85,22 +85,22 @@ private:
 class DropdownMenu::DropdownTextView : public os::TextView
 {
 public:
-	DropdownTextView(DropdownMenu * pcParent, const Rect &cFrame, const char *pzTitle, const char *pzBuffer, uint32 nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags=WID_WILL_DRAW|WID_FULL_UPDATE_ON_RESIZE);
+	DropdownTextView(DropdownMenu * pcParent, const Rect &cFrame, const char *pzTitle, const char *pzBuffer, uint32_t nResizeMask=CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32_t nFlags=WID_WILL_DRAW|WID_FULL_UPDATE_ON_RESIZE);
 	~DropdownTextView() { };
-	void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+	void KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 private:
 	DropdownMenu *m_pcParent;
 };
 
 
 DropdownMenu::DropdownTextView::DropdownTextView( DropdownMenu * pcParent, const Rect & cFrame,
-	const char *pzTitle, const char *pzBuffer, uint32 nResizeMask, uint32 nFlags )
+	const char *pzTitle, const char *pzBuffer, uint32_t nResizeMask, uint32_t nFlags )
 :os::TextView( cFrame, pzTitle, pzBuffer, nResizeMask, nFlags )
 {
 	m_pcParent = pcParent;
 }
 
-void DropdownMenu::DropdownTextView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void DropdownMenu::DropdownTextView::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	switch ( pzString[0] )
 	{
@@ -126,7 +126,7 @@ void DropdownMenu::DropdownTextView::KeyDown( const char *pzString, const char *
  * \author	Kurt Skauen (kurt@atheos.cx)
     *//////////////////////////////////////////////////////////////////////////////
 
-DropdownMenu::DropdownMenu( const Rect & cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cName, nResizeMask, nFlags )
+DropdownMenu::DropdownMenu( const Rect & cFrame, const String& cName, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cName, nResizeMask, nFlags )
 {
 	m_nSelection = -1;
 	m_bMenuOpen = false;
@@ -148,7 +148,7 @@ DropdownMenu::DropdownMenu( const Rect & cFrame, const String& cName, uint32 nRe
 	{
 		g_pcArrows = new Bitmap( ARROW_WIDTH, ARROW_HEIGHT * 3, CS_CMAP8, Bitmap::SHARE_FRAMEBUFFER );
 
-		uint8 *pRaster = g_pcArrows->LockRaster();
+		uint8_t *pRaster = g_pcArrows->LockRaster();
 
 		for( int y = 0; y < ARROW_HEIGHT; ++y )
 		{
@@ -391,7 +391,7 @@ void DropdownMenu::SetCurrentString( const String & cString )
  *	"final" is a boolean that is true when the user select (click's on) an
  *	item from the menu, or if the event was triggered by SetSelection().
  *	"final" is false when the event was triggered by the user moving the
- *	mouse over the menu. "selection" is an int32 that contain the new selection.
+ *	mouse over the menu. "selection" is an int32_t that contain the new selection.
  *
  *	In addition to those fields comes the fields added by Invoker::Invoke().
  *
@@ -507,7 +507,7 @@ void DropdownMenu::HandleMessage( Message * pcMessage )
 			if( m_pcEditMsg != NULL )
 			{
 				bool bFinal = false;
-				int32 nEvents = 0;
+				int32_t nEvents = 0;
 
 				pcMessage->FindInt32( "events", &nEvents );
 				if( ( nEvents & TextView::EI_WAS_EDITED ) && ( nEvents & ( TextView::EI_ENTER_PRESSED | TextView::EI_FOCUS_LOST ) ) )
@@ -536,7 +536,7 @@ void DropdownMenu::HandleMessage( Message * pcMessage )
 		break;
 	case ID_SELECTION_CHANGED:
 		{
-			int32 nSelection;
+			int32_t nSelection;
 			bool bFinal = false;
 
 			pcMessage->FindInt32( "new_selection", &nSelection );
@@ -575,7 +575,7 @@ void DropdownMenu::HandleMessage( Message * pcMessage )
 	}
 }
 
-void DropdownMenu::MouseDown( const Point & cPosition, uint32 nButton )
+void DropdownMenu::MouseDown( const Point & cPosition, uint32_t nButton )
 {
 	if( m_pcEditBox->IsEnabled() == false )
 	{
@@ -607,7 +607,7 @@ void DropdownMenu::WheelMoved( const Point& cDelta )
 	}
 }
 
-void DropdownMenu::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void DropdownMenu::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{
@@ -886,7 +886,7 @@ void DropdownMenu::DropdownView::Activated( bool bIsActive )
 	}
 }
 
-void DropdownMenu::DropdownView::MouseDown( const Point & cPosition, uint32 nButtons )
+void DropdownMenu::DropdownView::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 	if( GetBounds().DoIntersect( cPosition ) )
 	{
@@ -909,7 +909,7 @@ void DropdownMenu::DropdownView::MouseDown( const Point & cPosition, uint32 nBut
 	}
 }
 
-void DropdownMenu::DropdownView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void DropdownMenu::DropdownView::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	if( GetBounds().DoIntersect( cPosition ) )
 	{
@@ -939,7 +939,7 @@ void DropdownMenu::DropdownView::MouseUp( const Point & cPosition, uint32 nButto
 	}
 }
 
-void DropdownMenu::DropdownView::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
+void DropdownMenu::DropdownView::MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( GetBounds().DoIntersect( cPosition ) == false )
 	{
@@ -1002,7 +1002,7 @@ void DropdownMenu::DropdownView::WheelMoved( const Point& cDelta )
 	}
 }
 
-void DropdownMenu::DropdownView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void DropdownMenu::DropdownView::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	switch ( pzString[0] )
 	{
@@ -1230,9 +1230,9 @@ void DropdownMenu::DropdownView::HandleMessage( Message * pcMessage )
 	{
 	case EV_SB_INVOKED:
 		{
-			int32 nNewVal = m_pcScrollBar->GetValue().AsInt32(  );
-			int32 nOldVal = m_nScrollPos + m_nCurSelection;
-			int32 nDelta = nNewVal - nOldVal;
+			int32_t nNewVal = m_pcScrollBar->GetValue().AsInt32(  );
+			int32_t nOldVal = m_nScrollPos + m_nCurSelection;
+			int32_t nDelta = nNewVal - nOldVal;
 
 			if( nDelta != 0 )
 			{	// nDelta will be 0 if the scrollbar value was set by the dropdownmenu

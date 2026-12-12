@@ -50,7 +50,7 @@ namespace os {
  *	public:
  *	MyThread() : Thread( "MyThread" ) {}
  *
- *	int32 Run() {
+ *	int32_t Run() {
  *		for( int i = 0; i < 10000; i++ ) {
  *			Delay( 1000000 );
  *			printf( "In the loop: %d\n", i );
@@ -103,13 +103,13 @@ class Thread
      *		overridden and implemented in a subclass.
      * \author Henrik Isaksson (henrik@boing.nu)
      *****************************************************************************/
-    virtual int32	Run( void ) = 0;
+    virtual int32_t	Run( void ) = 0;
 
     protected:
-    void		Delay( uint32 nMicros );
+    void		Delay( uint32_t nMicros );
 
     private:
-    static int32	_Entry( void* pvoid );
+    static int32_t	_Entry( void* pvoid );
     thread_id		m_iThread;
 };
 

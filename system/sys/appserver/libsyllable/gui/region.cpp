@@ -241,7 +241,7 @@ ClipRect *Region::AllocClipRect()
 
 	while( ( nError = s_cClipListMutex.Lock() ) < 0 )
 	{
-		dbprintf( "Region::AllocClipRect failed to lock list : %s (%d)\n", strerror( errno ), nError );
+		fprintf( stderr, "Region::AllocClipRect failed to lock list : %s (%d)\n", strerror( errno ), nError );
 		if( EINTR != errno )
 		{
 			return ( NULL );
@@ -275,7 +275,7 @@ void Region::FreeClipRect( ClipRect * pcRect )
 
 	while( ( nError = s_cClipListMutex.Lock() ) < 0 )
 	{
-		dbprintf( "Region::FreeClipRect failed to lock list : %s (%d)\n", strerror( errno ), nError );
+		fprintf( stderr, "Region::FreeClipRect failed to lock list : %s (%d)\n", strerror( errno ), nError );
 		if( EINTR != errno )
 		{
 			return;

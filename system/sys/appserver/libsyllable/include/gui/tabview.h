@@ -81,8 +81,8 @@ class TabView : public View, public Invoker
 {
 public:
     TabView( const Rect& cFrame, const String& cTitle,
-	     uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-	     uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+	     uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+	     uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
 
 	~TabView();
 
@@ -101,10 +101,10 @@ public:
     void		SetSelection( uint nIndex, bool bNotify = true );
 
     virtual void	FrameSized( const Point& cDelta );
-    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
-    virtual void	MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void	MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void	MouseDown( const Point& cPosition, uint32_t nButtons );
+    virtual void	MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
+    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 
     virtual Point	GetPreferredSize( bool bLargest ) const;
     virtual void	Paint( const Rect& cUpdateRect );

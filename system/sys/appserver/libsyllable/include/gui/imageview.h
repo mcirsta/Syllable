@@ -62,7 +62,7 @@ class ImageView : public View
 
 	public:
 	ImageView( Rect cFrame, const String& cName, Image *pzImage, ImageMode eMode = DEFAULT,
-	             uint32 nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags=WID_WILL_DRAW|WID_CLEAR_BACKGROUND|WID_FULL_UPDATE_ON_RESIZE);
+	             uint32_t nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32_t nFlags=WID_WILL_DRAW|WID_CLEAR_BACKGROUND|WID_FULL_UPDATE_ON_RESIZE);
 	~ImageView();
 
 	void Paint( const Rect &cUpdateRect );

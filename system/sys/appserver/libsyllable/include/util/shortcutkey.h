@@ -29,8 +29,8 @@ namespace os {
 
 class ShortcutKey : public Flattenable {
 	public:
-	ShortcutKey( const String& cKey, uint32 nQualifiers = 0 );
-	ShortcutKey( const uint32 nKey, uint32 nQualifiers = 0 );
+	ShortcutKey( const String& cKey, uint32_t nQualifiers = 0 );
+	ShortcutKey( const uint32_t nKey, uint32_t nQualifiers = 0 );
 	ShortcutKey( const ShortcutKey& cShortcut );
 	ShortcutKey();
 	~ShortcutKey();
@@ -40,23 +40,23 @@ class ShortcutKey : public Flattenable {
 	
 	bool IsValid() const;
 
-	uint32 GetKeyCode() const;
-	uint32 GetQualifiers() const;
+	uint32_t GetKeyCode() const;
+	uint32_t GetQualifiers() const;
 
 	bool operator<( const ShortcutKey& c ) const;
 	bool operator==( const ShortcutKey& c ) const;
 
 	virtual int			GetType( void )	const { return T_SHORTCUTKEY; }
-	virtual size_t		GetFlattenedSize( void ) const { return 4*sizeof( uint32 ); }
-	virtual status_t	Flatten( uint8* pBuffer, size_t nSize ) const;
-	virtual status_t	Unflatten( const uint8* pBuffer );
+	virtual size_t		GetFlattenedSize( void ) const { return 4*sizeof( uint32_t ); }
+	virtual status_t	Flatten( uint8_t* pBuffer, size_t nSize ) const;
+	virtual status_t	Unflatten( const uint8_t* pBuffer );
 
 	private:
-	uint32		m_nKey;
-	uint32		m_nQualifiers;
+	uint32_t		m_nKey;
+	uint32_t		m_nQualifiers;
 
-	uint32		m_nReserved1;
-	uint32		m_nReserved2;
+	uint32_t		m_nReserved1;
+	uint32_t		m_nReserved2;
 
 	void _SetKey( const char* pzKey );
 };

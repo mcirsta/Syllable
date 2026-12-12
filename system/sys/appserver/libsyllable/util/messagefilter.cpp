@@ -27,7 +27,7 @@ class MessageFilter::Private {
 	public:
 
     Handler* 				  m_pcTarget;
-	int32   				  m_nFilterCode;
+	int32_t   				  m_nFilterCode;
 
 	Private() {
 		m_nFilterCode = 0;
@@ -51,7 +51,7 @@ MessageFilter::MessageFilter()
  * \sa Looper::AddCommonFilter()
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-MessageFilter::MessageFilter( int32 nFilterCode, Handler* pcTarget )
+MessageFilter::MessageFilter( int32_t nFilterCode, Handler* pcTarget )
 {
 	m_pcHandler = NULL;
 	m = new Private;
@@ -88,7 +88,7 @@ MessageFilterResult MessageFilter::Filter( Message* pcMessage, Handler** ppcHand
  * \sa SetFilterCode()
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-int32 MessageFilter::GetFilterCode() const
+int32_t MessageFilter::GetFilterCode() const
 {
 	return ( m->m_nFilterCode );
 }
@@ -101,7 +101,7 @@ int32 MessageFilter::GetFilterCode() const
  * \sa GetFilterCode(), Message::GetCode(), Filter()
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-void MessageFilter::SetFilterCode( int32 nCode )
+void MessageFilter::SetFilterCode( int32_t nCode )
 {
 	m->m_nFilterCode = nCode;
 }

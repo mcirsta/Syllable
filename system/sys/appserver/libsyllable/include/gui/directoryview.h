@@ -76,7 +76,7 @@ private:
     friend class DirectoryView;
     std::string		m_cName;
     struct stat	m_sStat;
-    uint8       	m_anIcon[16*16*4];
+    uint8_t       	m_anIcon[16*16*4];
     Bitmap*		m_pcIconBitmap;
     float		m_avWidths[7];
 };
@@ -93,9 +93,9 @@ class DirectoryView : public ListView
 {
 public:
     DirectoryView( const Rect& cFrame, const String& cPath,
-		   uint32 nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
-		   uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-		   uint32 nViewFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+		   uint32_t nModeFlags = F_MULTI_SELECT | F_RENDER_BORDER,
+		   uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+		   uint32_t nViewFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     ~DirectoryView();
   
     void ReRead();
@@ -113,9 +113,9 @@ public:
     virtual void  HandleMessage( Message* pcMessage );
     virtual void  AttachedToWindow();
     virtual void  DetachedFromWindow();
-    virtual void  MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-    virtual void  MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void  MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
+    virtual void  MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 private:
     DirectoryView& operator=( const DirectoryView& );
     DirectoryView( const DirectoryView& );
@@ -123,7 +123,7 @@ private:
     enum { M_CLEAR, M_ADD_ENTRY, M_UPDATE_ENTRY, M_REMOVE_ENTRY };
     friend class os_priv::DirKeeper;
     
-    static int32 ReadDirectory( void* pData );
+    static int32_t ReadDirectory( void* pData );
     void	 PopState();
   
     struct State {

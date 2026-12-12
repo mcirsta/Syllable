@@ -48,8 +48,8 @@ public:
     enum { TICKS_ABOVE = 0x0001, TICKS_BELOW = 0x0002, TICKS_LEFT = 0x0001, TICKS_RIGHT = 0x0002 };
     enum knob_mode { KNOB_SQUARE, KNOB_TRIANGLE, KNOB_DIAMOND };
     
-    Slider( const Rect& cFrame, const String& cName, Message* pcMsg, uint32 nTickFlags = TICKS_BELOW,
-	    int nTickCount = 10, knob_mode eKnobMode = KNOB_SQUARE, orientation eOrientation = HORIZONTAL, uint32 nResizeMask = 0 );
+    Slider( const Rect& cFrame, const String& cName, Message* pcMsg, uint32_t nTickFlags = TICKS_BELOW,
+	    int nTickCount = 10, knob_mode eKnobMode = KNOB_SQUARE, orientation eOrientation = HORIZONTAL, uint32_t nResizeMask = 0 );
     ~Slider();
 
       // From Slider:
@@ -80,8 +80,8 @@ public:
     void		SetTickCount( int nCount );
     int			GetTickCount() const;
 
-    void		SetTickFlags( uint32 nFlags );
-    uint32		GetTickFlags() const;
+    void		SetTickFlags( uint32_t nFlags );
+    uint32_t		GetTickFlags() const;
     
     void		SetLimitLabels( const String& cMinLabel, const String& cMaxLabel );
     void		GetLimitLabels( String* pcMinLabel, String* pcMaxLabel );
@@ -102,10 +102,10 @@ public:
 
     //	From View:
     virtual void  AttachedToWindow();
-    virtual void  MouseMove( const Point& cNewPos, int nCode, uint32 nButtons, Message* pcData );
-    virtual void  MouseDown( const Point& cPosition, uint32 nButtons );
-    virtual void  MouseUp( const Point& cPosition, uint32 nButtons, Message* pcData );
-    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void  MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
+    virtual void  MouseDown( const Point& cPosition, uint32_t nButtons );
+    virtual void  MouseUp( const Point& cPosition, uint32_t nButtons, Message* pcData );
+    virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
     virtual void  FrameSized( const Point& cDelta );
     virtual void  Paint( const Rect& cUpdateRect );
     virtual Point GetPreferredSize( bool bLargest ) const;

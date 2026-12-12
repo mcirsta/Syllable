@@ -146,8 +146,8 @@ class View::Private
 	int m_nBeginPaintCount;
 	int __unused;
 
-	uint32 m_nResizeMask;
-	uint32 m_nFlags;
+	uint32_t m_nResizeMask;
+	uint32_t m_nFlags;
 	int m_nHideCount;
 	int m_nMouseMoveRun;
 	int m_nMouseMode;	/* Record wether the mouse was inside or outside
@@ -173,7 +173,7 @@ class View::Private
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint32 nFlags ):Handler( cTitle )	//, m_cFrame( cFrame ), m_cTitle( cTitle ), m_nResizeMask( nResizeMask ), m_nFlags( nFlags )
+View::View( const Rect & cFrame, const String & cTitle, uint32_t nResizeMask, uint32_t nFlags ):Handler( cTitle )	//, m_cFrame( cFrame ), m_cTitle( cTitle ), m_nResizeMask( nResizeMask ), m_nFlags( nFlags )
 {
 	m = new Private;
 
@@ -221,7 +221,7 @@ View::View( const Rect & cFrame, const String & cTitle, uint32 nResizeMask, uint
 		pcFont->Release();
 	} catch( ... )
 	{
-		dbprintf( "Error : View::View() unable to create font\n" );
+		fprintf( stderr, "Error : View::View() unable to create font\n" );
 	}
 
 	Flush();
@@ -436,7 +436,7 @@ void View::_LinkChild( View * pcChild, bool bTopmost )
 	}
 	else
 	{
-		dbprintf( "ERROR : Attempt to add an view already belonging to a window\n" );
+		fprintf( stderr, "ERROR : Attempt to add an view already belonging to a window\n" );
 	}
 }
 
@@ -473,7 +473,7 @@ void View::_UnlinkChild( View * pcChild )
 	}
 	else
 	{
-		dbprintf( "ERROR : Attempt to remove a view (%s) not belonging to this window\n", pcChild->GetName().c_str() );
+		fprintf( stderr, "ERROR : Attempt to remove a view (%s) not belonging to this window\n", pcChild->GetName().c_str() );
 	}
 }
 
@@ -520,7 +520,7 @@ void View::BeginDrag( Message * pcData, const Point & cHotSpot, const Bitmap * p
 
 	if( pcWindow == NULL )
 	{
-		dbprintf( "Error: View::BeginDrag() called on view not attached to a window\n" );
+		fprintf( stderr, "Error: View::BeginDrag() called on view not attached to a window\n" );
 		return;
 	}
 
@@ -536,7 +536,7 @@ void View::BeginDrag( Message * pcData, const Point & cHotSpot, const Bitmap * p
 
 	if( Messenger( pcWindow->_GetAppserverPort() ).SendMessage( &cReq, &cReply ) < 0 )
 	{
-		dbprintf( "View::BeginDrag() failed to send request to server\n" );
+		fprintf( stderr, "View::BeginDrag() failed to send request to server\n" );
 	}
 }
 
@@ -565,7 +565,7 @@ void View::BeginDrag( Message * pcData, const Point & cHotSpot, const Rect & cBo
 
 	if( pcWindow == NULL )
 	{
-		dbprintf( "Error: View::BeginDrag() called on view not attached to a window\n" );
+		fprintf( stderr, "Error: View::BeginDrag() called on view not attached to a window\n" );
 		return;
 	}
 
@@ -582,7 +582,7 @@ void View::BeginDrag( Message * pcData, const Point & cHotSpot, const Rect & cBo
 
 	if( Messenger( pcWindow->_GetAppserverPort() ).SendMessage( &cReq, &cReply ) < 0 )
 	{
-		dbprintf( "View::BeginDrag() failed to send request to server\n" );
+		fprintf( stderr, "View::BeginDrag() failed to send request to server\n" );
 	}
 }
 
@@ -593,7 +593,7 @@ void View::BeginDrag( Message * pcData, const Point & cHotSpot, const Rect & cBo
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void View::SetFlags( uint32 nFlags )
+void View::SetFlags( uint32_t nFlags )
 {
 	m->m_nFlags = nFlags;
 	Window *pcWindow = GetWindow();
@@ -617,7 +617,7 @@ void View::SetFlags( uint32 nFlags )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32 View::GetFlags( uint32 nMask ) const
+uint32_t View::GetFlags( uint32_t nMask ) const
 {
 	return ( m->m_nFlags & nMask );
 }
@@ -629,7 +629,7 @@ uint32 View::GetFlags( uint32 nMask ) const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void View::SetResizeMask( uint32 nFlags )
+void View::SetResizeMask( uint32_t nFlags )
 {
 	m->m_nResizeMask = nFlags;
 }
@@ -641,7 +641,7 @@ void View::SetResizeMask( uint32 nFlags )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32 View::GetResizeMask() const
+uint32_t View::GetResizeMask() const
 {
 	return ( m->m_nResizeMask );
 }
@@ -803,7 +803,7 @@ void View::_Detached( bool bFirst, int nHideCount )
 		m->m_hViewHandle = -1;
 		if( pcWindow->RemoveHandler( this ) == false )
 		{
-			dbprintf( "View::_Detached() failed to remove view from Looper\n" );
+			fprintf( stderr, "View::_Detached() failed to remove view from Looper\n" );
 		}
 		pcWindow->_ViewDeleted( this );
 	}
@@ -1125,13 +1125,13 @@ bool View::HasFocus( void ) const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void View::GetMouse( Point * pcPosition, uint32 *pnButtons ) const
+void View::GetMouse( Point * pcPosition, uint32_t *pnButtons ) const
 {
 	Window *pcWindow = GetWindow();
 
 	if( pcWindow == NULL )
 	{
-		dbprintf( "Error: View::GetMouse() called on view not attached to a window\n" );
+		fprintf( stderr, "Error: View::GetMouse() called on view not attached to a window\n" );
 		return;
 	}
 
@@ -1141,7 +1141,7 @@ void View::GetMouse( Point * pcPosition, uint32 *pnButtons ) const
 
 	if( Messenger( pcWindow->_GetAppserverPort() ).SendMessage( &cReq, &cReply ) < 0 )
 	{
-		dbprintf( "View::GetMouse() failed to send request to server\n" );
+		fprintf( stderr, "View::GetMouse() failed to send request to server\n" );
 	}
 	if( pcPosition != NULL )
 	{
@@ -1160,7 +1160,7 @@ void View::SetMousePos( const Point & cPosition )
 
 	if( pcWindow == NULL )
 	{
-		dbprintf( "Error: View::GetMouse() called on view not attached to a window\n" );
+		fprintf( stderr, "Error: View::GetMouse() called on view not attached to a window\n" );
 		return;
 	}
 
@@ -1170,7 +1170,7 @@ void View::SetMousePos( const Point & cPosition )
 
 	if( Messenger( pcWindow->_GetAppserverPort() ).SendMessage( &cReq ) < 0 )
 	{
-		dbprintf( "View::SetMousePos() failed to send request to server\n" );
+		fprintf( stderr, "View::SetMousePos() failed to send request to server\n" );
 	}
 }
 
@@ -1181,7 +1181,7 @@ void View::SetMousePos( const Point & cPosition )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32 View::GetQualifiers() const
+uint32_t View::GetQualifiers() const
 {
 	if( Application::GetInstance() == NULL )
 	{
@@ -1222,7 +1222,7 @@ uint32 View::GetQualifiers() const
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-void View::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void View::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	Window *pcWnd = GetWindow();
 
@@ -1259,7 +1259,7 @@ void View::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-void View::MouseDown( const Point & cPosition, uint32 nButtons )
+void View::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 	if( nButtons == 2 && m->m_pcContextMenu != NULL ) {
 		m->m_pcContextMenu->Open( ConvertToScreen( cPosition ) );
@@ -1301,7 +1301,7 @@ void View::MouseDown( const Point & cPosition, uint32 nButtons )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-void View::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void View::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	if( m->m_pcParent != NULL )
 	{
@@ -1364,7 +1364,7 @@ void View::WheelMoved( const Point & cDelta )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-void View::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void View::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( m->m_pcParent != NULL )
 	{
@@ -1379,7 +1379,7 @@ void View::KeyDown( const char *pzString, const char *pzRawString, uint32 nQuali
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-void View::KeyUp( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void View::KeyUp( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( m->m_pcParent != NULL )
 	{
@@ -1409,7 +1409,7 @@ int View::ToggleDepth( void )
 
 		if( Messenger( pcWindow->_GetAppserverPort() ).SendMessage( &cReq, &cReply ) < 0 )
 		{
-			dbprintf( "Error: Window::ToggleDepth() failed to send WR_TOGGLE_VIEW_DEPTH request to the server\n" );
+			fprintf( stderr, "Error: Window::ToggleDepth() failed to send WR_TOGGLE_VIEW_DEPTH request to the server\n" );
 		}
 	}
 
@@ -2248,7 +2248,7 @@ void View::DrawString( const char *pzString, int nLength )
  * \sa SetFont(), os::Font, SetDrawingMode(), SetFgColor(), SetBgColor()
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-void View::DrawText( const Rect& cPos, const String& cString, uint32 nFlags )
+void View::DrawText( const Rect& cPos, const String& cString, uint32_t nFlags )
 {
 	Window *pcWindow = GetWindow();
 
@@ -2269,7 +2269,7 @@ void View::DrawText( const Rect& cPos, const String& cString, uint32 nFlags )
 	pcWindow->_PutRenderCmd();	
 }
 
-void View::DrawSelectedText( const Rect& cPos, const String& cString, const IPoint& cSel1, const IPoint& cSel2, uint32 nMode, uint32 nFlags )
+void View::DrawSelectedText( const Rect& cPos, const String& cString, const IPoint& cSel1, const IPoint& cSel2, uint32_t nMode, uint32_t nFlags )
 {
 	Window *pcWindow = GetWindow();
 
@@ -2759,7 +2759,7 @@ void View::DrawBitmap( const Bitmap * pcBitmap, const Rect & cSrcRect, const Rec
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void View::DrawFrame( const Rect & a_cRect, uint32 nStyle )
+void View::DrawFrame( const Rect & a_cRect, uint32_t nStyle )
 {
 	Rect cRect( a_cRect );
 
@@ -2987,7 +2987,7 @@ float View::GetStringWidth( const String & cString ) const
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return ( 0 );
 	}
 	return ( m->m_pcFont->GetStringWidth( cString ) );
@@ -2997,7 +2997,7 @@ float View::GetStringWidth( const char* pzString, int nLen ) const
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return ( 0 );
 	}
 	return ( m->m_pcFont->GetStringWidth( pzString, nLen ) );
@@ -3014,17 +3014,17 @@ void View::GetStringWidths( const char *apzStringArray[], const int *anLengthArr
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return;
 	}
 	m->m_pcFont->GetStringWidths( apzStringArray, anLengthArray, nStringCount, avWidthArray );
 }
 
-Point View::GetTextExtent( const String & cString, uint32 nFlags, int nTargetWidth ) const
+Point View::GetTextExtent( const String & cString, uint32_t nFlags, int nTargetWidth ) const
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return Point();
 	}
 	return ( m->m_pcFont->GetTextExtent( cString, nFlags, nTargetWidth ) );
@@ -3041,7 +3041,7 @@ int View::GetStringLength( const String & cString, float vWidth, bool bIncludeLa
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return ( 0 );
 	}
 	return ( m->m_pcFont->GetStringLength( cString, vWidth, bIncludeLast ) );
@@ -3051,7 +3051,7 @@ int View::GetStringLength( const char* pzString, int nLen, float vWidth, bool bI
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return ( 0 );
 	}
 	return ( m->m_pcFont->GetStringLength( pzString, nLen, vWidth, bIncludeLast ) );
@@ -3068,7 +3068,7 @@ void View::GetStringLengths( const char **apzStringArray, const int *anLengthArr
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return;
 	}
 	m->m_pcFont->GetStringLengths( apzStringArray, anLengthArray, nStringCount, vWidth, anMaxLengthArray, bIncludeLast );
@@ -3085,7 +3085,7 @@ void View::GetFontHeight( font_height * psHeight ) const
 {
 	if( m->m_pcFont == NULL )
 	{
-		dbprintf( "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
+		fprintf( stderr, "Warning: %s() View %s has no font\n", __FUNCTION__, m->m_cTitle.c_str() );
 		return;
 	}
 	m->m_pcFont->GetHeight( psHeight );

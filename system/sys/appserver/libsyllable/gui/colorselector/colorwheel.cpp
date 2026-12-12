@@ -45,7 +45,7 @@ class ColorWheel::Private
 	GradientView*	m_pcGradient;
 };
 
-ColorWheel::ColorWheel( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor, uint32 nResizeMask, uint32 nFlags )
+ColorWheel::ColorWheel( const Rect& cRect, const String& cName, Message* pcMsg, Color32_s cColor, uint32_t nResizeMask, uint32_t nFlags )
 :Control( cRect, cName, "", pcMsg, nResizeMask, nFlags )
 {
 	m = new Private;
@@ -90,7 +90,7 @@ void ColorWheel::HandleMessage( Message *pcMsg )
 				{
 //					printf("%f\n", cVal.AsFloat());
 					SetBrightness( cVal.AsFloat() );
-					uint32 col;
+					uint32_t col;
 					_CalcWheelHSB( int(m->m_cKnobPos.x), int(m->m_cKnobPos.y), &col );
 					Control::SetValue( Color32_s( col ), true );
 				}
@@ -124,8 +124,8 @@ void ColorWheel::SetGradientView( GradientView* pcGradient )
 void ColorWheel::PostValueChange( const Variant& cNewValue )
 {
 	if( m->m_pcGradient ) {
-		uint32 col;
-		_CalcWheelColor( int32(m->m_cKnobPos.x), int32(m->m_cKnobPos.y), &col, false );
+		uint32_t col;
+		_CalcWheelColor( int32_t(m->m_cKnobPos.x), int32_t(m->m_cKnobPos.y), &col, false );
 
 		m->m_pcGradient->SetColors( col, 0xFF000000 );
 	}
@@ -160,7 +160,7 @@ bool ColorWheel::Invoked( Message* pcMessage )
 
 bool ColorWheel::SetPosition( const Point& cPosition, bool bUpdate )
 {
-	uint32 col;
+	uint32_t col;
 
 	if( !_CalcWheelColor( int(cPosition.x), int(cPosition.y), &col, false ) )
     	return false;
@@ -214,7 +214,7 @@ void ColorWheel::FrameSized( const Point & cDelta )
 	_MakeWheelBuffer();
 }
 
-void ColorWheel::MouseDown( const Point& cPosition, uint32 nButtons )
+void ColorWheel::MouseDown( const Point& cPosition, uint32_t nButtons )
 {
 	if( nButtons == 1 ) {
 		MakeFocus();
@@ -225,7 +225,7 @@ void ColorWheel::MouseDown( const Point& cPosition, uint32 nButtons )
 	}
 }
 
-void ColorWheel::MouseUp( const Point& cPosition, uint32 nButtons, Message * pcData )
+void ColorWheel::MouseUp( const Point& cPosition, uint32_t nButtons, Message * pcData )
 {
 	if( nButtons == 1 && m->m_bFollowMouse ) {
 		SetPosition( cPosition );
@@ -235,7 +235,7 @@ void ColorWheel::MouseUp( const Point& cPosition, uint32 nButtons, Message * pcD
 	}
 }
 
-void ColorWheel::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
+void ColorWheel::MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( nButtons == 1 && m->m_bFollowMouse ) {
 		SetPosition( cPosition );
@@ -295,7 +295,7 @@ void ColorWheel::_MakeWheelBuffer( )
 
 /****************************************************************************/
 
-bool ColorWheel::_CalcWheelHSB( int32 x, int32 y, uint32* col )
+bool ColorWheel::_CalcWheelHSB( int32_t x, int32_t y, uint32_t* col )
 {
     double r, rx, ry, l, h, s;
 	double cx, xrad;
@@ -330,11 +330,11 @@ bool ColorWheel::_CalcWheelHSB( int32 x, int32 y, uint32* col )
         s = 1.0;
 
 	double R, G, B, f, w, q, t;
-	int32 i;
+	int32_t i;
    
 //	if (h == 1.0) h = 0.0;
 	h = h * 6.0;
-	i = (int32)h;
+	i = (int32_t)h;
 	f = h - i;
 	w = m->m_vBrightness * ( 1.0 - s);
 	q = m->m_vBrightness * ( 1.0 - (s * f));
@@ -375,15 +375,15 @@ bool ColorWheel::_CalcWheelHSB( int32 x, int32 y, uint32* col )
 			break;
 	}
 
-	*col = ( uint8(R * 0xFF + 0.5 ) << 16 |
-			uint8(G * 0xFF + 0.5 ) << 8 |
-			uint8(B * 0xFF + 0.5 ) |
+	*col = ( uint8_t(R * 0xFF + 0.5 ) << 16 |
+			uint8_t(G * 0xFF + 0.5 ) << 8 |
+			uint8_t(B * 0xFF + 0.5 ) |
 			0xFF << 24 );
 	
 	return true;
 }
 
-bool ColorWheel::_CalcWheelColor( int32 x, int32 y, uint32* col, bool bMargin )
+bool ColorWheel::_CalcWheelColor( int32_t x, int32_t y, uint32_t* col, bool bMargin )
 {
     double r, rx, ry, l, h, s;
 	double cx, xrad;
@@ -428,11 +428,11 @@ bool ColorWheel::_CalcWheelColor( int32 x, int32 y, uint32* col, bool bMargin )
         s = 1.0;
 
 	double R, G, B, f, w, q, t;
-	int32 i;
+	int32_t i;
    
 //	if (h == 1.0) h = 0.0;
 	h = h * 6.0;
-	i = (int32)h;
+	i = (int32_t)h;
 	f = h - i;
 	w = (1.0 - s);
 	q = (1.0 - (s * f));
@@ -473,9 +473,9 @@ bool ColorWheel::_CalcWheelColor( int32 x, int32 y, uint32* col, bool bMargin )
 			break;
 	}
 
-	*col = ( uint8(R * 0xFF + 0.5 ) << 16 |
-			uint8(G * 0xFF + 0.5 ) << 8 |
-			uint8(B * 0xFF + 0.5 ) |
+	*col = ( uint8_t(R * 0xFF + 0.5 ) << 16 |
+			uint8_t(G * 0xFF + 0.5 ) << 8 |
+			uint8_t(B * 0xFF + 0.5 ) |
 			0xFF << 24 );
 
 	return true;
@@ -545,8 +545,8 @@ void ColorWheel::_RenderWheel()
 {
 	int x, y;
 	int height, width;
-//	uint32 hue, sat;
-	uint32 col;
+//	uint32_t hue, sat;
+	uint32_t col;
 
 //	printf( "wb %p\n", m->m_pcWheelBuffer );
 
@@ -556,18 +556,18 @@ void ColorWheel::_RenderWheel()
 	height = (int)GetBounds().Height() + 1;
 	width = (int)GetBounds().Width() + 1;
 
-	uint32	*p, *p2;
-	uint32	bgcolor = GetBgColor().red << 16 | GetBgColor().blue | GetBgColor().green << 8 | 0xFF000000;
+	uint32_t	*p, *p2;
+	uint32_t	bgcolor = GetBgColor().red << 16 | GetBgColor().blue | GetBgColor().green << 8 | 0xFF000000;
 
-	p = (uint32*)m->m_pcWheelBuffer->LockRaster();
+	p = (uint32_t*)m->m_pcWheelBuffer->LockRaster();
 
 	if( !p )
 		return;
 
 	for(y = 0; y < height; y++)
 	{
-		p = (uint32*)( m->m_pcWheelBuffer->LockRaster() + m->m_pcWheelBuffer->GetBytesPerRow() * y );
-		p2 = (uint32*)( m->m_pcWheelBuffer->LockRaster() + m->m_pcWheelBuffer->GetBytesPerRow() * y + width * 4 );
+		p = (uint32_t*)( m->m_pcWheelBuffer->LockRaster() + m->m_pcWheelBuffer->GetBytesPerRow() * y );
+		p2 = (uint32_t*)( m->m_pcWheelBuffer->LockRaster() + m->m_pcWheelBuffer->GetBytesPerRow() * y + width * 4 );
 		for(x = 0; x < width/2 + 1 ; x++)
 		{
 			if( _CalcWheelColor( x, y, &col, true ) )
@@ -582,7 +582,7 @@ void ColorWheel::_RenderWheel()
 			}
 		}
 /*		if( width & 1 ) {
-				p = (uint32*)( m->m_pcWheelBuffer->LockRaster() + m->m_pcWheelBuffer->GetBytesPerRow() * y + width * 4 - 4 );
+				p = (uint32_t*)( m->m_pcWheelBuffer->LockRaster() + m->m_pcWheelBuffer->GetBytesPerRow() * y + width * 4 - 4 );
 		    	*p = bgcolor;
 		}*/
 	}

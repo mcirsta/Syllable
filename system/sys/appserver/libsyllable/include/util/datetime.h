@@ -94,8 +94,8 @@ class DateTime : public Flattenable{
 	inline		operator os::String() const;
 	
 	virtual size_t		GetFlattenedSize( void ) const;
-	virtual status_t	Flatten( uint8* pBuffer, size_t nSize ) const;
-	virtual status_t	Unflatten( const uint8* pBuffer );
+	virtual status_t	Flatten( uint8_t* pBuffer, size_t nSize ) const;
+	virtual status_t	Unflatten( const uint8_t* pBuffer );
 	virtual int			GetType( void )	const;
 	
 	private:

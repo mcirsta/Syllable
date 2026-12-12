@@ -119,7 +119,7 @@ static Color32_s Tint( const Color32_s & sColor, float vTint )
  * \param nResizeMask - Determines what way the ScrollBar will follow the rest of the window.  Default is CF_FOLLOW_LEFT|CF_FOLLOW_TOP.
  * \author	Kurt Skauen with modifications by Rick Caudill(rick@syllable.org)
  *****************************************************************************/
-ScrollBar::ScrollBar( const Rect & cFrame, const String& cName, Message * pcMsg, float vMin, float vMax, int nOrientation, uint32 nResizeMask ):Control( cFrame, cName, "", pcMsg, nResizeMask, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE )
+ScrollBar::ScrollBar( const Rect & cFrame, const String& cName, Message * pcMsg, float vMin, float vMax, int nOrientation, uint32_t nResizeMask ):Control( cFrame, cName, "", pcMsg, nResizeMask, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE )
 {
 	m = new Private;
 	m->m_nOrientation = nOrientation;
@@ -370,7 +370,7 @@ void ScrollBar::TimerTick( int nID )
 }
 
 //look at os::View
-void ScrollBar::MouseDown( const Point & cPosition, uint32 nButtons )
+void ScrollBar::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 	if( IsEnabled() == false ) //lets not let any mousedown if disabled
 	{
@@ -456,7 +456,7 @@ void ScrollBar::MouseDown( const Point & cPosition, uint32 nButtons )
 }
 
 //look at os::View
-void ScrollBar::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void ScrollBar::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	if( IsEnabled() == false ) //if disabled, do nothing
 	{
@@ -538,7 +538,7 @@ void ScrollBar::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcD
 }
 
 //look at os::View
-void ScrollBar::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void ScrollBar::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	//if not enabled then disable mousemove
 	if( IsEnabled() == false )
@@ -601,7 +601,7 @@ void ScrollBar::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Me
 }
 
 //look at os::View
-void ScrollBar::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void ScrollBar::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{

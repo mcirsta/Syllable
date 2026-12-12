@@ -29,12 +29,12 @@ using namespace os;
 
 struct Catalog::FileHeader
 {
-	uint32	m_nMagic;
-	uint32	m_nVersion;
-	uint32	m_nHeaderSize;
-	uint32	m_nNumStrings;
-	uint32	m_nNumMnemonics;
-	uint32	m_nNumComments;
+	uint32_t	m_nMagic;
+	uint32_t	m_nVersion;
+	uint32_t	m_nHeaderSize;
+	uint32_t	m_nNumStrings;
+	uint32_t	m_nNumMnemonics;
+	uint32_t	m_nNumComments;
 };
 
 class Catalog::Private
@@ -74,7 +74,7 @@ Catalog::~Catalog()
 	delete m;
 }
 
-const String& Catalog::GetString( uint32 nID ) const
+const String& Catalog::GetString( uint32_t nID ) const
 {
 	Lock();
 
@@ -89,7 +89,7 @@ const String& Catalog::GetString( uint32 nID ) const
 	return cStr;
 }
 
-const String& Catalog::GetString( uint32 nID, const String& cDefault ) const
+const String& Catalog::GetString( uint32_t nID, const String& cDefault ) const
 {
 	Lock();
 
@@ -104,7 +104,7 @@ const String& Catalog::GetString( uint32 nID, const String& cDefault ) const
 	return cStr;
 }
 
-void Catalog::SetString( uint32 nID, const String& cStr ) const
+void Catalog::SetString( uint32_t nID, const String& cStr ) const
 {
 	Lock();
 	m->m_cStrings[ nID ] = cStr;
@@ -117,17 +117,17 @@ status_t Catalog::Load( StreamableIO* pcSource )
 
 	Lock();
 
-	pcSource->Read( &m->m_sHdr, 3 * sizeof( uint32 ) );
-	pcSource->Read( &m->m_sHdr.m_nNumStrings, std::min( (uint32)(sizeof( m->m_sHdr ) ), m->m_sHdr.m_nHeaderSize ) - 3 * sizeof( uint32 ) );
+	pcSource->Read( &m->m_sHdr, 3 * sizeof( uint32_t ) );
+	pcSource->Read( &m->m_sHdr.m_nNumStrings, std::min( (uint32_t)(sizeof( m->m_sHdr ) ), m->m_sHdr.m_nHeaderSize ) - 3 * sizeof( uint32_t ) );
 
 	if(	m->m_sHdr.m_nMagic == CATALOG_MAGIC &&
 		m->m_sHdr.m_nVersion <= CURRENT_CATALOG_VERSION )
 	{
-		uint32	i;
-		uint32	nID;
-		uint32	nLen;
+		uint32_t	i;
+		uint32_t	nID;
+		uint32_t	nLen;
 		char*	pzBfr = new char[ 256 ];
-		uint32	nBufSize = 256;
+		uint32_t	nBufSize = 256;
 
 		if( m->m_sHdr.m_nVersion == 1 ) {
 			m->m_sHdr.m_nNumMnemonics = 0;
@@ -171,8 +171,8 @@ status_t Catalog::Save( StreamableIO* pcDest )
 	StringMap::iterator i;
 
 	for(i = m->m_cStrings.begin(); i != m->m_cStrings.end(); i++) {
-		uint32	nID;
-		uint32	nLen;
+		uint32_t	nID;
+		uint32_t	nLen;
 
 		nID = (*i).first;
 		nLen = (*i).second.size() + 1;
@@ -208,7 +208,7 @@ int Catalog::Unlock() const
 }
 
 
-LString::LString( uint32 nID )
+LString::LString( uint32_t nID )
 {
 	const Catalog* pcCat = Application::GetInstance()->GetCatalog();
 

@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <util/messenger.h>
 #include <util/looper.h>
 #include <util/message.h>
@@ -323,7 +324,7 @@ status_t Messenger::SendMessage( Message * pcMsg, Message * pcReply, bigtime_t n
 		hReplyPort = create_port( "tmp_reply_port", DEFAULT_PORT_SIZE );
 		if( hReplyPort < 0 )
 		{
-			dbprintf( "Error: Messenger::SendMessage() failed to create temporary message port\n" );
+			fprintf( stderr, "Error: Messenger::SendMessage() failed to create temporary message port\n" );
 		}
 	}
 	status_t nError = pcMsg->_Post( m_hPort, m_hHandlerID, hReplyPort, -1, get_process_id( NULL ) );
@@ -343,7 +344,7 @@ status_t Messenger::SendMessage( Message * pcMsg, Message * pcReply, bigtime_t n
 	}
 	if( nError < 0 )
 	{
-		dbprintf( "Error: Messenger::SendMessage:1() failed to send message\n" );
+		fprintf( stderr, "Error: Messenger::SendMessage:1() failed to send message\n" );
 	}
 
 	return ( nError );
@@ -398,7 +399,7 @@ status_t Messenger::SendMessage( Message * pcMsg, Handler * pcReplyHandler, bigt
 
 	if( nError < 0 )
 	{
-		dbprintf( "Error: Messenger::SendMessage:2() failed to send message\n" );
+		fprintf( stderr, "Error: Messenger::SendMessage:2() failed to send message\n" );
 	}
 
 	return ( nError );

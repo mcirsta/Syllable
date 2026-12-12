@@ -34,7 +34,7 @@ public:
  * \sa 
  * \author Henrik Isaksson (henrik@isaksson.tk)
  *****************************************************************************/
-ToolBar::ToolBar( const Rect& cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags )
+ToolBar::ToolBar( const Rect& cFrame, const String& cName, uint32_t nResizeMask, uint32_t nFlags )
 :LayoutView( cFrame, cName, NULL, nResizeMask, nFlags )
 {
 	m = new Private;

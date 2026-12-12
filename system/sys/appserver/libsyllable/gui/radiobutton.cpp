@@ -29,7 +29,7 @@ Bitmap *RadioButton::s_pcBitmap = NULL;
 
 // TODO: Replace this with something a little less hard-coded!
 
-static uint8 g_anImage[] = {
+static uint8_t g_anImage[] = {
 	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -168,7 +168,7 @@ static uint8 g_anImage[] = {
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-RadioButton::RadioButton( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32 nResizeMask, uint32 nFlags ):Control( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
+RadioButton::RadioButton( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, uint32_t nResizeMask, uint32_t nFlags ):Control( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
 {
 	if( s_pcBitmap == NULL )
 	{
@@ -311,7 +311,7 @@ void RadioButton::SetValue( int nValue )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void RadioButton::MouseDown( const Point & cPosition, uint32 nButtons )
+void RadioButton::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 
 	if( nButtons != 1 || IsEnabled() == false )
@@ -335,12 +335,12 @@ void RadioButton::MouseDown( const Point & cPosition, uint32 nButtons )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void RadioButton::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void RadioButton::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	View::MouseUp( cPosition, nButtons, pcData );
 }
 
-void RadioButton::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void RadioButton::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{

@@ -246,7 +246,7 @@ void FontRequesterView::LoadFontTypes()
 	char zFStyle[FONT_STYLE_LENGTH];
 	int i; 
 	int nStyleCount=0;
-	uint32 nFlags;
+	uint32_t nFlags;
 	nStyleCount = Font::GetStyleCount(cFamily.c_str());
 	
 	pcFontFaceListView->Clear();	

@@ -50,13 +50,13 @@ class MessageFilter
 {
 public:
 	MessageFilter();
-	MessageFilter( int32 nFilterCode, Handler* pcNewTarget );
+	MessageFilter( int32_t nFilterCode, Handler* pcNewTarget );
     virtual ~MessageFilter();
 
     virtual MessageFilterResult Filter( Message* pcMessage, Handler** ppcHandler );
 
-	int32		GetFilterCode() const;
-	void		SetFilterCode( int32 nCode );
+	int32_t		GetFilterCode() const;
+	void		SetFilterCode( int32_t nCode );
 
 	void		SetTarget( Handler* pcTarget );
 	Handler*	GetTarget() const;

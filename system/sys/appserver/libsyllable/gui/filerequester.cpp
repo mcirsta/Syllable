@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <gui/filerequester.h>
 #include <gui/icondirview.h>
 #include <gui/textview.h>
@@ -39,15 +40,15 @@
 
 using namespace os;
 
-static uint8 g_aBackImage[] = {
+static uint8_t g_aBackImage[] = {
 #include "pixmaps/back.h"
 };
 
-static uint8 g_aUpImage[] = {
+static uint8_t g_aUpImage[] = {
 #include "pixmaps/up.h"
 };
 
-static uint8 g_aHomeImage[] = {
+static uint8_t g_aHomeImage[] = {
 #include "pixmaps/home.h"
 };
 
@@ -124,7 +125,7 @@ public:
 	Messenger *m_pcTarget;
 
 	file_req_mode_t m_nMode;
-	uint32 m_nNodeType;
+	uint32_t m_nNodeType;
 	bool m_bHideWhenDone;
 	LayoutView* m_pcRoot;
 	IconDirectoryView *m_pcDirView;
@@ -158,7 +159,7 @@ public:
  *
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, String cStartPath, uint32 nNodeType, bool bMultiSelect, Message * pcMessage, FileFilter * pcFilter, bool bModal, bool bHideWhenDone, String cOkLabel, String cCancelLabel ):Window( Rect( 0, 0, 1, 1 ), "file_requester", "", 0 )
+FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, String cStartPath, uint32_t nNodeType, bool bMultiSelect, Message * pcMessage, FileFilter * pcFilter, bool bModal, bool bHideWhenDone, String cOkLabel, String cCancelLabel ):Window( Rect( 0, 0, 1, 1 ), "file_requester", "", 0 )
 {
 	Lock();		// Why ??
 
@@ -398,7 +399,7 @@ void FileRequester::HandleMessage( Message * pcMessage )
 
 	case ID_DROP_CHANGE:
 		{
-			uint32 nSwitch = m->m_pcTypeDrop->GetSelection();
+			uint32_t nSwitch = m->m_pcTypeDrop->GetSelection();
 
 			String cChangePath = m->m_pcTypeDrop->GetItem( nSwitch );
 			SetPath( cChangePath );
@@ -460,11 +461,11 @@ void FileRequester::HandleMessage( Message * pcMessage )
 		}
 	case ID_ALERT:		// User has ansvered the "Are you sure..." requester
 		{
-			int32 nButton;
+			int32_t nButton;
 
 			if( pcMessage->FindInt32( "which", &nButton ) != 0 )
 			{
-				dbprintf( "FileRequester::HandleMessage() message from alert " "requester does not contain a 'which' element!\n" );
+				fprintf( stderr, "FileRequester::HandleMessage() message from alert " "requester does not contain a 'which' element!\n" );
 				break;
 			}
 			if( nButton == 0 )

@@ -208,7 +208,7 @@ Message *Invoker::GetMessage() const
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-uint32 Invoker::GetCode( void ) const
+uint32_t Invoker::GetCode( void ) const
 {
 	if( NULL != m_pcMessage )
 	{

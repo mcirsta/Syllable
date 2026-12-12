@@ -53,14 +53,14 @@ public:
 	Catalog( String& cName, Locale *pcLocale = NULL );
     ~Catalog();
 
-	const String& GetString( uint32 nID ) const;
-	const String& GetString( uint32 nID, const String& cDefault ) const;
-	void SetString( uint32 nID, const String& cStr ) const;
+	const String& GetString( uint32_t nID ) const;
+	const String& GetString( uint32_t nID, const String& cDefault ) const;
+	void SetString( uint32_t nID, const String& cStr ) const;
 
 	status_t Load( StreamableIO* pcSource );
 	status_t Save( StreamableIO* pcDest );
 
-	typedef std::map<uint32, String> StringMap;
+	typedef std::map<uint32_t, String> StringMap;
 	typedef StringMap::const_iterator const_iterator;
 
       // STL iterator interface to the strings.
@@ -88,7 +88,7 @@ private:
 class LString : public String
 {
 	public:
-	LString( uint32 nID );
+	LString( uint32_t nID );
 };
 
 } // end of namespace

@@ -74,7 +74,7 @@ class	Window : public Looper
 {
 public:
     Window( const Rect& cFrame, const String& cName, const String& cTitle,
-	    uint32 nFlags = 0, uint32 nDesktopMask = CURRENT_DESKTOP );
+	    uint32_t nFlags = 0, uint32_t nDesktopMask = CURRENT_DESKTOP );
     ~Window();
 
       // Hook functions
@@ -82,7 +82,7 @@ public:
     virtual void	FrameSized( const Point& cDelta );
     virtual void	ScreenModeChanged( const IPoint& cNewRes, color_space eColorSpace );
     virtual void	DesktopActivated( int nDesktop, bool bActive );
-    virtual void	DesktopsChanged( uint32 nOldDesktops, uint32 nNewDesktops );
+    virtual void	DesktopsChanged( uint32_t nOldDesktops, uint32_t nNewDesktops );
     virtual void	WindowsChanged();
     
 private:
@@ -93,8 +93,8 @@ private:
     virtual void	__WI_reserved6__();
 public:
     
-    void		SetFlags( uint32 nFlags );
-    uint32		GetFlags() const;
+    void		SetFlags( uint32_t nFlags );
+    uint32_t		GetFlags() const;
 
     void		SetSizeLimits( const Point& cMinSize, const Point& cMaxSize );
     void		SetAlignment( const IPoint& cSize = IPoint(1,1), const IPoint& cSizeOffset = IPoint(0,0),
@@ -174,11 +174,11 @@ private:
     Window( Bitmap* pcBitmap );
     void	_ViewDeleted( View* pcView );
     void	_Cleanup();
-    void*	_AllocRenderCmd( uint32 nCmd, const View* pcView, uint32 nSize );
+    void*	_AllocRenderCmd( uint32_t nCmd, const View* pcView, uint32_t nSize );
     void	_PutRenderCmd();
     void	_HandleActivate( bool bIsActive, const Point& cMousePos );
-    void	_CallMouseMoved( View* pcView, uint32 nButtons, int nWndTransit, Message* pcData, bool bUnderMouse );
-    void	_MouseEvent( const Point& cNewPos, uint32 nButtons, Message* pcData, bool bReEntered );
+    void	_CallMouseMoved( View* pcView, uint32_t nButtons, int nWndTransit, Message* pcData, bool bUnderMouse );
+    void	_MouseEvent( const Point& cNewPos, uint32_t nButtons, Message* pcData, bool bReEntered );
 
     void	_SetMenuOpen( bool bOpen );
 
@@ -191,7 +191,7 @@ private:
     View*	_GetTopView() const;
     port_id	_GetAppserverPort() const;
 
-	void	_HandleShortcuts( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+	void	_HandleShortcuts( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 
     class Private;
     Private* m;

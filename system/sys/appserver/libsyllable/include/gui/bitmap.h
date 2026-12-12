@@ -21,6 +21,7 @@
 #ifndef	__F_GUI_BITMAP_H__
 #define	__F_GUI_BITMAP_H__
 
+#include <stdio.h>
 #include <atheos/types.h>
 #include <gui/guidefines.h>
 #include <gui/region.h>
@@ -67,7 +68,7 @@ class Bitmap
 {
 public:
     enum { ACCEPT_VIEWS = 0x0001, SHARE_FRAMEBUFFER = 0x0002, NO_ALPHA_CHANNEL = 0x0004 };
-    Bitmap( int nWidth, int nHeight, color_space eColorSpc, uint32 nFlags = SHARE_FRAMEBUFFER );
+    Bitmap( int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags = SHARE_FRAMEBUFFER );
     Bitmap( int hHandle );
     virtual ~Bitmap();
 
@@ -95,7 +96,7 @@ public:
  * \sa UnlockRaster()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-    uint8*	LockRaster( void ) { return( m_pRaster ); }
+    uint8_t*	LockRaster( void ) { return( m_pRaster ); }
     void		UnlockRaster() {}
 
 private:
@@ -112,7 +113,7 @@ private:
     area_id	m_hArea;
     color_space	m_eColorSpace;
     Rect	  	m_cBounds;
-    uint8*  	m_pRaster;
+    uint8_t*  	m_pRaster;
 };
 
 
@@ -146,44 +147,44 @@ inline int BitsPerPixel( color_space eColorSpc )
 	case CS_YUV12:
 	*/
 	default:
-	    dbprintf( "BitsPerPixel() invalid color space %d\n", eColorSpc );
+	    fprintf( stderr, "BitsPerPixel() invalid color space %d\n", eColorSpc );
 	    return( 8 );
     }
 }
 
 
-extern const uint8 __5_to_8_bit_table[];
-extern const uint8 __6_to_8_bit_table[];
+extern const uint8_t __5_to_8_bit_table[];
+extern const uint8_t __6_to_8_bit_table[];
 
-inline uint32 COL_TO_RGB32( const Color32_s& col ) {
+inline uint32_t COL_TO_RGB32( const Color32_s& col ) {
     return( ( ((col).red << 16) | ((col).green << 8) | (col).blue | ((col).alpha << 24) ) );
 }
 
-inline uint16 COL_TO_RGB16( const Color32_s& col ) {
+inline uint16_t COL_TO_RGB16( const Color32_s& col ) {
     return( ( (((col).red >> 3) << 11) | (((col).green >> 2) << 5) | ((col).blue >> 3) ) );
 }
 
-inline uint16 COL_TO_RGB15( const Color32_s& col ) {
+inline uint16_t COL_TO_RGB15( const Color32_s& col ) {
     return( ( (((col).red >> 3) << 10) | (((col).green >> 3) << 5) | ((col).blue >> 3) ) );
 }
 
-inline Color32_s RGB32_TO_COL( uint32 pix ) {
+inline Color32_s RGB32_TO_COL( uint32_t pix ) {
     return( Color32_s( ((pix) >> 16) & 0xff, ((pix) >> 8) & 0xff, (pix) & 0xff, ((pix) >> 24) & 0xff ) );
 }
 
-inline Color32_s RGB16_TO_COL( uint16 pix ) {
+inline Color32_s RGB16_TO_COL( uint16_t pix ) {
     return( Color32_s( __5_to_8_bit_table[ ((pix) >> 11) & 0x1f ],
 		       __6_to_8_bit_table[ ((pix) >> 5) & 0x3f ],
 		       __5_to_8_bit_table[ (pix) & 0x1f ], 255 ) );
 }
 
-inline Color32_s RGB15_TO_COL( uint16 pix ) {
+inline Color32_s RGB15_TO_COL( uint16_t pix ) {
     return( Color32_s( __5_to_8_bit_table[ ((pix) >> 10) & 0x1f ],
 		       __5_to_8_bit_table[ ((pix) >> 5) & 0x1f ],
 		       __5_to_8_bit_table[ (pix) & 0x1f ], 255 ) );
 }
 
-inline Color32_s RGBA15_TO_COL( uint16 pix ) {
+inline Color32_s RGBA15_TO_COL( uint16_t pix ) {
     return( Color32_s( __5_to_8_bit_table[ ((pix) >> 10) & 0x1f ],
 		       __5_to_8_bit_table[ ((pix) >> 5) & 0x1f ],
 		       __5_to_8_bit_table[ (pix) & 0x1f ],

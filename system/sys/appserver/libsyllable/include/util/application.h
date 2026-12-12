@@ -74,7 +74,7 @@ public:
     Application( const char* pzMimeType );
     virtual		~Application();
     static Application*	GetInstance();
-    uint32		GetQualifiers();
+    uint32_t		GetQualifiers();
 
     virtual void	HandleMessage( Message* pcMessage );
 
@@ -130,7 +130,7 @@ private:
   
       // Support for the Window class:
     port_id CreateWindow( View* pcTopView, const Rect& cFrame, const String& cTitle,
-			  uint32 nFlags, uint32 nDesktopMask, port_id hEventPort, int* phTopView );
+			  uint32_t nFlags, uint32_t nDesktopMask, port_id hEventPort, int* phTopView );
     port_id CreateWindow( View* pcTopView, int hBitmapHandle, int* phTopView );
 
     void  AddWindow( Window* pcWindow );
@@ -145,21 +145,21 @@ private:
     int		GetFontFamilyCount();
     status_t	GetFontFamily( int nIndex, char* pzFamily );
     int		GetFontStyleCount( const char* pzFamily );
-    status_t	GetFontStyle( const char* pzFamily, int nIndex, char* pzStyle, uint32* pnFlags = NULL );
+    status_t	GetFontStyle( const char* pzFamily, int nIndex, char* pzStyle, uint32_t* pnFlags = NULL );
     
     int   LockDesktop( int nDesktop, Message* pcDesktopParams );
     int	  UnlockDesktop( int nCookie );
     int   SwitchDesktop( int nDesktop );
-    void  SetScreenMode( int nDesktop, uint32 nValidityMask, screen_mode* psMode );
+    void  SetScreenMode( int nDesktop, uint32_t nValidityMask, screen_mode* psMode );
   
     int  CreateBitmap( int nWidth, int nHeight, color_space eColorSpc,
-		      uint32 nFlags, int* phHandle, int* phArea );
-	int  CloneBitmap( int hHandle, int* phHandle, area_id* phArea, uint32 *pnFlags, int* pnWidth,
+		      uint32_t nFlags, int* phHandle, int* phArea );
+	int  CloneBitmap( int hHandle, int* phHandle, area_id* phArea, uint32_t *pnFlags, int* pnWidth,
 				int* pnHeight, color_space* peColorSpc );
     int  DeleteBitmap( int nBitmap );
-    int  CreateSprite( const Rect& cFrame, int nBitmapHandle, uint32* pnHandle );
-    void DeleteSprite( uint32 nSprite );
-    void MoveSprite( uint32 nSprite, const Point& cNewPos );
+    int  CreateSprite( const Rect& cFrame, int nBitmapHandle, uint32_t* pnHandle );
+    void DeleteSprite( uint32_t nSprite );
+    void MoveSprite( uint32_t nSprite, const Point& cNewPos );
 
 private:
     static Application*	 s_pcInstance;

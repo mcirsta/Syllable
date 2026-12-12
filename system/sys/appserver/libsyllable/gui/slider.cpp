@@ -85,7 +85,7 @@ class Slider::Private
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-Slider::Slider( const Rect & cFrame, const String & cName, Message * pcMsg, uint32 nTickFlags, int nTickCount, knob_mode eKnobMode, orientation eOrientation, uint32 nResizeMask ):Control( cFrame, cName.c_str(), "", pcMsg, nResizeMask, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE )
+Slider::Slider( const Rect & cFrame, const String & cName, Message * pcMsg, uint32_t nTickFlags, int nTickCount, knob_mode eKnobMode, orientation eOrientation, uint32_t nResizeMask ):Control( cFrame, cName.c_str(), "", pcMsg, nResizeMask, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE )
 {
 	m = new Private;
 
@@ -540,7 +540,7 @@ int Slider::GetTickCount() const
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-void Slider::SetTickFlags( uint32 nFlags )
+void Slider::SetTickFlags( uint32_t nFlags )
 {
 	m->m_nTickFlags = nFlags;
 	_RefreshDisplay();
@@ -552,7 +552,7 @@ void Slider::SetTickFlags( uint32 nFlags )
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-uint32 Slider::GetTickFlags() const
+uint32_t Slider::GetTickFlags() const
 {
 	return ( m->m_nTickFlags );
 }
@@ -615,7 +615,7 @@ void Slider::EnableStatusChanged( bool bIsEnabled )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Slider::MouseDown( const Point & cPosition, uint32 nButtons )
+void Slider::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 	if( nButtons != 1 || IsEnabled() == false )
 	{
@@ -636,7 +636,7 @@ void Slider::MouseDown( const Point & cPosition, uint32 nButtons )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Slider::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void Slider::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	if( nButtons != 1 || IsEnabled() == false )
 	{
@@ -653,7 +653,7 @@ void Slider::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData
 	//MakeFocus( false );
 }
 
-void Slider::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void Slider::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{
@@ -679,7 +679,7 @@ void Slider::KeyDown( const char *pzString, const char *pzRawString, uint32 nQua
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Slider::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void Slider::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( IsEnabled() == false )
 	{

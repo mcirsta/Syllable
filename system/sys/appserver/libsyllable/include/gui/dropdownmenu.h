@@ -50,8 +50,8 @@ class DropdownMenu;
 class DropdownMenu : public View, public Invoker
 {
 public:
-    DropdownMenu( const Rect& cFrame, const String& cName, uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
-		  uint32 nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+    DropdownMenu( const Rect& cFrame, const String& cName, uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP,
+		  uint32_t nFlags = WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     ~DropdownMenu();
 
     void	SetEnable( bool bEnable = true );
@@ -89,8 +89,8 @@ public:
     virtual void	Paint( const Rect& cUpdateRect );
     virtual Point	GetPreferredSize( bool bLargest ) const;
     virtual void	FrameSized( const Point& cDelta );
-    virtual void	MouseDown( const Point& cPosition, uint32 nButtons );
-    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+    virtual void	MouseDown( const Point& cPosition, uint32_t nButtons );
+    virtual void	KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
     virtual void	AllAttached();
 	virtual void Activated( bool bIsActive );
 	virtual void SetTabOrder( int nOrder = NEXT_TAB_ORDER );

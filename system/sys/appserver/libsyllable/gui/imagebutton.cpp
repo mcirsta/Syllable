@@ -76,7 +76,7 @@ class ImageButton::Private
 
 	Image *m_pcBitmap;
 	Image *m_pcGrayBitmap;
-	uint32 m_nTextPosition;
+	uint32_t m_nTextPosition;
 	bool bMouseOver;	// true for mouse over mode
 	bool bShowFrame;	// true when frames are shown
 	bool bMouseTwo;		// true if the mouse is actually over the frame
@@ -99,7 +99,7 @@ class ImageButton::Private
  * \author	Rick Caudill (cau0730@cup.edu) based on Andrew Keenan's ImageButton class
  *****************************************************************************/
 
-ImageButton::ImageButton( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, Image * pcBitmap, uint32 nTextPosition, bool bShowFrames, bool bShowText, bool bMouse, uint32 nResizeMask, uint32 nFlags ):Button( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
+ImageButton::ImageButton( Rect cFrame, const String& cName, const String& cLabel, Message * pcMessage, Image * pcBitmap, uint32_t nTextPosition, bool bShowFrames, bool bShowText, bool bMouse, uint32_t nResizeMask, uint32_t nFlags ):Button( cFrame, cName, cLabel, pcMessage, nResizeMask, nFlags )
 {
 	m = new Private;
 
@@ -191,19 +191,19 @@ Point ImageButton::GetPreferredSize( bool bLargest ) const
  *	Gets the text positon of the ImageButton.
  * \author	Rick Caudill (cau0730@cup.edu)
  *****************************************************************************/
-uint32 ImageButton::GetTextPosition( void ) const
+uint32_t ImageButton::GetTextPosition( void ) const
 {
 	return m->m_nTextPosition;
 }				/*end GetTextPosition() */
 
 /* MouseDown*/
-void ImageButton::MouseDown( const Point & cPosition, uint32 nButton )
+void ImageButton::MouseDown( const Point & cPosition, uint32_t nButton )
 {
 	Button::MouseDown( cPosition, nButton );
 }				/*end MouseDown() */
 
 /* MouseMove */
-void ImageButton::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void ImageButton::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	Button::MouseMove( cNewPos, nCode, nButtons, pcData );
 
@@ -223,7 +223,7 @@ void ImageButton::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, 
 }				/*end MouseMove() */
 
 /*MouseUp*/
-void ImageButton::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
+void ImageButton::MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData )
 {
 	Button::MouseUp( cPosition, nButton, pcData );
 }				/*ehd MouseUp() */
@@ -305,7 +305,7 @@ void ImageButton::Paint( const Rect & cUpdateRect )
 	{
 		if( m->bMouseOver == false || ( ( m->bMouseTwo == true || GetValue().AsBool( ) ) && IsEnabled() ) )
 		{
-			uint32 nFrameFlags = ( GetValue().AsBool(  ) && IsEnabled(  ) )? FRAME_RECESSED : FRAME_RAISED;
+			uint32_t nFrameFlags = ( GetValue().AsBool(  ) && IsEnabled(  ) )? FRAME_RECESSED : FRAME_RAISED;
 
 			DrawFrame( cBounds, nFrameFlags );
 		}
@@ -372,7 +372,7 @@ void ImageButton::Paint( const Rect & cUpdateRect )
  	ID_TEXT_RIGHT, ID_TEXT_TOP, or ID_TEXT_LEFT.
  * \author	Rick Caudill (cau0730@cup.edu)
  *****************************************************************************/
-void ImageButton::SetTextPosition( uint32 nTextPosition )
+void ImageButton::SetTextPosition( uint32_t nTextPosition )
 {
 	m->m_nTextPosition = nTextPosition;
 	Invalidate();

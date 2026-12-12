@@ -37,7 +37,7 @@
 
 #define POINTER_WIDTH  7
 #define POINTER_HEIGHT 14
-static uint8 g_anMouseImg[] = {
+static uint8_t g_anMouseImg[] = {
 	0x02, 0x02, 0x02, 0x00, 0x02, 0x02, 0x02,
 	0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
@@ -64,7 +64,7 @@ namespace os
 	class TextEdit:public View
 	{
 	      public:
-		TextEdit( TextView * pcParent, const Rect & cFrame, const String &cTitle, uint32 nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP, uint32 nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
+		TextEdit( TextView * pcParent, const Rect & cFrame, const String &cTitle, uint32_t nResizeMask = CF_FOLLOW_LEFT | CF_FOLLOW_TOP, uint32_t nFlags = WID_WILL_DRAW | WID_CLEAR_BACKGROUND );
 		 ~TextEdit();
 
 		void SetEnable( bool bEnabled = true );
@@ -94,8 +94,8 @@ namespace os
 		void SetReadOnly( bool bFlag );
 		bool GetReadOnly() const;
 
-		uint32 GetEventMask() const;
-		void SetEventMask( uint32 nMask );
+		uint32_t GetEventMask() const;
+		void SetEventMask( uint32_t nMask );
 
 		int GetMaxUndoSize() const
 		{
@@ -139,10 +139,10 @@ namespace os
 		virtual void FontChanged( Font * pcNewFont );
 		virtual void FrameSized( const Point & cDelta );
 		virtual void Paint( const Rect & cUpdateRect );
-		void MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData );
-		void MouseDown( const Point & cPosition, uint32 nButtons );
-		void MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData );
-		bool HandleKeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers );
+		void MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData );
+		void MouseDown( const Point & cPosition, uint32_t nButtons );
+		void MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData );
+		bool HandleKeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers );
 		void UpdateBackBuffer();
 		void CommitEvents();
 
@@ -179,8 +179,8 @@ namespace os
 		void Redo();
 		void InvalidateLines( int nFirst, int nLast );
 
-		uint32 m_nEventMask;
-		uint32 m_nPendingEvents;
+		uint32_t m_nEventMask;
+		uint32_t m_nPendingEvents;
 		float m_vCsrGfxPos;
 		font_height m_sFontHeight;
 		float m_vGlyphHeight;
@@ -247,7 +247,7 @@ using namespace os;
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-TextView::TextView( const Rect & cFrame, const String &cTitle, const char *pzText, uint32 nResizeMask, uint32 nFlags ):Control( cFrame, cTitle, "", NULL, nResizeMask, nFlags )
+TextView::TextView( const Rect & cFrame, const String &cTitle, const char *pzText, uint32_t nResizeMask, uint32_t nFlags ):Control( cFrame, cTitle, "", NULL, nResizeMask, nFlags )
 {
 	Rect cChildFrame = GetBounds();
 
@@ -331,7 +331,7 @@ Variant TextView::GetValue() const
 	return ( cVariant );
 }
 
-void TextView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void TextView::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	//if( m_pcEditor->HandleMouseMove( m_pcEditor->ConvertFromParent( cNewPos ), nCode, nButtons, pcData ) == false )
 	//{
@@ -339,7 +339,7 @@ void TextView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Mes
 	//}
 }
 
-void TextView::MouseDown( const Point & cPosition, uint32 nButtons )
+void TextView::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
 	//if( m_pcEditor->HandleMouseDown( m_pcEditor->ConvertFromParent( cPosition ), nButtons ) == false )
 	//{
@@ -347,7 +347,7 @@ void TextView::MouseDown( const Point & cPosition, uint32 nButtons )
 	//}
 }
 
-void TextView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void TextView::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	//if( m_pcEditor->HandleMouseUp( m_pcEditor->ConvertFromParent( cPosition ), nButtons, pcData ) == false )
 	//{
@@ -433,7 +433,7 @@ void TextView::Paint( const Rect & cUpdateRect )
 	DrawFrame( GetBounds(), FRAME_RECESSED );
 }
 
-void TextView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void TextView::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( m_pcEditor->HandleKeyDown( pzString, pzRawString, nQualifiers ) == false )
 	{
@@ -600,11 +600,11 @@ bool TextView::GetReadOnly() const
 	return ( m_pcEditor->GetReadOnly() );
 }
 
-uint32 TextView::GetEventMask() const
+uint32_t TextView::GetEventMask() const
 {
 	return ( m_pcEditor->GetEventMask() );
 }
-void TextView::SetEventMask( uint32 nMask )
+void TextView::SetEventMask( uint32_t nMask )
 {
 	m_pcEditor->SetEventMask( nMask );
 }
@@ -1016,7 +1016,7 @@ void TextView::Redo( void )
 /////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////
 
-TextEdit::TextEdit( TextView * pcParent, const Rect & cFrame, const String &cTitle, uint32 nResizeMask, uint32 nFlags ):View( cFrame, cTitle, nResizeMask, nFlags ), m_cCsrPos( 0, 0 ), m_cPrevCursorPos( 0, 0 ), m_cPreferredSize( LEFT_BORDER + RIGHT_BORDER, TOP_BORDER + BOTTOM_BORDER ), m_cMinPreferredSize( 0, 0 ), m_cMaxPreferredSize( 0, 0 ), m_sCurFgColor( 0, 0, 0 ), m_sCurBgColor( 255, 255, 255 )
+TextEdit::TextEdit( TextView * pcParent, const Rect & cFrame, const String &cTitle, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, cTitle, nResizeMask, nFlags ), m_cCsrPos( 0, 0 ), m_cPrevCursorPos( 0, 0 ), m_cPreferredSize( LEFT_BORDER + RIGHT_BORDER, TOP_BORDER + BOTTOM_BORDER ), m_cMinPreferredSize( 0, 0 ), m_cMaxPreferredSize( 0, 0 ), m_sCurFgColor( 0, 0, 0 ), m_sCurBgColor( 255, 255, 255 )
 {
 	m_pcParent = pcParent;
 	m_cBuffer.push_back( "" );
@@ -1377,12 +1377,12 @@ bool TextEdit::GetReadOnly() const
 	return ( m_bReadOnly );
 }
 
-uint32 TextEdit::GetEventMask() const
+uint32_t TextEdit::GetEventMask() const
 {
 	return ( m_nEventMask );
 }
 
-void TextEdit::SetEventMask( uint32 nMask )
+void TextEdit::SetEventMask( uint32_t nMask )
 {
 	m_nEventMask = nMask;
 }
@@ -1636,7 +1636,7 @@ void TextEdit::InsertString( IPoint * pcPos, const char *pzBuffer, bool bMakeUnd
 			{
 				if( uint ( pcPos->x ) > m_cBuffer[pcPos->y].size() )
 				{
-					dbprintf( "Error: Attemt to insert at %dx%d at %d long line\n", pcPos->x, pcPos->y, m_cBuffer[pcPos->y].size() );
+					fprintf( stderr, "Error: Attemt to insert at %dx%d at %d long line\n", pcPos->x, pcPos->y, m_cBuffer[pcPos->y].size() );
 				}
 				assert( uint ( pcPos->x ) <= m_cBuffer[pcPos->y].size() );
 
@@ -1888,7 +1888,7 @@ void TextEdit::Undo()
 {
 	if( m_cUndoStack.size() == 0 || m_iUndoIterator == m_cUndoStack.end(  ) )
 	{
-//      dbprintf("UNDO: END\n");
+//      fprintf( stderr, "UNDO: END\n");
 		return;
 	}
 	m_bRegionActive = false;
@@ -1903,11 +1903,11 @@ void TextEdit::Undo()
 	case UNDO_DELETE:
 		m_cCsrPos = psNode->m_cPos;
 		InsertString( NULL, psNode->m_cText.c_str(), false );
-//          dbprintf("UNDO: UNDO_DELETE %s\n", psNode->m_cText.c_str() );
+//          fprintf( stderr, "UNDO: UNDO_DELETE %s\n", psNode->m_cText.c_str() );
 		break;
 	case UNDO_INSERT:
 		Delete( psNode->m_cPos, psNode->m_cEndPos, false );
-//          dbprintf("UNDO: UNDO_INSERT %s\n", psNode->m_cText.c_str() );
+//          fprintf( stderr, "UNDO: UNDO_INSERT %s\n", psNode->m_cText.c_str() );
 		break;
 	}
 }
@@ -1916,7 +1916,7 @@ void TextEdit::Redo()
 {
 	if( m_cUndoStack.size() == 0 || m_iUndoIterator == m_cUndoStack.begin(  ) )
 	{
-//      dbprintf("REDO: END\n");
+//      fprintf( stderr, "REDO: END\n");
 		return;
 	}
 	m_bRegionActive = false;
@@ -1928,11 +1928,11 @@ void TextEdit::Redo()
 	case UNDO_INSERT:
 		m_cCsrPos = psNode->m_cPos;
 		InsertString( NULL, psNode->m_cText.c_str(), false );
-//          dbprintf("REDO: UNDO_INSERT %s\n", psNode->m_cText.c_str() );
+//          fprintf( stderr, "REDO: UNDO_INSERT %s\n", psNode->m_cText.c_str() );
 		break;
 	case UNDO_DELETE:
 		Delete( psNode->m_cPos, psNode->m_cEndPos, false );
-//          dbprintf("REDO: UNDO_DELETE %s %d %d\n", psNode->m_cText.c_str(), psNode->m_cPos.x, psNode->m_cEndPos.x );
+//          fprintf( stderr, "REDO: UNDO_DELETE %s %d %d\n", psNode->m_cText.c_str(), psNode->m_cPos.x, psNode->m_cEndPos.x );
 		break;
 	}
 }
@@ -2609,7 +2609,7 @@ void TextEdit::MoveWord( bool bDirection, bool bExpBlock )
 	if( cNewPos != m_cCsrPos ) { SetCursor( cNewPos, bExpBlock ); }
 }
 
-void TextEdit::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, Message * pcData )
+void TextEdit::MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData )
 {
 	Rect	cBounds( GetBounds() );
 	
@@ -2657,7 +2657,7 @@ void TextEdit::MouseMove( const Point & cPosition, int nCode, uint32 nButtons, M
 	CommitEvents();
 }
 
-void TextEdit::MouseDown( const Point & cPosition, uint32 nButton )
+void TextEdit::MouseDown( const Point & cPosition, uint32_t nButton )
 {
 	if( nButton != 1 || m_bEnabled == false )
 	{
@@ -2688,7 +2688,7 @@ void TextEdit::MouseDown( const Point & cPosition, uint32 nButton )
 	m_bMouseDownSeen = true;
 }
 
-void TextEdit::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void TextEdit::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	if( m_bRegionActive && m_cRegionStart == m_cRegionEnd )
 	{
@@ -2702,7 +2702,7 @@ void TextEdit::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcDa
 }
 
 
-bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	bool bShift = nQualifiers & QUAL_SHIFT;
 	bool bAlt = nQualifiers & QUAL_ALT;
@@ -2997,7 +2997,7 @@ bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uin
 }
 
 /*
-static String get_flag_str( uint32 nFlags )
+static String get_flag_str( uint32_t nFlags )
 {
     String cStr;
     if ( nFlags & TextView::EI_CONTENT_CHANGED ) {
@@ -3042,7 +3042,7 @@ void TextEdit::CommitEvents()
 	}
 
 	// If EI_CONTENT_CHANGED was set, ensure EI_WAS_EDITED also becomes set
-	uint32 nPreviousEvents = m_nPendingEvents;
+	uint32_t nPreviousEvents = m_nPendingEvents;
 	m_nPendingEvents = 0;
 	if( nPreviousEvents & TextView::EI_CONTENT_CHANGED )
 		nPreviousEvents |= TextView::EI_WAS_EDITED;

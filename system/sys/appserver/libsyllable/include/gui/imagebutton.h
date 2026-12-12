@@ -44,11 +44,11 @@ public:
     } Positon;
 
 public:
-    ImageButton( Rect cFrame, const String& cName, const String& cLabel, Message *pcMessage, Image *pcBitmap, uint32 nTextPosition = ImageButton::IB_TEXT_BOTTOM, bool bShowFrames=false,bool bShowText=false, bool bMouse=false, uint32 nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32 nFlags=WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
+    ImageButton( Rect cFrame, const String& cName, const String& cLabel, Message *pcMessage, Image *pcBitmap, uint32_t nTextPosition = ImageButton::IB_TEXT_BOTTOM, bool bShowFrames=false,bool bShowText=false, bool bMouse=false, uint32_t nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP, uint32_t nFlags=WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
     virtual ~ImageButton( );
    	
-    uint32 GetTextPosition( void ) const;
-    void SetTextPosition( uint32 nTextPosition );
+    uint32_t GetTextPosition( void ) const;
+    void SetTextPosition( uint32_t nTextPosition );
 
 	void SetImage( StreamableIO* pcStream );
     void SetImage( Image* pcImage );
@@ -57,9 +57,9 @@ public:
     void ClearImage();
     
     virtual void Activated(bool);
-    virtual void MouseDown( const Point& cPosition, uint32 nButton );
-    virtual void MouseMove(const Point &cNewPos, int nCode, uint32 nButtons, Message* pcData);
-    virtual void MouseUp( const Point& cPosition, uint32 nButton, Message* pcData );
+    virtual void MouseDown( const Point& cPosition, uint32_t nButton );
+    virtual void MouseMove(const Point &cNewPos, int nCode, uint32_t nButtons, Message* pcData);
+    virtual void MouseUp( const Point& cPosition, uint32_t nButton, Message* pcData );
     virtual void Paint( const Rect &cUpdateRect );   
     virtual Point GetPreferredSize( bool bLargest ) const;
 

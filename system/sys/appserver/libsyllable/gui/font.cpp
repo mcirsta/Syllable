@@ -18,6 +18,7 @@
  *  MA 02111-1307, USA
  */
 
+#include <stdio.h>
 #include <string.h>
 #include <assert.h>
 #include <stdexcept>
@@ -37,7 +38,7 @@ struct flattened_font_properties
 {
     char	m_zFamily[FONT_FAMILY_LENGTH];
     char	m_zStyle[FONT_STYLE_LENGTH];
-    uint32	m_nFlags;
+    uint32_t	m_nFlags;
     float	m_vSize;
     float	m_vShear;
     float	m_vRotation;
@@ -200,9 +201,9 @@ status_t Font::SetFamilyAndStyle( const char *pzFamily, const char *pzStyle )
 
 	if( nError >= 0 )
 	{
-		int32 nAscender;
-		int32 nDescender;
-		int32 nLineGap;
+		int32_t nAscender;
+		int32_t nDescender;
+		int32_t nLineGap;
 
 		cReply.FindInt( "ascender", &nAscender );
 		cReply.FindInt( "descender", &nDescender );
@@ -244,7 +245,7 @@ void Font::SetRotation( float vRotation )
 	_SetProperties(m_sProps);
 }
 
-void Font::SetFlags( uint32 nFlags )
+void Font::SetFlags( uint32_t nFlags )
 {
 	m_sProps.m_nFlags = nFlags;
 	_SetProperties(m_sProps);
@@ -282,9 +283,9 @@ status_t Font::_SetProperties(const font_properties& sProps)
 
 		if( nError >= 0 )
 		{
-			int32 nAscender;
-			int32 nDescender;
-			int32 nLineGap;
+			int32_t nAscender;
+			int32_t nDescender;
+			int32_t nLineGap;
 
 			cReply.FindInt( "ascender", &nAscender );
 			cReply.FindInt( "descender", &nDescender );
@@ -347,7 +348,7 @@ int Font::GetEncoding() const
 }
 
 
-uint32 Font::GetFlags() const
+uint32_t Font::GetFlags() const
 {
 	return ( m_sProps.m_nFlags );
 }
@@ -406,7 +407,7 @@ void Font::GetStringWidths( const char **apzStringArray, const int *anLengthArra
 		pnLen++;
 
 		memcpy( pnLen, apzStringArray[i], nLen );
-		pnLen = ( int * )( ( ( uint8 * )pnLen ) + nLen );
+		pnLen = ( int * )( ( ( uint8_t * )pnLen ) + nLen );
 	}
 	if( send_msg( Application::GetInstance()->GetAppPort(  ), AR_GET_STRING_WIDTHS, psReq, nBufSize ) == 0 )
 	{
@@ -424,17 +425,17 @@ void Font::GetStringWidths( const char **apzStringArray, const int *anLengthArra
 		}
 		else
 		{
-			dbprintf( "Error: Font::GetStringWidths() failed to get reply from %d (%p) (%p)\n", m_hReplyPort, &m_hReplyPort, this );
+			fprintf( stderr, "Error: Font::GetStringWidths() failed to get reply from %d (%p) (%p)\n", m_hReplyPort, &m_hReplyPort, this );
 		}
 	}
 	else
 	{
-		dbprintf( "Error: Font::GetStringWidths() failed to send AR_GET_STRING_WIDTHS to server\n" );
+		fprintf( stderr, "Error: Font::GetStringWidths() failed to send AR_GET_STRING_WIDTHS to server\n" );
 	}
 	delete[]pBuffer;
 }
 
-Point Font::GetTextExtent( const char *pzString, int nLength, uint32 nFlags, int nTargetWidth ) const
+Point Font::GetTextExtent( const char *pzString, int nLength, uint32_t nFlags, int nTargetWidth ) const
 {
 	const char *apzStrPtr[] = { pzString };
 	Point cExt;
@@ -446,12 +447,12 @@ Point Font::GetTextExtent( const char *pzString, int nLength, uint32 nFlags, int
 	return ( cExt );
 }
 
-Point Font::GetTextExtent( const String & cString, uint32 nFlags, int nTargetWidth ) const
+Point Font::GetTextExtent( const String & cString, uint32_t nFlags, int nTargetWidth ) const
 {
 	return ( GetTextExtent( cString.c_str(), cString.size(), nFlags, nTargetWidth ) );
 }
 
-void Font::GetTextExtents( const char **apzStringArray, const int *anLengthArray, int nStringCount, Point *acExtentArray, uint32 nFlags, int nTargetWidth ) const
+void Font::GetTextExtents( const char **apzStringArray, const int *anLengthArray, int nStringCount, Point *acExtentArray, uint32_t nFlags, int nTargetWidth ) const
 {
 	int i;
 
@@ -485,7 +486,7 @@ void Font::GetTextExtents( const char **apzStringArray, const int *anLengthArray
 		pnLen++;
 
 		memcpy( pnLen, apzStringArray[i], nLen );
-		pnLen = ( int * )( ( ( uint8 * )pnLen ) + nLen );
+		pnLen = ( int * )( ( ( uint8_t * )pnLen ) + nLen );
 	}
 
 	if( send_msg( Application::GetInstance()->GetAppPort(  ), AR_GET_TEXT_EXTENTS, psReq, nBufSize ) == 0 )
@@ -504,12 +505,12 @@ void Font::GetTextExtents( const char **apzStringArray, const int *anLengthArray
 		}
 		else
 		{
-			dbprintf( "Error: Font::GetStringExtents() failed to get reply from %d (%p) (%p)\n", m_hReplyPort, &m_hReplyPort, this );
+			fprintf( stderr, "Error: Font::GetStringExtents() failed to get reply from %d (%p) (%p)\n", m_hReplyPort, &m_hReplyPort, this );
 		}
 	}
 	else
 	{
-		dbprintf( "Error: Font::GetStringExtents() failed to send AR_GET_STRING_EXTENTS to server\n" );
+		fprintf( stderr, "Error: Font::GetStringExtents() failed to send AR_GET_STRING_EXTENTS to server\n" );
 	}
 	
 
@@ -579,7 +580,7 @@ void Font::GetStringLengths( const char **apzStringArray, const int *anLengthArr
 		pnLen++;
 
 		memcpy( pnLen, apzStringArray[i], nLen );
-		pnLen = ( int * )( ( ( uint8 * )pnLen ) + nLen );
+		pnLen = ( int * )( ( ( uint8_t * )pnLen ) + nLen );
 	}
 
 	if( send_msg( Application::GetInstance()->GetAppPort(  ), AR_GET_STRING_LENGTHS, psReq, nBufSize ) == 0 )
@@ -598,20 +599,20 @@ void Font::GetStringLengths( const char **apzStringArray, const int *anLengthArr
 		}
 		else
 		{
-			dbprintf( "Error: Font::GetStringLengths() failed to get reply\n" );
+			fprintf( stderr, "Error: Font::GetStringLengths() failed to get reply\n" );
 		}
 	}
 	else
 	{
-		dbprintf( "Error: Font::GetStringLengths() failed to send AR_GET_STRING_LENGTHS request to server\n" );
+		fprintf( stderr, "Error: Font::GetStringLengths() failed to send AR_GET_STRING_LENGTHS request to server\n" );
 	}
 	delete[]pBuffer;
 }
 
-std::vector<uint32> Font::GetSupportedCharacters() const
+std::vector<uint32_t> Font::GetSupportedCharacters() const
 {
-	std::vector<uint32> cCharCodes;
-	int32 nCharCode = 0;
+	std::vector<uint32_t> cCharCodes;
+	int32_t nCharCode = 0;
 	bool bMoreChars;
 
 	do {
@@ -641,7 +642,7 @@ std::vector<uint32> Font::GetSupportedCharacters() const
 		else
 		{
 			errno = -nError;
-			dbprintf("Font::GetSupportedCharacters() failed: %d\n", nError);
+			fprintf( stderr, "Font::GetSupportedCharacters() failed: %d\n", nError);
 			break;
 		}
 		
@@ -766,7 +767,7 @@ int Font::GetStyleCount( const char *pzFamily )
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t Font::GetStyleInfo( const char *pzFamily, int nIndex, char *pzStyle, uint32 *pnFlags )
+status_t Font::GetStyleInfo( const char *pzFamily, int nIndex, char *pzStyle, uint32_t *pnFlags )
 {
 	return ( Application::GetInstance()->GetFontStyle( pzFamily, nIndex, pzStyle, pnFlags ) );
 }
@@ -818,7 +819,7 @@ bool Font::Rescan()
 	}
 	else
 	{
-		dbprintf( "Font::Rescan() failed to send message to server: %s\n", strerror( errno ) );
+		fprintf( stderr, "Font::Rescan() failed to send message to server: %s\n", strerror( errno ) );
 		return ( false );
 	}
 }
@@ -828,7 +829,7 @@ size_t 		Font::GetFlattenedSize( void ) const
 	return sizeof(flattened_font_properties);
 }
 
-status_t Font::Flatten( uint8* pBuffer, size_t nSize ) const 
+status_t Font::Flatten( uint8_t* pBuffer, size_t nSize ) const 
 {
 	//sProps = GetFontProperties();
 	flattened_font_properties sProps;
@@ -849,7 +850,7 @@ status_t Font::Flatten( uint8* pBuffer, size_t nSize ) const
 	}
 }
 	
-status_t	Font::Unflatten( const uint8* pBuffer )
+status_t	Font::Unflatten( const uint8_t* pBuffer )
 {
 	flattened_font_properties* psProps = (flattened_font_properties*)pBuffer;
 	m_sProps.m_cFamily = psProps->m_zFamily;

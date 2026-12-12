@@ -63,7 +63,7 @@ namespace os
  * {
  *   if( !pcMessage->IsSourceWaiting() )
  *     break;
- *   int32 nCode;
+ *   int32_t nCode;
  *   pcMessage->FindInt32( "reply_code", &nCode );
  *   os::Message cReply( nCode );
  *   cReply.AddString( "test_string", "This is a test" );
@@ -148,7 +148,7 @@ public:
 	Event();
 	~Event();
 	
-	static Event*	Register( String zID, String zDescription, Handler* pcTarget, int nMessageCode, uint32 nFlags = 0 );
+	static Event*	Register( String zID, String zDescription, Handler* pcTarget, int nMessageCode, uint32_t nFlags = 0 );
 	status_t		SetToRemote( String zID, int nIndex = 0 );
 	void			Unset();
 	bool			IsRemote();

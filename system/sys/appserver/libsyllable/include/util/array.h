@@ -20,6 +20,7 @@
 #ifndef	GUI_ARRAY_HPP
 #define	GUI_ARRAY_HPP
 
+#include <stdio.h>
 #include <atheos/types.h>
 #include <sys/types.h>
 
@@ -144,7 +145,7 @@ int	Array<T>::Insert( T* pcObject )
 	else
 	{
 	    if ( pcObj[ nIndex & 0xff ] != (T*) m_pcMagic ) {
-/*				dbprintf( "WARNING : Array::Insert() index already used, skipping %lx\n", nIndex ); */
+/*				fprintf( stderr, "WARNING : Array::Insert() index already used, skipping %lx\n", nIndex ); */
 		continue;
 	    }
 
@@ -161,7 +162,7 @@ void	Array<T>::Remove( int nIndex )
 
     if ( m_pArray[ (nIndex >> 16) & 0xff ][ (nIndex >> 8) & 0xff ][ nIndex & 0xff ] == (T*) m_pcMagic )
     {
-/*		dbprintf( "ERROR : Array::Remove() Attempt to release empty entry %lx\n", nIndex ); */
+/*		fprintf( stderr, "ERROR : Array::Remove() Attempt to release empty entry %lx\n", nIndex ); */
 	return;
     }
 

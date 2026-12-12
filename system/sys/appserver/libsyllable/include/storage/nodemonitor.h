@@ -246,36 +246,36 @@ class NodeMonitor
 {
 public:
     NodeMonitor();
-    NodeMonitor( const String& cPath, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    NodeMonitor( const String& cPath, uint32 nFlags, const Messenger& cTarget );
-    NodeMonitor( const Directory& cDir, const String& cPath, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    NodeMonitor( const Directory& cDir, const String& cPath, uint32 nFlags, const Messenger& cTarget );
-    NodeMonitor( const FileReference& cRef, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    NodeMonitor( const FileReference& cRef, uint32 nFlags, const Messenger& cTarget );
-    NodeMonitor( const FSNode* pcNode, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    NodeMonitor( const FSNode* pcNode, uint32 nFlags, const Messenger& cTarget );
+    NodeMonitor( const String& cPath, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    NodeMonitor( const String& cPath, uint32_t nFlags, const Messenger& cTarget );
+    NodeMonitor( const Directory& cDir, const String& cPath, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    NodeMonitor( const Directory& cDir, const String& cPath, uint32_t nFlags, const Messenger& cTarget );
+    NodeMonitor( const FileReference& cRef, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    NodeMonitor( const FileReference& cRef, uint32_t nFlags, const Messenger& cTarget );
+    NodeMonitor( const FSNode* pcNode, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    NodeMonitor( const FSNode* pcNode, uint32_t nFlags, const Messenger& cTarget );
     ~NodeMonitor();
 
     bool IsValid() const;
 
     status_t Unset();
-    status_t SetTo( const String& cPath, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    status_t SetTo( const String& cPath, uint32 nFlags, const Messenger& cTarget );
-    status_t SetTo( const Directory& cDir, const String& cPath, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    status_t SetTo( const Directory& cDir, const String& cPath, uint32 nFlags, const Messenger& cTarget );
-    status_t SetTo( const FileReference& cRef, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    status_t SetTo( const FileReference& cRef, uint32 nFlags, const Messenger& cTarget );
-    status_t SetTo( const FSNode* pcNode, uint32 nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
-    status_t SetTo( const FSNode* pcNode, uint32 nFlags, const Messenger& cTarget );
+    status_t SetTo( const String& cPath, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    status_t SetTo( const String& cPath, uint32_t nFlags, const Messenger& cTarget );
+    status_t SetTo( const Directory& cDir, const String& cPath, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    status_t SetTo( const Directory& cDir, const String& cPath, uint32_t nFlags, const Messenger& cTarget );
+    status_t SetTo( const FileReference& cRef, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    status_t SetTo( const FileReference& cRef, uint32_t nFlags, const Messenger& cTarget );
+    status_t SetTo( const FSNode* pcNode, uint32_t nFlags, const Handler* pcHandler, const Looper* pcLooper = NULL );
+    status_t SetTo( const FSNode* pcNode, uint32_t nFlags, const Messenger& cTarget );
 
 
     int	GetMonitor() const;
     
 private:
-    int _CreateMonitor( const String& cPath, uint32 nFlags, const Messenger& cTarget );
-    int _CreateMonitor( const Directory& cDir, const String& cPath, uint32 nFlags, const Messenger& cTarget );
-    int _CreateMonitor( const FileReference& cRef, uint32 nFlags, const Messenger& cTarget );
-    int _CreateMonitor( const FSNode* pcNode, uint32 nFlags, const Messenger& cTarget );
+    int _CreateMonitor( const String& cPath, uint32_t nFlags, const Messenger& cTarget );
+    int _CreateMonitor( const Directory& cDir, const String& cPath, uint32_t nFlags, const Messenger& cTarget );
+    int _CreateMonitor( const FileReference& cRef, uint32_t nFlags, const Messenger& cTarget );
+    int _CreateMonitor( const FSNode* pcNode, uint32_t nFlags, const Messenger& cTarget );
 
 	class Private;
 	Private *m;

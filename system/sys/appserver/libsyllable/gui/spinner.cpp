@@ -62,14 +62,14 @@ class Spinner::Private {
 #define ARROW_WIDTH  7
 #define ARROW_HEIGHT 4
 
-static uint8 g_anArrowUp[] = {
+static uint8_t g_anArrowUp[] = {
 	0xff, 0xff, 0xff, 0x00, 0xff, 0xff, 0xff,
 	0xff, 0xff, 0x00, 0x00, 0x00, 0xff, 0xff,
 	0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
-static uint8 g_anArrowDown[] = {
+static uint8_t g_anArrowDown[] = {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
 	0xff, 0xff, 0x00, 0x00, 0x00, 0xff, 0xff,
@@ -90,7 +90,7 @@ enum
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-Spinner::Spinner( Rect cFrame, const String& cName, double vValue, Message * pcMessage, uint32 nResizeMask, uint32 nFlags ):Control( cFrame, cName, "", pcMessage, nResizeMask, nFlags | WID_FULL_UPDATE_ON_RESIZE )
+Spinner::Spinner( Rect cFrame, const String& cName, double vValue, Message * pcMessage, uint32_t nResizeMask, uint32_t nFlags ):Control( cFrame, cName, "", pcMessage, nResizeMask, nFlags | WID_FULL_UPDATE_ON_RESIZE )
 {
 	m = new Private;
 
@@ -109,7 +109,7 @@ Spinner::Spinner( Rect cFrame, const String& cName, double vValue, Message * pcM
 	if( g_pcArrows == NULL )
 	{
 		g_pcArrows = new Bitmap( ARROW_WIDTH, ARROW_HEIGHT * 6, CS_CMAP8, Bitmap::SHARE_FRAMEBUFFER );
-		uint8 *pRaster = g_pcArrows->LockRaster();
+		uint8_t *pRaster = g_pcArrows->LockRaster();
 
 		for( int y = 0; y < ARROW_HEIGHT; ++y )
 		{
@@ -470,7 +470,7 @@ double Spinner::GetScale() const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Spinner::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void Spinner::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
 	if( IsEnabled() == false )
 	{
@@ -492,12 +492,12 @@ void Spinner::KeyDown( const char *pzString, const char *pzRawString, uint32 nQu
 /* Although this method doesn't do anything, it needs to exist to preserve binary compatibility.
    It may be removed in the next libsyllable version.
 */
-void Spinner::KeyUp( const char* pzString, const char* pzRawString, uint32 nQualifiers )
+void Spinner::KeyUp( const char* pzString, const char* pzRawString, uint32_t nQualifiers )
 {
 	Control::KeyUp( pzString, pzRawString, nQualifiers );
 }
 
-void Spinner::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void Spinner::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( m->m_pcEditBox->IsEnabled() == false )
 	{
@@ -558,7 +558,7 @@ void Spinner::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Mess
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Spinner::MouseDown( const Point & cPosition, uint32 nButton )
+void Spinner::MouseDown( const Point & cPosition, uint32_t nButton )
 {
 	if( nButton != 1 || m->m_pcEditBox->IsEnabled() == false )
 	{
@@ -590,7 +590,7 @@ void Spinner::MouseDown( const Point & cPosition, uint32 nButton )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void Spinner::MouseUp( const Point & cPosition, uint32 nButton, Message * pcData )
+void Spinner::MouseUp( const Point & cPosition, uint32_t nButton, Message * pcData )
 {
 	if( nButton != 1 || m->m_pcEditBox->IsEnabled() == false )
 	{

@@ -50,8 +50,8 @@ public:
 	virtual int			GetType( void )	const = 0;
 	virtual bool		TypeIsCompatible( int nType ) const { return ( nType == GetType() ); }
 	virtual size_t		GetFlattenedSize( void ) const = 0;
-	virtual status_t	Flatten( uint8* pBuffer, size_t nSize ) const = 0;
-	virtual status_t	Unflatten( const uint8* pBuffer ) = 0;
+	virtual status_t	Flatten( uint8_t* pBuffer, size_t nSize ) const = 0;
+	virtual status_t	Unflatten( const uint8_t* pBuffer ) = 0;
 };
 
 }

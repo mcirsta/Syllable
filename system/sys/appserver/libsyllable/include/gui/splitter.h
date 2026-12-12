@@ -67,8 +67,8 @@ class Splitter : public View
 public:	
 	Splitter(const Rect &cFrame, const String &cTitle, View* pView1, 
 		View* pView2, orientation eOrientation = HORIZONTAL,
-		uint32 nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP,
-		uint32 nFlags = WID_WILL_DRAW|WID_CLEAR_BACKGROUND);
+		uint32_t nResizeMask = CF_FOLLOW_LEFT|CF_FOLLOW_TOP,
+		uint32_t nFlags = WID_WILL_DRAW|WID_CLEAR_BACKGROUND);
    
 	virtual ~Splitter();
 
@@ -92,9 +92,9 @@ public:
 	void SplitTo(float fValue);
 
 	// From View:
-	virtual void MouseMove(const Point &cNewPos, int nCode, uint32 nButtons, Message *pcData);
-	virtual void MouseUp(const Point &cPosition, uint32 nButtons, Message *pcData);
-	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32 nQualifiers );
+	virtual void MouseMove(const Point &cNewPos, int nCode, uint32_t nButtons, Message *pcData);
+	virtual void MouseUp(const Point &cPosition, uint32_t nButtons, Message *pcData);
+	virtual void KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 	virtual void FrameSized(const Point& cDelta);
 
 	virtual os::Point GetPreferredSize(bool bLargest) const;

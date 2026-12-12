@@ -33,7 +33,7 @@ public:
 	{
 	}
 
-	uint32 m_nFlags;
+	uint32_t m_nFlags;
 	double m_vSize;
 };
 
@@ -49,7 +49,7 @@ public:
  * \sa AddPanel, StatusPanel
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-StatusBar::StatusBar( const Rect& cFrame, const String& cName, uint32 nResizeMask, uint32 nFlags )
+StatusBar::StatusBar( const Rect& cFrame, const String& cName, uint32_t nResizeMask, uint32_t nFlags )
 :LayoutView( cFrame, cName, NULL, nResizeMask, nFlags )
 {
 	m = new Private;
@@ -74,7 +74,7 @@ StatusBar::~StatusBar()
  * \sa StatusPanel
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
-LayoutNode* StatusBar::AddPanel( const String& cName, const String& cText, double vSize, uint32 nFlags )
+LayoutNode* StatusBar::AddPanel( const String& cName, const String& cText, double vSize, uint32_t nFlags )
 {
 	StatusPanel* p = new StatusPanel( cName, cText, vSize, nFlags );
 	return AddPanel( p );
@@ -122,7 +122,7 @@ void StatusBar::__SB_reserved3__() {}
 void StatusBar::__SB_reserved4__() {}
 void StatusBar::__SB_reserved5__() {}
 
-StatusPanel::StatusPanel( const String& cName, const String& cText, double vSize, uint32 nFlags )
+StatusPanel::StatusPanel( const String& cName, const String& cText, double vSize, uint32_t nFlags )
 :StringView( Rect(), cName, cText, ALIGN_LEFT )
 {
 	m = new Private;
@@ -136,12 +136,12 @@ StatusPanel::~StatusPanel()
 	delete m;
 }
 
-uint32 StatusPanel::GetFlags() const
+uint32_t StatusPanel::GetFlags() const
 {
 	return m->m_nFlags;
 }
 
-void StatusPanel::SetFlags( uint32 nFlags )
+void StatusPanel::SetFlags( uint32_t nFlags )
 {
 	m->m_nFlags = nFlags;
 	_UpdateSize();

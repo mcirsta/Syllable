@@ -80,9 +80,9 @@ public:
     virtual thread_id	Run();
     int			Wait() const;
     
-    status_t	PostMessage( uint32 nCode );
+    status_t	PostMessage( uint32_t nCode );
     status_t	PostMessage( Message *pcMsg );
-    status_t	PostMessage( uint32 cCode, Handler* pcHandler, Handler* pcReplyTo = NULL );
+    status_t	PostMessage( uint32_t cCode, Handler* pcHandler, Handler* pcReplyTo = NULL );
     status_t	PostMessage( Message *pcMsg, Handler *pcHandler, Handler* pcReplyTo = NULL );
 
     void		SpoolMessages();
@@ -152,10 +152,10 @@ private:
     };
   
 
-    void	  _DecodeMessage( uint32 nCode, const void* pData );
+    void	  _DecodeMessage( uint32_t nCode, const void* pData );
     Handler*	  _FindHandler( int nToken ) const;
     void	  _Loop( void );
-    static uint32 _Entry( void* pData );
+    static uint32_t _Entry( void* pData );
     port_id	  _GetPort() const;
     void	  _InsertTimer( TimerNode* pcTimer );
     void	  _SetThread( thread_id hThread );

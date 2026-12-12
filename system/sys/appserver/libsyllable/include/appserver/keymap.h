@@ -46,37 +46,37 @@ enum {
 };
 
 struct keymap_header {
-	uint32	m_nMagic;
-	uint32	m_nVersion;
-	uint32	m_nSize;
+	uint32_t	m_nMagic;
+	uint32_t	m_nVersion;
+	uint32_t	m_nSize;
 };
 
 typedef struct keymap_deadkey {
-    uint8  m_nRawKey;
-    uint8  m_nQualifier;
-    int32  m_nKey;
-    int32  m_nValue;
+    uint8_t  m_nRawKey;
+    uint8_t  m_nQualifier;
+    int32_t  m_nKey;
+    int32_t  m_nValue;
 } deadkey;
 
 struct keymap
 {
-    int16  m_nCapsLock;
-    int16  m_nScrollLock;
-    int16  m_nNumLock;
-    int16  m_nLShift;
-    int16  m_nRShift;
-    int16  m_nLCommand;
-    int16  m_nRCommand;
-    int16  m_nLControl;
-    int16  m_nRControl;
-    int16  m_nLOption;
-    int16  m_nROption;
-    int16  m_nMenu;
-    uint32 m_nLockSetting;
+    int16_t  m_nCapsLock;
+    int16_t  m_nScrollLock;
+    int16_t  m_nNumLock;
+    int16_t  m_nLShift;
+    int16_t  m_nRShift;
+    int16_t  m_nLCommand;
+    int16_t  m_nRCommand;
+    int16_t  m_nLControl;
+    int16_t  m_nRControl;
+    int16_t  m_nLOption;
+    int16_t  m_nROption;
+    int16_t  m_nMenu;
+    uint32_t m_nLockSetting;
     
-    int32 m_anMap[128][9];
+    int32_t m_anMap[128][9];
 
-    uint32 m_nNumDeadKeys;
+    uint32_t m_nNumDeadKeys;
     deadkey m_sDeadKey[];
 };
 

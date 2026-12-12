@@ -25,7 +25,7 @@ using namespace os;
 struct FontHandle {
     char	zFamilyName[FONT_FAMILY_LENGTH];
 	char	zStyleName[FONT_STYLE_LENGTH];
-    uint32	nFlags;
+    uint32_t	nFlags;
 	float	vSize;
 	float	vShear;
 	float	vRotation;

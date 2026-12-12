@@ -35,7 +35,7 @@ using namespace os;
  *****************************************************************************/
 
 
-FrameView::FrameView( const Rect & cFrame, const String & cName, const String & cLabel, uint32 nResizeMask, uint32 nFlags ):LayoutView( cFrame, cName, NULL, nResizeMask, nFlags ), m_cLabelString( cLabel )
+FrameView::FrameView( const Rect & cFrame, const String & cName, const String & cLabel, uint32_t nResizeMask, uint32_t nFlags ):LayoutView( cFrame, cName, NULL, nResizeMask, nFlags ), m_cLabelString( cLabel )
 {
 	m_pcLabelView = NULL;
 	_CalcStringLabelSize();
