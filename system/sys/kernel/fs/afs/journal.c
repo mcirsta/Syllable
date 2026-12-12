@@ -1695,6 +1695,29 @@ void afs_flush_journal( AfsVolume_s * psVolume )
 	afs_write_transaction_to_log( psVolume );
 	kerndbg( KERN_DEBUG, "Wait for the transactions to finish\n" );
 	afs_wait_for_log_space( psVolume, psVolume->av_nJournalSize );
+	/* That waits until no journal blocks are left, but transactions that
+	 * have none can still be in the list: one begun and ended with no
+	 * change. The journal's start stays at the oldest of them, and a
+	 * volume unmounted so is left with an empty journal that does not
+	 * start at its first block. They are written home, which writes
+	 * nothing, and discarded, so the journal starts at its first block.
+	 */
+	LOCK( psVolume->av_hJournalListsLock );
+	while( psVolume->av_psLastTrans != NULL && psVolume->av_psLastTrans->at_nBlockCount == 0 && psVolume->av_psLastTrans->at_bWrittenToLog )
+	{
+		AfsTransaction_s *psTrans = psVolume->av_psLastTrans;
+
+		if( psTrans->at_bWrittenToDisk == false )
+		{
+			afs_write_transaction_to_disk( psVolume, psTrans );
+		}
+		afs_discard_flushed_journal_entries( psVolume );
+		if( psVolume->av_psLastTrans == psTrans )
+		{
+			break;
+		}
+	}
+	UNLOCK( psVolume->av_hJournalListsLock );
 	kerndbg( KERN_DEBUG, "All journal entries flushed\n" );
 
 	UNLOCK( psVolume->av_hJournalLock );
