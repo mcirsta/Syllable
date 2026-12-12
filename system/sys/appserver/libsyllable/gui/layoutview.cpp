@@ -727,12 +727,6 @@ void LayoutNode::_RemovedFromView()
 	}
 }
 
-void LayoutNode::__LYN_reserved1__() {}
-void LayoutNode::__LYN_reserved2__() {}
-void LayoutNode::__LYN_reserved3__() {}
-void LayoutNode::__LYN_reserved4__() {}
-void LayoutNode::__LYN_reserved5__() {}
-
 static float SpaceOut( uint nCount, float vTotalSize, float vTotalMinSize, float vTotalWeight, float *avMinSizes, float *avMaxSizes, float *avWeights, float *avFinalSizes )
 {
 	float vExtraSpace = vTotalSize - vTotalMinSize;
@@ -857,10 +851,6 @@ void HLayoutNode::Layout()
 
 }
 
-void HLayoutNode::__LHLN_reserved1__() {}
-void HLayoutNode::__LHLN_reserved2__() {}
-void HLayoutNode::__LHLN_reserved3__() {}
-
 ///// VLayoutNode //////////////////////////////////////////////////////////////
 
 VLayoutNode::VLayoutNode( const String & cName, float vWeight, LayoutNode * pcParent, View * pcView ):LayoutNode( cName, vWeight, pcParent, pcView )
@@ -959,10 +949,6 @@ void VLayoutNode::Layout()
 	}
 }
 
-void VLayoutNode::__LVLN_reserved1__() {}
-void VLayoutNode::__LVLN_reserved2__() {}
-void VLayoutNode::__LVLN_reserved3__() {}
-
 LayoutSpacer::LayoutSpacer( const String & cName, float vWeight, LayoutNode * pcParent, const Point & cMinSize, const Point & cMaxSize ):LayoutNode( cName, vWeight, pcParent )
 {
 	m_cMinSize = cMinSize;
@@ -994,26 +980,6 @@ Point LayoutSpacer::CalculatePreferredSize( bool bLargest )
 	return ( ( bLargest ) ? m_cMaxSize : m_cMinSize );
 }
 
-
-void LayoutView::__LYV_reserved1__()
-{
-}
-
-void LayoutView::__LYV_reserved2__()
-{
-}
-
-void LayoutView::__LYV_reserved3__()
-{
-}
-
-void LayoutView::__LYV_reserved4__()
-{
-}
-
-void LayoutView::__LYV_reserved5__()
-{
-}
 
 
 

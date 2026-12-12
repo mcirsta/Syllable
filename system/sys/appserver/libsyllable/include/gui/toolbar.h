@@ -67,12 +67,6 @@ public:
 	LayoutNode* AddSeparator( const String& cName );
 	LayoutNode* AddChild( View* pcPanel, ToolBarObjectMode eMode, float vWeight = 100.0f );
 
-private:
-	virtual void __TB_reserved1__();
-	virtual void __TB_reserved2__();
-	virtual void __TB_reserved3__();
-	virtual void __TB_reserved4__();
-	virtual void __TB_reserved5__();
 
 private:
     ToolBar& operator=( const ToolBar& );

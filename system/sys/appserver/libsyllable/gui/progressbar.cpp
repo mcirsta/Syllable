@@ -231,23 +231,3 @@ void ProgressBar::FrameSized( const Point & cDelta )
 	}
 }
 
-void ProgressBar::__PB_reserved1__()
-{
-}
-
-void ProgressBar::__PB_reserved2__()
-{
-}
-
-void ProgressBar::__PB_reserved3__()
-{
-}
-
-void ProgressBar::__PB_reserved4__()
-{
-}
-
-void ProgressBar::__PB_reserved5__()
-{
-}
-

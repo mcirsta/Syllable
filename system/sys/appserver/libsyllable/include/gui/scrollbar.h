@@ -86,12 +86,6 @@ public:
     float	GetProportion() const;
 
 
-private:
-    virtual void	__SB_reserved1__();
-    virtual void	__SB_reserved2__();
-    virtual void	__SB_reserved3__();
-    virtual void	__SB_reserved4__();
-    virtual void	__SB_reserved5__();
 
 private:
     ScrollBar& operator=( const ScrollBar& );

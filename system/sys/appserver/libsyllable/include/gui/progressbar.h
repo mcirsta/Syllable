@@ -66,12 +66,6 @@ public:
     virtual void Paint( const Rect& cUpdateRect );
     virtual void FrameSized( const Point& cDelta );
     
-private:
-    virtual void	__PB_reserved1__();
-    virtual void	__PB_reserved2__();
-    virtual void	__PB_reserved3__();
-    virtual void	__PB_reserved4__();
-    virtual void	__PB_reserved5__();
 
 private:
     ProgressBar& operator=( const ProgressBar& );

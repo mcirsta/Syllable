@@ -78,16 +78,6 @@ public:
 
     virtual void	HandleMessage( Message* pcMessage );
 
-    virtual void	__reserved1__();
-    virtual void	__reserved2__();
-    virtual void	__reserved3__();
-    virtual void	__reserved4__();
-    virtual void	__reserved5__();
-    virtual void	__reserved6__();
-    virtual void	__reserved7__();
-    virtual void	__reserved8__();
-    virtual void	__reserved9__();
-    virtual void	__reserved10__();
     
     void PushCursor( mouse_ptr_mode eMode, void* pImage, int nWidth, int nHeight, const IPoint& cHotSpot = IPoint(0,0)  );
     void PopCursor();

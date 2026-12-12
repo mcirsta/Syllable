@@ -140,11 +140,6 @@ public:
 	virtual int GetTabOrder() const;
 	virtual int GetTabOrder();		/* NOTE: This should be removed in the next libsyllable version. */
 private:
-	virtual void __ICV_reserved2__();
-	virtual void __ICV_reserved3__();
-	virtual void __ICV_reserved4__();
-	virtual void __ICV_reserved5__();
-private:
 	IconView& operator=( const IconView& );
 	IconView( const IconView& );
 

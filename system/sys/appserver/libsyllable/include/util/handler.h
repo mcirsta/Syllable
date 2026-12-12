@@ -52,12 +52,6 @@ public:
     virtual ~Handler();
     virtual void TimerTick( int nID );
     virtual void HandleMessage( Message* pcMessage );
-private:
-    virtual void __HA_reserved1__();
-    virtual void __HA_reserved2__();
-    virtual void __HA_reserved3__();
-    virtual void __HA_reserved4__();
-    virtual void __HA_reserved5__();
 public:
     
     String	 GetName() const;

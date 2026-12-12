@@ -92,12 +92,6 @@ public:
     virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 	virtual void  KeyUp( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 
-private:
-    virtual void	__SP_reserved1__();
-    virtual void	__SP_reserved2__();
-    virtual void	__SP_reserved3__();
-    virtual void	__SP_reserved4__();
-    virtual void	__SP_reserved5__();
 
 protected:
     virtual String	FormatString( double vValue );

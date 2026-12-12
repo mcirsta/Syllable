@@ -2128,8 +2128,3 @@ void IconDirectoryView::MouseMove( const Point & cNewPos, int nCode, uint32_t nB
 	}
 }
 
-void IconDirectoryView::__IDV_reserved1__() {}
-void IconDirectoryView::__IDV_reserved2__() {}
-void IconDirectoryView::__IDV_reserved3__() {}
-void IconDirectoryView::__IDV_reserved4__() {}
-void IconDirectoryView::__IDV_reserved5__() {}

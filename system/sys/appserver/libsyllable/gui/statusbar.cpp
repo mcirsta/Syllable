@@ -116,12 +116,6 @@ void StatusBar::SetText( const String& cName, const String& cText )
 	} while( pcView );
 }
 
-void StatusBar::__SB_reserved1__() {}
-void StatusBar::__SB_reserved2__() {}
-void StatusBar::__SB_reserved3__() {}
-void StatusBar::__SB_reserved4__() {}
-void StatusBar::__SB_reserved5__() {}
-
 StatusPanel::StatusPanel( const String& cName, const String& cText, double vSize, uint32_t nFlags )
 :StringView( Rect(), cName, cText, ALIGN_LEFT )
 {

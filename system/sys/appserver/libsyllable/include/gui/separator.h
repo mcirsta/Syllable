@@ -49,12 +49,6 @@ class Separator : public View
 	void SetOrientation( orientation eOrientation );
 	orientation GetOrientation() const;
 
-	private:
-    virtual void	__SV_reserved1__();
-    virtual void	__SV_reserved2__();
-    virtual void	__SV_reserved3__();
-    virtual void	__SV_reserved4__();
-    virtual void	__SV_reserved5__();
 
 	private:
 	Separator& operator=( const Separator& );

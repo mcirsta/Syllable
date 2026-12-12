@@ -234,26 +234,6 @@ public:
     virtual Point	GetContentSize() const;
 
     virtual void	WheelMoved( const Point& cDelta );
-private:
-    virtual void	__VW_reserved2__();
-    virtual void	__VW_reserved3__();
-    virtual void	__VW_reserved4__();
-    virtual void	__VW_reserved5__();
-    virtual void	__VW_reserved6__();
-    virtual void	__VW_reserved7__();
-    virtual void	__VW_reserved8__();
-    virtual void	__VW_reserved9__();
-    virtual void	__VW_reserved10__();
-    virtual void	__VW_reserved11__();
-    virtual void	__VW_reserved12__();
-    virtual void	__VW_reserved13__();
-    virtual void	__VW_reserved14__();
-    virtual void	__VW_reserved15__();
-    virtual void	__VW_reserved16__();
-    virtual void	__VW_reserved17__();
-    virtual void	__VW_reserved18__();
-    virtual void	__VW_reserved19__();
-    virtual void	__VW_reserved20__();
 public:
       // End of hook functions
 

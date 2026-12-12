@@ -100,15 +100,6 @@ public:
     virtual void	Quit();
 
     void			Terminate();
-private:
-    virtual void	__LO_reserved1__();
-    virtual void	__LO_reserved2__();
-    virtual void	__LO_reserved3__();
-    virtual void	__LO_reserved4__();
-    virtual void	__LO_reserved5__();
-    virtual void	__LO_reserved6__();
-    virtual void	__LO_reserved7__();
-    virtual void	__LO_reserved8__();
 public:
     void		AddTimer( Handler* pcTarget, int nID, bigtime_t nTimeout, bool bOneShot = true );
     bool		RemoveTimer( Handler* pcTarget, int nID );

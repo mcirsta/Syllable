@@ -146,12 +146,6 @@ public:
     virtual void	FrameSized( const Point& cDelta );
     virtual void	Paint( const Rect& cUpdateRect );
 
-private:
-    virtual void __TV_reserved1__();
-    virtual void __TV_reserved2__();
-    virtual void __TV_reserved3__();
-    virtual void __TV_reserved4__();
-    virtual void __TV_reserved5__();
 
 private:
     TextView& operator=( const TextView& );

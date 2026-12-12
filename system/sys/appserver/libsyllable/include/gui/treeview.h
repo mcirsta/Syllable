@@ -67,9 +67,6 @@ public:
 	TreeView*			GetOwner() const;
 	bool				IsLastSibling() const;
 
-private:
-    virtual void		__TVN_reserved1__();
-    virtual void		__TVN_reserved2__();
 
 protected:
 	// Rendering support functions
@@ -127,9 +124,6 @@ public:
 	uint32_t				GetTextFlags() const;
 	void				SetTextFlags( uint32_t nTextFlags ) const;
 
-private:
-    virtual void		__TVS_reserved1__();
-    virtual void		__TVS_reserved2__();
 
 private:
     TreeViewStringNode& operator=( const TreeViewStringNode& );
@@ -198,12 +192,6 @@ public:
 
     virtual void	Paint( const Rect& cUpdateRect );
 
-private:
-    virtual void		__TVW_reserved1__();
-    virtual void		__TVW_reserved2__();
-    virtual void		__TVW_reserved3__();
-    virtual void		__TVW_reserved4__();
-    virtual void		__TVW_reserved5__();
 
 private:
     TreeView& operator=( const TreeView& );

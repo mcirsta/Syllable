@@ -2382,9 +2382,4 @@ int IconView::GetTabOrder()
 	return( View::GetTabOrder() );
 }
 
-void IconView::__ICV_reserved2__() {}
-void IconView::__ICV_reserved3__() {}
-void IconView::__ICV_reserved4__() {}
-void IconView::__ICV_reserved5__() {}
-
 

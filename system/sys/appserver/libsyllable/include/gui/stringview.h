@@ -74,12 +74,6 @@ public:
 
     virtual void AttachedToWindow();
 
-private:
-    virtual void	__SV_reserved1__();
-    virtual void	__SV_reserved2__();
-    virtual void	__SV_reserved3__();
-    virtual void	__SV_reserved4__();
-    virtual void	__SV_reserved5__();
 
 private:
     StringView& operator=( const StringView& );

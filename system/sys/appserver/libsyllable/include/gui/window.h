@@ -85,12 +85,6 @@ public:
     virtual void	DesktopsChanged( uint32_t nOldDesktops, uint32_t nNewDesktops );
     virtual void	WindowsChanged();
     
-private:
-    virtual void	__WI_reserved2__();
-    virtual void	__WI_reserved3__();
-    virtual void	__WI_reserved4__();
-    virtual void	__WI_reserved5__();
-    virtual void	__WI_reserved6__();
 public:
     
     void		SetFlags( uint32_t nFlags );

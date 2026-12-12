@@ -122,12 +122,6 @@ public:
 protected:    
     virtual Point    CalculatePreferredSize( bool bLargest );
 private:
-    virtual void	__LYN_reserved1__();
-    virtual void	__LYN_reserved2__();
-    virtual void	__LYN_reserved3__();
-    virtual void	__LYN_reserved4__();
-    virtual void	__LYN_reserved5__();
-private:
     LayoutNode& operator=( const LayoutNode& );
     LayoutNode( const LayoutNode& );
 
@@ -168,7 +162,6 @@ private:
 
     Point m_cMinSize;
     Point m_cMaxSize;
-    uint32_t _reserved[4];
 };
 
 /** Vertical layout spacer
@@ -233,14 +226,9 @@ protected:
     virtual Point    CalculatePreferredSize( bool bLargest );
 
 private:
-    virtual void	__LHLN_reserved1__();
-    virtual void	__LHLN_reserved2__();
-    virtual void	__LHLN_reserved3__();
-private:
     HLayoutNode& operator=( const HLayoutNode& );
     HLayoutNode( const HLayoutNode& );
 
-	uint32_t	_reserved[4];
 };
 
 /** Vertical Layout class
@@ -263,14 +251,9 @@ protected:
     virtual Point    CalculatePreferredSize( bool bLargest );
 
 private:
-    virtual void	__LVLN_reserved1__();
-    virtual void	__LVLN_reserved2__();
-    virtual void	__LVLN_reserved3__();
-private:
     VLayoutNode& operator=( const VLayoutNode& );
     VLayoutNode( const VLayoutNode& );
 
-	uint32_t	_reserved[4];
 };
 
 /** Main class in the Syllable dynamic layout system
@@ -303,12 +286,6 @@ public:
     virtual void	AllAttached();
     virtual void	FrameSized( const Point& cDelta );
 
-private:
-    virtual void	__LYV_reserved1__();
-    virtual void	__LYV_reserved2__();
-    virtual void	__LYV_reserved3__();
-    virtual void	__LYV_reserved4__();
-    virtual void	__LYV_reserved5__();
 
 private:
     LayoutView& operator=( const LayoutView& );

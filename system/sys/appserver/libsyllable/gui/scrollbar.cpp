@@ -989,26 +989,7 @@ Rect ScrollBar::GetKnobFrame( void ) const
 }
 
 /**internal*/
-void ScrollBar::__SB_reserved1__()
-{
-}
-
 /**internal*/
-void ScrollBar::__SB_reserved2__()
-{
-}
-
 /**internal*/
-void ScrollBar::__SB_reserved3__()
-{
-}
-
 /**internal*/
-void ScrollBar::__SB_reserved4__()
-{
-}
-
 /**internal*/
-void ScrollBar::__SB_reserved5__()
-{
-}

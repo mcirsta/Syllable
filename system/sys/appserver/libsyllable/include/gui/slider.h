@@ -111,12 +111,6 @@ public:
     virtual Point GetPreferredSize( bool bLargest ) const;
    	virtual void Activated( bool bIsActive );
 
-private:
-    virtual void	__SL_reserved1__();
-    virtual void	__SL_reserved2__();
-    virtual void	__SL_reserved3__();
-    virtual void	__SL_reserved4__();
-    virtual void	__SL_reserved5__();
 
 private:
     Slider& operator=( const Slider& );

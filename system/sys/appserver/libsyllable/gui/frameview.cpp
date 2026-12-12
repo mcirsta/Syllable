@@ -247,8 +247,3 @@ Point FrameView::GetPreferredSize( bool bLargest ) const
 	return ( cSize );
 }
 
-void FrameView::__FV_reserved1__() {}
-void FrameView::__FV_reserved2__() {}
-void FrameView::__FV_reserved3__() {}
-void FrameView::__FV_reserved4__() {}
-void FrameView::__FV_reserved5__() {}

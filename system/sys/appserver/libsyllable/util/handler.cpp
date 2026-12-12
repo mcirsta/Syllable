@@ -278,26 +278,7 @@ const MsgFilterList &Handler::GetFilterList() const
 }
 
 /** \internal */
-void Handler::__HA_reserved1__()
-{
-}
-
 /** \internal */
-void Handler::__HA_reserved2__()
-{
-}
-
 /** \internal */
-void Handler::__HA_reserved3__()
-{
-}
-
 /** \internal */
-void Handler::__HA_reserved4__()
-{
-}
-
 /** \internal */
-void Handler::__HA_reserved5__()
-{
-}

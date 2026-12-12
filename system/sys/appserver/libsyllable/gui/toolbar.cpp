@@ -144,9 +144,3 @@ LayoutNode* ToolBar::AddChild( View* pcView, ToolBarObjectMode eMode, float vWei
 	return pcLayoutNode;
 }
 
-void ToolBar::__TB_reserved1__() {}
-void ToolBar::__TB_reserved2__() {}
-void ToolBar::__TB_reserved3__() {}
-void ToolBar::__TB_reserved4__() {}
-void ToolBar::__TB_reserved5__() {}
-

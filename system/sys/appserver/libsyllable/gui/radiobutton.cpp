@@ -425,22 +425,3 @@ void RadioButton::Paint( const Rect & cUpdateRect )
 	}
 }
 
-void	RadioButton::__RB_reserved1__()
-{
-}
-
-void	RadioButton::__RB_reserved2__()
-{
-}
-
-void	RadioButton::__RB_reserved3__()
-{
-}
-
-void	RadioButton::__RB_reserved4__()
-{
-}
-
-void	RadioButton::__RB_reserved5__()
-{
-}

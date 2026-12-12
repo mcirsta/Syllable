@@ -58,12 +58,6 @@ public:
     virtual Point GetPreferredSize( bool bLargest ) const;
 
 private:
-    virtual void	__FV_reserved1__();
-    virtual void	__FV_reserved2__();
-    virtual void	__FV_reserved3__();
-    virtual void	__FV_reserved4__();
-    virtual void	__FV_reserved5__();
-private:
     void _CalcStringLabelSize();
 
     FrameView& operator=( const FrameView& );

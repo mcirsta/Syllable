@@ -3078,27 +3078,7 @@ void TextEdit::InvalidateLines( int nFirst, int nLast )
 }
 
 /** \internal */
-void TextView::__TV_reserved1__()
-{
-}
-
 /** \internal */
-void TextView::__TV_reserved2__()
-{
-}
-
 /** \internal */
-void TextView::__TV_reserved3__()
-{
-}
-
 /** \internal */
-void TextView::__TV_reserved4__()
-{
-}
-
 /** \internal */
-void TextView::__TV_reserved5__()
-{
-}
-

@@ -54,12 +54,6 @@ public:
 	
 	virtual void Paint( View* pcView, const Rect& cBounds, int nIndex );
 
-private:
-    virtual void	__TABT_reserved1__();
-    virtual void	__TABT_reserved2__();
-    virtual void	__TABT_reserved3__();
-    virtual void	__TABT_reserved4__();
-    virtual void	__TABT_reserved5__();
 
 private:
     TabViewTab& operator=( const TabViewTab& );
@@ -111,12 +105,6 @@ public:
     virtual void	AllAttached();
 
 
-private:
-    virtual void	__TABV_reserved1__();
-    virtual void	__TABV_reserved2__();
-    virtual void	__TABV_reserved3__();
-    virtual void	__TABV_reserved4__();
-    virtual void	__TABV_reserved5__();
 
 private:
     TabView& operator=( const TabView& );

@@ -112,10 +112,4 @@ orientation Separator::GetOrientation() const
 	return 	m->m_eOrientation;
 }
 
-void Separator::__SV_reserved1__() {}
-void Separator::__SV_reserved2__() {}
-void Separator::__SV_reserved3__() {}
-void Separator::__SV_reserved4__() {}
-void Separator::__SV_reserved5__() {}
-
 

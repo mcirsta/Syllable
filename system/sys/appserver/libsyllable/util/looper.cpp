@@ -1966,28 +1966,3 @@ void *Looper::_Entry( void *pData )
 	return ( NULL );
 }
 
-void Looper::__LO_reserved1__()
-{
-}
-void Looper::__LO_reserved2__()
-{
-}
-void Looper::__LO_reserved3__()
-{
-}
-void Looper::__LO_reserved4__()
-{
-}
-void Looper::__LO_reserved5__()
-{
-}
-void Looper::__LO_reserved6__()
-{
-}
-void Looper::__LO_reserved7__()
-{
-}
-void Looper::__LO_reserved8__()
-{
-}
-

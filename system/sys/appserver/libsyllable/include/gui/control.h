@@ -69,11 +69,6 @@ public:
     virtual void    SetValue( Variant cValue, bool bInvoke = true );
     virtual Variant GetValue() const;
 
-    virtual void	__CTRL_reserved1__();
-    virtual void	__CTRL_reserved2__();
-    virtual void	__CTRL_reserved3__();
-    virtual void	__CTRL_reserved4__();
-    virtual void	__CTRL_reserved5__();
     
 private:
     Control& operator=( const Control& );

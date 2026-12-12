@@ -111,13 +111,7 @@ public:
     virtual status_t	ApplyFilter( uint32_t nFilterID );
     virtual status_t	ApplyFilter( const Message& cFilterData );
 
-private:
 
-    virtual void	__IMG_reserved1__() {}
-    virtual void	__IMG_reserved2__() {}
-    virtual void	__IMG_reserved3__() {}
-    virtual void	__IMG_reserved4__() {}
-    virtual void	__IMG_reserved5__() {}
 
 private:
     Image& operator=( const Image& );

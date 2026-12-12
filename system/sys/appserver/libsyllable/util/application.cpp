@@ -1189,37 +1189,6 @@ void Application::RemoveWindow( Window * pcWindow )
 
 
 
-void Application::__reserved1__()
-{
-}
-void Application::__reserved2__()
-{
-}
-void Application::__reserved3__()
-{
-}
-void Application::__reserved4__()
-{
-}
-void Application::__reserved5__()
-{
-}
-void Application::__reserved6__()
-{
-}
-void Application::__reserved7__()
-{
-}
-void Application::__reserved8__()
-{
-}
-void Application::__reserved9__()
-{
-}
-void Application::__reserved10__()
-{
-}
-
 
 
 

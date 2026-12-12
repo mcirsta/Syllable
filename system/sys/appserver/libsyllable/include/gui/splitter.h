@@ -99,12 +99,6 @@ public:
 
 	virtual os::Point GetPreferredSize(bool bLargest) const;
 
-private:
-    virtual void	__SS_reserved1__();
-    virtual void	__SS_reserved2__();
-    virtual void	__SS_reserved3__();
-    virtual void	__SS_reserved4__();
-    virtual void	__SS_reserved5__();
 
 private:
     Splitter& operator=( const Splitter& );

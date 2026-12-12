@@ -73,12 +73,6 @@ class ImageView : public View
 
 	void Refresh();
 
-	private:
-    virtual void	__IV_reserved1__();
-    virtual void	__IV_reserved2__();
-    virtual void	__IV_reserved3__();
-    virtual void	__IV_reserved4__();
-    virtual void	__IV_reserved5__();
 
 	private:
 	ImageView& operator=( const ImageView& );

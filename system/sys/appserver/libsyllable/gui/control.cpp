@@ -200,18 +200,3 @@ void Control::LabelChanged( const String & cNewLabel )
 {
 }
 
-void Control::__CTRL_reserved1__()
-{
-}
-void Control::__CTRL_reserved2__()
-{
-}
-void Control::__CTRL_reserved3__()
-{
-}
-void Control::__CTRL_reserved4__()
-{
-}
-void Control::__CTRL_reserved5__()
-{
-}

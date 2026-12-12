@@ -1929,22 +1929,6 @@ void Window::WindowsChanged()
 {
 }
 
-void Window::__WI_reserved2__()
-{
-}
-void Window::__WI_reserved3__()
-{
-}
-void Window::__WI_reserved4__()
-{
-}
-void Window::__WI_reserved5__()
-{
-}
-void Window::__WI_reserved6__()
-{
-}
-
 
 
 

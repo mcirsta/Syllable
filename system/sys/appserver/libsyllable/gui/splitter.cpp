@@ -740,23 +740,3 @@ float Splitter::GetSplitRatio() const
 	return m->m_vSplitPos;
 }
 
-void Splitter::__SS_reserved1__()
-{
-}
-
-void Splitter::__SS_reserved2__()
-{
-}
-
-void Splitter::__SS_reserved3__()
-{
-}
-
-void Splitter::__SS_reserved4__()
-{
-}
-
-void Splitter::__SS_reserved5__()
-{
-}
-
