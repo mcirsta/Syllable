@@ -675,6 +675,19 @@ if(SYLLABLE_USERLAND)
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs -DAFSCP=${host_dir}/afscp
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot_disk_test
             -P ${tests}/boot_disk_test.cmake)
+        # /dev/graphics/framebuffer, on the screen that Limine left: a
+        # program on a copy of the disk takes it, draws, and gives it back
+        set(framebuffer ${CMAKE_CURRENT_BINARY_DIR}/framebuffer_test/framebuffer)
+        add_custom_command(OUTPUT ${framebuffer}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/framebuffer_test
+            COMMAND ${MUSL_CC} -O2 -Wall -o ${framebuffer} ${tests}/framebuffer.c
+            DEPENDS ${tests}/framebuffer.c ${SYLLABLE_KERNEL_HEADERS}/syllable/framebuffer.h ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+            VERBATIM)
+        add_custom_target(framebuffer ALL DEPENDS ${framebuffer})
+        add_test(NAME framebuffer_test COMMAND ${CMAKE_COMMAND}
+            -DDISK=${image_dir}/syllable.img -DAFSCP=${host_dir}/afscp -DPROGRAM=${framebuffer}
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/framebuffer_test/run
+            -P ${tests}/framebuffer_test.cmake)
         # and as a USB stick, where the kernel has to wait for its root
         add_test(NAME stick_boot_test COMMAND ${CMAKE_COMMAND}
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs

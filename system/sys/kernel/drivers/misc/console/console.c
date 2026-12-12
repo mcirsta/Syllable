@@ -64,6 +64,9 @@
 #include <kernel/signal.h>
 #include <kernel/multiboot.h>
 #include <kernel/tty.h>
+#include <atheos/device.h>
+
+#include <syllable/framebuffer.h>
 
 #include <macros.h>
 
@@ -128,6 +131,11 @@ static SpinLock_s g_sStartLock = INIT_SPIN_LOCK( "console_start" );
 /* Who the screen shows: the kernel's log, or the terminal */
 static bool g_bShowLog = true;
 static bool g_bPanic = false;
+/* /dev/graphics/framebuffer is open: a program draws on the screen, and the
+   console only keeps its cells, until the screen is given back or a panic
+   takes it. Changed with g_hScreenMutex and g_sLogLock both held. */
+static bool g_bScreenTaken = false;
+static int g_nFbNode = -1;
 static SpinLock_s g_sLogLock = INIT_SPIN_LOCK( "console_log" );
 
 /* The keyboards. Each has a thread that reads it into the queue. */
@@ -206,6 +214,10 @@ static void con_draw_cell( int nCol, int nRow )
 	int x;
 	int y;
 
+	if ( g_bScreenTaken && g_bPanic == false )
+	{
+		return;
+	}
 	if ( g_bCursorOn && nCol == g_sCursor.tp_col && nRow == g_sCursor.tp_row )
 	{
 		uint32 nTmp = nFg;
@@ -919,6 +931,112 @@ static DeviceOperations_s g_sOperations = {
 	con_rem_select_req
 };
 
+/*****************************************************************************
+ * /dev/graphics/framebuffer (<syllable/framebuffer.h>): the screen for one
+ * program, such as the application server, which draws on it itself.
+ ****************************************************************************/
+
+_Static_assert( FB_IOCTL_GET_APPSERVER_DRIVER == IOCTL_GET_APPSERVER_DRIVER, "the ioctl's number in <syllable/framebuffer.h>" );
+_Static_assert( FB_IOCTL_GET_MODE == MK_IOCTLR( IOCTL_MOD_KERNEL, 0x110, sizeof( struct fb_mode ) ), "the ioctl's number in <syllable/framebuffer.h>" );
+
+/* Takes the screen from the console or gives it back, which draws every
+   cell again. That is a whole screen of pixels, so it is drawn with
+   interrupts on: g_hScreenMutex keeps the terminal's writers out, and the
+   log draws only a few cells, as it may at any time. */
+static void con_take_screen( bool bTake )
+{
+	uint32 nFlg;
+	int nCol;
+	int nRow;
+
+	LOCK( g_hScreenMutex );
+	nFlg = spinlock_disable( &g_sLogLock );
+	g_bScreenTaken = bTake;
+	spinunlock_enable( &g_sLogLock, nFlg );
+	if ( bTake == false )
+	{
+		for ( nRow = 0; nRow < g_nRows; ++nRow )
+		{
+			for ( nCol = 0; nCol < g_nCols; ++nCol )
+			{
+				con_draw_cell( nCol, nRow );
+			}
+		}
+	}
+	UNLOCK( g_hScreenMutex );
+}
+
+static status_t fb_open( void *pNode, uint32 nFlags, void **pCookie )
+{
+	status_t nError = 0;
+
+	LOCK( g_hOpenMutex );
+	if ( g_bScreenTaken )
+	{
+		nError = -EBUSY;
+	}
+	else
+	{
+		con_take_screen( true );
+	}
+	UNLOCK( g_hOpenMutex );
+	return ( nError );
+}
+
+static status_t fb_close( void *pNode, void *pCookie )
+{
+	LOCK( g_hOpenMutex );
+	con_take_screen( false );
+	UNLOCK( g_hOpenMutex );
+	return ( 0 );
+}
+
+static status_t fb_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bool bFromKernel )
+{
+	static const char zDriver[] = "framebuffer";
+	struct fb_mode sMode;
+
+	switch ( nCommand )
+	{
+	case FB_IOCTL_GET_MODE:
+		memset( &sMode, 0, sizeof( sMode ) );
+		sMode.fm_nAddress = g_sFb.bf_nAddress;
+		sMode.fm_nPitch = g_sFb.bf_nPitch;
+		sMode.fm_nWidth = g_sFb.bf_nWidth;
+		sMode.fm_nHeight = g_sFb.bf_nHeight;
+		sMode.fm_nBpp = g_sFb.bf_nBpp;
+		sMode.fm_nRedPos = g_sFb.bf_nRedPos;
+		sMode.fm_nRedSize = g_sFb.bf_nRedSize;
+		sMode.fm_nGreenPos = g_sFb.bf_nGreenPos;
+		sMode.fm_nGreenSize = g_sFb.bf_nGreenSize;
+		sMode.fm_nBluePos = g_sFb.bf_nBluePos;
+		sMode.fm_nBlueSize = g_sFb.bf_nBlueSize;
+		if ( bFromKernel )
+		{
+			memcpy( pArgs, &sMode, sizeof( sMode ) );
+			return ( 0 );
+		}
+		return ( ( memcpy_to_user( pArgs, &sMode, sizeof( sMode ) ) < 0 ) ? -EFAULT : 0 );
+	case FB_IOCTL_GET_APPSERVER_DRIVER:
+		if ( bFromKernel )
+		{
+			memcpy( pArgs, zDriver, sizeof( zDriver ) );
+			return ( 0 );
+		}
+		return ( ( memcpy_to_user( pArgs, zDriver, sizeof( zDriver ) ) < 0 ) ? -EFAULT : 0 );
+	default:
+		return ( -EINVAL );
+	}
+}
+
+static DeviceOperations_s g_sFbOperations = {
+	fb_open,
+	fb_close,
+	fb_ioctl,
+	NULL,			/* read */
+	NULL,			/* write */
+};
+
 static void con_set_keys( int nFirst, const char *pzPlain, const char *pzShift )
 {
 	int i;
@@ -1095,6 +1213,11 @@ status_t device_init( int nDeviceID )
 		goto error;
 	}
 	set_device_node_tty( g_nDevNode, g_psTty );
+	g_nFbNode = create_device_node( nDeviceID, nHandle, "graphics/framebuffer", &g_sFbOperations, NULL );
+	if ( g_nFbNode < 0 )
+	{
+		printk( "console: failed to create the device node graphics/framebuffer\n" );
+	}
 	set_debug_screen( con_log );
 	printk( "console: %d columns by %d lines on a screen of %dx%d\n", g_nCols, g_nRows, ( int )g_sFb.bf_nWidth, ( int )g_sFb.bf_nHeight );
 	return ( 0 );
