@@ -3092,7 +3092,7 @@ status_t device_resume( int nDeviceID, int nDeviceHandle, void* pData )
 }
 
 
-inline uint32 pci_size(uint32 base, uint32 mask)
+static inline uint32 pci_size(uint32 base, uint32 mask)
 {
 	uint32 size = base & mask;
 	return size & ~(size-1);

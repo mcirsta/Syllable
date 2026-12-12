@@ -84,12 +84,6 @@ static const int multicast_filter_limit = 32;
 /* max time out delay time */
 #define W_MAX_TIMEOUT	0x0FFFU
 
-#if !defined(__OPTIMIZE__)  ||  !defined(__KERNEL__)
-#warning  You must compile this file with the correct options!
-#warning  See the last lines of the source file.
-#error  You must compile this driver with "-O".
-#endif
-
 #include <kernel/schedule.h>
 #include <kernel/malloc.h>
 #include <kernel/string.h>

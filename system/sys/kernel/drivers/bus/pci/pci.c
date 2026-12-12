@@ -345,7 +345,7 @@ status_t write_pci_config( int nBusNum, int nDevNum, int nFncNum, int nOffset, i
 }
 
 
-inline uint32 pci_size( uint32 base, uint32 mask )
+static inline uint32 pci_size( uint32 base, uint32 mask )
 {
 	uint32 size = base & mask;
 

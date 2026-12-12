@@ -204,12 +204,6 @@ static int max_interrupt_work = 32;
 static int vortex_debug = 0;
 
 
-#ifndef __OPTIMIZE__
-#error You must compile this file with the correct options!
-#error See the last lines of the source file.
-#error You must compile this driver with "-O".
-#endif
-
 
 #include <kernel/malloc.h>
 #include <kernel/string.h>

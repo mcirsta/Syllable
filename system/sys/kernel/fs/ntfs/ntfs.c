@@ -21,10 +21,6 @@
  */
 
 /* Builder sets CFLAGS with -O2, but someone compiling manually may not have CFLAGS set */
-#ifndef __OPTIMIZE__
-# error You must compile this driver with "-O".
-#endif
-
 #include <ntfs.h>
 
 #include <kernel/bitops.h>

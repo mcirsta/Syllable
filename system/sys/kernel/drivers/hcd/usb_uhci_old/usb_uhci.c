@@ -77,7 +77,7 @@ int uhci_free_dev(USB_device_s *dev)
 	return 0;
 }
 
-inline void uhci_set_next_interrupt(struct uhci *uhci)
+static inline void uhci_set_next_interrupt(struct uhci *uhci)
 {
 	unsigned long flags;
 
@@ -86,7 +86,7 @@ inline void uhci_set_next_interrupt(struct uhci *uhci)
 	spinunlock_restore(&uhci->frame_list_lock, flags);
 }
 
-inline void uhci_clear_next_interrupt(struct uhci *uhci)
+static inline void uhci_clear_next_interrupt(struct uhci *uhci)
 {
 	unsigned long flags;
 
@@ -95,7 +95,7 @@ inline void uhci_clear_next_interrupt(struct uhci *uhci)
 	spinunlock_restore(&uhci->frame_list_lock, flags);
 }
 
-inline void uhci_add_complete(USB_packet_s *urb)
+static inline void uhci_add_complete(USB_packet_s *urb)
 {
 	struct uhci *uhci = (struct uhci *)urb->psDevice->psBus->pHCPrivate;
 	struct urb_priv *urbp = (struct urb_priv *)urb->pHCPrivate;
@@ -132,7 +132,7 @@ struct uhci_td *uhci_alloc_td(struct uhci *uhci, USB_device_s *dev)
 }
 
 
-void inline uhci_fill_td(struct uhci_td *td, uint32 status,
+static inline void uhci_fill_td(struct uhci_td *td, uint32 status,
 		uint32 info, uint32 buffer)
 {
 	td->status = status;
@@ -2705,7 +2705,7 @@ err_alloc_uhci:
 }
 
 
-inline uint32 pci_size(uint32 base, uint32 mask)
+static inline uint32 pci_size(uint32 base, uint32 mask)
 {
 	uint32 size = base & mask;
 	return size & ~(size-1);

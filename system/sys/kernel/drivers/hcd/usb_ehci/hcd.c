@@ -1241,7 +1241,7 @@ static void hc_died (struct usb_hcd *hcd);
 /* always called with process context; sleeping is OK */
 
 
-inline uint32 pci_size(uint32 base, uint32 mask)
+static inline uint32 pci_size(uint32 base, uint32 mask)
 {
 	uint32 size = base & mask;
 	return size & ~(size-1);

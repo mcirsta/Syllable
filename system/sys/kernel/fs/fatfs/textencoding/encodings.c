@@ -38,7 +38,7 @@ extern int debug_encodings;
 
 #define DPRINTF(a,b) if (debug_encodings > (a)) printk b
 
-inline bool is_unicode_japanese(uint16 c)
+static inline bool is_unicode_japanese(uint16 c)
 {
 	if (((c >= 0x3000) && (c <= 0x30ff)) ||
 			((c >= 0x3200) && (c <= 0x3400)) ||
@@ -51,7 +51,7 @@ inline bool is_unicode_japanese(uint16 c)
 	return false;
 }
 
-inline bool is_initial_sjis_byte(uchar c)
+static inline bool is_initial_sjis_byte(uchar c)
 {
 	return (((c >= 0x81) && (c <= 0x9F)) ||
 			((c >= 0xE0) && (c <= 0xEF)) );

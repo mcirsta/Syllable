@@ -142,16 +142,21 @@ extern int32 g_nPrintkMax; /* for printk_max parameter */
 
 /* Starts a new kernel process with the Fork system call. The child runs on
  * a new kernel stack that holds only the saved registers: the local
- * variables of the calling function do not exist there. The child must
- * therefore call a function of its own at once (one that is not inlined
- * and does not return), and may share data with its parent only through
- * static variables.
+ * variables of the calling function do not exist there, though its frame
+ * pointer is in the child's registers too. So the child calls pfChild, a
+ * function that does not return, from within the system call's asm, before
+ * anything of the frame is used; it may share data with its parent only
+ * through static variables. Returns the new process to the parent.
  */
-// must be inlined in order to work correctly
-static inline int Fork( const char *pzName )
+static int Fork( const char *pzName, void ( *pfChild )( void ) )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_Fork ), "b"( ( (int)pzName ) ) : "memory" );
+	__asm__ volatile ( "int $0x80\n\t"
+			   "testl %%eax,%%eax\n\t"
+			   "jnz 1f\n\t"
+			   "call *%%esi\n"
+			   "1:"
+			   :"=a" ( nError ):"0"( __NR_Fork ), "b"( ( (int)pzName ) ), "S"( pfChild ) : "memory" );
 
 	return ( nError );
 }
@@ -723,10 +728,7 @@ static void sh_host_main( void )
 
 	sys_pipe( g_anBootShellPipe );
 
-	if ( Fork( "boot-shell" ) == 0 )
-	{
-		boot_shell_main();
-	}
+	Fork( "boot-shell", boot_shell_main );
 
 	psFile = get_fd( false, g_anBootShellPipe[0] );
 
@@ -783,10 +785,7 @@ static void init_main( void )
 	init_ip();
 
 	printk( "Start init host\n" );
-	if ( Fork( "sh-host" ) == 0 )
-	{
-		sh_host_main();
-	}
+	Fork( "sh-host", sh_host_main );
 	wait_for_children();
 }
 
@@ -799,14 +798,10 @@ static void init_main( void )
 
 void system_init( void )
 {
-	if ( Fork( "init" ) != 0 )
-	{
-		set_thread_priority( 0, -999 );
-		idle_loop();
-		printk( "Panic: idle_loop() returned!!!\n" );
-		return;
-	}
-	init_main();
+	Fork( "init", init_main );
+	set_thread_priority( 0, -999 );
+	idle_loop();
+	printk( "Panic: idle_loop() returned!!!\n" );
 }
 
 

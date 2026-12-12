@@ -2647,7 +2647,7 @@ hc_found_ohci(PCI_Info_s dev , int irq,
 /*-------------------------------------------------------------------------*/
 
 
-inline uint32 pci_size(uint32 base, uint32 mask)
+static inline uint32 pci_size(uint32 base, uint32 mask)
 {
 	uint32 size = base & mask;
 	return size & ~(size-1);

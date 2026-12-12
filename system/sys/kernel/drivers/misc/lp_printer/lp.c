@@ -197,11 +197,6 @@ static struct lp_struct lp_table[LP_NO];
 
 #define time_before(a,b) ((long)(a) - (long)(b) < 0)
 
-#ifndef __OPTIMIZE__
-# error You must compile this file with the correct options!
-# error You must compile this driver with "-O".
-#endif
-
 /* --- low-level port access ----------------------------------- */
 
 static char *stringClaimed[3] = { "lpDevClaimed0", "lpDevClaimed0", "lpDevClaimed0" };

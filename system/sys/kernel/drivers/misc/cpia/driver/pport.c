@@ -1395,7 +1395,7 @@ void ClearControlBit( PPORT *Port, uint8 BitMask ) {
 
 
 
-__inline uint8 UnscrambleUpload( uint8 Data ) {
+static inline uint8 UnscrambleUpload( uint8 Data ) {
 
     if ( Data & Busy ) {
 	return( (Data&0x38)>>3 );
