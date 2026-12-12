@@ -8,7 +8,8 @@
 # ROOT     an afs volume with the system, as mkfs.afs makes it
 # KERNEL   kernel.so
 # MODULES  a file that lists the drivers to load with the kernel, as
-#          "FILE /system/drivers/PATH" joined with commas (release_modules.txt)
+#          "FILE /system/drivers/PATH" joined with commas (release_modules.txt),
+#          with no newline at its end
 # LIMINE   Limine's installer, built from system/boot/limine
 # LIMINE_SYS  limine-bios.sys of the same Limine (system/boot/limine)
 #
@@ -49,14 +50,16 @@ mkdir -p "$work/stage"
 	printf 'timeout: 0\nserial: yes\n\n/Syllable\n'
 	printf '    protocol: multiboot1\n    path: boot():/kernel.so\n'
 	printf '    cmdline: rootfs=afs root=PARTUUID=%s-02 debug_port=2 debug_baudrate=115200 debug_plaintext=true\n' $disk_id
-	tr ',' '\n' < "$modules" | while read -r file path
+	{ tr ',' '\n' < "$modules"; echo; } | while read -r file path
 	do
+		[ -n "$file" ] || continue
 		printf '    module_path: boot():%s\n    module_string: %s\n' "$path" "$path"
 	done
 } > "$work/stage/limine.conf"
 cp "$limine_sys" "$kernel" "$work/stage/"
-tr ',' '\n' < "$modules" | while read -r file path
+{ tr ',' '\n' < "$modules"; echo; } | while read -r file path
 do
+	[ -n "$file" ] || continue
 	mkdir -p "$work/stage$(dirname "$path")"
 	cp "$file" "$work/stage$path"
 done
