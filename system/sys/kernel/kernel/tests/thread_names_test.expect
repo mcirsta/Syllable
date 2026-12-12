@@ -1,0 +1,14 @@
+TEST BEGIN
+name "a name longer t", kernel "a name longer t"
+unknown prctl: EINVAL
+worker named "worker"
+naming another thread: fails
+nice 0, errno 0
+nice -10: getpriority -10, priority 50
+nice 19: getpriority 19, priority -95
+nice -20: getpriority -20, priority 100
+nice 0: getpriority 0, priority 0
+no such thread: ESRCH
+process group: EINVAL
+exit status 0
+TEST END

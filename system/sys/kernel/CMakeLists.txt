@@ -403,6 +403,8 @@ if(SYLLABLE_USERLAND)
     add_musl_test(ports)
     # node monitors, volumes, the system, threads and PCI
     add_musl_test(syllable_info)
+    # the names and priorities of threads, with Linux's calls
+    add_musl_test(thread_names)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"

@@ -51,14 +51,22 @@ The headers have:
 
 | Header | Calls |
 |---|---|
-| `<syllable/filesystem.h>` | `initialize_fs`, `stat_attr`, `write_attr`, `create_index`, `remove_index`, `stat_index`, `list_indexes`, `query` |
+| `<syllable/filesystem.h>` | `initialize_fs`, `stat_attr`, `write_attr`, `create_index`, `remove_index`, `stat_index`, `list_indexes`, `query`, `get_mount_point_count`, `get_mount_point`, `get_fs_info`, `watch_node`, `delete_node_monitor` |
 | `<syllable/msgport.h>` | `create_port`, `delete_port`, `send_msg`, `get_msg`, `send_msg_x`, `get_msg_x`, `raw_send_msg_x`, `raw_get_msg_x`, `get_msg_size`, `get_port_info`, `get_next_port_info`, `make_port_public`, `make_port_private`, `find_port`, `set_app_server_port`, `get_app_server_port` |
 | `<syllable/areas.h>` | `create_area`, `clone_area`, `delete_area`, `remap_area`, `get_area_info` |
+| `<syllable/sysinfo.h>` | `get_system_info` |
+| `<syllable/threads.h>` | `get_thread_info` |
+| `<syllable/pci.h>` | `get_pci_info` |
 
 `<syllable/types.h>` has the types they share (`port_id`, `area_id`,
 `status_t`, `bigtime_t` and the others), with their old names.
 `open-items.md` (item 82) lists what the old interface has that is not yet
 here.
+
+Where Linux has a call for what an old Syllable call did, the new
+interface has Linux's instead, and libsyllable is ported to it: the name
+of a thread is `prctl(PR_SET_NAME)` (`pthread_setname_np()`), its priority
+`setpriority()`, and turning the machine off `reboot()`.
 
 ## The old native interface
 

@@ -1431,6 +1431,139 @@ static int sys_prlimit64( pid_t hPid, int nResource, const struct linux_rlimit64
 	return ( 0 );
 }
 
+/* setpriority() and getpriority() for PRIO_PROCESS, which on Linux is one
+ * thread, named by its id (0: the caller). Linux's nice values, -20 to 19,
+ * are Syllable's priorities, -5 times the nice value: 0 is NORMAL_PRIORITY,
+ * -10 DISPLAY_PRIORITY, -20 URGENT_DISPLAY_PRIORITY and 19 close to
+ * IDLE_PRIORITY. A priority between those is read as the nice value below
+ * it. As on Linux, only the super user raises a priority or changes that of
+ * another user's thread.
+ */
+#define LINUX_PRIO_PROCESS	0
+
+static int linux_nice_to_priority( int nNice )
+{
+	return ( -5 * nNice );
+}
+
+static int linux_priority_to_nice( int nPriority )
+{
+	int nNice = ( nPriority >= 0 ) ? -( nPriority / 5 ) : ( -nPriority + 4 ) / 5;
+
+	return ( ( nNice < -20 ) ? -20 : ( ( nNice > 19 ) ? 19 : nNice ) );
+}
+
+static int sys_linux_setpriority( int nWhich, int nWho, int nNice )
+{
+	Process_s *psCaller = CURRENT_PROC;
+	Thread_s *psThread;
+	int nPriority;
+	int nError = 0;
+	int nFlg;
+
+	if ( nWhich != LINUX_PRIO_PROCESS )
+	{
+		return ( -EINVAL );
+	}
+	nNice = ( nNice < -20 ) ? -20 : ( ( nNice > 19 ) ? 19 : nNice );
+	nPriority = linux_nice_to_priority( nNice );
+	if ( nWho == 0 )
+	{
+		nWho = CURRENT_THREAD->tr_hThreadID;
+	}
+	nFlg = cli();
+	sched_lock();
+	psThread = get_thread_by_handle( nWho );
+	if ( psThread == NULL )
+	{
+		nError = -ESRCH;
+	}
+	else if ( psCaller->pr_nEUID != 0 && psCaller->pr_nEUID != psThread->tr_psProcess->pr_nUID && psCaller->pr_nEUID != psThread->tr_psProcess->pr_nEUID )
+	{
+		nError = -EPERM;
+	}
+	else if ( psCaller->pr_nEUID != 0 && nPriority > psThread->tr_nPriority )
+	{
+		nError = -EACCES;
+	}
+	else
+	{
+		psThread->tr_nPriority = nPriority;
+	}
+	sched_unlock();
+	put_cpu_flags( nFlg );
+	if ( nError == 0 )
+	{
+		Schedule();
+	}
+	return ( nError );
+}
+
+/* As Linux's call gives it: 20 minus the nice value, so that it is never
+ * negative. The C library turns it back.
+ */
+static int sys_linux_getpriority( int nWhich, int nWho )
+{
+	Thread_s *psThread;
+	int nResult;
+	int nFlg;
+
+	if ( nWhich != LINUX_PRIO_PROCESS )
+	{
+		return ( -EINVAL );
+	}
+	if ( nWho == 0 )
+	{
+		nWho = CURRENT_THREAD->tr_hThreadID;
+	}
+	nFlg = cli();
+	sched_lock();
+	psThread = get_thread_by_handle( nWho );
+	nResult = ( psThread == NULL ) ? -ESRCH : 20 - linux_priority_to_nice( psThread->tr_nPriority );
+	sched_unlock();
+	put_cpu_flags( nFlg );
+	return ( nResult );
+}
+
+/* prctl(): only the name of the calling thread, at most 15 characters, as
+ * Linux keeps it.
+ */
+#define LINUX_PR_SET_NAME	15
+#define LINUX_PR_GET_NAME	16
+
+static int sys_linux_prctl( int nOption, unsigned long nArg2 )
+{
+	char zName[16];
+	int nError;
+	int nFlg;
+
+	switch ( nOption )
+	{
+	case LINUX_PR_SET_NAME:
+		nError = strncpy_from_user( zName, ( const char * )nArg2, sizeof( zName ) - 1 );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+		zName[sizeof( zName ) - 1] = '\0';
+		return ( rename_thread( -1, zName ) );
+	case LINUX_PR_GET_NAME:
+		memset( zName, 0, sizeof( zName ) );
+		nFlg = cli();
+		sched_lock();
+		strncpy( zName, CURRENT_THREAD->tr_zName, sizeof( zName ) - 1 );
+		sched_unlock();
+		put_cpu_flags( nFlg );
+		if ( memcpy_to_user( ( void * )nArg2, zName, sizeof( zName ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		return ( 0 );
+	default:
+		return ( -EINVAL );
+	}
+}
+
 /**
  * reboot(), for the super user: starts the machine again or turns it off.
  * Unlike on Linux the kernel first ends every program, writes what is not
@@ -2832,6 +2965,8 @@ static const void *const g_apLinuxCalls[] = {
 	[85] = sys_readlink,
 	[91] = sys_linux_munmap,
 	[94] = sys_fchmod,
+	[96] = sys_linux_getpriority,
+	[97] = sys_linux_setpriority,
 	[114] = sys_wait4,
 	[118] = sys_fsync,
 	[119] = _sys_linux_sigreturn,
@@ -2852,6 +2987,7 @@ static const void *const g_apLinuxCalls[] = {
 	[147] = sys_getsid,
 	[162] = sys_linux_nanosleep,
 	[168] = sys_linux_poll,
+	[172] = sys_linux_prctl,
 	[173] = _sys_linux_rt_sigreturn,
 	[174] = sys_rt_sigaction,
 	[175] = sys_rt_sigprocmask,
