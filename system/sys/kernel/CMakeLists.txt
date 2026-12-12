@@ -232,6 +232,25 @@ list(JOIN RELEASE_MODULES "," RELEASE_MODULES)
 # for tools/guest-run.sh
 file(WRITE ${CMAKE_BINARY_DIR}/release_modules.txt "${RELEASE_MODULES}")
 
+# What the boot loader loads from the disk that starts by itself: what the
+# kernel needs to reach its root on any machine (the buses, the IDE, SATA
+# and USB disks, afs) and the keyboards and the screen of the shell. The
+# rest is loaded from /system/drivers on the root, when it is first used.
+set(BOOT_DRIVERS acpi pci ata ata_pci usb usb_uhci usb_ohci usb_ehci
+    usb_xhci scsi disk/usb usb_hid ps2 console afs)
+set(BOOT_MODULES "")
+foreach(driver ${REBUILT_DRIVERS})
+    string(REPLACE ":" ";" driver ${driver})
+    list(GET driver 0 name)
+    list(GET driver 1 path)
+    if(name IN_LIST BOOT_DRIVERS)
+        list(APPEND BOOT_MODULES
+            "${CMAKE_BINARY_DIR}/modules/${name} /system/drivers/${path}")
+    endif()
+endforeach()
+list(JOIN BOOT_MODULES "," BOOT_MODULES)
+file(WRITE ${CMAKE_BINARY_DIR}/boot_modules.txt "${BOOT_MODULES}")
+
 # CD boot test: the released 0.6.7 installation CD with our kernel and the
 # drivers above. The CD image is not in the repository; the test exists when
 # SYLLABLE_CD is its path. It needs xorriso.
@@ -603,8 +622,9 @@ if(SYLLABLE_USERLAND)
     add_custom_target(root_volume ALL DEPENDS ${image_dir}/root.afs)
 
     # The disk that starts by itself, ${image_dir}/syllable.img: that volume
-    # as the second partition, and a first one of FAT with the boot loader
-    # Limine, the kernel and the drivers (tools/make-disk.sh). To start it:
+    # with all the drivers as the second partition, and a first one of FAT
+    # with the boot loader Limine, the kernel and the drivers it loads
+    # (boot_modules.txt) (tools/make-disk.sh). To start it:
     #   qemu-system-i386 -drive file=image/syllable.img,format=raw -serial stdio
     # Made when the build host has the tools for FAT and sfdisk.
     find_program(MCOPY mcopy)
@@ -619,9 +639,9 @@ if(SYLLABLE_USERLAND)
         add_custom_command(OUTPUT ${image_dir}/syllable.img
             COMMAND sh ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh ${image_dir}/syllable.img
                     ${image_dir}/root.afs ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-                    ${CMAKE_BINARY_DIR}/release_modules.txt
-                    ${host_dir}/limine ${limine_dir}/limine-bios.sys
-            DEPENDS ${image_dir}/root.afs kernel ${host_dir}/limine ${limine_dir}/limine-bios.sys ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so ${module_files}
+                    ${CMAKE_BINARY_DIR}/release_modules.txt ${CMAKE_BINARY_DIR}/boot_modules.txt
+                    ${host_dir}/limine ${limine_dir}/limine-bios.sys ${host_dir}/afscp
+            DEPENDS ${image_dir}/root.afs kernel ${host_dir}/limine ${limine_dir}/limine-bios.sys ${host_dir}/afscp ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so ${module_files}
                     ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh
             COMMENT "Making the disk that starts by itself, ${image_dir}/syllable.img"
             VERBATIM)

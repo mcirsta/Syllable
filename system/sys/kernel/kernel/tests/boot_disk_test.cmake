@@ -26,6 +26,11 @@ file(READ ${WORK}/start/kernel.log text)
 if(text MATCHES "${failure}")
     message(FATAL_ERROR "The start from the disk: the kernel log reports a failure:\n${text}")
 endif()
+# The network card's driver is not one that Limine loads: the kernel finds
+# it in /system/drivers on the root.
+if(text MATCHES "Init boot module '[^']*rtl8139'" OR NOT text MATCHES "rtl8139_probe\\(\\) found NIC")
+    message(FATAL_ERROR "The start from the disk: the network card's driver did not come from the root:\n${text}")
+endif()
 
 # The same disk in a machine that has no PS/2 port, only a USB keyboard:
 # the console reads that one too. Once on a USB 1 controller (UHCI) and
