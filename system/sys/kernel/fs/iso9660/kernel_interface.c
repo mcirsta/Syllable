@@ -906,12 +906,13 @@ static int iso_read_dir( void *_volume, void *_node, void *_cookie, int position
 
 	result = ISOReadDirEnt( volume, dirCookie, buf, bufsize );
 
-	// If we succeeded, return 1, the number of dirents we read
+	// If we succeeded, return 1, the number of dirents we read; 0 at the
+	// end of the directory, and any other failure as it is
 	if( result == -EOK )
 	{
 		result = 1;
 	}
-	else
+	else if( result == -ENOENT )
 	{
 		result = 0;
 	}

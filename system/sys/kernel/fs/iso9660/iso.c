@@ -295,7 +295,9 @@ int ISO_HIDDEN ISOReadDirEnt( nspace * volume, dircookie *cookie, struct kernel_
 		blockData = ( char * )get_cache_block( volume->fd, cookie->block, volume->logicalBlkSize[FS_DATA_FORMAT] );
 		blockOut = true;
 
-		if( blockData != NULL && *( blockData + cookie->pos ) == 0 )
+		// A record that ends the block leaves pos at its end: the next
+		// record, if any, is in the next block.
+		if( blockData != NULL && ( cookie->pos >= volume->logicalBlkSize[FS_DATA_FORMAT] || *( blockData + cookie->pos ) == 0 ) )
 		{
 			//NULL data, move to next block.
 			//kerndbg( KERN_DEBUG_LOW, "ISOReadDirEnt - at the end of a block");
