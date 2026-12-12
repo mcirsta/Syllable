@@ -1,0 +1,6 @@
+TEST BEGIN
+zlib 1.4: 54 bytes packed smaller 1, back the same 1
+libpng 1.6.59: a picture of 16x8, the file starts right 1, back the same 1
+FreeType 2.15.0: started, what is not a font refused 1
+exit status 0
+TEST END

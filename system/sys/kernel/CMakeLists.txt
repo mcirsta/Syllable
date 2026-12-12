@@ -307,7 +307,8 @@ endif()
 # tools/build-gcc.sh), which was built against that musl. They are tested on
 # an image of our own, which needs bash and toybox (SYLLABLE_BASH_SOURCE
 # and SYLLABLE_TOYBOX_SOURCE, from tools/fetch-bash.sh and
-# tools/fetch-toybox.sh): a CD with the image and, in /test, the program.
+# tools/fetch-toybox.sh), and the libraries of SYLLABLE_LIBS_SOURCE
+# (tools/fetch-libs.sh): a CD with the image and, in /test, the program.
 # add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
 # as the start-up script of that CD and the output must contain the text of
 # <name>_test.expect.
@@ -315,7 +316,8 @@ set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
 set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
 set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
 set(SYLLABLE_GCC_PREFIX "" CACHE PATH "GCC for i386-linux-musl, from tools/build-gcc.sh")
-if(MUSL_PREFIX AND SYLLABLE_GCC_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE)
+set(SYLLABLE_LIBS_SOURCE "" CACHE PATH "zlib, libpng and FreeType source, from tools/fetch-libs.sh")
+if(MUSL_PREFIX AND SYLLABLE_GCC_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE AND SYLLABLE_LIBS_SOURCE)
     set(SYLLABLE_USERLAND yes)
     # The compiler finds its musl where it was built against it: that has
     # to be the musl in MUSL_PREFIX.
@@ -462,6 +464,65 @@ if(SYLLABLE_USERLAND)
     add_musl_program_test(dynamic_pie ${dynamic}/dynamic_pie
         ${dynamic}/libdynamic_lib.so ${dynamic}/dynamic_plugin.so)
     unset(MUSL_TEST_EXPECT)
+endif()
+
+# zlib, libpng and FreeType, unchanged from upstream (tools/fetch-libs.sh),
+# for the application server, which draws text and pictures with them.
+# Each is built with its own CMake and our GCC, as a static library, into
+# SYLLABLE_LIBS (include, lib). FreeType reads compressed fonts with zlib
+# and fonts with pictures in them with libpng; the rest it can use
+# (HarfBuzz, Brotli, bzip2) is left out.
+if(SYLLABLE_USERLAND)
+    set(SYLLABLE_LIBS ${CMAKE_CURRENT_BINARY_DIR}/libs)
+    set(libs_build ${CMAKE_CURRENT_BINARY_DIR}/libs-build)
+    set(libs_toolchain ${libs_build}/i386-linux-musl.cmake)
+    file(MAKE_DIRECTORY ${libs_build})
+    file(WRITE ${libs_toolchain}.new
+        "set(CMAKE_SYSTEM_NAME Linux)\n"
+        "set(CMAKE_SYSTEM_PROCESSOR i386)\n"
+        "set(CMAKE_C_COMPILER ${SYLLABLE_GCC})\n"
+        "set(CMAKE_C_FLAGS_INIT \"-isystem ${SYLLABLE_KERNEL_HEADERS}\")\n"
+        "set(CMAKE_FIND_ROOT_PATH ${SYLLABLE_LIBS} ${MUSL_PREFIX})\n"
+        "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
+        "set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)\n"
+        "set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)\n"
+        "set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)\n")
+    file(COPY_FILE ${libs_toolchain}.new ${libs_toolchain} ONLY_IF_DIFFERENT)
+    # add_library_port(name stamp dir option...) builds the source in
+    # SYLLABLE_LIBS_SOURCE/dir and installs it; stamp is a file the
+    # install makes, and libs_depends what it needs first.
+    function(add_library_port name stamp dir)
+        add_custom_command(OUTPUT ${stamp}
+            COMMAND ${CMAKE_COMMAND} -E rm -rf ${libs_build}/${name}
+            COMMAND sh -c "${CMAKE_COMMAND} -S ${SYLLABLE_LIBS_SOURCE}/${dir} -B ${libs_build}/${name} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF $* > ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --build ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --install ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1" options ${ARGN}
+            DEPENDS ${libs_toolchain} ${libs_depends} ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+            COMMENT "Building ${name} against musl (log: ${libs_build}/${name}.log)"
+            VERBATIM)
+        add_custom_target(${name} ALL DEPENDS ${stamp})
+    endfunction()
+    set(libs_depends "")
+    add_library_port(zlib ${SYLLABLE_LIBS}/lib/libz.a zlib-1.4
+        -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF)
+    set(libs_depends ${SYLLABLE_LIBS}/lib/libz.a)
+    add_library_port(libpng ${SYLLABLE_LIBS}/lib/libpng16.a libpng-1.6.59
+        -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DZLIB_ROOT=${SYLLABLE_LIBS})
+    set(libs_depends ${SYLLABLE_LIBS}/lib/libz.a ${SYLLABLE_LIBS}/lib/libpng16.a)
+    add_library_port(freetype ${SYLLABLE_LIBS}/lib/libfreetype.a freetype-2.15.0
+        -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON
+        -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON)
+
+    # a program linked with all three
+    set(libs_test ${CMAKE_CURRENT_BINARY_DIR}/libs_test)
+    add_custom_command(OUTPUT ${libs_test}/libs
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${libs_test}
+        COMMAND ${MUSL_CC} -O2 -Wall -I${SYLLABLE_LIBS}/include -I${SYLLABLE_LIBS}/include/freetype2
+                -o ${libs_test}/libs ${tests}/libs.c
+                -L${SYLLABLE_LIBS}/lib -lfreetype -lpng16 -lz
+        DEPENDS ${tests}/libs.c ${SYLLABLE_LIBS}/lib/libfreetype.a ${SYLLABLE_LIBS}/lib/libpng16.a
+                ${SYLLABLE_LIBS}/lib/libz.a ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+        VERBATIM)
+    add_custom_target(libs_program ALL DEPENDS ${libs_test}/libs)
+    add_musl_program_test(libs ${libs_test}/libs)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our

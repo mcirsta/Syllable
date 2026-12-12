@@ -25,7 +25,7 @@ jobs:
       - name: Install the tools
         run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools
       - uses: actions/checkout@v7
-      # bash and toybox as downloaded, so that their servers are asked
+      # bash, toybox and the libraries as downloaded, so that their servers are asked
       # only when the versions change
       - name: Keep the downloads
         uses: actions/cache@v6
@@ -43,10 +43,11 @@ jobs:
           key: gcc-${{ hashFiles('tools/build-gcc.sh', 'tools/gcc-patches/*', 'tools/gcc-*.sha256', 'tools/binutils-*.sha256', 'tools/musl.rev', 'tools/ssp_nonshared.c') }}
       - name: Build the compiler
         run: test -x deps/gcc-i386/bin/i386-linux-musl-g++ || tools/build-gcc.sh deps
-      - name: Fetch bash and toybox
+      - name: Fetch bash, toybox and the libraries
         run: |
           tools/fetch-bash.sh deps
           tools/fetch-toybox.sh deps
+          tools/fetch-libs.sh deps
       - name: Configure
         run: >
           cmake -S system/sys/kernel -B build -G Ninja
@@ -54,6 +55,7 @@ jobs:
           -DSYLLABLE_GCC_PREFIX=$PWD/deps/gcc-i386
           -DSYLLABLE_BASH_SOURCE=$PWD/deps/bash-5.3
           -DSYLLABLE_TOYBOX_SOURCE=$PWD/deps/toybox-0.8.15
+          -DSYLLABLE_LIBS_SOURCE=$PWD/deps
           -DSYLLABLE_LOCK_ORDER=${{ matrix.lock_order }}
       - name: Build
         run: cmake --build build
@@ -69,5 +71,6 @@ jobs:
             build/*_test/test.out
             build/*_test/kernel.log
             build/*/make.log
+            build/libs-build/*.log
             deps/*-build/*.log
           if-no-files-found: ignore
