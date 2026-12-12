@@ -202,8 +202,9 @@ endforeach()
 # under /system/drivers. The two tests below load them as boot modules. The
 # kernel then uses them in place of the released files of the same path.
 #
-# The kernel stops a boot module under dev/ and starts it again when it finds
-# the file on the disk, unless it is a bus manager. A driver in this list
+# A boot module keeps running once the root is mounted. The file of the same
+# path on the root is loaded in its place when that file changes while the
+# driver is not in use, unless it is a bus manager. A driver in this list
 # must therefore release everything when it is stopped.
 set(REBUILT_DRIVERS
     acpi:dev/bus/acpi pci:dev/bus/pci ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
