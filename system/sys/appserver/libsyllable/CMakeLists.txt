@@ -1,11 +1,9 @@
 # libsyllable: the C++ library of Syllable's programs: messages, loopers,
 # files, and the GUI toolkit that draws through the application server.
 # Its own CMake project, built with the GCC for i386-linux-musl through
-# the toolchain file that the system's build writes.
-#
-# For now util/ and storage/ only, as a static library: they compile, and
-# a program tests what needs no application server. gui/ and
-# translation/ come next, and with them libsyllable.so.8 (open item 105).
+# the toolchain file that the system's build writes, as libsyllable.so.8:
+# no program built for 0.6.7's libsyllable.so.7 is kept working: every
+# program is built again, and fixed where it no longer compiles (owner).
 cmake_minimum_required(VERSION 3.20)
 project(libsyllable CXX)
 
@@ -21,6 +19,20 @@ add_custom_command(OUTPUT ${catalog_header}
     DEPENDS catalogs/libsyllable.cd catalogs/catalog-header.cmake
     VERBATIM)
 
+set(gui_sources
+    bitmap.cpp button.cpp checkbox.cpp checkmenu.cpp colorrequester.cpp
+    control.cpp desktop.cpp dropdownmenu.cpp filerequester.cpp font.cpp
+    frameview.cpp icondirview.cpp iconview.cpp image.cpp imagebutton.cpp
+    imageview.cpp inputbox.cpp layoutview.cpp listview.cpp menu.cpp
+    popupmenu.cpp progressbar.cpp radiobutton.cpp rect.cpp region.cpp
+    requesters.cpp scrollbar.cpp separator.cpp slider.cpp spinner.cpp
+    splitter.cpp sprite.cpp statusbar.cpp stdbitmaps.cpp stringview.cpp
+    tableview.cpp tabview.cpp textview.cpp toolbar.cpp treeview.cpp view.cpp
+    window.cpp
+    colorselector/colorselector.cpp colorselector/colorview.cpp
+    colorselector/colorwheel.cpp colorselector/gradientview.cpp
+    fontrequester/fontrequester.cpp fontrequester/fontrequesterview.cpp)
+list(TRANSFORM gui_sources PREPEND gui/)
 set(util_sources
     application.cpp appserverconfig.cpp catalog.cpp circularbuffer.cpp
     clipboard.cpp datetime.cpp event.cpp handler.cpp image.cpp invoker.cpp
@@ -36,8 +48,12 @@ set(storage_sources
     seekableio.cpp streamableio.cpp symlink.cpp tempfile.cpp volumes.cpp)
 list(TRANSFORM storage_sources PREPEND storage/)
 
-add_library(syllable STATIC ${util_sources} ${storage_sources} ${catalog_header})
+add_library(syllable SHARED ${gui_sources} ${util_sources} ${storage_sources}
+    translation/translator.cpp ${catalog_header})
+set_target_properties(syllable PROPERTIES SOVERSION 8)
 target_include_directories(syllable PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(syllable PRIVATE m)
+target_link_options(syllable PRIVATE -Wl,--no-undefined)
 
-install(TARGETS syllable ARCHIVE DESTINATION lib)
+install(TARGETS syllable LIBRARY DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)

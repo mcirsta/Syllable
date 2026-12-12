@@ -337,6 +337,11 @@ set(SYLLABLE_NO_PIE -no-pie -Wl,-Ttext-segment=0x80000000)
 set(MUSL_CC ${SYLLABLE_CC} -static ${SYLLABLE_NO_PIE})
 set(SYLLABLE_CXX ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ -static
     ${SYLLABLE_NO_PIE} -isystem ${SYLLABLE_KERNEL_HEADERS})
+# SYLLABLE_CXX_DYNAMIC builds C++ programs linked with the shared libraries:
+# libc.so, libstdc++.so.6, libgcc_s.so.1 and libsyllable.so.8.
+set(SYLLABLE_CXX_DYNAMIC ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ -pie -fPIE
+    -isystem ${SYLLABLE_KERNEL_HEADERS})
+set(SYLLABLE_STRIP ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-strip)
 # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
 # MUSL_TEST_HARDWARE is more arguments for QEMU and MUSL_TEST_HOSTS a file
 # for /etc/hosts.
@@ -522,26 +527,27 @@ if(SYLLABLE_USERLAND)
     add_musl_program_test(libs ${libs_test}/libs)
 
     # libsyllable (../appserver/libsyllable), the C++ library of Syllable's
-    # programs, with its own CMake, into SYLLABLE_LIBS. It is built each
-    # time: its ninja builds what changed, and the install copies only
-    # what changed.
+    # programs, libsyllable.so.8, with its own CMake, into SYLLABLE_LIBS.
+    # It is built each time: its ninja builds what changed, and the
+    # install copies only what changed. The image has it in /usr/lib.
     set(libsyllable_source ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable)
     set(libsyllable_build ${libs_build}/libsyllable)
     add_custom_target(libsyllable ALL
         COMMAND sh -c "( test -f ${libsyllable_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${libsyllable_source} -B ${libsyllable_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} ) > ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --build ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --install ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 || { cat ${libs_build}/libsyllable.log; exit 1; }"
-        BYPRODUCTS ${SYLLABLE_LIBS}/lib/libsyllable.a
+        BYPRODUCTS ${SYLLABLE_LIBS}/lib/libsyllable.so.8
         COMMENT "Building libsyllable (log: ${libs_build}/libsyllable.log)"
         VERBATIM)
 
-    # a program of its messages, loopers, files and threads
+    # a program of its messages, loopers, files and threads, linked with
+    # the image's libsyllable.so.8
     set(libsyllable_test ${CMAKE_CURRENT_BINARY_DIR}/libsyllable_test)
     add_custom_command(OUTPUT ${libsyllable_test}/libsyllable
         COMMAND ${CMAKE_COMMAND} -E make_directory ${libsyllable_test}
-        COMMAND ${SYLLABLE_CXX} -O2 -Wall -I${SYLLABLE_LIBS}/include
+        COMMAND ${SYLLABLE_CXX_DYNAMIC} -O2 -Wall -I${SYLLABLE_LIBS}/include
                 -o ${libsyllable_test}/libsyllable ${tests}/libsyllable.cpp
                 -L${SYLLABLE_LIBS}/lib -lsyllable
-        DEPENDS ${tests}/libsyllable.cpp ${SYLLABLE_LIBS}/lib/libsyllable.a
-                ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+        DEPENDS ${tests}/libsyllable.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(libsyllable_program ALL DEPENDS ${libsyllable_test}/libsyllable)
     add_musl_program_test(libsyllable ${libsyllable_test}/libsyllable)
@@ -611,7 +617,9 @@ if(SYLLABLE_USERLAND)
     add_custom_target(toybox ALL DEPENDS ${toybox_dir}/bin/toybox)
 
     # An image of our own: a CD with init, the dynamically linked bash,
-    # toybox, libc.so, which is also the loader, and hello as a first program.
+    # toybox, libc.so, which is also the loader, hello as a first program,
+    # and in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
+    # of our GCC that it needs.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
     # must behave as a terminal. The tests above boot a copy with their
@@ -626,7 +634,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
-                ${image_dir}/root/var/log
+                ${image_dir}/root/var/log ${image_dir}/root/usr/lib
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} -O2 -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
         COMMAND ${MUSL_CC} -O2 -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
@@ -641,6 +649,9 @@ if(SYLLABLE_USERLAND)
         # system() and popen() run /bin/sh
         COMMAND ${CMAKE_COMMAND} -E create_symlink bash ${image_dir}/root/bin/sh
         COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libstdc++.so.6 ${SYLLABLE_GCC_PREFIX}/i386-linux-musl/lib/libstdc++.so.6
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libgcc_s.so.1 ${SYLLABLE_GCC_PREFIX}/i386-linux-musl/lib/libgcc_s.so.1
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libsyllable.so.8 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
         # the name servers are written while the system runs: init makes /run
@@ -652,6 +663,7 @@ if(SYLLABLE_USERLAND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
+                ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${SYLLABLE_GCC}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)

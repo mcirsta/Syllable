@@ -38,6 +38,7 @@ function(damage name command)
     endif()
 endfunction()
 
+# 16 MB: the damage below is written where this layout has its blocks.
 run("mkfs.afs" works ${MKFS} -s 16M -L Test -d ${TREE} ${WORK}/test.img)
 check(test.img 0)
 
@@ -111,11 +112,15 @@ if(output MATCHES "name in the inode")
 endif()
 
 # a tree of some 2000 files, which fills the journal more than once
+# The volume is sized from the tree, the files of our image, which grows.
+execute_process(COMMAND du -sm ${TREE} OUTPUT_VARIABLE tree_mb)
+string(REGEX MATCH "^[0-9]+" tree_mb "${tree_mb}")
+math(EXPR many_mb "${tree_mb} * 30 * 3 / 2 + 64")
 file(MAKE_DIRECTORY ${WORK}/many)
 foreach(copy RANGE 1 30)
     execute_process(COMMAND cp -a ${TREE} ${WORK}/many/copy${copy})
 endforeach()
-run("mkfs.afs with many files" works ${MKFS} -s 128M -d ${WORK}/many ${WORK}/many.img)
+run("mkfs.afs with many files" works ${MKFS} -s ${many_mb}M -d ${WORK}/many ${WORK}/many.img)
 check(many.img 0)
 run("afscp get of many files" works ${AFSCP} ${WORK}/many.img get / ${WORK}/many.read)
 run("What afscp read of many files is not what mkfs.afs was given" works
