@@ -206,12 +206,15 @@ static int copy_strings_to_stack( ArgCopy_s *psNode, uint32 **ppnVector, char **
  * Builds the start-up stack of a program that uses the Linux-shaped system
  * calls: the argument count, the argument pointers, NULL, the environment
  * pointers, NULL and the auxiliary vector, with the strings above them.
- * Returns the stack pointer for the program, or NULL.
+ * pzPath is the path the program was started by, as execve() was given it
+ * (AT_EXECFN). Returns the stack pointer for the program, or NULL.
  */
-static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCount, ArgCopy_s *psEnv, int nEnvCount, LinuxProgram_s *psProgram )
+static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCount, ArgCopy_s *psEnv, int nEnvCount, LinuxProgram_s *psProgram, const char *pzPath )
 {
 	Process_s *psProc = CURRENT_PROC;
 	uint8 anRandom[16];
+	int nPathSize = strlen( pzPath ) + 1;
+	char *pzExecFn = ( char * )pnStack - sizeof( anRandom ) - ( ( nPathSize + 3 ) & ~3 );
 	uint32 anAuxVec[] = {
 		AT_PHDR, psProgram->lp_nHeaders,
 		AT_PHENT, psProgram->lp_nHeaderSize,
@@ -227,6 +230,8 @@ static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCoun
 		AT_SECURE, psProc->pr_nUID != psProc->pr_nEUID || psProc->pr_nGID != psProc->pr_nEGID,
 		/* 16 random bytes at the top of the stack, for the C library's guard of the stack */
 		AT_RANDOM, ( uint32 )pnStack - sizeof( anRandom ),
+		/* the path of the program, below them */
+		AT_EXECFN, ( uint32 )pzExecFn,
 		AT_NULL, 0
 	};
 	uint32 nArgCountWord = nArgCount;
@@ -250,7 +255,11 @@ static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCoun
 	{
 		return ( NULL );
 	}
-	pStrings = ( char * )pnStack - sizeof( anRandom ) - ( ( nStringSize + 3 ) & ~3 );
+	if ( memcpy_to_user( pzExecFn, pzPath, nPathSize ) < 0 )
+	{
+		return ( NULL );
+	}
+	pStrings = pzExecFn - ( ( nStringSize + 3 ) & ~3 );
 	pnVector = ( uint32 * )pStrings - ( 1 + nArgCount + 1 + nEnvCount + 1 ) - sizeof( anAuxVec ) / sizeof( uint32 );
 	pnEntry = pnVector;
 
@@ -508,7 +517,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 
 		if ( psProc->pr_bLinuxCalls )
 		{
-			plEntryStack = init_sysv_stack( plUserStack, psArgCopy, nArgCount, psEnvCopy, nEnvCount, &sProgram );
+			plEntryStack = init_sysv_stack( plUserStack, psArgCopy, nArgCount, psEnvCopy, nEnvCount, &sProgram, pzPath );
 			free_arg_copy( psEnvCopy );
 			free_arg_copy( psArgCopy );
 			if ( plEntryStack == NULL )

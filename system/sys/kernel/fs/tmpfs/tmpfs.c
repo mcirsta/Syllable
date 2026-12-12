@@ -1456,8 +1456,10 @@ static int tfs_symlink( void *pVolume, void *pDir, const char *pzName, int nName
 	}
 
 	TFS_INODE_LOCK( psNode );
-	psNode->ti_nSize = strlen( pzNewPath ) + 1;
-	psNode->ti_pBuffer = kmalloc( psNode->ti_nSize, MEMF_KERNEL | MEMF_OKTOFAILHACK );
+	/* The size of a link is that of its target, without the zero at its
+	 * end, as stat() and readlink() give it. */
+	psNode->ti_nSize = strlen( pzNewPath );
+	psNode->ti_pBuffer = kmalloc( psNode->ti_nSize + 1, MEMF_KERNEL | MEMF_OKTOFAILHACK );
 
 	if( psNode->ti_pBuffer == NULL )
 	{

@@ -111,6 +111,7 @@ enum
 	LINUX_O_NOATIME = 01000000,
 	LINUX_O_CLOEXEC = 02000000,
 	LINUX_O_SYNC = 04000000 | LINUX_O_DSYNC,
+	LINUX_O_PATH = 010000000,
 
 	LINUX_MAP_SHARED = 0x01,
 	LINUX_MAP_PRIVATE = 0x02,
@@ -458,17 +459,25 @@ static int sys_linux_futex_time64( uint32 nAddress, int nOp, uint32 nValue, cons
 
 /**
  * open(): the flags are translated, large files need no flag, and
- * O_CLOEXEC sets the close-on-exec flag of the new file.
+ * O_CLOEXEC sets the close-on-exec flag of the new file. O_NOFOLLOW fails
+ * with ELOOP on a symbolic link; with O_PATH it opens the link itself, as
+ * Syllable's O_NOTRAVERSE does. O_PATH ignores the other flags, as on
+ * Linux, but the file is opened for reading (open item 81).
  */
 static int sys_linux_openat( int nDir, const char *pzPath, int nLinuxFlags, int nPerms )
 {
 	int nFlags = nLinuxFlags & LINUX_O_SAME;
 	int nFile;
 
-	if ( nLinuxFlags & ~( LINUX_O_SAME | LINUX_O_SYNC | LINUX_O_DIRECT | LINUX_O_LARGEFILE | LINUX_O_DIRECTORY | LINUX_O_NOFOLLOW | LINUX_O_NOATIME | LINUX_O_CLOEXEC ) )
+	if ( nLinuxFlags & ~( LINUX_O_SAME | LINUX_O_SYNC | LINUX_O_DIRECT | LINUX_O_LARGEFILE | LINUX_O_DIRECTORY | LINUX_O_NOFOLLOW | LINUX_O_NOATIME | LINUX_O_CLOEXEC | LINUX_O_PATH ) )
 	{
 		printk( "open(): flags %o are not implemented\n", nLinuxFlags );
 		return ( -EINVAL );
+	}
+	if ( nLinuxFlags & LINUX_O_PATH )
+	{
+		nLinuxFlags &= LINUX_O_PATH | LINUX_O_DIRECTORY | LINUX_O_NOFOLLOW | LINUX_O_CLOEXEC;
+		nFlags = O_RDONLY;
 	}
 	if ( nLinuxFlags & LINUX_O_DSYNC )
 	{
@@ -493,6 +502,21 @@ static int sys_linux_openat( int nDir, const char *pzPath, int nLinuxFlags, int 
 	else
 	{
 		nFile = sys_based_open( nDir, pzPath, nFlags, nPerms );
+	}
+	if ( nFile >= 0 && ( nLinuxFlags & LINUX_O_NOFOLLOW ) && !( nLinuxFlags & LINUX_O_PATH ) )
+	{
+		File_s *psFile = get_fd( false, nFile );
+		bool bLink = psFile != NULL && psFile->f_nType == FDT_SYMLINK;
+
+		if ( psFile != NULL )
+		{
+			put_fd( psFile );
+		}
+		if ( bLink )
+		{
+			sys_close( nFile );
+			return ( -ELOOP );
+		}
 	}
 	if ( nFile >= 0 && ( nLinuxFlags & LINUX_O_CLOEXEC ) )
 	{

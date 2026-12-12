@@ -46,6 +46,7 @@ static void relative_calls( void )
 	char zTarget[32];
 	int nDir;
 	int nFile;
+	int nLink;
 	int nResult;
 
 	if ( mkdir( "/tmp/at", 0755 ) != 0 || ( nDir = open( "/tmp/at", O_RDONLY | O_DIRECTORY ) ) < 0 )
@@ -61,6 +62,23 @@ static void relative_calls( void )
 	memset( zTarget, 0, sizeof( zTarget ) );
 	readlinkat( nDir, "link", zTarget, sizeof( zTarget ) - 1 );
 	printf( "symlinkat: %d readlinkat: %s\n", nResult, zTarget );
+
+	/* the link itself: O_NOFOLLOW refuses it, with O_PATH it opens it */
+	errno = 0;
+	nResult = openat( nDir, "link", O_RDONLY | O_NOFOLLOW );
+	printf( "O_NOFOLLOW: link %d %s", nResult, strerror( errno ) );
+	nResult = openat( nDir, "sub/file", O_RDONLY | O_NOFOLLOW );
+	printf( " file %d", nResult >= 0 );
+	close( nResult );
+	nLink = openat( nDir, "link", O_PATH | O_NOFOLLOW );
+	memset( zTarget, 0, sizeof( zTarget ) );
+	nResult = readlinkat( nLink, "", zTarget, sizeof( zTarget ) - 1 );
+	fstat( nLink, &sStat );
+	printf( " O_PATH: %d readlinkat: %d %s link %d", nLink >= 0, nResult, zTarget, S_ISLNK( sStat.st_mode ) );
+	errno = 0;
+	nResult = readlinkat( nFile, "", zTarget, sizeof( zTarget ) - 1 );
+	printf( " of a file: %d %s\n", nResult, strerror( errno ) );
+	close( nLink );
 
 	nResult = fchmodat( nDir, "sub/file", 0640, 0 );
 	fstatat( nDir, "link", &sStat, 0 );
@@ -315,6 +333,7 @@ int main( int argc, char **argv )
 
 	relative_calls();
 	random_numbers();
+	printf( "AT_EXECFN: %s\n", ( char * )getauxval( AT_EXECFN ) );
 
 	/* a device */
 	hFile = fopen( "/dev/zero", "r" );

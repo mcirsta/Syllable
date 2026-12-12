@@ -14,6 +14,7 @@ not a directory: -1 Not a directory
 append on creation: size 4 abcd
 mkdirat: 0 file 1
 symlinkat: 0 readlinkat: sub/file
+O_NOFOLLOW: link -1 Symbolic link loop file 1 O_PATH: 1 readlinkat: 8 sub/file link 1 of a file: -1 No such file or directory
 fchmodat: 0 mode 640
 utimensat: 0 times 111 222
 futimens: 0 times 111 333
@@ -38,6 +39,7 @@ getrandom to nowhere: -1 Bad address
 /dev/random: 23 filled 1 untouched 1
 /dev/urandom: 23 filled 1 untouched 1
 start-up bytes: 1
+AT_EXECFN: /test/files
 device: 0
 directory: . .. files test.sh
 done

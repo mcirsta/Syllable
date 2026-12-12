@@ -5864,16 +5864,28 @@ int sys_symlinkat( const char *a_pzTarget, int nDir, const char *a_pzPath )
 	return ( nError );
 }
 
+/* An empty path reads the link that nDir is open on, opened with O_PATH
+ * and O_NOFOLLOW, as on Linux. */
 int sys_readlinkat( int nDir, const char *a_pzPath, char *pzBuffer, size_t nBufSize )
 {
 	Inode_s *psDir;
 	Inode_s *psInode;
 	char *pzPath;
+	char cFirst;
 	int nError;
 
 	if ( verify_mem_area( pzBuffer, nBufSize, true ) < 0 )
 	{
 		return ( -EFAULT );
+	}
+	if ( memcpy_from_user( &cFirst, a_pzPath, 1 ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	if ( cFirst == '\0' && nDir >= 0 )
+	{
+		nError = do_freadlink( false, nDir, pzBuffer, nBufSize );
+		return ( nError == -EINVAL ? -ENOENT : nError );
 	}
 	nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
 	if ( nError < 0 )
