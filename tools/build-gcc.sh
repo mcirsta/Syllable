@@ -16,9 +16,10 @@
 #
 # libgcc and libstdc++ are optimized with -O3, never for size (owner,
 # 2026-12-12), and libstdc++ has no time-zone database of its own:
-# std::chrono reads the system's, in /usr/share/zoneinfo (open item 107).
-# Dropping the old ABI of std::string (--disable-libstdcxx-dual-abi) does
-# not build in GCC 16.2.
+# std::chrono reads the system's, in /usr/share/zoneinfo, whose tzdata.zi
+# the kernel build makes. Both ABIs of std::string are kept (owner,
+# 2026-12-12): --disable-libstdcxx-dual-abi would keep only the old one,
+# and GCC has no option that keeps only the new.
 #
 # usage: build-gcc.sh DIR
 set -e
@@ -66,7 +67,7 @@ cd gcc-build
     --enable-default-ssp \
     --disable-multilib --disable-nls --disable-libsanitizer --disable-libgomp \
     --disable-libquadmath --disable-libitm --disable-libvtv --disable-libssp \
-    --with-libstdcxx-zoneinfo=no --disable-libstdcxx-pch \
+    --with-libstdcxx-zoneinfo=/usr/share/zoneinfo --disable-libstdcxx-pch \
     CFLAGS_FOR_TARGET="-O3 -g" CXXFLAGS_FOR_TARGET="-O3 -g" \
     > configure.log
 make -j"$(nproc)" > make.log 2>&1

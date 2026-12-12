@@ -1,6 +1,9 @@
 // cxx_test: the C++ library of our GCC (libstdc++ for i386-linux-musl) on
 // Syllable. Strings, containers, an exception thrown through a function, a
-// virtual call, a static object built before main(), and a thread.
+// virtual call, a static object built before main(), a thread, and the time
+// zones of /usr/share/zoneinfo, which the C library reads too.
+#include <chrono>
+#include <ctime>
 #include <iostream>
 #include <map>
 #include <stdexcept>
@@ -76,5 +79,23 @@ int main()
 	std::thread t( [&from_thread] { from_thread = 42; } );
 	t.join();
 	std::cout << "thread gave " << from_thread << std::endl;
+
+	// the image has no /etc/localtime and the test sets no TZ: UTC
+	using namespace std::chrono;
+	const sys_seconds noon = sys_days{ year{ 2026 } / July / 1 } + 12h;
+	const time_zone *zone = locate_zone( "Europe/Bucharest" );
+	const sys_info info = zone->get_info( noon );
+	std::cout << "time zones " << ( get_tzdb().version.empty() ? "of no version" : "of a version" )
+		  << ", " << zone->name() << " in July " << info.abbrev << " "
+		  << duration_cast<minutes>( info.offset ).count() << " min, current "
+		  << current_zone()->name() << std::endl;
+	setenv( "TZ", "America/New_York", 1 );
+	tzset();
+	const time_t when = noon.time_since_epoch().count();
+	struct tm tm;
+	localtime_r( &when, &tm );
+	char text[32];
+	strftime( text, sizeof( text ), "%H:%M %Z", &tm );
+	std::cout << "C library: New York " << text << std::endl;
 	return 0;
 }

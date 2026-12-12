@@ -325,8 +325,10 @@ endif()
 # tools/build-gcc.sh), which was built against that musl. They are tested on
 # an image of our own, which needs bash and toybox (SYLLABLE_BASH_SOURCE
 # and SYLLABLE_TOYBOX_SOURCE, from tools/fetch-bash.sh and
-# tools/fetch-toybox.sh), and the libraries of SYLLABLE_LIBS_SOURCE
-# (tools/fetch-libs.sh): a CD with the image and, in /test, the program.
+# tools/fetch-toybox.sh), the libraries of SYLLABLE_LIBS_SOURCE
+# (tools/fetch-libs.sh) and the time-zone database of
+# SYLLABLE_TZDATA_SOURCE (tools/fetch-tzdata.sh): a CD with the image and,
+# in /test, the program.
 # add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
 # as the start-up script of that CD and the output must contain the text of
 # <name>_test.expect.
@@ -335,8 +337,11 @@ set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-ba
 set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
 set(SYLLABLE_GCC_PREFIX "" CACHE PATH "GCC for i386-linux-musl, from tools/build-gcc.sh")
 set(SYLLABLE_LIBS_SOURCE "" CACHE PATH "zlib, libpng and FreeType source, from tools/fetch-libs.sh")
-if(MUSL_PREFIX AND SYLLABLE_GCC_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE AND SYLLABLE_LIBS_SOURCE)
+set(SYLLABLE_TZDATA_SOURCE "" CACHE PATH "The time-zone database, from tools/fetch-tzdata.sh")
+if(MUSL_PREFIX AND SYLLABLE_GCC_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE AND SYLLABLE_LIBS_SOURCE AND SYLLABLE_TZDATA_SOURCE)
     set(SYLLABLE_USERLAND yes)
+    # the build host's compiler of time zones, of its tzdata package
+    find_program(ZIC zic PATHS /usr/sbin REQUIRED)
     # The compiler finds its musl where it was built against it: that has
     # to be the musl in MUSL_PREFIX.
     execute_process(COMMAND ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-gcc -print-sysroot
@@ -653,8 +658,8 @@ if(SYLLABLE_USERLAND)
 
     # An image of our own: a CD with init, the dynamically linked bash,
     # toybox, libc.so, which is also the loader, hello as a first program,
-    # and in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
-    # of our GCC that it needs.
+    # in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
+    # of our GCC that it needs, and the time zones in /usr/share/zoneinfo.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
     # must behave as a terminal. The tests above boot a copy with their
@@ -665,6 +670,15 @@ if(SYLLABLE_USERLAND)
     set(dhcpc_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/dhcpc)
     set(dhcpc_sources ${dhcpc_dir}/client.c ${dhcpc_dir}/dhcp.c ${dhcpc_dir}/packet.c
         ${dhcpc_dir}/interface.c ${dhcpc_dir}/state.c ${dhcpc_dir}/inbound.c ${dhcpc_dir}/ntp.c)
+    # The time zones: compiled for the C library, and tzdata.zi, their
+    # source in one file, which the C++ library reads, with leapseconds.
+    # tzdata.zi is made as upstream's Makefile does, without its comments.
+    set(tz_files)
+    foreach(region africa antarctica asia australasia europe northamerica southamerica etcetera backward)
+        list(APPEND tz_files ${SYLLABLE_TZDATA_SOURCE}/${region})
+    endforeach()
+    file(STRINGS ${SYLLABLE_TZDATA_SOURCE}/version tz_version)
+    set(zoneinfo ${image_dir}/root/usr/share/zoneinfo)
     add_custom_command(OUTPUT ${image_dir}/syllable.iso
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
@@ -692,10 +706,14 @@ if(SYLLABLE_USERLAND)
         # the name servers are written while the system runs: init makes /run
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run/resolv.conf ${image_dir}/root/etc/resolv.conf
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run ${image_dir}/root/var/run
+        COMMAND ${ZIC} -d ${zoneinfo} ${tz_files}
+        COMMAND sh -c "{ echo '# version ${tz_version}'; sed -e 's/[[:space:]]*#.*//' -e '/^$/d' \"$@\"; } > ${zoneinfo}/tzdata.zi" tzdata ${tz_files}
+        COMMAND ${CMAKE_COMMAND} -E copy ${SYLLABLE_TZDATA_SOURCE}/leapseconds ${zoneinfo}/leapseconds
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
+                ${tz_files} ${SYLLABLE_TZDATA_SOURCE}/version ${SYLLABLE_TZDATA_SOURCE}/leapseconds
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8

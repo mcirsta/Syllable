@@ -23,9 +23,9 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools
+        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools tzdata
       - uses: actions/checkout@v7
-      # bash, toybox and the libraries as downloaded, so that their servers are asked
+      # bash, toybox, the libraries and the time zones as downloaded, so that their servers are asked
       # only when the versions change
       - name: Keep the downloads
         uses: actions/cache@v6
@@ -43,11 +43,12 @@ jobs:
           key: gcc-${{ hashFiles('tools/build-gcc.sh', 'tools/build-musl.sh', 'tools/gcc-patches/*', 'tools/gcc-*.sha256', 'tools/binutils-*.sha256', 'tools/musl.rev', 'tools/ssp_nonshared.c') }}
       - name: Build the compiler
         run: test -x deps/gcc-i386/bin/i386-linux-musl-g++ || tools/build-gcc.sh deps
-      - name: Fetch bash, toybox and the libraries
+      - name: Fetch bash, toybox, the libraries and the time zones
         run: |
           tools/fetch-bash.sh deps
           tools/fetch-toybox.sh deps
           tools/fetch-libs.sh deps
+          tools/fetch-tzdata.sh deps
       - name: Configure
         run: >
           cmake -S system/sys/kernel -B build -G Ninja
@@ -56,6 +57,7 @@ jobs:
           -DSYLLABLE_BASH_SOURCE=$PWD/deps/bash-5.3
           -DSYLLABLE_TOYBOX_SOURCE=$PWD/deps/toybox-0.8.15
           -DSYLLABLE_LIBS_SOURCE=$PWD/deps
+          -DSYLLABLE_TZDATA_SOURCE=$PWD/deps/tzdata2026f
           -DSYLLABLE_LOCK_ORDER=${{ matrix.lock_order }}
       - name: Build
         run: cmake --build build
