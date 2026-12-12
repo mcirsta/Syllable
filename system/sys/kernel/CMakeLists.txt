@@ -558,7 +558,18 @@ if(SYLLABLE_USERLAND)
                     ${host_dir}/afs_host.o ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
             VERBATIM)
     endforeach()
-    add_custom_target(afs_host_tools ALL DEPENDS ${host_dir}/mkfs.afs ${host_dir}/afscp ${host_dir}/fsck.afs)
+    # Limine's installer (system/boot/limine), static with musl: the same
+    # program runs on the build host, for the disk image, and on Syllable,
+    # where the install library runs it.
+    set(limine_dir ${CMAKE_SOURCE_DIR}/../../boot/limine)
+    add_custom_command(OUTPUT ${host_dir}/limine
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${host_dir}
+        COMMAND ${MUSL_CC} -static -O2 -std=c99 -D_FILE_OFFSET_BITS=64
+                -o ${host_dir}/limine ${limine_dir}/limine.c
+        DEPENDS ${limine_dir}/limine.c ${limine_dir}/limine-bios-hdd.h
+                ${MUSL_PREFIX}/lib/libc.a ${MUSL_SPECS}
+        VERBATIM)
+    add_custom_target(afs_host_tools ALL DEPENDS ${host_dir}/limine ${host_dir}/mkfs.afs ${host_dir}/afscp ${host_dir}/fsck.afs)
     add_test(NAME afs_host_test COMMAND ${CMAKE_COMMAND}
         -DMKFS=${host_dir}/mkfs.afs -DAFSCP=${host_dir}/afscp -DFSCK=${host_dir}/fsck.afs
         -DTREE=${image_dir}/root
@@ -581,12 +592,11 @@ if(SYLLABLE_USERLAND)
     # as the second partition, and a first one of FAT with the boot loader
     # Limine, the kernel and the drivers (tools/make-disk.sh). To start it:
     #   qemu-system-i386 -drive file=image/syllable.img,format=raw -serial stdio
-    # Made when the build host has Limine and the tools for FAT.
-    find_program(LIMINE limine)
+    # Made when the build host has the tools for FAT and sfdisk.
     find_program(MCOPY mcopy)
     find_program(MKFS_FAT mkfs.fat)
     find_program(SFDISK sfdisk)
-    if(LIMINE AND MCOPY AND MKFS_FAT AND SFDISK)
+    if(MCOPY AND MKFS_FAT AND SFDISK)
         set(module_files "")
         foreach(driver ${REBUILT_DRIVERS})
             string(REGEX REPLACE ":.*" "" name ${driver})
@@ -596,7 +606,8 @@ if(SYLLABLE_USERLAND)
             COMMAND sh ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh ${image_dir}/syllable.img
                     ${image_dir}/root.afs ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
                     ${CMAKE_BINARY_DIR}/release_modules.txt
-            DEPENDS ${image_dir}/root.afs kernel ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so ${module_files}
+                    ${host_dir}/limine ${limine_dir}/limine-bios.sys
+            DEPENDS ${image_dir}/root.afs kernel ${host_dir}/limine ${limine_dir}/limine-bios.sys ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so ${module_files}
                     ${CMAKE_SOURCE_DIR}/../../../tools/make-disk.sh
             COMMENT "Making the disk that starts by itself, ${image_dir}/syllable.img"
             VERBATIM)
@@ -612,7 +623,7 @@ if(SYLLABLE_USERLAND)
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/stick_boot_test
             -P ${tests}/stick_boot_test.cmake)
     else()
-        message(STATUS "No limine, mtools, dosfstools or sfdisk: the disk that starts by itself is not made")
+        message(STATUS "No mtools, dosfstools or sfdisk: the disk that starts by itself is not made")
     endif()
     add_test(NAME own_disk_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
