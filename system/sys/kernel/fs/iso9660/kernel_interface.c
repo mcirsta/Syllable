@@ -457,29 +457,10 @@ static int iso_walk( void *_volume, void *_baseNode, const char *_fileName, int 
 							blockReleased = true;
 							kerndbg( KERN_DEBUG_LOW, "iso_walk - success, found vnode at block %Ld, pos %Ld\n", block, blockBytesRead );
 
-							*vNodeID = BLOCK_TO_INO( block, blockBytesRead );
+							*vNodeID = NODE_TO_INO( &node, block, blockBytesRead );
 
 							kerndbg( KERN_DEBUG_LOW, "iso_walk - New vnode id is %Ld\n", *vNodeID );
 
-							if( fileName[0] == '.' && fileName[1] == '.' )
-							{
-								vnode *parentNode = NULL;
-
-								iso_read_vnode( volume, *vNodeID, ( void ** )&parentNode );
-
-								if( parentNode->startLBN[FS_DATA_FORMAT] == volume->rootBlock )
-								{
-									kerndbg( KERN_DEBUG, "iso_walk : Directory entry for volume root\n" );
-									*vNodeID = volume->rootDirRec.id;
-								}
-								else
-								{
-									kerndbg( KERN_DEBUG_LOW, "iso_walk : Directory entry for non volume root\n" );
-									*vNodeID = BLOCK_TO_INO( parentNode->startLBN[FS_DATA_FORMAT], 0 );
-								}
-								
-								iso_write_vnode( volume, parentNode );
-							}
 							result = -EOK;
 						}
 						else
@@ -613,16 +594,11 @@ static int iso_read_stat( void *_volume, void *_node, struct stat *st )
 	vnode *node = ( vnode * )_node;
 	int result = -EOK;
 	time_t time;
-	vnode *parentNode;
 
 	kerndbg( KERN_DEBUG, "iso_rstat - ENTER\n" );
 
 	st->st_dev = volume->id;
-//      st->st_ino = node->id;
-
-	// KV
-	get_vnode( volume->id, node->id, ( void ** )&parentNode );
-	st->st_ino = BLOCK_TO_INO( parentNode->startLBN[FS_DATA_FORMAT], 0 );
+	st->st_ino = node->id;
 
 	st->st_nlink = node->attr.stat[FS_DATA_FORMAT].st_nlink;
 	st->st_uid = node->attr.stat[FS_DATA_FORMAT].st_uid;
@@ -634,7 +610,6 @@ static int iso_read_stat( void *_volume, void *_node, struct stat *st )
 	if( ConvertRecDate( &( node->recordDate ), &time ) == -EOK )
 		st->st_ctime = st->st_mtime = st->st_atime = time;
 
-	put_vnode( volume->id, node->id );
 	kerndbg( KERN_DEBUG, "iso_rstat - EXIT (%d)\n", result );
 
 	return result;
@@ -917,8 +892,6 @@ static int iso_read_dir( void *_volume, void *_node, void *_cookie, int position
 	nspace *volume = ( nspace * ) _volume;
 	dircookie *dirCookie = ( dircookie * )_cookie;
 
-	vnode *parentNode = NULL;
-
 	kerndbg( KERN_DEBUG, "iso_readdir - ENTER\n" );
 
 	kerndbg( KERN_DEBUG_LOW, "iso_readdir - position = %d\n", position );
@@ -933,10 +906,6 @@ static int iso_read_dir( void *_volume, void *_node, void *_cookie, int position
 
 	result = ISOReadDirEnt( volume, dirCookie, buf, bufsize );
 
-	// KV
-	iso_read_vnode( volume, buf->d_ino, ( void ** )&parentNode );
-	buf->d_ino = BLOCK_TO_INO( parentNode->startLBN[FS_DATA_FORMAT], 0 );
-
 	// If we succeeded, return 1, the number of dirents we read
 	if( result == -EOK )
 	{
@@ -946,8 +915,6 @@ static int iso_read_dir( void *_volume, void *_node, void *_cookie, int position
 	{
 		result = 0;
 	}
-	
-	iso_write_vnode( volume, parentNode );
 
 	kerndbg( KERN_DEBUG, "iso_readdir - EXIT (%d)\n", result );
 	return result;

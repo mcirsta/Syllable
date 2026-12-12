@@ -147,6 +147,12 @@ typedef struct vnode
 #define INO_TO_BLOCK( vnid )		((ino_t)vnid >> 30 )
 #define INO_TO_POS( vnid )			((ino_t)vnid & 0x3FFFFFFF)
 
+// The vnid of the node whose directory record is at block & offset. A
+// directory has a record in its parent, its own "." and the ".." of each
+// subdirectory: its vnid is that of the ".", the first record of its data,
+// whichever record it was reached by. A file has only the one record.
+#define NODE_TO_INO( node, block, pos )	(((node)->flags & ISO_ISDIR) ? BLOCK_TO_INO( (node)->startLBN[FS_DATA_FORMAT], 0 ) : BLOCK_TO_INO( block, pos ))
+
 // These go with the flags member of the nspace struct.
 enum
 {

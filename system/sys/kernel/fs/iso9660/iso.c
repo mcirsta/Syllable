@@ -325,7 +325,7 @@ int ISO_HIDDEN ISOReadDirEnt( nspace * volume, dircookie *cookie, struct kernel_
 		{
 			int nameBufSize = ( bufsize - ( 2 * sizeof( dev_t ) + 2 * sizeof( ino_t ) + sizeof( unsigned short ) ) );
 
-			buf->d_ino = ( cookie->block << 30 ) + ( cookie->pos & 0x3FFFFFFF );
+			buf->d_ino = NODE_TO_INO( &node, cookie->block, cookie->pos );
 			buf->d_namlen = node.fileIDLen;
 			if( node.fileIDLen <= nameBufSize )
 			{
