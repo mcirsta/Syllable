@@ -4,6 +4,7 @@
  * monitor, threads and the program's own file. Nothing here needs the
  * application server.
  */
+#include <atomic>
 #include <errno.h>
 #include <fcntl.h>
 #include <semaphore.h>
@@ -81,15 +82,16 @@ public:
 class Sleeper : public os::Thread
 {
 public:
-	Sleeper() : os::Thread( "sleeper" ) {}
+	Sleeper() : os::Thread( "sleeper" ), m_bQuit( false ) {}
 	int32_t Run()
 	{
-		for( ;; )
+		while( !m_bQuit )
 		{
 			Delay( 100000 );
 		}
 		return 0;
 	}
+	std::atomic<bool> m_bQuit;
 };
 
 class Adder : public os::Thread
@@ -204,8 +206,9 @@ int main()
 	Sleeper *pcSleeper = new Sleeper;
 	pcSleeper->Start();
 	printf( "sleeper: id %d\n", pcSleeper->GetThreadId() > 0 );
-	pcSleeper->Terminate();
-	printf( "sleeper: terminated, id %d\n", pcSleeper->GetThreadId() );
+	pcSleeper->m_bQuit = true;
+	pcSleeper->WaitFor();
+	printf( "sleeper: ended, id %d\n", pcSleeper->GetThreadId() );
 	delete pcSleeper;
 
 	/* the program's own file */

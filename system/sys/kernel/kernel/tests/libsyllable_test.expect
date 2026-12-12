@@ -16,7 +16,7 @@ node monitor: event 1, name new
 node monitor unset, valid 0
 thread: sum 55
 sleeper: id 1
-sleeper: terminated, id -1
+sleeper: ended, id -1
 program file: 1 ELF 1
 looper terminated
 cleanup: 0

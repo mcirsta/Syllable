@@ -46,20 +46,22 @@ namespace os {
  * #include <util/thread.h>
  * #include <stdio.h>	// printf()
  * #include <unistd.h>	// sleep()
+ * #include <atomic>
  *
  * using namespace os;
  *
  * class MyThread : public Thread {
  *	public:
- *	MyThread() : Thread( "MyThread" ) {}
+ *	MyThread() : Thread( "MyThread" ), m_bQuit( false ) {}
  *
  *	int32_t Run() {
- *		for( int i = 0; i < 10000; i++ ) {
+ *		for( int i = 0; i < 10000 && !m_bQuit; i++ ) {
  *			Delay( 1000000 );
  *			printf( "In the loop: %d\n", i );
  *		}
  *		return 0;
  *	}
+ *	std::atomic<bool> m_bQuit;
  * };
  *
  * int main(void)
@@ -68,12 +70,13 @@ namespace os {
  *	thread.Start();
  *	printf( "The thread is running now!\n");
  *	sleep( 10 );	// Let it run for 10 secs
- *	thread.Terminate();
+ *	thread.m_bQuit = true;	// a thread ends when its Run() returns
+ *	thread.WaitFor();
  *	return 0;
  * }
  * \endcode
  *
- * \sa Run(), Start(), Terminate()
+ * \sa Run(), Start(), WaitFor()
  * \author	Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
 class Thread
@@ -90,7 +93,6 @@ class Thread
 
     void		WaitFor();
 
-    void		Terminate();
     void		Initialize( const char *pzName, int nPriority = NORMAL_PRIORITY, int nStackSize = 0 ) ;
 
     void		SetPriority( int nPriority = IDLE_PRIORITY );

@@ -54,20 +54,21 @@ Thread::Thread( const char *pzName, int nPriority, int nStackSize )
 
 /** Destructor
  * \par		Description:
- *		Ends the thread with Terminate(), if it runs.
- * \sa Terminate()
+ *		Waits for the thread, if it runs: Run() must have been told to
+ *		return.
+ * \sa WaitFor()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
 Thread::~Thread( void )
 {
-	Terminate();
+	WaitFor();
 }
 
 /** Begin execution
  * \par	Description:
  *	Starts the thread: Run() is called in it. A thread that runs, or ran
  *	and was not waited for, is not started again.
- * \sa WaitFor(), Terminate(), Initialize()
+ * \sa WaitFor(), Initialize()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
 void Thread::Start( void )
@@ -98,7 +99,7 @@ void Thread::Start( void )
 /** Wait for thread to finish
  * \par	Description:
  *	Waits until Run() returns.
- * \sa Start(), Terminate()
+ * \sa Start()
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
 void Thread::WaitFor( void )
@@ -111,26 +112,9 @@ void Thread::WaitFor( void )
 	}
 }
 
-/** Terminate the thread
- * \par	Description:
- *	Cancels the thread, which ends at its next cancellation point, such as
- *	Delay(), a sleep or a read, and waits for it. Destructors of objects
- *	on its stack are not called.
- * \sa Start(), WaitFor()
- * \author Henrik Isaksson (henrik@boing.nu)
- *****************************************************************************/
-void Thread::Terminate( void )
-{
-	if( m_bRunning )
-	{
-		pthread_cancel( m_hThread );
-		WaitFor();
-	}
-}
-
 /** Reinitialize thread
  * \par	Description:
- *	Ends the thread with Terminate() if it runs, and sets the name,
+ *	Waits for the thread if it runs, and sets the name,
  *	priority and stack size for the next Start().
  * \param	pzName Name of the thread.
  * \param	nPriority Thread priority.
@@ -140,7 +124,7 @@ void Thread::Terminate( void )
  *****************************************************************************/
 void Thread::Initialize( const char *pzName, int nPriority, int nStackSize )
 {
-	Terminate();
+	WaitFor();
 	m_cName = pzName;
 	m_nPriority = nPriority;
 	m_nStackSize = nStackSize;
@@ -148,8 +132,7 @@ void Thread::Initialize( const char *pzName, int nPriority, int nStackSize )
 
 /** Delay execution
  * \par	Description:
- *	Puts the thread to sleep for a number of microseconds. A cancellation
- *	point.
+ *	Puts the thread to sleep for a number of microseconds.
  * \param	nMicros Delay in microseconds.
  * \author Henrik Isaksson (henrik@boing.nu)
  *****************************************************************************/
