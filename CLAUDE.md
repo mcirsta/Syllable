@@ -26,7 +26,7 @@ string).
 - **Tooling:**
   - only C and C++ for the OS;
   - the kernel and its modules are C only and use no FPU (`fs/bfs`, the one C++ module, is set aside);
-  - latest GCC and/or clang;
+  - GCC only, the latest release (owner, 2026-12-12): the kernel with the build host's, user programs and their C++ library with a GCC built for i386-linux-musl;
   - CMake.
   - The Builder is removed; only its `packages/Syllable` (recipes and patches of the Syllable ports) is kept, as reference for milestone 2. No new Ruby, REBOL or Perl build scripts.
 - **Milestone 1:** rebuild the original i386 kernel and system with modern

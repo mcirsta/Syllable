@@ -321,6 +321,12 @@ set(MUSL_SPECS ${CMAKE_CURRENT_BINARY_DIR}/musl-gcc.specs)
 # Our own <linux/...> headers, on the include path of both specs files.
 set(SYLLABLE_KERNEL_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/headers)
 set(MUSL_CC ${CMAKE_C_COMPILER} -m32 -no-pie -specs ${MUSL_SPECS})
+# GCC for i386-linux-musl, with its C++ library: tools/build-gcc.sh builds
+# it against the musl in MUSL_PREFIX. SYLLABLE_CXX makes static programs,
+# linked at 0x80000000.
+set(SYLLABLE_GCC_PREFIX "" CACHE PATH "GCC for i386-linux-musl, from tools/build-gcc.sh")
+set(SYLLABLE_CXX ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ -static
+    -Wl,-Ttext-segment=0x80000000 -isystem ${SYLLABLE_KERNEL_HEADERS})
 # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
 # MUSL_TEST_HARDWARE is more arguments for QEMU and MUSL_TEST_HOSTS a file
 # for /etc/hosts.
@@ -393,6 +399,20 @@ if(SYLLABLE_USERLAND)
     add_musl_program_test(dhcp ${SYLLABLE_IMAGE_ROOT}/sbin/dhcpc)
     unset(MUSL_TEST_HARDWARE)
     unset(MUSL_TEST_HOSTS)
+
+    # C++, with the C++ library of our GCC for i386-linux-musl
+    # (SYLLABLE_GCC_PREFIX, from tools/build-gcc.sh)
+    if(SYLLABLE_GCC_PREFIX)
+        set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+        set(cxx ${CMAKE_CURRENT_BINARY_DIR}/cxx_test/cxx)
+        add_custom_command(OUTPUT ${cxx}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/cxx_test
+            COMMAND ${SYLLABLE_CXX} -O2 -Wall -o ${cxx} ${tests}/cxx.cpp
+            DEPENDS ${tests}/cxx.cpp ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++
+            VERBATIM)
+        add_custom_target(cxx ALL DEPENDS ${cxx})
+        add_musl_program_test(cxx ${cxx})
+    endif()
 
     # hello.c again, as a static position-independent program.
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)

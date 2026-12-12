@@ -34,6 +34,15 @@ jobs:
           key: downloads-${{ hashFiles('tools/*.sha256') }}
       - name: Build the C library
         run: tools/build-musl.sh deps
+      # GCC for i386-linux-musl takes long to build: it is kept, and built
+      # again only when its version, its script or our musl change
+      - name: Keep the compiler
+        uses: actions/cache@v6
+        with:
+          path: deps/gcc-i386
+          key: gcc-${{ hashFiles('tools/build-gcc.sh', 'tools/gcc-patches/*', 'tools/gcc-*.sha256', 'tools/binutils-*.sha256', 'tools/musl.rev', 'tools/ssp_nonshared.c') }}
+      - name: Build the compiler
+        run: test -x deps/gcc-i386/bin/i386-linux-musl-g++ || tools/build-gcc.sh deps
       - name: Fetch bash and toybox
         run: |
           tools/fetch-bash.sh deps
@@ -42,6 +51,7 @@ jobs:
         run: >
           cmake -S system/sys/kernel -B build -G Ninja
           -DMUSL_PREFIX=$PWD/deps/musl-i386
+          -DSYLLABLE_GCC_PREFIX=$PWD/deps/gcc-i386
           -DSYLLABLE_BASH_SOURCE=$PWD/deps/bash-5.3
           -DSYLLABLE_TOYBOX_SOURCE=$PWD/deps/toybox-0.8.15
           -DSYLLABLE_LOCK_ORDER=${{ matrix.lock_order }}
@@ -59,5 +69,5 @@ jobs:
             build/*_test/test.out
             build/*_test/kernel.log
             build/*/make.log
-            deps/musl-build/*.log
+            deps/*-build/*.log
           if-no-files-found: ignore

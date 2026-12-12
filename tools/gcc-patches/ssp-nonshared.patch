@@ -1,0 +1,21 @@
+musl: link libssp_nonshared into everything, for the stack protector's
+__stack_chk_fail_local on i386 (as Alpine does).
+
+--- a/gcc/config/linux.h
++++ b/gcc/config/linux.h
+@@ -219,3 +219,15 @@
+ #define TARGET_FORTIFY_SOURCE_DEFAULT_LEVEL linux_fortify_source_default_level
+ 
+ #endif
++
++/* Position-independent code for i386 that is built with the stack
++   protector calls __stack_chk_fail_local, which has to be in each program
++   or library, so musl's libc.so cannot give it.  Link the small static
++   library that has it, libssp_nonshared.a in musl's library directory,
++   into everything, as glibc's libc_nonshared.a is: with
++   --enable-default-ssp the stack protector is on without an option that
++   the spec could test.  (Syllable)  */
++#if DEFAULT_LIBC == LIBC_MUSL
++#undef LINK_SSP_SPEC
++#define LINK_SSP_SPEC "-lssp_nonshared"
++#endif
