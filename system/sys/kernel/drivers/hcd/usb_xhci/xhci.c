@@ -2186,6 +2186,7 @@ xhci_td_done(struct xhci_softc * const sc, struct xhci_slot * const xs,
 	USB_packet_s * const urb = td->td_urb;
 	const bool isread = usb_pipecontrol(urb->nPipe) ?
 	    (urb->pSetupPacket[0] & USB_DIR_IN) != 0 : usb_pipein(urb->nPipe);
+	const bool isint = usb_pipeint(urb->nPipe);
 	const u_int slot = xs->xs_idx;
 
 	xhci_td_unlink(xs, td);
@@ -2196,6 +2197,12 @@ xhci_td_done(struct xhci_softc * const sc, struct xhci_slot * const xs,
 	urb->nActualLength = status == 0 ?
 	    (td->td_actual >= 0 ? td->td_actual : td->td_len) : 0;
 
+	/*
+	 * The owner of a packet other than an interrupt one may free it in
+	 * its completion, so such a packet is not touched after that.
+	 */
+	if (!isint)
+		urb->pHCPrivate = NULL;
 	td->td_completing = true;
 	mutex_exit(&sc->sc_lock);
 	if (urb->pComplete != NULL)
@@ -2203,7 +2210,7 @@ xhci_td_done(struct xhci_softc * const sc, struct xhci_slot * const xs,
 	mutex_enter(&sc->sc_lock);
 	td->td_completing = false;
 
-	if (usb_pipeint(urb->nPipe) && status == 0 && !td->td_cancelled &&
+	if (isint && status == 0 && !td->td_cancelled &&
 	    !sc->sc_dying && sc->sc_slots[slot].xs_idx == slot &&
 	    xs->xs_xr[td->td_dci] != NULL) {
 		struct xhci_td **tp = &xs->xs_td[td->td_dci];
@@ -2219,7 +2226,8 @@ xhci_td_done(struct xhci_softc * const sc, struct xhci_slot * const xs,
 		}
 		xhci_td_unlink(xs, td);
 	}
-	urb->pHCPrivate = NULL;
+	if (isint)
+		urb->pHCPrivate = NULL;
 	xhci_td_free(td);
 }
 
