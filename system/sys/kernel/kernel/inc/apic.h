@@ -149,10 +149,10 @@ static __inline__ void apic_wait_icr_idle( void )
 		/* EMPTY */;
 }
 
-/* Apparently this needs to be non-volatile or GCC will generate incorrect code */
+/* A whole 32-bit read: the APIC gives 0 for a byte read, which GCC makes of a plain one. */
 static inline int get_processor_id( void )
 {
-	return GET_APIC_LOGICAL_ID( *( (uint32 *)(g_nApicAddr + APIC_ID ) ) );
+	return GET_APIC_LOGICAL_ID( apic_read( APIC_ID ) );
 }
 
 bool test_local_apic( void );
