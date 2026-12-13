@@ -84,6 +84,8 @@ bool kasan_is_ready( void );
 
 void kasan_poison( const void *pAddress, size_t nSize, uint8 nValue );
 void kasan_unpoison( const void *pAddress, size_t nSize );
+void kasan_poison_pool_object( const void *pObject, size_t nSize, size_t nKeep, size_t nKeepSize );
+void kasan_unpoison_pool_object( const void *pObject, size_t nSize );
 void kasan_clear( uintptr_t nStart, size_t nSize );
 bool kasan_handle_shadow_fault( uintptr_t nAddress, bool bWrite );
 
@@ -131,6 +133,8 @@ void __asan_unpoison_stack_memory( uintptr_t nAddress, size_t nSize );
 
 static inline void kasan_poison( const void *pAddress, size_t nSize, uint8 nValue ) {}
 static inline void kasan_unpoison( const void *pAddress, size_t nSize ) {}
+static inline void kasan_poison_pool_object( const void *pObject, size_t nSize, size_t nKeep, size_t nKeepSize ) {}
+static inline void kasan_unpoison_pool_object( const void *pObject, size_t nSize ) {}
 static inline void kasan_clear( uintptr_t nStart, size_t nSize ) {}
 static inline void kasan_check_read( const void *pAddress, size_t nSize ) {}
 static inline void kasan_check_write( const void *pAddress, size_t nSize ) {}

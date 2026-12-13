@@ -8,7 +8,7 @@
 # the system starts as well, but the BIOS reads so slowly there that
 # Limine at times fails to read the stick before the kernel is started.
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 foreach(hc ehci xhci)
     if(hc STREQUAL "ehci")

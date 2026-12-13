@@ -24,6 +24,7 @@
 #include <kernel/areas.h>
 #include <kernel/time.h>
 #include <kernel/stdlib.h>
+#include <kernel/kasan.h>
 #include <posix/errno.h>
 #include <macros.h>
 
@@ -50,6 +51,13 @@ struct _CacheHeap
 };
 
 static CacheHeap_s g_asCacheHeaps[MAX_CACHE_BLK_SIZE_ORDERS];
+
+/* KASAN: the data of a free block may not be used; its header is read by
+ * shrink_cache_heaps(). */
+static void poison_free_block( CacheHeap_s *psHeap, CacheBlock_s *psBlock )
+{
+	kasan_poison_pool_object( psBlock + 1, psHeap->ch_nBlockSize, psHeap->ch_nBlockSize, 0 );
+}
 
 /** 
  * \par Description:
@@ -142,6 +150,7 @@ static int expand_heap( CacheHeap_s *psHeap )
 		psHeap->ch_psFirstFreeBlock = psBlock;
 
 		psBlock->cb_nFlags = psHeap->ch_nBlockSize;
+		poison_free_block( psHeap, psBlock );
 
 		psBlock = ( CacheBlock_s * )( ( ( uint8 * )psBlock ) + nBlockSize );
 	}
@@ -201,6 +210,7 @@ retry:
 		psHeap->ch_psFirstFreeBlock = psBlock;
 
 		psBlock->cb_nFlags = psHeap->ch_nBlockSize;
+		poison_free_block( psHeap, psBlock );
 
 		pPtr += sizeof( CacheBlock_s ) + psHeap->ch_nBlockSize;
 		nBufSize -= sizeof( CacheBlock_s ) + psHeap->ch_nBlockSize;
@@ -278,6 +288,7 @@ again:
 		psHeap->ch_nUsedBlocks++;
 		psBlock->cb_psNext = NULL;
 		psBlock->cb_psPrev = NULL;
+		kasan_unpoison_pool_object( psBlock + 1, psHeap->ch_nBlockSize );
 
 		g_sBlockCache.bc_nMemUsage += nBlockSize;
 		apsBlocks[nAllocCount++] = psBlock;
@@ -307,6 +318,7 @@ void free_cache_block( CacheBlock_s *psBlock )
 	psBlock->cb_psNext = psHeap->ch_psFirstFreeBlock;
 	psHeap->ch_psFirstFreeBlock = psBlock;
 	psHeap->ch_nUsedBlocks--;
+	poison_free_block( psHeap, psBlock );
 }
 
 
@@ -460,6 +472,7 @@ ssize_t shrink_cache_heaps( int nIgnoredOrder )
 					{
 						panic( "shrink_cache_heaps() failed to remove block from hash-table\n" );
 					}
+					kasan_unpoison_pool_object( psFreeBlock + 1, psHeap->ch_nBlockSize );
 					memcpy( psFreeBlock, psBlock, nBlockSize );
 					
 					psFreeBlock->cb_psNext = NULL;

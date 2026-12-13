@@ -3,7 +3,7 @@
 # the first partition, loads the kernel and the drivers from there, and the
 # root is the afs volume in the second.
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/start)
 

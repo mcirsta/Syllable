@@ -6,7 +6,7 @@
 # written, the second time they must be there. The kernel and the drivers
 # still come from QEMU, as boot modules.
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/first ${WORK}/second)
 

@@ -26,6 +26,7 @@
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
 #include <kernel/kdebug.h>
+#include <kernel/kasan.h>
 #include <posix/limits.h>
 #include <posix/errno.h>
 #include <macros.h>
@@ -354,7 +355,8 @@ static void hash_delete_inode( HashTable_s * psTable, Inode_s *psInode )
  * SEE ALSO:
  ****************************************************************************/
 
-void dump_list( InodeList_s * psList )
+/* Reads the inodes of the free list too: not checked (KASAN). */
+void __no_kasan dump_list( InodeList_s * psList )
 {
 	Inode_s *psInode;
 	
@@ -559,6 +561,21 @@ static Inode_s *remove_lru_node( InodeList_s * psList )
  * SEE ALSO:
  ****************************************************************************/
 
+/* Puts a cleared inode on the free list. KASAN: nothing may use it there
+ * but the list. */
+static void add_to_free_list( Inode_s *psInode, bool bHead )
+{
+	if ( bHead )
+	{
+		add_to_head( &g_sFreeList, psInode );
+	}
+	else
+	{
+		add_to_tail( &g_sFreeList, psInode );
+	}
+	kasan_poison_pool_object( psInode, sizeof( *psInode ), __builtin_offsetof( Inode_s, i_psNext ), 2 * sizeof( Inode_s * ) );
+}
+
 static int grow_inodes( void )
 {
 	Inode_s *pasInodes;
@@ -570,7 +587,7 @@ static int grow_inodes( void )
 	{
 		for ( i = 0; i < PAGE_SIZE / sizeof( Inode_s ); ++i )
 		{
-			add_to_tail( &g_sFreeList, &pasInodes[i] );
+			add_to_free_list( &pasInodes[i], false );
 		}
 		atomic_add( &g_sSysBase.ex_nAllocatedInodeCount, PAGE_SIZE / sizeof( Inode_s ) );
 //      printk( "grow_inodes() : %d inodes added (f: %d, u: %d, h: %d)\n",
@@ -715,6 +732,8 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 				{
 					int nError;
 
+					kasan_unpoison_pool_object( psInode, sizeof( *psInode ) );
+
 					if ( psInode->i_psVolume != NULL )
 					{
 						panic( "get_inode() : found free inode with i_psVolume = %p\n", psInode->i_psVolume );
@@ -738,9 +757,8 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 						LOCK( g_hInodeHashSem );
 						hash_delete_inode( &g_sHashTable, psInode );
 						clear_inode( psInode );
-						add_to_head( &g_sFreeList, psInode );
-
 						psInode->i_bBusy = false;
+						add_to_free_list( psInode, true );
 						psInode = NULL;
 						UNLOCK( g_hInodeHashSem );
 //                      printk( "Error : get_inode( %d, %d, %d ) failed to load i-node\n", nDevNum, (int)nInoNum, bCrossMount );
@@ -785,7 +803,7 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 
 					clear_inode( psInode );
 					psInode->i_bBusy = false;
-					add_to_head( &g_sFreeList, psInode );
+					add_to_free_list( psInode, true );
 					continue;
 				}
 			}
@@ -859,7 +877,7 @@ void put_inode( Inode_s *psInode )
 				kfree( psInode->i_psVolume );
 			}
 			clear_inode( psInode );
-			add_to_head( &g_sFreeList, psInode );
+			add_to_free_list( psInode, true );
 		}
 		else
 		{
@@ -881,7 +899,7 @@ void put_inode( Inode_s *psInode )
 
 				clear_inode( psInode );
 				psInode->i_bBusy = false;
-				add_to_head( &g_sFreeList, psInode );
+				add_to_free_list( psInode, true );
 			}
 			else
 			{
@@ -946,7 +964,7 @@ int flush_inode( int nDev, ino_t nInode )
 
 	clear_inode( psInode );
 	psInode->i_bBusy = false;
-	add_to_head( &g_sFreeList, psInode );
+	add_to_free_list( psInode, true );
 	nError = 0;
       error:
 	UNLOCK( g_hInodeHashSem );
@@ -1878,7 +1896,7 @@ static bool umount_flush_inode( Inode_s *psInode )
 		hash_delete_inode( &g_sHashTable, psInode );
 		clear_inode( psInode );
 		psInode->i_bBusy = false;
-		add_to_head( &g_sFreeList, psInode );
+		add_to_free_list( psInode, true );
 
 
 		return ( false );

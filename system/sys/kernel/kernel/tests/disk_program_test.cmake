@@ -6,7 +6,7 @@
 # script for image_talk.sh, says. QEMU_ARGS are added to QEMU's command,
 # and TALK_ENV (NAME=VALUE) to TALK's environment.
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/run)
 get_filename_component(name ${PROGRAM} NAME)

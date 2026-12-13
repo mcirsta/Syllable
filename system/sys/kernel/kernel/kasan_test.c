@@ -165,6 +165,27 @@ TEST_FUNCTION kasan_test_global( void )
 	g_nSink = pc[13 + g_nZero];
 }
 
+/* A free object of a pool: its links may be used, the rest not. The links
+ * have 8 bytes of their own here; bytes that share 8 with them stay usable. */
+struct pool_object
+{
+	uint32 anData[2];
+	void *apLinks[2];
+	uint32 anMore[2];
+};
+
+TEST_FUNCTION kasan_test_pool( void )
+{
+	struct pool_object *psObject = kmalloc( sizeof( *psObject ), MEMF_KERNEL );
+	volatile uint32 *pn = psObject->anMore;
+
+	kasan_poison_pool_object( psObject, sizeof( *psObject ), __builtin_offsetof( struct pool_object, apLinks ), sizeof( psObject->apLinks ) );
+	psObject->apLinks[g_nZero] = NULL;
+	g_nSink = pn[g_nZero];
+	kasan_unpoison_pool_object( psObject, sizeof( *psObject ) );
+	kfree( psObject );
+}
+
 TEST_FUNCTION kasan_test_free_page( void )
 {
 	uint32 nFlags = cli();	/* nobody may take the page again before */
@@ -192,6 +213,7 @@ void kasan_self_test( void )
 	kasan_test_memcpy();
 	kasan_test_strcpy();
 	kasan_test_strcpy_again();
+	kasan_test_pool();
 	kasan_test_free_page();
 	printk( "KASAN: the self-test is done\n" );
 }

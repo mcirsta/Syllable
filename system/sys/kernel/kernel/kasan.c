@@ -385,6 +385,57 @@ void kasan_clear( uintptr_t nStart, size_t nSize )
 }
 
 
+/* Marks the 8 bytes wholly inside nStart to nEnd: a neighbour may share
+ * the others. */
+static void poison_granules( uintptr_t nStart, uintptr_t nEnd, uint8 nValue )
+{
+	nStart = ( nStart + KASAN_GRANULE - 1 ) & ~( KASAN_GRANULE - 1 );
+	nEnd &= ~( KASAN_GRANULE - 1 );
+	if ( nStart < nEnd )
+	{
+		memset( kasan_shadow( ( void * )nStart ), nValue, ( nEnd - nStart ) / KASAN_GRANULE );
+	}
+}
+
+
+/** Mark a free object of a pool as not to be used
+ * \par Description:
+ * For the kernel's own pools of objects, which kfree() does not see: a use
+ * of an object while it is free is reported. Only the 8 bytes wholly inside
+ * the object are marked, as objects need not start at a multiple of 8.
+ * \param pObject	The object
+ * \param nSize		Its size
+ * \param nKeep		The offset of a part that the pool uses while the object
+ *			is free, its links, or nSize for none
+ * \param nKeepSize	The size of that part
+ *****************************************************************************/
+void kasan_poison_pool_object( const void *pObject, size_t nSize, size_t nKeep, size_t nKeepSize )
+{
+	uintptr_t nStart = ( uintptr_t )pObject;
+
+	if ( g_bReady == false || nStart >= KASAN_SHADOW_START )
+	{
+		return;
+	}
+	poison_granules( nStart, nStart + nKeep, KASAN_POOL_FREE );
+	poison_granules( nStart + nKeep + nKeepSize, nStart + nSize, KASAN_POOL_FREE );
+}
+
+
+/** Mark an object that a pool gives out as to be used
+ * \param pObject	The object
+ * \param nSize		Its size
+ *****************************************************************************/
+void kasan_unpoison_pool_object( const void *pObject, size_t nSize )
+{
+	if ( g_bReady == false || ( uintptr_t )pObject >= KASAN_SHADOW_START )
+	{
+		return;
+	}
+	poison_granules( ( uintptr_t )pObject, ( uintptr_t )pObject + nSize, 0 );
+}
+
+
 /* The first byte of nAddress to nAddress + nSize that may not be used, or 0. */
 static uintptr_t first_bad_byte( uintptr_t nAddress, size_t nSize )
 {

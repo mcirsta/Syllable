@@ -7,7 +7,7 @@
 # (talk_installed.sh). On the build host, both of its partitions are then
 # checked: the boot partition by fsck.fat, the root by fsck.afs.
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/install ${WORK}/installed)
 execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/install/disk.img RESULT_VARIABLE result)
