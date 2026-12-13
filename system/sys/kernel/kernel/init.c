@@ -560,17 +560,18 @@ static int mount_boot_partition( const char *pzName )
  * SEE ALSO:
  ****************************************************************************/
 
-static int kernel_init( void )
-{
-	g_sSysBase.ex_hInitProc = sys_get_thread_id( NULL );
-	
-	boot_ap_processors();
-
-	start_timer_int();	/* Start timer interrupt.      */
-
-	printk( "Enable interrupts\n" );
-	sti();
 #ifdef SYLLABLE_KASAN
+/* The self-tests of the memory checks (kernel/kasan_test.c). With several
+ * processors they run on the last one, so that what a report does on
+ * another processor than the boot one is tried too. */
+static void run_self_tests( void )
+{
+	thread_id hThread = sys_get_thread_id( NULL );
+
+	if ( g_nActiveCPUCount > 1 )
+	{
+		set_thread_target_cpu( hThread, logical_to_physical_cpu_id( g_nActiveCPUCount - 1 ) );
+	}
 	if ( g_bKasanTest )
 	{
 		kasan_self_test();
@@ -591,12 +592,31 @@ static int kernel_init( void )
 	{
 		guard_page_self_test();
 	}
+	if ( g_nActiveCPUCount > 1 )
+	{
+		set_thread_target_cpu( hThread, -1 );
+	}
+}
 #endif
+
+static int kernel_init( void )
+{
+	g_sSysBase.ex_hInitProc = sys_get_thread_id( NULL );
+	
+	boot_ap_processors();
+
+	start_timer_int();	/* Start timer interrupt.      */
+
+	printk( "Enable interrupts\n" );
+	sti();
 	
 	
 	get_cmos_time();
 
 	init_scheduler();
+#ifdef SYLLABLE_KASAN
+	run_self_tests();
+#endif
 
 	init_kernel_config();	/* Load kernel configuration */
 

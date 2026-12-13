@@ -1,7 +1,9 @@
 # Boots the Debug KERNEL with PARAM=true, which makes a bug that stops the
 # kernel or the thread (kernel/kasan_test.c), and checks that the log has
 # REPORT, a frame in FUNCTION among the first four of the report, and END,
-# a kernel panic unless given. With KASAN, the report may be KASAN's.
+# a kernel panic unless given. With KASAN, the report may be KASAN's. With
+# more than one processor (CPUS), the bug is made on the last one, and the
+# report must come from there.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 execute_process(
     COMMAND ${QEMU} -kernel ${KERNEL}
@@ -20,6 +22,23 @@ string(SUBSTRING "${decoded}" ${start} -1 report)
 string(REGEX MATCH " [0-3] -> [0-9a-f]+ +([^ <]+ +)?<${FUNCTION} " frame "${report}")
 if(NOT frame)
     message(FATAL_ERROR "The report does not name ${FUNCTION}:\n${report}")
+endif()
+if(CPUS GREATER 1)
+    # each line of the log begins with the number of the processor, after
+    # the \r of the line before
+    math(EXPR last "${CPUS} - 1")
+    string(REPLACE "\r" "" lines "${log}")
+    string(FIND "${lines}" "${REPORT}" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "No '${REPORT}' in the log:\n${log}")
+    endif()
+    string(SUBSTRING "${lines}" 0 ${at} before)
+    string(FIND "${before}" "\n" line REVERSE)
+    math(EXPR line "${line} + 1")
+    string(SUBSTRING "${lines}" ${line} -1 rest)
+    if(NOT rest MATCHES "^${last}:")
+        message(FATAL_ERROR "The report is not from processor ${last}:\n${log}")
+    endif()
 endif()
 if(NOT END)
     set(END "kernel panic")

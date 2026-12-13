@@ -259,6 +259,18 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
 
+# Tests with more than one processor. Every test that starts QEMU takes the
+# number from SYLLABLE_TEST_CPUS in the environment, 1 if it is not set, so
+# that SYLLABLE_TEST_CPUS=2 ctest runs them all so (kernel/tests/qemu.cmake);
+# the tests named *_smp_test have a number of their own and always run.
+# boot_smp_test: boot_test on four processors, which must all start.
+add_test(NAME boot_smp_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+    "-DMODULES=${BOOT_MODULES}"
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_smp_test.log
+    -DCPUS=4
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
+
 # kasan_test: the Debug kernel makes one bug of each kind that KASAN finds,
 # and each must be reported.
 # kasan_driver_test, a boot module of this test only, makes bugs in a
@@ -268,6 +280,9 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # area_gap_test: a read past a kernel area must fault on the page after it.
 # guard_page_test: a read through a pointer into the guard page under the
 # thread's stack must be reported by KASAN and by the page fault handler.
+# kasan_smp_test, stack_overflow_smp_test, guard_page_smp_test: the same on
+# two processors, where the kernel makes its bugs on the second, so that a
+# report, the double fault and the guard page are tried there.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_kernel_module(kasan_driver_test kernel/tests/kasan_driver_test.c)
     add_test(NAME kasan_test COMMAND ${CMAKE_COMMAND}
@@ -319,6 +334,38 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         -DFUNCTION=guard_page_test_read
         "-DEND=The fault is in the guard page under this thread's kernel stack"
         -DKASAN=true
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
+    add_test(NAME kasan_smp_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES},$<TARGET_FILE:kasan_driver_test> /system/drivers/dev/kasan_driver_test"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/kasan_smp_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -DCPUS=2
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/kasan_test.cmake)
+    add_test(NAME stack_overflow_smp_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES}"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/stack_overflow_smp_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -DPARAM=stack_overflow_test
+        "-DREPORT=Kernel stack overflow"
+        -DFUNCTION=stack_overflow_test_recurse
+        -DCPUS=2
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
+    add_test(NAME guard_page_smp_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES}"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/guard_page_smp_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -DPARAM=guard_page_test
+        "-DREPORT=KASAN: use of the guard page under a kernel stack"
+        -DFUNCTION=guard_page_test_read
+        "-DEND=The fault is in the guard page under this thread's kernel stack"
+        -DKASAN=true
+        -DCPUS=2
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
 endif()
 
@@ -497,6 +544,12 @@ set(SYLLABLE_STRIP ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-strip)
 # release; there is no such test without that disk.
 function(add_musl_program_test name program)
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+    set(test ${name}_test)
+    set(cpus "")
+    if(MUSL_TEST_CPUS)
+        set(test ${name}_smp_test)
+        set(cpus -DCPUS=${MUSL_TEST_CPUS})
+    endif()
     set(expect ${name})
     if(MUSL_TEST_EXPECT)
         set(expect ${MUSL_TEST_EXPECT})
@@ -508,17 +561,17 @@ function(add_musl_program_test name program)
     else()
         return()
     endif()
-    add_test(NAME ${name}_test COMMAND ${CMAKE_COMMAND}
+    add_test(NAME ${test} COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
-        ${where}
+        ${where} ${cpus}
         -DSCRIPT=${tests}/${name}_test.sh
         -DEXPECT=${tests}/${expect}_test.expect
         -DPROGRAM=${program}
         "-DEXTRA=${ARGN}"
         "-DHARDWARE=${MUSL_TEST_HARDWARE}"
         "-DHOSTS=${MUSL_TEST_HOSTS}"
-        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}_test
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${test}
         -DSECONDS=150
         -P ${tests}/musl_test.cmake)
 endfunction()
@@ -545,6 +598,10 @@ if(SYLLABLE_USERLAND)
     add_musl_test(poll)
     add_musl_test(memory)
     add_musl_test(threads)
+    # threads_smp_test: the same on four processors, at the same time
+    set(MUSL_TEST_CPUS 4)
+    add_musl_program_test(threads ${CMAKE_CURRENT_BINARY_DIR}/threads_test/threads)
+    unset(MUSL_TEST_CPUS)
     add_musl_test(spawn)
     add_musl_test(sockets)
     add_musl_test(locals)
@@ -845,6 +902,15 @@ if(SYLLABLE_USERLAND)
         "-DMODULES=${RELEASE_MODULES}"
         -DIMAGE=${image_dir}/syllable.iso
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
+        -P ${tests}/image_test.cmake)
+    # image_smp_test: the same on two processors, up to turning off, which
+    # stops the second
+    add_test(NAME image_smp_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DIMAGE=${image_dir}/syllable.iso
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_smp_test
+        -DCPUS=2
         -P ${tests}/image_test.cmake)
     # The afs tools for the build host, mkfs.afs, afscp and fsck.afs
     # (fs/afs/host): the afs driver's own sources with kernel_shim.c in place

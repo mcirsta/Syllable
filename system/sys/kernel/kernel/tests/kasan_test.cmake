@@ -2,6 +2,8 @@
 # kind that KASAN finds (kernel/kasan_test.c), and with the driver
 # kasan_driver_test, which makes some in a driver; checks that each is
 # reported, in that order, in the function that has it, and nothing else.
+# With more than one processor (CPUS), the kernel's own bugs are made on
+# the last one, and their reports must say so.
 # The kernel has no disk, so it stops after failing to mount the boot file
 # system.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
@@ -48,6 +50,7 @@ set(expected
     "out of bounds of a global variable@kasan_driver_test_global"
     "out of bounds of a stack variable@kasan_driver_test_stack"
     "out of bounds of a kmalloc() block@kasan_driver_test_memcpy")
+math(EXPR last "${CPUS} - 1")
 set(rest "${decoded}")
 foreach(entry ${expected})
     string(FIND "${entry}" "@" at)
@@ -67,6 +70,12 @@ foreach(entry ${expected})
     string(REGEX MATCH " [01] -> [0-9a-f]+ +([^ <]+ +)?<${function} " frame "${report}")
     if(NOT frame)
         message(FATAL_ERROR "The report '${bug}' does not begin in ${function}:\n${report}")
+    endif()
+    # a decoded frame begins with the line's number in the log and the
+    # number of the processor
+    if(CPUS GREATER 1 AND function MATCHES "^kasan_test_" AND
+       NOT report MATCHES "\n[0-9]+:${last}:[^\n]* [01] -> [0-9a-f]+ +<${function} ")
+        message(FATAL_ERROR "The report '${bug}' is not from processor ${last}:\n${report}")
     endif()
     string(SUBSTRING "${rest}" ${end} -1 rest)
 endforeach()
