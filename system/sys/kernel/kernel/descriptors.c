@@ -367,7 +367,7 @@ void enable_mmu( void )
 	int i;
 	
 	/* Enable the mmu */
-	g_asProcessorDescs[get_processor_id()].pi_sTSS.cr3 = ( void * )&g_psKernelSeg->mc_pPageDir;
+	g_asProcessorDescs[get_processor_id()].pi_sTSS.cr3 = ( uint32 * )g_psKernelSeg->mc_pPageDir;
 	__asm__ __volatile__( "movl %%cr0,%0; orl $0x80010000,%0; movl %0,%%cr0" : "=r" (nDummy) );	// set PG & WP bit in cr0
 	
 	/* Read the MTRR descriptor table from the boot cpu */
