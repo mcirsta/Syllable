@@ -37,6 +37,22 @@
 
 static IrqAction_s *g_psIrqHandlerLists[IRQ_COUNT] = { 0, };
 
+/* For the handler lists, g_anIrqRunning and the queue of bottom handlers:
+ * request_irq() and release_irq() may run on any processor while
+ * handle_irq() runs on the boot processor. handle_irq() calls the top
+ * handlers without it, counted in g_anIrqRunning, and the bottom handlers
+ * without it, marked IRQF_BH_ACTIVE; release_irq() waits for both, as
+ * Linux's free_irq() does with synchronize_irq(), so that a handler is not
+ * called once release_irq() has returned. Taken with interrupts off. */
+static SPIN_LOCK( g_sIrqLock, "irq_lock" );
+static int g_anIrqRunning[IRQ_COUNT];	/* walks of the list under way */
+
+/* The bottom handlers to call, a ring: NULL for one released meanwhile */
+#define BOTTOM_QUEUE_SIZE	1024
+static IrqAction_s *g_apsBottomQueue[BOTTOM_QUEUE_SIZE];
+static uint32 g_nBottomIn;
+static uint32 g_nBottomOut;
+
 static unsigned int cached_irq_mask = 0xffff;
 
 /* For cached_irq_mask and the 8259s' registers: one processor may change a
@@ -253,9 +269,10 @@ int request_irq( int nIrqNum, irq_top_handler *pTopHandler, irq_bottom_handler *
 	psAction->nHandle = atomic_inc_and_read( &nIrqHandle );
 
 
-	nEFlags = cli();
-	
-	
+	nEFlags = spinlock_disable( &g_sIrqLock );
+
+	/* handle_irq() walks the list without the lock: psAction is whole
+	   before it is in it */
 	if ( g_psIrqHandlerLists[nIrqNum] != NULL )
 	{
 		if ( ( nFlags & SA_SHIRQ ) == 0 || ( g_psIrqHandlerLists[nIrqNum]->nFlags & SA_SHIRQ ) == 0 )
@@ -265,6 +282,7 @@ int request_irq( int nIrqNum, irq_top_handler *pTopHandler, irq_bottom_handler *
 		else
 		{
 			psAction->psNext = g_psIrqHandlerLists[nIrqNum];
+			__asm__ __volatile__( "" : : : "memory" );
 			g_psIrqHandlerLists[nIrqNum] = psAction;
 			nError = psAction->nHandle;
 		}
@@ -277,7 +295,7 @@ int request_irq( int nIrqNum, irq_top_handler *pTopHandler, irq_bottom_handler *
 		printk( "IRQ %i enabled\n", nIrqNum );
 	}
 
-	put_cpu_flags( nEFlags );
+	spinunlock_enable( &g_sIrqLock, nEFlags );
 
 	if ( nError < 0 )
 	{
@@ -299,8 +317,15 @@ int release_irq( int nIrqNum, int nHandle )
 	IrqAction_s **ppsTmp;
 	IrqAction_s *psAction = NULL;
 	uint32 nEFlags;
+	bool bDone;
+	uint32 i;
 
-	nEFlags = cli();
+	if ( irq_exists( nIrqNum ) == false )
+	{
+		return ( -EINVAL );
+	}
+
+	nEFlags = spinlock_disable( &g_sIrqLock );
 	for ( ppsTmp = &g_psIrqHandlerLists[nIrqNum]; *ppsTmp != NULL; ppsTmp = &( *ppsTmp )->psNext )
 	{
 		if ( ( *ppsTmp )->nHandle == nHandle )
@@ -314,18 +339,39 @@ int release_irq( int nIrqNum, int nHandle )
 	{
 		mask_irq( nIrqNum, true );
 	}
-	put_cpu_flags( nEFlags );
+	spinunlock_enable( &g_sIrqLock, nEFlags );
 
-	if ( psAction != NULL )
-	{
-		kfree( psAction );
-		return ( 0 );
-	}
-	else
+	if ( psAction == NULL )
 	{
 		printk( "Error: release_irq() invalid handler %d/%d\n", nIrqNum, nHandle );
 		return ( -EINVAL );
 	}
+
+	/* A walk of the list that began before may still be at psAction and
+	   may yet queue its bottom handler. Once none is, take it out of the
+	   queue and wait until its bottom handler is done. The caller must
+	   hold nothing that the handlers wait for. */
+	do
+	{
+		nEFlags = spinlock_disable( &g_sIrqLock );
+		bDone = false;
+		if ( g_anIrqRunning[nIrqNum] == 0 )
+		{
+			for ( i = g_nBottomOut; i != g_nBottomIn; i++ )
+			{
+				if ( g_apsBottomQueue[i & ( BOTTOM_QUEUE_SIZE - 1 )] == psAction )
+				{
+					g_apsBottomQueue[i & ( BOTTOM_QUEUE_SIZE - 1 )] = NULL;
+				}
+			}
+			bDone = ( psAction->nFlags & IRQF_BH_ACTIVE ) == 0;
+		}
+		spinunlock_enable( &g_sIrqLock, nEFlags );
+	}
+	while ( bDone == false );
+
+	kfree( psAction );
+	return ( 0 );
 }
 
 /*****************************************************************************
@@ -360,6 +406,16 @@ static inline void mask_and_ack_8259A( int irq )
 	spinunlock( &g_sPicLock );
 }
 
+/* Queues psAction's bottom handler, for handle_irq() to call once the top
+   handlers are done. Interrupts are off. */
+static void queue_bottom_handler( IrqAction_s *psAction )
+{
+	spinlock( &g_sIrqLock );
+	psAction->nFlags |= IRQF_BH_IN_LIST;
+	g_apsBottomQueue[( g_nBottomIn++ ) & ( BOTTOM_QUEUE_SIZE - 1 )] = psAction;
+	spinunlock( &g_sIrqLock );
+}
+
 /* For an interrupt handled outside the drivers: masked until it is done */
 static void mask_and_ack_irq( int nIrqNum )
 {
@@ -382,24 +438,30 @@ static void mask_and_ack_irq( int nIrqNum )
 void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 {
 	IrqAction_s *psAction;
-	static IrqAction_s *apBottomHandler[1024];
-	static int nBottomIn = 0;
-	static atomic_t nBottomOut = ATOMIC_INIT(0);
-	int nIn;
+	IrqAction_s *psFirst;
+	uint32 nIn;
 	bool bNeedSchedule = false;
-	
+
 	if( get_processor_id() != g_nBootCPU )
 		printk( "Error: Got hardware interrupt on non boot cpu!\n" );
 
 	add_interrupt_randomness( nIrqNum );
 	
 	
-	if ( NULL != g_psIrqHandlerLists[nIrqNum] )
+	spinlock( &g_sIrqLock );
+	psFirst = g_psIrqHandlerLists[nIrqNum];
+	if ( psFirst != NULL )
+	{
+		g_anIrqRunning[nIrqNum]++;
+	}
+	spinunlock( &g_sIrqLock );
+
+	if ( NULL != psFirst )
 	{
 		if ( g_bIoApic == false )
 			mask_and_ack_8259A( nIrqNum );
 
-		for ( psAction = g_psIrqHandlerLists[nIrqNum]; NULL != psAction; psAction = psAction->psNext )
+		for ( psAction = psFirst; NULL != psAction; psAction = psAction->psNext )
 		{
 			if ( psAction->pTopHandler != NULL )
 			{
@@ -407,8 +469,7 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 
 				if ( ( nRet & IRQRET_RUN_BH ) && psAction->pBottomHandler != NULL )
 				{
-					psAction->nFlags |= IRQF_BH_IN_LIST;
-					apBottomHandler[( nBottomIn++ ) & 1023] = psAction;
+					queue_bottom_handler( psAction );
 				}
 				if ( nRet & IRQRET_SCHEDULE )
 				{
@@ -423,11 +484,14 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 			{
 				if ( psAction->pBottomHandler != NULL )
 				{
-					psAction->nFlags |= IRQF_BH_IN_LIST;
-					apBottomHandler[( nBottomIn++ ) & 1023] = psAction;
+					queue_bottom_handler( psAction );
 				}
 			}
 		}
+		spinlock( &g_sIrqLock );
+		g_anIrqRunning[nIrqNum]--;
+		nIn = g_nBottomIn;
+		spinunlock( &g_sIrqLock );
 		/* The I/O APIC's pin needs no mask: until the EOI the local APIC
 		   takes no more of this vector, nor the I/O APIC of a level pin.
 		   Unlike the 8259s', a mask set by a handler stays. */
@@ -436,35 +500,41 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 		else
 			enable_8259A_irq( nIrqNum );
 
-		nIn = nBottomIn & 1023;
-
 		for ( ;; )
 		{
-			int nOut = atomic_read( &nBottomOut ) & 1023;
-
-			if ( nIn == nOut )
+			spinlock( &g_sIrqLock );
+			if ( g_nBottomOut == nIn )
 			{
+				spinunlock( &g_sIrqLock );
 				break;
 			}
-
-			atomic_inc( &nBottomOut );
-
-			psAction = apBottomHandler[nOut];
+			psAction = g_apsBottomQueue[( g_nBottomOut++ ) & ( BOTTOM_QUEUE_SIZE - 1 )];
+			if ( psAction == NULL )
+			{
+				/* released since */
+				spinunlock( &g_sIrqLock );
+				continue;
+			}
 			psAction->nFlags &= ~IRQF_BH_IN_LIST;
 
 			if ( ( psAction->nFlags & IRQF_BH_ACTIVE ) == 0 )
 			{
 				psAction->nFlags |= IRQF_BH_ACTIVE;
+				spinunlock( &g_sIrqLock );
 
 				sti();
 				psAction->pBottomHandler( psAction->nIrqNum, psAction->pData );
 				cli();
+
+				spinlock( &g_sIrqLock );
 				psAction->nFlags &= ~IRQF_BH_ACTIVE;
+				spinunlock( &g_sIrqLock );
 			}
 			else
 			{	// If the handler was active we re-insert it to the list, so the next IRQ can handle it
 				psAction->nFlags |= IRQF_BH_IN_LIST;
-				apBottomHandler[( nBottomIn++ ) & 1023] = psAction;
+				g_apsBottomQueue[( g_nBottomIn++ ) & ( BOTTOM_QUEUE_SIZE - 1 )] = psAction;
+				spinunlock( &g_sIrqLock );
 			}
 		}
 	}
