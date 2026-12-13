@@ -30,6 +30,21 @@ foreach(lang C ASM)
     set(CMAKE_${lang}_FLAGS_RELEASE -O3)
     set(CMAKE_${lang}_FLAGS_DEBUG "-O0 -g")
 endforeach()
+# Debug also checks for undefined behaviour (owner, 2026-12-13): GCC's
+# UBSan in trap mode, which needs no run-time library; a failed check is
+# an illegal instruction (ud2). The kernel logs it and goes on; a program
+# dies of SIGILL. Alignment is not checked: x86 reads unaligned data, and
+# the drivers do on purpose. Nor is a shift into the sign bit, as 1 << 31
+# in every bitmap: GCC, our only compiler, defines it (its manual, on
+# integers); a shift by 32 or more, or by a negative amount, is checked. The kernel, its drivers and our own programs
+# and libraries are checked, not the imported ones (musl, bash, toybox,
+# zlib, libpng, FreeType), which get SYLLABLE_OPT_TEXT.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(SYLLABLE_UBSAN -fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=alignment,shift-base)
+    string(REPLACE ";" " " SYLLABLE_UBSAN_TEXT "${SYLLABLE_UBSAN}")
+    string(APPEND CMAKE_C_FLAGS_DEBUG " ${SYLLABLE_UBSAN_TEXT} -DSYLLABLE_UBSAN")
+    list(APPEND SYLLABLE_OPT ${SYLLABLE_UBSAN})
+endif()
 
 set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
@@ -571,7 +586,7 @@ if(SYLLABLE_USERLAND)
     set(libsyllable_source ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable)
     set(libsyllable_build ${libs_build}/libsyllable)
     add_custom_target(libsyllable ALL
-        COMMAND sh -c "( test -f ${libsyllable_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${libsyllable_source} -B ${libsyllable_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} ) > ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --build ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --install ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 || { cat ${libs_build}/libsyllable.log; exit 1; }"
+        COMMAND sh -c "( test -f ${libsyllable_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${libsyllable_source} -B ${libsyllable_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} ) > ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --build ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --install ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 || { cat ${libs_build}/libsyllable.log; exit 1; }"
         BYPRODUCTS ${SYLLABLE_LIBS}/lib/libsyllable.so.8
         COMMENT "Building libsyllable (log: ${libs_build}/libsyllable.log)"
         VERBATIM)

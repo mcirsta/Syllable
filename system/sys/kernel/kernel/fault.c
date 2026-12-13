@@ -186,7 +186,8 @@ void print_registers( SysCallRegs_s * psRegs )
 	printk( "CS::EIP = %04x::%08lx\n", psRegs->cs, psRegs->eip );
 	printk( "DS = %04x : ES = %04x : FS = %04x : GS = %04x\n", psRegs->ds, psRegs->es, psRegs->fs, psRegs->gs );
 	printk( "EFLAGS = %08lx (%s)\n", psRegs->eflags, zBuffer );
-	printk( "CPU ID = %d : kernel stack = %08x\n", get_processor_id(), ( uint32 )CURRENT_THREAD->tc_plKStack );
+	/* no thread yet early in the boot */
+	printk( "CPU ID = %d : kernel stack = %08x\n", get_processor_id(), CURRENT_THREAD != NULL ? ( uint32 )CURRENT_THREAD->tc_plKStack : 0 );
 
 	trace_stack( psRegs->eip, ( uint32 * )psRegs->ebp );
 
@@ -346,6 +347,31 @@ void handle_sse_exception( SysCallRegs_s * psRegs, int nErrorCode )
 void handle_illegal_inst_exception( SysCallRegs_s * psRegs, int nErrorCode )
 {
 	Thread_s *psThread = CURRENT_THREAD;
+
+#ifdef SYLLABLE_UBSAN
+	/* A failed undefined-behaviour check in the kernel is a ud2: log it
+	 * with the trace, and go on after it, as Linux's UBSan does. */
+	if( ( psRegs->cs & 3 ) == 0 && ( ( uint8 * )psRegs->eip )[0] == 0x0f && ( ( uint8 * )psRegs->eip )[1] == 0x0b )
+	{
+		/* a check that fails while one is reported is only named, so that
+		 * a fault in the report cannot repeat itself without end */
+		static atomic_t nReporting = ATOMIC_INIT( 0 );
+
+		if( atomic_inc_and_read( &nReporting ) == 0 )
+		{
+			printk( "**UBSan: undefined behaviour**\n" );
+			print_registers( psRegs );
+			printk( "\n" );
+		}
+		else
+		{
+			printk( "**UBSan: undefined behaviour while reporting, at %08lx**\n", psRegs->eip );
+		}
+		atomic_dec( &nReporting );
+		psRegs->eip += 2;
+		return;
+	}
+#endif
 	printk( "**Illegal instruction**\n" );
 	printk( "ERROR CODE = %08x\n", nErrorCode );
 	print_registers( psRegs );

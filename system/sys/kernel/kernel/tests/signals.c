@@ -72,6 +72,13 @@ static void child_handler( int nSignal, siginfo_t *psInfo, void *pContext )
 }
 
 /* Started with execve by the parent, which ignored SIGUSR1, had a handler for SIGUSR2 and blocked SIGTERM. */
+/* Writes to address 0, which belongs to the kernel, for the fault the test
+ * catches; UBSan, in a Debug build, would stop it before it is made. */
+static void __attribute__(( noinline, no_sanitize( "null" ) )) write_nowhere( volatile int *pnNowhere )
+{
+	*pnNowhere = 1;
+}
+
 static int inherited( void )
 {
 	struct sigaction sAction;
@@ -204,7 +211,7 @@ int main( int argc, char **argv )
 	sigaction( SIGSEGV, &sAction, NULL );
 	if ( sigsetjmp( g_sJump, 1 ) == 0 )
 	{
-		*pnNowhere = 1;
+		write_nowhere( pnNowhere );
 		printf( "fault: none\n" );
 	}
 	else
