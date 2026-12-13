@@ -965,7 +965,7 @@ unicode_to_utf8(
 	int32		*srcLen,
 	char		*dst,
 	int32		*dstLen,
-	char)
+	char		substitute)
 {
 	int32 srcLimit = *srcLen;
 	int32 dstLimit = *dstLen;
@@ -973,10 +973,20 @@ unicode_to_utf8(
 	int32 dstCount = 0;
 
 	for (srcCount = 0; srcCount < srcLimit; srcCount += 2) {
-		uint16	unicode = ((uchar)src[srcCount] << 8) | ((uchar)src[srcCount + 1] & 0xFF);
-		uint16	*UNICODE = &unicode;
+		/* u_to_utf8() takes the two halves of a surrogate pair from here */
+		uint16	unicode[2];
+		uint16	*UNICODE = unicode;
 		uchar	utf8[4];
 		uchar	*UTF8 = utf8;
+
+		unicode[0] = ((uchar)src[srcCount] << 8) | ((uchar)src[srcCount + 1] & 0xFF);
+		unicode[1] = 0;
+		if ((unicode[0] & 0xfc00) == 0xd800) {
+			if (srcCount + 3 < srcLimit)
+				unicode[1] = ((uchar)src[srcCount + 2] << 8) | ((uchar)src[srcCount + 3] & 0xFF);
+			if ((unicode[1] & 0xfc00) != 0xdc00)	/* half a pair */
+				unicode[0] = (uchar)substitute;
+		}
 
 		u_to_utf8(UTF8, UNICODE);
 
@@ -987,6 +997,7 @@ unicode_to_utf8(
 		for (int32 j = 0; j < utf8Len; j++)
 			dst[dstCount + j] = utf8[j];
 		dstCount += utf8Len;
+		srcCount += (UNICODE - unicode - 1) * 2;	/* the second half of a pair */
 	}
 
 	*srcLen = srcCount;

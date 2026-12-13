@@ -117,7 +117,7 @@ static status_t _next_dirent_(struct diri *iter, struct _dirent_info_ *oinfo,
 				}
 				*(puni++) = 0;
 				*(puni++) = 0;
-				filename_len = (puni+1) - uni;
+				filename_len = puni - uni;
 
 				continue;
 			} else {
