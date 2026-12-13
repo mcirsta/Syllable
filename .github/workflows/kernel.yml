@@ -25,13 +25,18 @@ jobs:
       - name: Install the tools
         run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools tzdata
       - uses: actions/checkout@v7
-      # bash, toybox, the libraries and the time zones as downloaded, so that their servers are asked
-      # only when the versions change
-      - name: Keep the downloads
-        uses: actions/cache@v6
+      # Every file downloaded (the sources of GCC, binutils, bash, toybox,
+      # the libraries and the time zones) is kept, so that their servers are
+      # asked once for each version: the last kept set comes back even when
+      # a version changed, the fetch scripts take only what is missing, and
+      # the set is kept again right after the downloads, whatever comes after
+      - name: Bring back the downloads
+        id: downloads
+        uses: actions/cache/restore@v6
         with:
           path: deps/dl
           key: downloads-${{ hashFiles('tools/*.sha256') }}
+          restore-keys: downloads-
       - name: Build the C library
         run: tools/build-musl.sh deps
       # GCC for i386-linux-musl takes long to build: it is kept, and built
@@ -49,6 +54,17 @@ jobs:
           tools/fetch-toybox.sh deps
           tools/fetch-libs.sh deps
           tools/fetch-tzdata.sh deps
+      - name: Keep the downloads
+        if: steps.downloads.outputs.cache-hit != 'true'
+        run: |
+          # only the files of the versions in use
+          cd deps/dl
+          for f in *; do grep -q " $f\$" ../../tools/*.sha256 || rm -f "$f"; done
+      - if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: deps/dl
+          key: downloads-${{ hashFiles('tools/*.sha256') }}
       - name: Configure
         run: >
           cmake -S system/sys/kernel -B build -G Ninja
