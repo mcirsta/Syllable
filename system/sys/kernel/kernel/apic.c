@@ -674,18 +674,28 @@ int init_apic( bool bScanACPI )
 	kerndbg( KERN_DEBUG_LOW, "init_apic( %s )\n", bScanACPI ? "true" : "false" );
 
 	/* If enabled, scan for ACPI tables */
+	/* The first 1k of the extended BIOS data area, whose segment the BIOS
+	 * data area holds at 0x40e: where both tables may be, by the ACPI and
+	 * MP specifications. Not the first 1k of memory, the real-mode
+	 * interrupt vectors and the BIOS data area. An address below 0x400
+	 * or from 640k up means none, as Linux takes it; an area of size 0 is
+	 * skipped. */
+	uint32 nEbda = ( uint32 )*( volatile uint16 * )0x40e << 4;
+	uint32 nEbdaSize = ( nEbda >= 0x400 && nEbda < 0xa0000 ) ? 0x400 : 0;
+
 	if( bScanACPI )
 	{
 		uint32 anAcpiConfigAreas[] = {
-			0x0, 0x400,				/* Bottom 1k of base memory */
+			nEbda, nEbdaSize,		/* 1k of the extended BIOS data area */
 			0xe0000, 0x20000,		/* 64k of BIOS */
-			0, 0
 		};
 
 		printk( "Scan memory for ACPI SMP config tables...\n" );
 
-		for( i = 0; bFound == false && anAcpiConfigAreas[i + 1] > 0; i += 2 )
+		for( i = 0; bFound == false && i < sizeof( anAcpiConfigAreas ) / sizeof( anAcpiConfigAreas[0] ); i += 2 )
 		{
+			if( anAcpiConfigAreas[i + 1] == 0 )
+				continue;
 			bFound = smp_scan_acpi_config( (void *)anAcpiConfigAreas[i], anAcpiConfigAreas[i + 1] );
 			if( bFound )
 				break;
@@ -696,16 +706,17 @@ int init_apic( bool bScanACPI )
 	if( !bFound )
 	{
 		uint32 anMpcConfigAreas[] = {
-			0x0, 0x400,				/* Bottom 1k of base memory */
+			nEbda, nEbdaSize,		/* 1k of the extended BIOS data area */
 			639 * 0x400, 0x400,		/* Top 1k of base memory (FIXME: Should first verify that we have 640kb!!!) */
 			0xF0000, 0x10000,		/* 64k of BIOS */
-			0, 0
 		};
 
 		printk( "Scan memory for MPC SMP config tables...\n" );
 
-		for( i = 0; bFound == false && anMpcConfigAreas[i + 1] > 0; i += 2 )
+		for( i = 0; bFound == false && i < sizeof( anMpcConfigAreas ) / sizeof( anMpcConfigAreas[0] ); i += 2 )
 		{
+			if( anMpcConfigAreas[i + 1] == 0 )
+				continue;
 			bFound = smp_scan_mpc_config( (void *)anMpcConfigAreas[i], anMpcConfigAreas[i + 1] );
 			if( bFound )
 				break;
