@@ -746,14 +746,18 @@ static int sohci_unlink_urb (USB_packet_s * urb)
 {
 	unsigned long flags;
 	ohci_t * ohci;
+	USB_device_s * psDevice;
 	
 	if (!urb) /* just to be sure */ 
 		return -EINVAL;
 		
-	if (!urb->psDevice || !urb->psDevice->psBus)
+	/* read once: urb_rm_priv_locked() clears it when the packet completes,
+	   on the boot processor while this runs on another */
+	psDevice = *(USB_device_s * volatile *)&urb->psDevice;
+	if (!psDevice || !psDevice->psBus)
 		return -ENODEV;
 
-	ohci = (ohci_t *) urb->psDevice->psBus->pHCPrivate; 
+	ohci = (ohci_t *) psDevice->psBus->pHCPrivate; 
 
 #ifdef DEBUG
 	urb_print (urb, "UNLINK", 1);

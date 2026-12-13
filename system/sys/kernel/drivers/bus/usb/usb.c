@@ -715,9 +715,16 @@ status_t usb_submit_packet( USB_packet_s* psPacket )
  *****************************************************************************/
 status_t usb_cancel_packet( USB_packet_s* psPacket )
 {
-	if( psPacket && psPacket->psDevice && psPacket->psDevice->psBus )
-		return( psPacket->psDevice->psBus->CancelPacket( psPacket ) );
-	return( -ENODEV );
+	USB_device_s* psDevice;
+	
+	if( psPacket == NULL )
+		return( -ENODEV );
+	/* read once: a controller driver may clear it when the packet completes
+	   on another processor (usb-ohci.c urb_rm_priv_locked()) */
+	psDevice = *(USB_device_s* volatile *)&psPacket->psDevice;
+	if( psDevice == NULL || psDevice->psBus == NULL )
+		return( -ENODEV );
+	return( psDevice->psBus->CancelPacket( psPacket ) );
 }
 
 void usb_blocked_complete( USB_packet_s* psPacket )
