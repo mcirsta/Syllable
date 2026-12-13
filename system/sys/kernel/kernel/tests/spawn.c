@@ -39,6 +39,7 @@ int main( void )
 	FILE *pFile;
 	int nResult;
 	int nLen;
+	int nGot;
 
 	setvbuf( stdout, NULL, _IONBF, 0 );
 
@@ -62,8 +63,14 @@ int main( void )
 	nResult = posix_spawnp( &hChild, "echo", &sActions, NULL, apzEcho, environ );
 	posix_spawn_file_actions_destroy( &sActions );
 	close( anPipe[1] );
-	nLen = read( anPipe[0], zLine, sizeof( zLine ) - 1 );
-	zLine[nLen > 0 ? nLen : 0] = 0;
+	/* to its end: echo writes its words one at a time, and a reader on
+	   another processor may come between them */
+	nLen = 0;
+	while ( nLen < ( int )sizeof( zLine ) - 1 && ( nGot = read( anPipe[0], zLine + nLen, sizeof( zLine ) - 1 - nLen ) ) > 0 )
+	{
+		nLen += nGot;
+	}
+	zLine[nLen] = 0;
 	close( anPipe[0] );
 	printf( "posix_spawnp: %d status %d output: %s", nResult, wait_for( hChild ), zLine );
 
