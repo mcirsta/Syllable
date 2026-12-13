@@ -50,12 +50,6 @@ typedef struct
 	uint32	ath_AslCompilerRevision;
 } __attribute__ ((packed)) AcpiTableHeader_s;
 
-typedef struct 
-{
-	AcpiTableHeader_s ar_sHeader;
-	uint32 ar_nEntry[8];
-} __attribute__ ((packed)) AcpiRsdt_s;
- 
 typedef struct
 {
 	char	ar_anSignature[8]; /* "RSD PTR " */
@@ -120,5 +114,6 @@ typedef struct
 } __attribute__ ((packed)) AcpiMadtLapicOvr_s;
 
 int acpi_read_table( const char *pzSignature, void *pBuffer, int nSize );
+void *acpi_copy_table( const char *pzSignature, int nMinLength, int *pnLength );
 
 #endif

@@ -264,12 +264,28 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # SYLLABLE_TEST_CPUS=4 ctest runs them all so (kernel/tests/qemu.cmake);
 # the tests named *_smp_test, and image_up_test, have a number of their
 # own and always run.
-# boot_smp_test: boot_test on four processors, which must all start.
+# boot_smp_test: boot_test on four processors, which must all start; the
+# kernel finds them in ACPI's MADT (kernel/apic.c).
 add_test(NAME boot_smp_test COMMAND ${CMAKE_COMMAND}
     -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
     "-DMODULES=${BOOT_MODULES}"
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_smp_test.log
     -DCPUS=4
+    "-DEXPECT=Processor #3 found"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
+
+# boot_mp_smp_test: the same without ACPI, as on a machine that has only
+# the MP tables, where the kernel finds them. Its processors are four
+# packages, as on such machines: SeaBIOS lists only the first processor of
+# each in the MP table.
+add_test(NAME boot_mp_smp_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+    "-DMODULES=${BOOT_MODULES}"
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_mp_smp_test.log
+    -DCPUS=4
+    -DSOCKETS=4
+    -DARGS=disable_acpi=true
+    "-DEXPECT=Processor #3 [^\n]* APIC version"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
 
 # kasan_test: the Debug kernel makes one bug of each kind that KASAN finds,

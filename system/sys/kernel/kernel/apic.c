@@ -20,9 +20,11 @@
 
 #include <kernel/kdebug.h>
 #include <kernel/areas.h>
+#include <kernel/malloc.h>
 #include <kernel/irq.h>
 #include <kernel/sysinfo.h>
 #include <kernel/stdlib.h>
+#include <macros.h>
 
 #include <inc/apic.h>
 #include <inc/scheduler.h>
@@ -54,194 +56,6 @@ static int mpf_checksum( uint8 *mp, int len )
 		sum += *mp++;
 
 	return ( sum & 0xFF );
-}
-
-/**
- * Parses the ACPI RSDT table to find the ACPI MADT table. This table contains
- * information about the installed processors and is similiar to the MPC table
- * on SMP systems.
- * \param nRsdt - Physical address of the rsdt.
- * \internal
- * \ingroup CPU
- * \author Arno Klenke (arno_klenke@yahoo.de)
- */
-static int smp_read_acpi_rsdt( uint32 nRsdt )
-{
-	uint32 nTableEnt;
-	int nApics = 0;
-	int nCPUCount = 0;
-	uint32 i;
-	area_id hRsdtArea;
-	AcpiRsdt_s* psRsdt = NULL;
-	
-	/* Late compile-time check... */
-	if( sizeof( *psRsdt ) > PAGE_SIZE )
-		kerndbg( KERN_FATAL, "smp_read_acpi_rsdt() wrong RSDT size %d\n", sizeof( *psRsdt ) );
-	
-	/* Map the rsdt because it is outside the accessible memory */
-	hRsdtArea = create_area( "acpi_rsdt", ( void ** )&psRsdt, PAGE_SIZE, PAGE_SIZE, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
-	if( hRsdtArea < 0 )
-	{
-		kerndbg( KERN_FATAL, "smp_read_acpi_rsdt() failed to map the acpi rsdt table\n" );
-		return 1;
-	}
-	remap_area( hRsdtArea, (void*)( nRsdt & PAGE_MASK ) );
-	psRsdt = (AcpiRsdt_s*)( (uint32)psRsdt + ( nRsdt - ( nRsdt & PAGE_MASK ) ) );
-	
-	/* Check signature and checksum */
-	if( strncmp( psRsdt->ar_sHeader.ath_anSignature, ACPI_RSDT_SIGNATURE, 4 ) )
-	{
-		kerndbg( KERN_WARNING, "Bad signature [%c%c%c%c].\n", psRsdt->ar_sHeader.ath_anSignature[0], psRsdt->ar_sHeader.ath_anSignature[1], psRsdt->ar_sHeader.ath_anSignature[2], psRsdt->ar_sHeader.ath_anSignature[3] );
-		delete_area( hRsdtArea );
-		return 0;
-	}
-	
-	if( mpf_checksum( ( unsigned char * )psRsdt, psRsdt->ar_sHeader.ath_nLength ) != 0 )
-	{
-		kerndbg( KERN_WARNING, "MP checksum error.\n" );
-		delete_area( hRsdtArea );
-		return 0;
-	}
-
-	printk( "OEM ID: %.6s Product ID: %.8s\n", psRsdt->ar_sHeader.ath_anOemId, psRsdt->ar_sHeader.ath_anOemTableId );
-
-	/* Calculate number of table entries */
-	nTableEnt = ( psRsdt->ar_sHeader.ath_nLength - sizeof( AcpiTableHeader_s ) ) >> 2;
-	if( nTableEnt > 8 )
-		nTableEnt = 8;
-	
-	for( i = 0; i < nTableEnt; i++ )
-	{
-		/* Map entries */
-		area_id hEntry;
-		AcpiTableHeader_s* psHeader = NULL;
-
-		/* Map the rsdt entries. We map only one page (+1 for alignment) because we only read the table header
-		   or the madt table and both are smaller than one page */
-		hEntry = create_area( "acpi_rsdt_entry", ( void ** )&psHeader, 2 * PAGE_SIZE, 2 * PAGE_SIZE, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
-		if( hEntry < 0 )
-		{
-			kerndbg( KERN_FATAL, "smp_read_acpi_rsdt() failed to map a rsdt entry\n" );
-			return 0;
-		}
-		
-		remap_area( hEntry, (void*)( psRsdt->ar_nEntry[i] & PAGE_MASK ) );
-		psHeader = (AcpiTableHeader_s*)( (uint32)psHeader + ( psRsdt->ar_nEntry[i] - ( psRsdt->ar_nEntry[i] & PAGE_MASK ) ) );
-
-		kerndbg( KERN_DEBUG, "%.4s %.6s %.8s\n", psHeader->ath_anSignature, psHeader->ath_anOemId, psHeader->ath_anOemTableId );
-
-		if( !strncmp( psHeader->ath_anSignature, ACPI_MADT_SIGNATURE, 4 ) )
-		{
-			/* Found the madt */
-			area_id hMadt;
-			AcpiMadt_s* psMadt = NULL;
-			AcpiMadtEntry_s* psEntry = NULL;
-			uint32 nMadtSize = PAGE_ALIGN( psHeader->ath_nLength ) + PAGE_SIZE;
-			uint32 nMadtEnd;
-
-			/* Map the madt and its entries */
-			hMadt = create_area( "acpi_madt", ( void ** )&psMadt, nMadtSize, nMadtSize, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
-			if( hMadt < 0 )
-			{
-				kerndbg( KERN_FATAL, "smp_read_acpi_rsdt() failed to map the madt table\n" );
-				return 0;
-			}
-			remap_area( hMadt, (void*)( psRsdt->ar_nEntry[i] & PAGE_MASK ) );
-			psMadt = (AcpiMadt_s*)( (uint32)psMadt + ( psRsdt->ar_nEntry[i] - ( psRsdt->ar_nEntry[i] & PAGE_MASK ) ) );
-			
-			/* Set the local APIC address */
-			g_bAPICPresent = true;
-			g_nApicBase = (vuint32)psMadt->am_nApicAddr;
-
-			kerndbg( KERN_DEBUG, "APIC at: 0x%X\n", psMadt->am_nApicAddr );
-
-			nMadtEnd = (uint32)psMadt + psHeader->ath_nLength;
-			psEntry = (AcpiMadtEntry_s*)( (uint32)psMadt + sizeof( AcpiMadt_s ) );
-			
-			/* Parse the madt entries */
-			while( ( (uint32)psEntry ) < nMadtEnd )
-			{
-				switch( psEntry->ame_nType )
-				{
-					case ACPI_MADT_PROCESSOR:
-					{
-						AcpiMadtProcessor_s *psP = ( AcpiMadtProcessor_s * )psEntry;
-
-						if( psP->amp_nFlags & ACPI_MADT_CPU_ENABLED )
-						{
-							nCPUCount++;
-							printk( "Processor #%d found\n", psP->amp_nApicId );
-
-							g_asProcessorDescs[psP->amp_nApicId].pi_bIsPresent = true;
-							g_asProcessorDescs[psP->amp_nApicId].pi_nAPICVersion = 0x10;
-							g_asProcessorDescs[psP->amp_nApicId].pi_nAcpiId = psP->amp_nAcpiId;
-						}
-						break;
-					}
-		
-					case ACPI_MADT_IOAPIC:
-					{
-						AcpiMadtIoApic_s *psP = ( AcpiMadtIoApic_s * )psEntry;
-						nApics++;
-						printk( "I/O APIC %d at 0x%08X.\n", psP->ami_nId, psP->ami_nAddr );
-						break;
-					}
-					case ACPI_MADT_LAPIC_OVR:
-					{
-						AcpiMadtLapicOvr_s *psP = ( AcpiMadtLapicOvr_s * )psEntry;
-						printk( "WARNING: FOUND LAPIC OVERRIDE!!! to 0x%x\n", (uint)psP->aml_nAddress );
-						break;
-					}
-				}
-				psEntry = ( AcpiMadtEntry_s* )( (uint32)psEntry + psEntry->ame_nLength );
-			}
-			delete_area( hMadt );
-		}
-		delete_area( hEntry );	
-	}
-
-	delete_area( hRsdtArea );
-
-	if( nApics > 1 )
-		kerndbg( KERN_WARNING, "Multiple APICs are not supported.\n" );
-
-	return nCPUCount;
-}
-
-/**
- * Tries to find the ACPI RSDP table in the system memory.
- * \param pBase - First base address pointer.
- * \param nSize - Size of the memory region.
- * \internal
- * \ingroup CPU
- * \author Arno Klenke (arno_klenke@yahoo.de)
- */
-static bool smp_scan_acpi_config( void *pBase, uint nSize )
-{
-	AcpiRsdp_s *psRsdp = NULL;
-	int nCPUCount = 0;
-
-	for( psRsdp = ( AcpiRsdp_s * ) pBase; nSize > 0; psRsdp = ( AcpiRsdp_s * )( ((uint8_t*)psRsdp) + 16 ), nSize -= 16 )
-	{
-		if ( strncmp( ( char* )psRsdp->ar_anSignature, ACPI_RSDP_SIGNATURE, 8 ) )
-			continue;
-		
-		if ( mpf_checksum( ( uint8 * )psRsdp, sizeof( AcpiRsdp_s ) ) != 0 )
-			continue;
-		
-		if ( psRsdp->ar_nRevision >= 2 )
-			continue;
-
-		nCPUCount = smp_read_acpi_rsdt( psRsdp->ar_nRsdt );
-	}
-
-	if( nCPUCount > 0 )
-	{
-		printk( "%d processors found.\n", nCPUCount );
-		return true;
-	}
-	else
-		return false;
 }
 
 /**
@@ -348,8 +162,7 @@ static AcpiTableHeader_s *acpi_map_table( uint32 nPhys, area_id *phArea )
 
 /**
  * Copies the ACPI table with the given signature, found through the RSDP
- * and the RSDT, for init_kernel(). smp_scan_acpi_config() has its own
- * search, for the MADT.
+ * and the RSDT, for init_kernel().
  * \param pzSignature - The table's four letters, as "FACP".
  * \param pBuffer - Where to copy it to.
  * \param nSize - pBuffer's size. Of a longer table, only so much is copied;
@@ -394,6 +207,97 @@ int acpi_read_table( const char *pzSignature, void *pBuffer, int nSize )
 	}
 	delete_area( hRsdt );
 	return nLength;
+}
+
+/**
+ * Copies all of the ACPI table with the given signature, as
+ * acpi_read_table() finds it, into memory from kmalloc(), for init_kernel().
+ * \param pzSignature - The table's four letters, as "APIC".
+ * \param nMinLength - The shortest length taken.
+ * \param pnLength - Its length.
+ * \return The copy, which kfree() frees, or NULL if there is no such table
+ *	of nMinLength bytes or more, or no memory for it.
+ * \internal
+ * \ingroup CPU
+ */
+void *acpi_copy_table( const char *pzSignature, int nMinLength, int *pnLength )
+{
+	AcpiTableHeader_s sHeader;
+	void *pTable;
+	int nLength = acpi_read_table( pzSignature, &sHeader, sizeof( sHeader ) );
+
+	if( nLength < nMinLength || nLength < (int)sizeof( sHeader ) )
+		return NULL;
+	pTable = kmalloc( nLength, MEMF_KERNEL | MEMF_OKTOFAIL );
+	if( pTable == NULL )
+		return NULL;
+	acpi_read_table( pzSignature, pTable, nLength );
+	*pnLength = nLength;
+	return pTable;
+}
+
+/**
+ * Finds the processors and the local APIC's address in the ACPI MADT; its
+ * I/O APICs are init_ioapic()'s.
+ * \return The number of enabled processors, 0 if there is no MADT.
+ * \internal
+ * \ingroup CPU
+ */
+static int smp_read_acpi_madt( void )
+{
+	AcpiMadt_s *psMadt;
+	uint32 nOffset;
+	int nLength;
+	int nCPUCount = 0;
+
+	psMadt = acpi_copy_table( ACPI_MADT_SIGNATURE, sizeof( *psMadt ), &nLength );
+	if( psMadt == NULL )
+		return 0;
+
+	printk( "OEM ID: %.6s Product ID: %.8s\n", psMadt->am_sHeader.ath_anOemId, psMadt->am_sHeader.ath_anOemTableId );
+
+	g_bAPICPresent = true;
+	g_nApicBase = (vuint32)psMadt->am_nApicAddr;
+	kerndbg( KERN_DEBUG, "APIC at: 0x%X\n", psMadt->am_nApicAddr );
+
+	for( nOffset = sizeof( *psMadt ); nOffset + sizeof( AcpiMadtEntry_s ) <= (uint32)nLength; )
+	{
+		AcpiMadtEntry_s *psEntry = (AcpiMadtEntry_s *)( (uint8 *)psMadt + nOffset );
+
+		if( psEntry->ame_nLength < sizeof( *psEntry ) || nOffset + psEntry->ame_nLength > (uint32)nLength )
+			break;
+		nOffset += psEntry->ame_nLength;
+
+		if( psEntry->ame_nType == ACPI_MADT_PROCESSOR && psEntry->ame_nLength >= sizeof( AcpiMadtProcessor_s ) )
+		{
+			AcpiMadtProcessor_s *psP = (AcpiMadtProcessor_s *)psEntry;
+
+			if( ( psP->amp_nFlags & ACPI_MADT_CPU_ENABLED ) == 0 )
+				continue;
+			if( psP->amp_nApicId >= MAX_CPU_COUNT )
+			{
+				printk( "Processor #%d unused. (Max %d processors).\n", psP->amp_nApicId, MAX_CPU_COUNT );
+				continue;
+			}
+			nCPUCount++;
+			printk( "Processor #%d found\n", psP->amp_nApicId );
+
+			g_asProcessorDescs[psP->amp_nApicId].pi_bIsPresent = true;
+			g_asProcessorDescs[psP->amp_nApicId].pi_nAPICVersion = 0x10;
+			g_asProcessorDescs[psP->amp_nApicId].pi_nAcpiId = psP->amp_nAcpiId;
+		}
+		else if( psEntry->ame_nType == ACPI_MADT_LAPIC_OVR && psEntry->ame_nLength >= sizeof( AcpiMadtLapicOvr_s ) )
+		{
+			AcpiMadtLapicOvr_s *psP = (AcpiMadtLapicOvr_s *)psEntry;
+
+			printk( "WARNING: FOUND LAPIC OVERRIDE!!! to 0x%x\n", (uint)psP->aml_nAddress );
+		}
+	}
+	kfree( psMadt );
+
+	if( nCPUCount > 0 )
+		printk( "%d processors found.\n", nCPUCount );
+	return nCPUCount;
 }
 
 static void smp_init_default_config( int nConfig )
@@ -825,31 +729,15 @@ int init_apic( bool bScanACPI )
 
 	kerndbg( KERN_DEBUG_LOW, "init_apic( %s )\n", bScanACPI ? "true" : "false" );
 
-	/* If enabled, scan for ACPI tables */
-	/* The first 1k of the extended BIOS data area, not the first 1k of
-	 * memory, the real-mode interrupt vectors and the BIOS data area. An
-	 * area of size 0 is skipped. */
+	/* If enabled, the processors in the ACPI MADT */
+	/* The MP tables may be in the first 1k of the extended BIOS data area,
+	 * not the first 1k of memory, the real-mode interrupt vectors and the
+	 * BIOS data area. An area of size 0 is skipped. */
 	uint32 nEbdaSize;
 	uint32 nEbda = ebda_area( &nEbdaSize );
 
 	if( bScanACPI )
-	{
-		uint32 anAcpiConfigAreas[] = {
-			nEbda, nEbdaSize,		/* 1k of the extended BIOS data area */
-			0xe0000, 0x20000,		/* 64k of BIOS */
-		};
-
-		printk( "Scan memory for ACPI SMP config tables...\n" );
-
-		for( i = 0; bFound == false && i < sizeof( anAcpiConfigAreas ) / sizeof( anAcpiConfigAreas[0] ); i += 2 )
-		{
-			if( anAcpiConfigAreas[i + 1] == 0 )
-				continue;
-			bFound = smp_scan_acpi_config( (void *)anAcpiConfigAreas[i], anAcpiConfigAreas[i + 1] );
-			if( bFound )
-				break;
-		}
-	}
+		bFound = smp_read_acpi_madt() > 0;
 
 	/* If we didn't find an ACPI table, scan for MPC tables */
 	if( !bFound )

@@ -9,4 +9,10 @@ endif()
 if(NOT CPUS)
     set(CPUS 2)
 endif()
-set(QEMU qemu-system-i386 -smp ${CPUS})
+# SOCKETS, when set, makes them that many packages; QEMU puts them all in
+# one, as cores, of which SeaBIOS's MP table lists only the first.
+if(SOCKETS)
+    set(QEMU qemu-system-i386 -smp ${CPUS},sockets=${SOCKETS})
+else()
+    set(QEMU qemu-system-i386 -smp ${CPUS})
+endif()

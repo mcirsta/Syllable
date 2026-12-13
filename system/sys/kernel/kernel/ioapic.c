@@ -166,7 +166,6 @@ static void apply_override( int nSource, int nGsi, uint16 nFlags, int *pnGsi, ui
  *****************************************************************************/
 bool init_ioapic( uint32 nEnabled )
 {
-	AcpiTableHeader_s sHeader;
 	uint8 anFadt[ACPI_FADT_SCI_INT + 2];
 	int anGsi[IRQ_COUNT];
 	uint8 anMode[IRQ_COUNT];
@@ -177,13 +176,9 @@ bool init_ioapic( uint32 nEnabled )
 	int nLength;
 	int i, j;
 
-	nLength = acpi_read_table( ACPI_MADT_SIGNATURE, &sHeader, sizeof( sHeader ) );
-	if ( nLength < ( int )sizeof( AcpiMadt_s ) )
-		return ( false );
-	pTable = kmalloc( nLength, MEMF_KERNEL | MEMF_OKTOFAIL );
+	pTable = acpi_copy_table( ACPI_MADT_SIGNATURE, sizeof( AcpiMadt_s ), &nLength );
 	if ( pTable == NULL )
 		return ( false );
-	acpi_read_table( ACPI_MADT_SIGNATURE, pTable, nLength );
 
 	/* ISA's interrupts are edge-triggered and active when high, PCI's level-
 	   triggered and active when low; so is the SCI, unless the MADT says
