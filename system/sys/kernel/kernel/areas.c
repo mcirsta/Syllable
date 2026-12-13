@@ -404,6 +404,9 @@ static void move_heap_area( MemContext_s *psCtx, area_id hOld, area_id hNew )
 	}
 }
 
+static status_t unmap_pagedir( pgd_t * pPgd, uintptr_t nAddress, count_t nSize,
+			       bool bFreeOldPages );
+
 static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 {
 	if ( atomic_read( &psArea->a_nRefCount ) != 0 )
@@ -475,6 +478,19 @@ static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 	}
 	if( ( psArea->a_nProtection & AREA_REMAPPED ) == 0 )
 		free_area_pages( psArea, psArea->a_nStart, psArea->a_nEnd );
+	else
+	{
+		/* The pages are not the area's: only its entries for them go, which
+		 * would stay in a page table that another area shares. */
+		uintptr_t nAddress = psArea->a_nStart;
+		pgd_t *pPgd = pgd_offset( psArea->a_psContext, nAddress );
+
+		while ( nAddress - 1 < psArea->a_nEnd )
+		{
+			unmap_pagedir( pPgd++, nAddress, psArea->a_nEnd - nAddress, false );
+			nAddress = ( nAddress + PGDIR_SIZE ) & PGDIR_MASK;
+		}
+	}
 	free_area_page_tables( psArea, psArea->a_nStart, psArea->a_nEnd, false );
 	flush_tlb_global();
 
