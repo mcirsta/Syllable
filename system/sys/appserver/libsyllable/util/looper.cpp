@@ -1302,12 +1302,20 @@ void Looper::SpoolMessages()
 {
 	uint8_t *pBuffer = new uint8_t[8192];
 	uint32_t nCode;
+	bool bSpooled = false;
 
 	while( get_msg_x( m->m_hPort, &nCode, pBuffer, 8192, 0 ) >= 0 )
 	{
 		_DecodeMessage( nCode, pBuffer );
+		bSpooled = true;
 	}
 	delete[]pBuffer;
+	/* The looper waits for its port without a time limit: from another
+	 * thread, the messages taken from the port must wake it. */
+	if( bSpooled && m->m_hThread != gettid() )
+	{
+		send_msg( m->m_hPort, LOOPER_WAKE_UP, NULL, 0 );
+	}
 }
 
 /** Start and unlock the looper.
@@ -1784,9 +1792,10 @@ void Looper::_Loop()
 		if( bDoBlock )
 		{
 			Lock();
+			/* with no timer, the next message wakes it: no polling */
 			if( m->m_pcFirstTimer == NULL )
 			{
-				nTimeOut = 500000;
+				nTimeOut = INFINITE_TIMEOUT;
 			}
 			else
 			{

@@ -1,6 +1,6 @@
 /*
  * The test of libsyllable's util/ and storage/ (libsyllable_test): messages,
- * a looper with its timer, files, attributes, links, directories, a node
+ * a looper with its timer and without polling, files, attributes, links, directories, a node
  * monitor, threads and the program's own file. Nothing here needs the
  * application server.
  */
@@ -140,6 +140,24 @@ int main()
 	pcLooper->AddTimer( pcLooper, 3, 200000, true );
 	pcLooper->Unlock();
 	wait_event( "timer" );
+
+	/* idle longer than the half second it used to wake after, it still
+	 * answers at once */
+	usleep( 1200000 );
+	os::Message cTwo( 1 );
+	cTwo.AddInt32( "value", 6 );
+	pcLooper->PostMessage( &cTwo );
+	wait_event( "message after idling" );
+
+	/* messages spooled from another thread, here before it runs, wake it */
+	TestLooper *pcSpooled = new TestLooper;
+	os::Message cThree( 1 );
+	cThree.AddInt32( "value", 7 );
+	pcSpooled->PostMessage( &cThree );
+	pcSpooled->SpoolMessages();
+	pcSpooled->Run();
+	wait_event( "spooled message" );
+	pcSpooled->Terminate();
 
 	/* files, attributes and a link */
 	mkdir( "/tmp/lsy", 0755 );

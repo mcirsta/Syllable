@@ -3,6 +3,8 @@ flattened: code 7 number 42 text hello
 looper thread 1
 message: 5, in the looper's thread 1
 timer 3
+message: 6, in the looper's thread 1
+message: 7, in the looper's thread 1
 create file: 0
 attribute: 10 text/htmln, type string 1
 attribute name: type
