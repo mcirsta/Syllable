@@ -1084,14 +1084,19 @@ static void add_sem_to_thread( Thread_s *psThread, sem_id hSema )
 /**
  * \par Description:
  * Releases all the kernel r-w semaphores currently held by this thread.
+ * \par Locks Taken:
+ * The semaphores' lock, and the scheduler's after it: the caller holds
+ * neither.
  */
 void release_thread_semaphores( thread_id hThreadId )
 {
 	SemContext_s *psCtx = g_psKernelSemContext;
 	Semaphore_s *psSema;
 	RWLock_s *psRWLock;
+	int nFlg;
 	int i;
 
+	nFlg = spinlock_disable( &g_sSemListSpinLock );
 	for ( i = 0; i < psCtx->sc_nMaxCount / 32; ++i )
 	{
 		if ( psCtx->sc_pnAllocMap[i] != 0 )
@@ -1204,6 +1209,7 @@ void release_thread_semaphores( thread_id hThreadId )
 			}
 		}
 	}
+	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 }
 
 

@@ -735,10 +735,12 @@ void Thread_Delete( Thread_s *psThread )
 
 	MArray_Remove( &g_sThreadTable, psThread->tr_hThreadID );
 
-	release_thread_semaphores( psThread->tr_hThreadID );
-
 	sched_unlock();
 	put_cpu_flags( nOldFlg );
+
+	/* With the semaphores' lock, which comes before the scheduler's: the
+	   r-w locks it looks through are changed under that lock. */
+	release_thread_semaphores( psThread->tr_hThreadID );
 
 	free_kernel_stack( psThread );
 
