@@ -383,6 +383,7 @@ void usb_hid_irq( USB_packet_s *psPacket )
 						    extract( pData, psField->nOffset + j * nFSize, nFSize );
 			if( !( psField->nFlags & HID_MAIN_ITEM_VARIABLE ) 
 				&& nValue[j] >= psField->nLogMin && nValue[j] <= psField->nLogMax
+				&& ( uint32 )( nValue[j] - psField->nLogMin ) < psField->nNumUsages
 				&& psField->anUsage[nValue[j] - psField->nLogMin] == HID_UP_KEYBOARD + 1 )
 				return;
 		}
@@ -398,7 +399,11 @@ void usb_hid_irq( USB_packet_s *psPacket )
 
 			if( psField->nFlags & HID_MAIN_ITEM_VARIABLE )
 			{
-				nUsage = psField->anUsage[j];
+				/* Padding has no usages; a field with fewer usages than
+				   values has its last one for the rest, as in Linux */
+				if( psField->nNumUsages == 0 )
+					continue;
+				nUsage = psField->anUsage[j < psField->nNumUsages ? j : psField->nNumUsages - 1];
 				nVal = nValue[j];
 				
 				if( nUsage == HID_GD_X ) /* Mouse X */
@@ -446,6 +451,7 @@ void usb_hid_irq( USB_packet_s *psPacket )
 			else
 			{
 				if( psField->pLastValues[j] >= psField->nLogMin && psField->pLastValues[j] <= psField->nLogMax
+					&& psField->pLastValues[j] - psField->nLogMin < psField->nNumUsages
 					&& search( nValue, psField->pLastValues[j], psField->nCount ) )
 				{
 					nUsage = psField->anUsage[psField->pLastValues[j] - psField->nLogMin];
@@ -468,6 +474,7 @@ void usb_hid_irq( USB_packet_s *psPacket )
 					}
 				}
 				if( nValue[j] >= psField->nLogMin && nValue[j] <= psField->nLogMax
+					&& ( uint32 )( nValue[j] - psField->nLogMin ) < psField->nNumUsages
 					&& search( psField->pLastValues, nValue[j], psField->nCount ) )
 				{
 					nUsage = psField->anUsage[nValue[j] - psField->nLogMin];
