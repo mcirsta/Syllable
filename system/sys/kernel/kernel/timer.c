@@ -37,6 +37,7 @@
 #include <inc/sysbase.h>
 #include <inc/io_ports.h>
 #include <inc/pit_timer.h>
+#include <inc/acpi.h>
 #include <inc/mc146818.h>
 #include <inc/global.h>
 #include <inc/smp.h>
@@ -46,6 +47,20 @@ int g_bNeedSchedule;
 
 SEQ_LOCK( g_sTimerSeqLock, "timer_slock" );
 SPIN_LOCK( g_sPitTimerSpinLock, "i8253_slock" );
+
+/* The ACPI power management timer, a counter of 3.579545 MHz that every ACPI
+ * machine has. When the FADT names it, each PIT interrupt advances the clock
+ * by the time this counter measured since the interrupt before, so that PIT
+ * interrupts that came late or not at all are not lost from the time: those
+ * that wait while interrupts are off, and most of them under Hyper-V, which
+ * gives about 64 a second. Without it, each interrupt counts as 1/INT_FREQ s.
+ * Only TimerInterrupt() and start_timer_int(), before the first, use the
+ * counts. */
+#define PM_TIMER_FREQ	3579545
+static uint16 g_nPmTimerPort;	/* 0 when there is none */
+static uint32 g_nPmTimerMask;	/* it counts 24 or 32 bits */
+static uint32 g_nPmTimerLast;	/* its count at the last interrupt */
+static uint64 g_nPmTimerRest;	/* counts, times 1000000, not yet in the clock */
 
 //****************************************************************************/
 /** Returns the number of microseconds since the last clock tick.
@@ -272,6 +287,7 @@ static void init_timer2( void )
 void TimerInterrupt( SysCallRegs_s* psRegs )
 {
 	bigtime_t nCurTime;
+	uint32 nStep = 1000000 / INT_FREQ;
 	
 	if ( get_processor_id() != g_nBootCPU )
 	{
@@ -280,9 +296,19 @@ void TimerInterrupt( SysCallRegs_s* psRegs )
 	}
 
 	outb( 0x20, PIC_MASTER_CMD );	/* Give handshake to interupt controller        */
-	
+
+	if ( g_nPmTimerPort != 0 )
+	{
+		uint32 nCount = inl( g_nPmTimerPort ) & g_nPmTimerMask;
+
+		g_nPmTimerRest += ( uint64 )( ( nCount - g_nPmTimerLast ) & g_nPmTimerMask ) * 1000000;
+		g_nPmTimerLast = nCount;
+		nStep = g_nPmTimerRest / PM_TIMER_FREQ;
+		g_nPmTimerRest -= ( uint64 )nStep * PM_TIMER_FREQ;
+	}
+
 	write_seqlock( &g_sTimerSeqLock );
-	g_sSysBase.ex_nRealTime += ( uint64 )( 1000000 / INT_FREQ );
+	g_sSysBase.ex_nRealTime += nStep;
 	nCurTime = g_sSysBase.ex_nRealTime - g_sSysBase.ex_nBootTime;
 	write_sequnlock( &g_sTimerSeqLock );
 
@@ -308,8 +334,39 @@ void start_timer_int( void )
 
 	init_timer1();
 	init_timer2();
+	if ( g_nPmTimerPort != 0 )
+	{
+		g_nPmTimerLast = inl( g_nPmTimerPort ) & g_nPmTimerMask;
+	}
 
 	spinunlock_enable( &g_sPitTimerSpinLock, nFlg );
+}
+
+//****************************************************************************/
+/** Finds the ACPI PM timer, which the clock then follows (above), in the FADT.
+ *  A 24-bit counter wraps after 4.7 s: time that passes with no PIT interrupt
+ *  is kept up to that.
+ * \ingroup Timers
+ * \param bScanACPI false when the ACPI tables are not to be read.
+ * \sa init_kernel()
+ *****************************************************************************/
+void init_pm_timer( bool bScanACPI )
+{
+	uint8 anFadt[ACPI_FADT_SIZE];
+	uint32 nPort;
+
+	if ( bScanACPI == false || acpi_read_table( ACPI_FADT_SIGNATURE, anFadt, sizeof( anFadt ) ) < ACPI_FADT_SIZE )
+	{
+		return;
+	}
+	nPort = *( uint32 * )( anFadt + ACPI_FADT_PM_TMR_BLK );
+	if ( nPort == 0 || nPort > 0xffff || anFadt[ACPI_FADT_PM_TMR_LEN] != 4 )
+	{
+		return;
+	}
+	g_nPmTimerMask = ( *( uint32 * )( anFadt + ACPI_FADT_FLAGS ) & ACPI_FADT_TMR_VAL_EXT ) ? 0xffffffff : 0xffffff;
+	g_nPmTimerPort = nPort;
+	printk( "ACPI PM timer at port 0x%x, %d bits\n", nPort, ( g_nPmTimerMask == 0xffffff ) ? 24 : 32 );
 }
 
 #if 0

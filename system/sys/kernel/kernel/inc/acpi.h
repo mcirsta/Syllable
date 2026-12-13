@@ -25,6 +25,16 @@
 #define ACPI_RSDP_SIGNATURE "RSD PTR "
 #define ACPI_RSDT_SIGNATURE "RSDT"
 #define ACPI_MADT_SIGNATURE "APIC"
+#define ACPI_FADT_SIGNATURE "FACP"
+
+/* Offsets in the FADT (ACPI 1.0 has these 116 bytes): the PM timer's port,
+ * its length, which is 4 when there is one, and the flags, of which
+ * ACPI_FADT_TMR_VAL_EXT says that the timer counts 32 bits, not 24. */
+#define ACPI_FADT_PM_TMR_BLK	76
+#define ACPI_FADT_PM_TMR_LEN	91
+#define ACPI_FADT_FLAGS		112
+#define ACPI_FADT_TMR_VAL_EXT	( 1 << 8 )
+#define ACPI_FADT_SIZE		116
 
 typedef struct
 {
@@ -97,5 +107,7 @@ typedef struct
 	uint16 aml_nReserved;
 	uint64 aml_nAddress;
 } __attribute__ ((packed)) AcpiMadtLapicOvr_s;
+
+int acpi_read_table( const char *pzSignature, void *pBuffer, int nSize );
 
 #endif

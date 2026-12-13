@@ -383,6 +383,18 @@ foreach(name dma_test deferred_test suspend_test)
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/driver_test.cmake)
 endforeach()
 
+# clock_test: a driver that keeps interrupts off for 200 ms and checks that
+# the clock went on meanwhile (kernel/timer.c, the ACPI PM timer); on one
+# processor, the one that takes the PIT's interrupts.
+add_kernel_module(clock_test kernel/tests/clock_test.c)
+add_test(NAME clock_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+    "-DMODULES=$<TARGET_FILE:clock_test> /system/drivers/dev/clock_test"
+    -DNAME=clock_test
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/clock_test.log
+    -DCPUS=1
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/driver_test.cmake)
+
 # The drivers we build that the released system also has, with their paths
 # under /system/drivers. The two tests below load them as boot modules. The
 # kernel then uses them in place of the released files of the same path.

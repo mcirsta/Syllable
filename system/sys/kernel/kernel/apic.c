@@ -244,6 +244,158 @@ static bool smp_scan_acpi_config( void *pBase, uint nSize )
 		return false;
 }
 
+/**
+ * The first 1k of the extended BIOS data area, whose segment the BIOS data
+ * area holds at 0x40e: where both the ACPI RSDP and the MP tables may be, by
+ * their specifications. An address below 0x400 or from 640k up means none,
+ * as Linux takes it: then its size is 0. Reads the first megabyte as it is,
+ * which only init_kernel() may do.
+ * \param pnSize - Its size.
+ * \return Its address.
+ * \internal
+ * \ingroup CPU
+ */
+static uint32 ebda_area( uint32 *pnSize )
+{
+	volatile uint16 *pnSegment = ( volatile uint16 * )0x40e;
+	uint32 nEbda;
+
+	/* GCC takes an address below 4k for one into a NULL pointer's object,
+	   and warns: hide it, as Linux's absolute_pointer() does */
+	__asm__( "" : "+r" ( pnSegment ) );
+	nEbda = ( uint32 )*pnSegment << 4;
+
+	*pnSize = ( nEbda >= 0x400 && nEbda < 0xa0000 ) ? 0x400 : 0;
+	return nEbda;
+}
+
+/**
+ * Finds the ACPI RSDP where the ACPI specification puts it: in the first 1k
+ * of the extended BIOS data area or in the BIOS, from 0xe0000 up. Reads the
+ * first megabyte as it is, which only init_kernel() may do.
+ * \internal
+ * \ingroup CPU
+ */
+static AcpiRsdp_s *acpi_find_rsdp( void )
+{
+	uint32 nEbdaSize;
+	uint32 nEbda = ebda_area( &nEbdaSize );
+	uint32 anAreas[] = {
+		nEbda, nEbdaSize,
+		0xe0000, 0x20000,
+	};
+	uint32 i, nOffset;
+
+	for( i = 0; i < sizeof( anAreas ) / sizeof( anAreas[0] ); i += 2 )
+	{
+		for( nOffset = 0; nOffset < anAreas[i + 1]; nOffset += 16 )
+		{
+			AcpiRsdp_s *psRsdp = ( AcpiRsdp_s * )( anAreas[i] + nOffset );
+
+			if( strncmp( psRsdp->ar_anSignature, ACPI_RSDP_SIGNATURE, 8 ) == 0 && mpf_checksum( ( uint8 * )psRsdp, sizeof( *psRsdp ) ) == 0 )
+				return psRsdp;
+		}
+	}
+	return NULL;
+}
+
+/**
+ * Maps nSize bytes of physical memory at nPhys. delete_area( *phArea )
+ * unmaps them.
+ * \return Their address, or NULL.
+ * \internal
+ * \ingroup CPU
+ */
+static void *acpi_map( uint32 nPhys, uint32 nSize, area_id *phArea )
+{
+	uint32 nOffset = nPhys & ~PAGE_MASK;
+	uint32 nAreaSize = PAGE_ALIGN( nOffset + nSize );
+	void *pAddress = NULL;
+
+	*phArea = create_area( "acpi_table", &pAddress, nAreaSize, nAreaSize, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
+	if( *phArea < 0 )
+		return NULL;
+	remap_area( *phArea, ( void * )( nPhys & PAGE_MASK ) );
+	return ( void * )( ( uint32 )pAddress + nOffset );
+}
+
+/**
+ * Maps the ACPI table at nPhys, all of the length its header gives, if its
+ * checksum is right. delete_area( *phArea ) unmaps it.
+ * \return Its address, or NULL.
+ * \internal
+ * \ingroup CPU
+ */
+static AcpiTableHeader_s *acpi_map_table( uint32 nPhys, area_id *phArea )
+{
+	AcpiTableHeader_s *psTable = acpi_map( nPhys, sizeof( *psTable ), phArea );
+	uint32 nLength;
+
+	if( psTable == NULL )
+		return NULL;
+	nLength = psTable->ath_nLength;
+	delete_area( *phArea );
+	if( nLength < sizeof( *psTable ) || nLength > 0x10000 )
+		return NULL;
+	psTable = acpi_map( nPhys, nLength, phArea );
+	if( psTable != NULL && mpf_checksum( ( uint8 * )psTable, nLength ) != 0 )
+	{
+		delete_area( *phArea );
+		return NULL;
+	}
+	return psTable;
+}
+
+/**
+ * Copies the ACPI table with the given signature, found through the RSDP
+ * and the RSDT, for init_kernel(). smp_scan_acpi_config() has its own
+ * search, for the MADT.
+ * \param pzSignature - The table's four letters, as "FACP".
+ * \param pBuffer - Where to copy it to.
+ * \param nSize - pBuffer's size. Of a longer table, only so much is copied;
+ *	what a shorter one does not fill is zeroed.
+ * \return The table's length, or 0 if there is none with a right checksum.
+ * \internal
+ * \ingroup CPU
+ */
+int acpi_read_table( const char *pzSignature, void *pBuffer, int nSize )
+{
+	AcpiRsdp_s *psRsdp = acpi_find_rsdp();
+	AcpiTableHeader_s *psRsdt;
+	area_id hRsdt;
+	int nLength = 0;
+
+	memset( pBuffer, 0, nSize );
+	if( psRsdp == NULL || psRsdp->ar_nRsdt == 0 )
+		return 0;
+	psRsdt = acpi_map_table( psRsdp->ar_nRsdt, &hRsdt );
+	if( psRsdt == NULL )
+		return 0;
+	if( strncmp( psRsdt->ath_anSignature, ACPI_RSDT_SIGNATURE, 4 ) == 0 )
+	{
+		uint32 *pnEntry = ( uint32 * )( psRsdt + 1 );
+		uint32 nEntries = ( psRsdt->ath_nLength - sizeof( *psRsdt ) ) / 4;
+		uint32 i;
+
+		for( i = 0; i < nEntries && nLength == 0; i++ )
+		{
+			area_id hTable;
+			AcpiTableHeader_s *psTable = acpi_map_table( pnEntry[i], &hTable );
+
+			if( psTable == NULL )
+				continue;
+			if( strncmp( psTable->ath_anSignature, pzSignature, 4 ) == 0 )
+			{
+				nLength = psTable->ath_nLength;
+				memcpy( pBuffer, psTable, ( nLength < nSize ) ? nLength : nSize );
+			}
+			delete_area( hTable );
+		}
+	}
+	delete_area( hRsdt );
+	return nLength;
+}
+
 static void smp_init_default_config( int nConfig )
 {
 	/* We need to know what the local APIC id of the boot CPU is! */
@@ -674,14 +826,11 @@ int init_apic( bool bScanACPI )
 	kerndbg( KERN_DEBUG_LOW, "init_apic( %s )\n", bScanACPI ? "true" : "false" );
 
 	/* If enabled, scan for ACPI tables */
-	/* The first 1k of the extended BIOS data area, whose segment the BIOS
-	 * data area holds at 0x40e: where both tables may be, by the ACPI and
-	 * MP specifications. Not the first 1k of memory, the real-mode
-	 * interrupt vectors and the BIOS data area. An address below 0x400
-	 * or from 640k up means none, as Linux takes it; an area of size 0 is
-	 * skipped. */
-	uint32 nEbda = ( uint32 )*( volatile uint16 * )0x40e << 4;
-	uint32 nEbdaSize = ( nEbda >= 0x400 && nEbda < 0xa0000 ) ? 0x400 : 0;
+	/* The first 1k of the extended BIOS data area, not the first 1k of
+	 * memory, the real-mode interrupt vectors and the BIOS data area. An
+	 * area of size 0 is skipped. */
+	uint32 nEbdaSize;
+	uint32 nEbda = ebda_area( &nEbdaSize );
 
 	if( bScanACPI )
 	{

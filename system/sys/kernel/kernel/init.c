@@ -962,7 +962,7 @@ static void parse_kernel_params( char *pzParams )
 		if( get_bool_arg( &g_bDisableSMP, "disable_smp=", pzArg, nLen ) ) 
 			printk( "  SMP scan is %s\n", ( ( g_bDisableSMP ) ? "disabled" : "enabled" ) );
 		if( get_bool_arg( &g_bDisableACPI, "disable_acpi=", pzArg, nLen ) ) 
-			printk( "  ACPI SMP scan is %s\n", ( ( g_bDisableACPI ) ? "disabled" : "enabled" ) );
+			printk( "  ACPI SMP scan and PM timer are %s\n", ( ( g_bDisableACPI ) ? "disabled" : "enabled" ) );
 		if( get_bool_arg( &g_bDisableKernelConfig, "disable_config=", pzArg, nLen ) )
 			printk( "  Kernel config is %s\n", ( ( g_bDisableKernelConfig ) ? "disabled" : "enabled" ) );
 		if( get_bool_arg( &g_bSwapEnabled, "enable_swap=", pzArg, nLen ) )
@@ -1099,6 +1099,7 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 	init_areas();
 
 	init_smp( g_bDisableSMP == false, g_bDisableACPI == false );
+	init_pm_timer( g_bDisableACPI == false );
 	
 	
 	/* Create the semaphore for the kernel memory context */

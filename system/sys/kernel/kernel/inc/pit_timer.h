@@ -30,6 +30,7 @@
 static const uint32_t LATCH = ( ( PIT_TICKS_PER_SEC + INT_FREQ/2 ) / INT_FREQ );
 
 void start_timer_int( void );
+void init_pm_timer( bool bScanACPI );
 void get_cmos_time( void );
 
 #endif /* __F_PIT_TIMER_H__ */
