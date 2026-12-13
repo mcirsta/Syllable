@@ -50,6 +50,7 @@ typedef status_t device_resume_t ( int nDeviceID, int nDeviceHandle, void* pPriv
 
 static int g_nDeviceID = BUILTIN_DEVICE_ID + 1;
 static sem_id g_hMutex;
+static sem_id g_hLoadQueue;	/* threads that wait in wait_for_loader() */
 
 extern bool g_bDisableGFXDrivers;
 
@@ -68,6 +69,7 @@ struct _Device
 	int d_nImgDeviceNum;
 	time_t d_nMTime;
 	FileNode_s *d_psFirstNode;
+	thread_id d_hLoader;	/* loads, reloads or unloads the driver; -1 for none */
 };
 
 
@@ -115,6 +117,7 @@ struct FileNode
 	char *fn_pzSymLinkPath;
 	bigtime_t fn_nCTime;
 	bigtime_t fn_nLastScanTime;
+	thread_id fn_hScanner;	/* loads the drivers of the directory; -1 for none */
 };
 
 typedef struct
@@ -159,12 +162,56 @@ static FileNode_s *dfs_create_node( FileNode_s *psParent, const char *pzName, in
 		psParent->fn_psFirstChild = psNewNode;
 		psNewNode->fn_psParent = psParent;
 		psNewNode->fn_nLinkCount = 1;
+		psNewNode->fn_hScanner = -1;
 
 		psNewNode->fn_nInodeNum = ( int )psNewNode;
 
 		return ( psNewNode );
 	}
 	return ( NULL );
+}
+
+/* A driver is loaded, reloaded or unloaded by one thread at a time, which
+ * calls into it with no lock held: the driver's own calls back into devfs,
+ * such as create_device_node(), take devfs_lock. While a thread does so,
+ * the device's d_hLoader names it, and while a thread loads the drivers of
+ * a directory (scan_driver_dir()), the directory's fn_hScanner does.
+ * Another thread that wants the same driver or directory, or opens a node
+ * of the driver, waits until the first is done; the thread itself does not
+ * wait, as when a driver's device_init() looks up its own directory.
+ *
+ * wait_for_loader() is called with devfs_lock held, which it lets go while
+ * it waits. It returns 1 when no thread has *phLoader, so that the caller
+ * may take it, 0 when the caller has it itself, and -EINTR when a signal
+ * ended the wait.
+ */
+static int wait_for_loader( thread_id *phLoader )
+{
+	thread_id hThread = get_thread_id( NULL );
+	int nError;
+
+	while ( *phLoader != -1 )
+	{
+		if ( *phLoader == hThread )
+		{
+			return ( 0 );
+		}
+		nError = unlock_and_suspend( g_hLoadQueue, g_hMutex );
+		LOCK( g_hMutex );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
+	}
+	return ( 1 );
+}
+
+/* Gives up *phLoader and lets the threads that wait for it go on. Called
+ * with devfs_lock held. */
+static void end_loading( thread_id *phLoader )
+{
+	*phLoader = -1;
+	wakeup_sem( g_hLoadQueue, true );
 }
 
 /*****************************************************************************
@@ -193,6 +240,7 @@ static void unload_device( Device_s *psDevice )
 		printk( "Error: unload_device() device %s does not export device_uninit()\n", psDevice->d_zPath );
 	}
 
+	LOCK( g_hMutex );
 	while ( psDevice->d_psFirstNode != NULL )
 	{
 		FileNode_s *psNode = psDevice->d_psFirstNode;
@@ -229,6 +277,7 @@ static void unload_device( Device_s *psDevice )
 			}
 		}
 	}
+	UNLOCK( g_hMutex );
 	unload_kernel_driver( psDevice->d_nDriverImage );
 	psDevice->d_nDriverImage = -1;
 }
@@ -404,25 +453,31 @@ void set_device_as_busmanager( int nDeviceID )
  * SEE ALSO:
  ****************************************************************************/
 
-static int load_device( Device_s *psDevice )
+/* Loads the device's driver, or loads it again if its file has changed
+ * and it is not in use. Called by the thread that has d_hLoader. */
+static int do_load_device( Device_s *psDevice )
 {
 	device_init_t *pInitFunc;
 	struct stat sStat;
 	
 	int nError;
-	DisabledDevice_s *psDisabled = g_psFirstDisabled;
+	DisabledDevice_s *psDisabled;
 
 	/* Look if the device is disabled */
+	LOCK( g_hMutex );
+	psDisabled = g_psFirstDisabled;
 	while ( psDisabled )
 	{
 		if ( strcmp( psDevice->d_zPath, psDisabled->dd_zPath ) == 0 )
 		{
 			/* Do not load it */
 			printk( "Device %s on bus %s is disabled\n", psDevice->d_zPath, psDisabled->dd_zBus );
+			UNLOCK( g_hMutex );
 			return ( -1 );
 		}
 		psDisabled = psDisabled->dd_psNext;
 	}
+	UNLOCK( g_hMutex );
 
 	if ( g_bRootFSMounted )
 	{
@@ -519,6 +574,24 @@ static int load_device( Device_s *psDevice )
 	return ( nError );
 }
 
+static int load_device( Device_s *psDevice )
+{
+	int nError;
+
+	LOCK( g_hMutex );
+	nError = wait_for_loader( &psDevice->d_hLoader );
+	if ( nError > 0 )
+	{
+		psDevice->d_hLoader = get_thread_id( NULL );
+		UNLOCK( g_hMutex );
+		nError = do_load_device( psDevice );
+		LOCK( g_hMutex );
+		end_loading( &psDevice->d_hLoader );
+	}
+	UNLOCK( g_hMutex );
+	return ( nError );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -534,14 +607,24 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBa
 	int nError;
 	bigtime_t nCurTime;
 
+	/* a thread that comes while another scans the directory waits for it */
+	LOCK( g_hMutex );
+	if ( wait_for_loader( &psParentNode->fn_hScanner ) <= 0 )
+	{
+		UNLOCK( g_hMutex );
+		return;
+	}
 	nCurTime = get_system_time();
 
 	if ( psParentNode->fn_bIsScanned && nCurTime < psParentNode->fn_nLastScanTime + 1000000 )
 	{
+		UNLOCK( g_hMutex );
 		return;
 	}
 	psParentNode->fn_bIsScanned = true;
 	psParentNode->fn_nLastScanTime = nCurTime;
+	psParentNode->fn_hScanner = get_thread_id( NULL );
+	UNLOCK( g_hMutex );
 
 	if ( pzPath[nPathLen - 1] == '/' )
 	{
@@ -553,7 +636,7 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBa
 
 	if ( nDir < 0 )
 	{
-		return;
+		goto out;
 	}
 
 	strcat( pzPath, "/" );
@@ -580,6 +663,7 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBa
 		{
 			FileNode_s *psTmp;
 
+			LOCK( g_hMutex );
 			for ( psTmp = psParentNode->fn_psFirstChild; psTmp != NULL; psTmp = psTmp->fn_psNextSibling )
 			{
 				if ( strcmp( psTmp->fn_zName, sDirEnt.d_name ) == 0 )
@@ -591,17 +675,20 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBa
 			{
 				dfs_create_node( psParentNode, sDirEnt.d_name, strlen( sDirEnt.d_name ), S_IFDIR | S_IRWXUGO );
 			}
+			UNLOCK( g_hMutex );
 		}
 		else
 		{
 			Device_s *psDevice;
 
+			LOCK( g_hMutex );
 			psDevice = find_device_by_path( pzPath );
 			if ( psDevice == NULL )
 			{
 				psDevice = kmalloc( sizeof( Device_s ), MEMF_KERNEL | MEMF_CLEAR );
 				if ( psDevice == NULL )
 				{
+					UNLOCK( g_hMutex );
 					printk( "Error: scan_driver_dir() no memory for device entry\n" );
 					break;
 				}
@@ -616,16 +703,21 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBa
 				psDevice->d_nImgDeviceNum = sStat.st_dev;
 				psDevice->d_nMTime = sStat.st_mtime;
 				psDevice->d_psFirstNode = NULL;
+				psDevice->d_hLoader = -1;
 
 				psDevice->d_psNext = g_psFirstDevice;
 				g_psFirstDevice = psDevice;
 			}
+			UNLOCK( g_hMutex );
 			load_device( psDevice );
 		}
 		pzPath[nPathLen] = '\0';	// Remove leaf name
 	}
 	close( nDir );
-
+      out:
+	LOCK( g_hMutex );
+	end_loading( &psParentNode->fn_hScanner );
+	UNLOCK( g_hMutex );
 }
 
 void init_boot_device( const char *pzPath )
@@ -648,9 +740,12 @@ void init_boot_device( const char *pzPath )
 	psDevice->d_nImgDeviceNum = -1;
 	psDevice->d_nMTime = -1;
 	psDevice->d_psFirstNode = NULL;
+	psDevice->d_hLoader = -1;
 
+	LOCK( g_hMutex );
 	psDevice->d_psNext = g_psFirstDevice;
 	g_psFirstDevice = psDevice;
+	UNLOCK( g_hMutex );
 
 	load_device( psDevice );
 }
@@ -701,6 +796,7 @@ static int dfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 	{
 		psRootNode->fn_zName[0] = '\0';
 		psRootNode->fn_nLinkCount = 1;
+		psRootNode->fn_hScanner = -1;
 
 		psRootNode->fn_nMode = S_IFDIR;
 		psRootNode->fn_nInodeNum = DEVFS_ROOT;
@@ -730,6 +826,35 @@ static int dfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 	return ( false );
 }
 
+/* Whether the driver of a device is in use, or loaded from its file as the
+ * file is now, so that its directory need not be scanned for it. A driver
+ * that a thread is loading is neither: the scan waits for that thread. */
+static bool device_is_current( Device_s *psDevice )
+{
+	struct stat sStat;
+	bool bCurrent = false;
+
+	if ( stat( psDevice->d_zPath, &sStat ) < 0 )
+	{
+		return ( false );
+	}
+	LOCK( g_hMutex );
+	if ( psDevice->d_hLoader == -1 )
+	{
+		if ( atomic_read( &psDevice->d_nOpenCount ) > 0 )
+		{
+			bCurrent = true;
+		}
+		else if ( psDevice->d_nDriverImage >= 0 && psDevice->d_nImgDeviceNum == sStat.st_dev && psDevice->d_nImgInode == sStat.st_ino
+			&& psDevice->d_nMTime == sStat.st_mtime )
+		{
+			bCurrent = true;
+		}
+	}
+	UNLOCK( g_hMutex );
+	return ( bCurrent );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -741,10 +866,9 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 {
 	FileNode_s *psParentNode = pParent;
 	FileNode_s *psNode;
+	Device_s *psDevice = NULL;
 	char zPath[256];
 	int nPathLen;
-	bool bScan = true;
-	int nError;
 
 	*pnResInode = 0;
 	if ( nNameLen == 2 && '.' == pzName[0] && '.' == pzName[1] )
@@ -772,39 +896,17 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 		}
 		
 		/* Look if we already have a driver for this device */
+		LOCK( g_hMutex );
 		for ( psNode = psParentNode->fn_psFirstChild; NULL != psNode; psNode = psNode->fn_psNextSibling )
 		{
 			if ( strlen( psNode->fn_zName ) == nNameLen && strncmp( psNode->fn_zName, pzName, nNameLen ) == 0 )
 			{
-				if ( psNode->fn_psDevice )
-				{
-
-					struct stat sStat;
-
-					nError = stat( psNode->fn_psDevice->d_zPath, &sStat );
-
-					if ( nError >= 0 )
-					{
-						if ( atomic_read( &psNode->fn_psDevice->d_nOpenCount ) > 0 )
-						{
-							bScan = false;
-							goto checked;
-						}
-						else if ( psNode->fn_psDevice->d_nDriverImage >= 0 )
-						{
-							if ( psNode->fn_psDevice->d_nImgDeviceNum == sStat.st_dev && psNode->fn_psDevice->d_nImgInode == sStat.st_ino
-								&& psNode->fn_psDevice->d_nMTime == sStat.st_mtime )
-							{
-								bScan = false;
-								goto checked;
-							}
-						}
-					}
-				}
+				psDevice = psNode->fn_psDevice;
+				break;
 			}
 		}
-	      checked:
-		if ( bScan )
+		UNLOCK( g_hMutex );
+		if ( psDevice == NULL || device_is_current( psDevice ) == false )
 		{
 			strcat( zPath, "system/drivers/dev/" );
 			get_node_path( psParentNode, zPath );
@@ -812,6 +914,7 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 		}
 	}
 
+	LOCK( g_hMutex );
 	for ( psNode = psParentNode->fn_psFirstChild; NULL != psNode; psNode = psNode->fn_psNextSibling )
 	{
 		if ( strlen( psNode->fn_zName ) == nNameLen && strncmp( psNode->fn_zName, pzName, nNameLen ) == 0 )
@@ -820,6 +923,7 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 			break;
 		}
 	}
+	UNLOCK( g_hMutex );
 	if ( 0L != *pnResInode )
 	{
 		return ( 0 );
@@ -1466,14 +1570,36 @@ static int dfs_rstat( void *pVolume, void *pNode, struct stat *psStat )
 static int dfs_open( void *pVolume, void *pNode, int nMode, void **ppCookie )
 {
 	FileNode_s *psNode = pNode;
+	Device_s *psDevice = psNode->fn_psDevice;
+	const DeviceOperations_s *psOps;
 	int nError = 0;
 
-	if ( psNode->fn_psOps != NULL && psNode->fn_psOps->open != NULL )
+	/* The open is counted before the driver is called, so that no other
+	 * thread loads the driver again meanwhile (do_load_device()); an open
+	 * that comes while another thread loads or unloads the driver waits. */
+	LOCK( g_hMutex );
+	if ( psDevice != NULL )
 	{
-		nError = psNode->fn_psOps->open( psNode->fn_pDevNode, nMode, ppCookie );
-		if ( nError >= 0 && psNode->fn_psDevice != NULL )
+		nError = wait_for_loader( &psDevice->d_hLoader );
+	}
+	psOps = psNode->fn_psOps;
+	if ( nError >= 0 && psOps != NULL && psOps->open != NULL && psDevice != NULL )
+	{
+		atomic_inc( &psDevice->d_nOpenCount );
+	}
+	UNLOCK( g_hMutex );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = 0;
+
+	if ( psOps != NULL && psOps->open != NULL )
+	{
+		nError = psOps->open( psNode->fn_pDevNode, nMode, ppCookie );
+		if ( nError < 0 && psDevice != NULL )
 		{
-			atomic_inc( &psNode->fn_psDevice->d_nOpenCount );
+			atomic_dec( &psDevice->d_nOpenCount );
 		}
 		if ( nError >= 0 && psNode->fn_psTty != NULL )
 		{
@@ -1518,8 +1644,6 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 {
 	DevVolume_s *psVolume = pVolume;
 	FileNode_s *psNode;
-	bool bScan = true;
-	int nError;
 
 	switch ( nInodeNum )
 	{
@@ -1565,33 +1689,10 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 			strcat( zPath, "system/drivers/dev/" );
 			get_node_path( psNode, zPath );
 			/* Check if already loaded */
-			if ( psNode->fn_psDevice )
+			if ( psNode->fn_psDevice == NULL || device_is_current( psNode->fn_psDevice ) == false )
 			{
-				struct stat sStat;
-
-				nError = stat( psNode->fn_psDevice->d_zPath, &sStat );
-
-				if ( nError >= 0 )
-				{
-					if ( atomic_read( &psNode->fn_psDevice->d_nOpenCount ) > 0 )
-					{
-						bScan = false;
-						goto checked;
-					}
-					else if ( psNode->fn_psDevice->d_nDriverImage >= 0 )
-					{
-						if ( psNode->fn_psDevice->d_nImgDeviceNum == sStat.st_dev && psNode->fn_psDevice->d_nImgInode == sStat.st_ino
-							&& psNode->fn_psDevice->d_nMTime == sStat.st_mtime )
-						{
-							bScan = false;
-							goto checked;
-						}
-					}
-				}
-			}
-		      checked:
-			if ( bScan )
 				scan_driver_dir( psNode, zPath, strlen( zPath ) );
+			}
 		}
 
 		kassertw( false == psNode->fn_bIsLoaded );
@@ -1920,7 +2021,7 @@ static FSOperations_s g_sOperations = {
 void disable_device_on_bus( int nDeviceID, const char* pzBus )
 {
 	Device_s *psDevice;
-	DisabledDevice_s *psDisabled = g_psFirstDisabled;
+	DisabledDevice_s *psDisabled;
 
 	if ( nDeviceID == BUILTIN_DEVICE_ID || pzBus == NULL )
 		return;
@@ -1930,10 +2031,15 @@ void disable_device_on_bus( int nDeviceID, const char* pzBus )
 		return;
 
 	/* Look if the device is already disabled */
+	LOCK( g_hMutex );
+	psDisabled = g_psFirstDisabled;
 	while ( psDisabled )
 	{
 		if ( strcmp( psDevice->d_zPath, psDisabled->dd_zPath ) == 0 )
+		{
+			UNLOCK( g_hMutex );
 			return;
+		}
 		psDisabled = psDisabled->dd_psNext;
 	}
 
@@ -1945,6 +2051,7 @@ void disable_device_on_bus( int nDeviceID, const char* pzBus )
 	g_psFirstDisabled = psDisabled;
 
 	printk( "Disabling device %s on bus %s\n", psDisabled->dd_zPath, pzBus );
+	UNLOCK( g_hMutex );
 }
 
 
@@ -1983,6 +2090,7 @@ void enable_devices_on_bus( const char* pzBus )
 	/* Delete list */
 	DisabledDevice_s **psDisabled = &g_psFirstDisabled;
 
+	LOCK( g_hMutex );
 	while ( *psDisabled )
 	{
 		DisabledDevice_s *psDevice = *psDisabled;		
@@ -1997,6 +2105,7 @@ void enable_devices_on_bus( const char* pzBus )
 			psDisabled = &psDevice->dd_psNext;
 		}
 	}
+	UNLOCK( g_hMutex );
 
 	kerndbg( KERN_DEBUG, "Enabled devices on bus %s\n", pzBus );
 }
@@ -2015,8 +2124,10 @@ void enable_devices_on_bus( const char* pzBus )
 void enable_all_devices( void )
 {
 	/* Delete list */
-	DisabledDevice_s *psDisabled = g_psFirstDisabled;
+	DisabledDevice_s *psDisabled;
 
+	LOCK( g_hMutex );
+	psDisabled = g_psFirstDisabled;
 	while ( psDisabled )
 	{
 		DisabledDevice_s *psPrev = psDisabled;
@@ -2025,6 +2136,7 @@ void enable_all_devices( void )
 		kfree( psPrev );
 	}
 	g_psFirstDisabled = NULL;
+	UNLOCK( g_hMutex );
 
 	printk( "Enabling all devices\n" );
 }
@@ -2224,6 +2336,7 @@ int create_device_node( int nDeviceID, int nDeviceHandle, const char *pzPath, co
 	}
 	psTmp->fn_nMode = S_IFCHR | S_IRUGO | S_IWUGO;
 	psTmp->fn_nInodeNum = ( int )psTmp;
+	psTmp->fn_hScanner = -1;
 
 	psTmp->fn_nDeviceHandle = nDeviceHandle;
 	psTmp->fn_psOps = psOps;
@@ -2609,9 +2722,11 @@ int decode_disk_partitions( device_geometry *psDiskGeom, Partition_s * pasPartit
 void write_dev_fs_config( void )
 {
 	int nSize = 0;
-	DisabledDevice_s *psDevice = g_psFirstDisabled;
+	DisabledDevice_s *psDevice;
 
 	/* Calculate size of disabled devices list */
+	LOCK( g_hMutex );
+	psDevice = g_psFirstDisabled;
 	while ( psDevice )
 	{
 		nSize += strlen( psDevice->dd_zPath ) + strlen( psDevice->dd_zBus ) + 2, psDevice = psDevice->dd_psNext;
@@ -2633,6 +2748,7 @@ void write_dev_fs_config( void )
 		psDevice = psDevice->dd_psNext;
 	}
 	
+	UNLOCK( g_hMutex );
 	/* Call the device_uninit() functions of the busmanagers to save their config */
 	Device_s* psDev;
 	for ( psDev = g_psFirstDevice; psDev != NULL; psDev = psDev->d_psNext )
@@ -2723,6 +2839,8 @@ bool init_dev_fs( void )
 {
 	g_hMutex = create_semaphore( "devfs_lock", 1, 0 );
 	kassertw( g_hMutex >= 0 );
+	g_hLoadQueue = create_semaphore( "devfs_load_queue", 0, 0 );
+	kassertw( g_hLoadQueue >= 0 );
 	register_file_system( "_device_fs", &g_sOperations, FSDRIVER_API_VERSION );
 
 	load_dev_fs_config();

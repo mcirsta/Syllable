@@ -1,0 +1,5 @@
+/dev/test: ok
+an open that loads the driver: ok
+an open while it loads: ok
+an open once it is loaded: ok
+exit status 0

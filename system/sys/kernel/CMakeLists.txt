@@ -538,7 +538,7 @@ set(SYLLABLE_CXX_DYNAMIC ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ -pie -fP
 set(SYLLABLE_STRIP ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-strip)
 # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
 # MUSL_TEST_HARDWARE is more arguments for QEMU and MUSL_TEST_HOSTS a file
-# for /etc/hosts.
+# for /etc/hosts. MUSL_TEST_DRIVER is a driver that only the root has.
 # With MUSL_TEST_RELEASED set the test runs on the released system instead
 # (SYLLABLE_DISK, from its test hook), for what needs programs of the
 # release; there is no such test without that disk.
@@ -571,6 +571,7 @@ function(add_musl_program_test name program)
         "-DEXTRA=${ARGN}"
         "-DHARDWARE=${MUSL_TEST_HARDWARE}"
         "-DHOSTS=${MUSL_TEST_HOSTS}"
+        "-DDRIVER=${MUSL_TEST_DRIVER}"
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${test}
         -DSECONDS=150
         -P ${tests}/musl_test.cmake)
@@ -602,6 +603,16 @@ if(SYLLABLE_USERLAND)
     set(MUSL_TEST_CPUS 4)
     add_musl_program_test(threads ${CMAKE_CURRENT_BINARY_DIR}/threads_test/threads)
     unset(MUSL_TEST_CPUS)
+    # two threads open a node of a driver that only the root has, the
+    # second while the first loads the driver (kernel/vfs/dev.c);
+    # driver_load_smp_test: the same on four processors
+    add_kernel_module(driver_load_slow kernel/tests/driver_load_slow.c)
+    set(MUSL_TEST_DRIVER $<TARGET_FILE:driver_load_slow>)
+    add_musl_test(driver_load)
+    set(MUSL_TEST_CPUS 4)
+    add_musl_program_test(driver_load ${CMAKE_CURRENT_BINARY_DIR}/driver_load_test/driver_load)
+    unset(MUSL_TEST_CPUS)
+    unset(MUSL_TEST_DRIVER)
     add_musl_test(spawn)
     add_musl_test(sockets)
     add_musl_test(locals)

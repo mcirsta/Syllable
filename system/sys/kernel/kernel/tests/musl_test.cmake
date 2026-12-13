@@ -2,7 +2,8 @@
 # which uses the Linux-shaped system calls. The output must contain the text
 # of the file EXPECT. The files in the list EXTRA, if any, are put beside
 # the program, in /test. HARDWARE, if set, is more arguments for QEMU, and
-# HOSTS a file that becomes /etc/hosts.
+# HOSTS a file that becomes /etc/hosts. DRIVER, if set, is a driver that
+# only the root has: it goes in system/drivers/dev/test/ (IMAGE_ROOT only).
 #
 # With IMAGE_ROOT, the files of our own image (kernel/CMakeLists.txt), the
 # guest is that image: a CD is written with those files, the test's files
@@ -21,6 +22,9 @@ if(IMAGE_ROOT)
     file(WRITE ${WORK}/cd/etc/rc "exec > /dev/misc/com/1 2>&1\n. /test/test.sh\n")
     if(HOSTS)
         configure_file(${HOSTS} ${WORK}/cd/etc/hosts COPYONLY)
+    endif()
+    if(DRIVER)
+        file(COPY ${DRIVER} DESTINATION ${WORK}/cd/system/drivers/dev/test)
     endif()
     set(guest -append "rootfs=iso9660 root=@boot disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
               -cdrom ${WORK}/test.iso)
