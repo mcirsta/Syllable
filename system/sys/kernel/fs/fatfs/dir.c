@@ -99,7 +99,7 @@ static status_t _next_dirent_(struct diri *iter, struct _dirent_info_ *oinfo,
 				continue;
 			}
 			if (start_index == 0xffff) {
-				if ((buffer[0] & 0x40) == 0) {
+				if ((buffer[0] & 0x40) == 0 || (buffer[0] & 0x1f) == 0) {
 					printk("dosfs: bad lfn start entry in directory\n");
 					continue;
 				}
@@ -1031,7 +1031,7 @@ int dosfs_readdir( void *_vol, void *_dir, void *_cookie, int nPos, struct kerne
     }
 
     diri_init(vol, dir->cluster, cookie->current_index, &diri);
-    result = get_next_dirent(vol, dir, &diri, &(entry->d_ino), entry->d_name, bufsize/* - sizeof(struct kernel_dirent) - 1*/ );
+    result = get_next_dirent(vol, dir, &diri, &(entry->d_ino), entry->d_name, sizeof(entry->d_name));
     cookie->current_index = diri.current_index;
     diri_free(&diri);
 
