@@ -742,8 +742,8 @@ int usb_submit_packet_blocked( USB_packet_s* psPacket, bigtime_t nTimeOut, int* 
 	if( nStatus != 0 )
 	{
 		kerndbg( KERN_DEBUG, "usb_submit_packet_blocked(): Failed!\n" );
-		usb_free_packet( psPacket );
 		delete_semaphore( psPacket->hWait );
+		usb_free_packet( psPacket );
 		return( nStatus );
 	}
 	kerndbg( KERN_DEBUG, "usb_submit_packet_blocked(): Waiting...\n" );
