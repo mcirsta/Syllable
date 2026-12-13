@@ -192,6 +192,11 @@ struct _Thread
 
 	/* Block cache */
 	int tr_nNumLockedCacheBlocks;
+
+	/* Interrupt handlers it runs, in kernel/irq.c handle_irq(), which
+	   calls the bottom handlers with interrupts on (kernel/fault.c
+	   kernel_fault()) */
+	int tr_nIrqDepth;
 };
 
 static const flags_t TF_FPU_USED = 0x0002;	///< thread has used FPU

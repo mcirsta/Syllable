@@ -439,12 +439,17 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 {
 	IrqAction_s *psAction;
 	IrqAction_s *psFirst;
+	Thread_s *psThread = CURRENT_THREAD;
 	uint32 nIn;
 	bool bNeedSchedule = false;
 
 	if( get_processor_id() != g_nBootCPU )
 		printk( "Error: Got hardware interrupt on non boot cpu!\n" );
 
+	if ( psThread != NULL )
+	{
+		psThread->tr_nIrqDepth++;
+	}
 	add_interrupt_randomness( nIrqNum );
 	
 	
@@ -570,6 +575,10 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 			/* The BIOS knows of no IRQ from 16 on */
 			mask_and_ack_irq( nIrqNum );
 		}
+	}
+	if ( psThread != NULL )
+	{
+		psThread->tr_nIrqDepth--;
 	}
 	if ( bNeedSchedule )
 	{

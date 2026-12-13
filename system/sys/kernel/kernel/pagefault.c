@@ -716,6 +716,6 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
 	}
 	else
 	{
-		do_exit( SIGSEGV );
+		kernel_fault( psRegs, "Invalid page fault" );
 	}
 }

@@ -47,6 +47,7 @@ typedef struct
 } SysCallRegs_s;
 
 void print_registers( SysCallRegs_s* psRegs );
+void kernel_fault( SysCallRegs_s* psRegs, const char* pzFault );
 
 int exit_from_sys_call( void );
 

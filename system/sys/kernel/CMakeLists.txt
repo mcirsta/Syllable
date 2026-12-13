@@ -400,6 +400,23 @@ foreach(name dma_test deferred_test suspend_test irq_test)
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/driver_test.cmake)
 endforeach()
 
+# kernel_fault_test: a driver whose kernel threads make a general protection
+# fault, a divide error and an invalid instruction (kernel/fault.c
+# kernel_fault()): each must be reported and its thread ended, and the rest
+# go on. kernel_fault_irq_test: the same driver makes a general protection
+# fault in an interrupt handler, where the kernel must stop instead.
+add_kernel_module(kernel_fault_test kernel/tests/kernel_fault_test.c)
+add_kernel_module(kernel_fault_irq_test kernel/tests/kernel_fault_test.c)
+target_compile_definitions(kernel_fault_irq_test PRIVATE FAULT_IN_IRQ)
+foreach(name kernel_fault_test kernel_fault_irq_test)
+    add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=$<TARGET_FILE:${name}> /system/drivers/dev/${name}"
+        -DNAME=${name}
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/${name}.log
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/kernel_fault_test.cmake)
+endforeach()
+
 # clock_test: a driver that keeps interrupts off for 200 ms and checks that
 # the clock went on meanwhile (kernel/timer.c, the ACPI PM timer); on one
 # processor, the one that takes the PIT's interrupts.

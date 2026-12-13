@@ -206,6 +206,41 @@ void print_registers( SysCallRegs_s * psRegs )
 	put_cpu_flags( nFlg );
 }
 
+/* A fault in kernel code, after its report: the thread that made it is
+ * ended, as Linux's oops ends its task, and the rest goes on. Where no
+ * thread can be ended the kernel stops: before the first thread, in an
+ * interrupt handler (whichever thread it came in), in an idle thread, and
+ * with interrupts off, which may mean a spinlock that nothing would let
+ * go. Does not return. */
+void kernel_fault( SysCallRegs_s * psRegs, const char *pzFault )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+
+	if ( psThread == NULL )
+	{
+		panic( "%s in the kernel, before the first thread\n", pzFault );
+	}
+	if ( psThread->tr_nIrqDepth > 0 )
+	{
+		panic( "%s in the kernel, in an interrupt handler\n", pzFault );
+	}
+	if ( psThread == get_idle_thread() )
+	{
+		panic( "%s in the kernel, in the idle thread\n", pzFault );
+	}
+	if ( ( psRegs->eflags & EFLG_IF ) == 0 )
+	{
+		panic( "%s in the kernel, with interrupts off\n", pzFault );
+	}
+	printk( "%s in the kernel: the thread %d (%s) is ended\n", pzFault, psThread->tr_hThreadID, psThread->tr_zName );
+	do_exit( SIGSEGV );
+}
+
+static bool from_kernel( SysCallRegs_s * psRegs )
+{
+	return ( ( psRegs->cs & 3 ) == 0 && ( psRegs->eflags & EFLG_VM ) == 0 );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -230,9 +265,14 @@ void handle_general_protection( SysCallRegs_s * psRegs, int nErrorCode )
 	printk( "Areas :\n" );
 	list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	force_signal( SIGSEGV, SI_KERNEL, 0 );
-
-//	do_exit( 12 << 8 );
+	if ( from_kernel( psRegs ) )
+	{
+		kernel_fault( psRegs, "General protection fault" );
+	}
+	else
+	{
+		force_signal( SIGSEGV, SI_KERNEL, 0 );
+	}
 }
 
 /*****************************************************************************
@@ -259,9 +299,14 @@ void handle_divide_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //  printk( "Areas :\n" );
 //  list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	force_signal( SIGFPE, SI_KERNEL, 0 );
-
-//	do_exit( 12 << 8 );
+	if ( from_kernel( psRegs ) )
+	{
+		kernel_fault( psRegs, "Divide error" );
+	}
+	else
+	{
+		force_signal( SIGFPE, SI_KERNEL, 0 );
+	}
 }
 
 /*****************************************************************************
@@ -282,9 +327,14 @@ void handle_fpu_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //  printk( "Areas :\n" );
 //  list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	force_signal( SIGFPE, SI_KERNEL, 0 );
-
-//	do_exit( 12 << 8 );
+	if ( from_kernel( psRegs ) )
+	{
+		kernel_fault( psRegs, "Floating-point error" );
+	}
+	else
+	{
+		force_signal( SIGFPE, SI_KERNEL, 0 );
+	}
 }
 
 /*****************************************************************************
@@ -344,9 +394,14 @@ void handle_sse_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //  printk( "Areas :\n" );
 //  list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	force_signal( SIGFPE, SI_KERNEL, 0 );
-
-//	do_exit( 12 << 8 );
+	if ( from_kernel( psRegs ) )
+	{
+		kernel_fault( psRegs, "SSE floating-point error" );
+	}
+	else
+	{
+		force_signal( SIGFPE, SI_KERNEL, 0 );
+	}
 }
 
 /*****************************************************************************
@@ -392,9 +447,14 @@ void handle_illegal_inst_exception( SysCallRegs_s * psRegs, int nErrorCode )
 //	printk( "Areas :\n" );
 //	list_areas( CURRENT_PROC->tc_psMemSeg );
 
-	force_signal( SIGILL, SI_KERNEL, 0 );
-
-//	do_exit( 12 << 8 );
+	if ( from_kernel( psRegs ) )
+	{
+		kernel_fault( psRegs, "Illegal instruction" );
+	}
+	else
+	{
+		force_signal( SIGILL, SI_KERNEL, 0 );
+	}
 }
 
 /*****************************************************************************
@@ -491,6 +551,15 @@ void ExceptionHand( SysCallRegs_s * psRegs, int nException, int nErrorCode )
 	printk( "\n" );
 //	list_areas( CURRENT_PROC->tc_psMemSeg );
 
+	/* The code's own faults: not an NMI, a double fault, a machine check
+	   or an unexpected interrupt */
+	if ( from_kernel( psRegs ) && nException != 0x02 && nException != 0x08 && nException != 0x12 && nException != 0xff )
+	{
+		char zFault[32];
+
+		sprintf( zFault, "Exception %x", nException );
+		kernel_fault( psRegs, zFault );
+	}
 	if ( CURRENT_THREAD != NULL )
 	{
 		force_signal( SIGSEGV, SI_KERNEL, 0 );
