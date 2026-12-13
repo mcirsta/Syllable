@@ -38,6 +38,7 @@ bool pm_timer_present( void );
 uint32 pm_timer_read( void );
 uint32 pm_timer_since( uint32 nStart );
 void apic_timer_tick( void );
+void apic_timer_started( void );
 void get_cmos_time( void );
 
 #endif /* __F_PIT_TIMER_H__ */

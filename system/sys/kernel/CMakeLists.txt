@@ -965,6 +965,18 @@ if(SYLLABLE_USERLAND)
         -DARGS=disable_ioapic=true
         "-DEXPECT=Interrupts go through the 8259s"
         -P ${tests}/image_test.cmake)
+    # image_arat_test: the same as image_test on a processor whose local
+    # APIC timer never stops (ARAT), so that the kernel masks the PIT's
+    # interrupt (kernel/timer.c apic_timer_started()): the local APIC timer
+    # alone moves the clock and ends the sleeps of talk_shell.sh
+    add_test(NAME image_arat_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DIMAGE=${image_dir}/syllable.iso
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_arat_test
+        -DCPU_MODEL=qemu32,+arat
+        "-DEXPECT=The PIT's interrupt is off"
+        -P ${tests}/image_test.cmake)
     # The afs tools for the build host, mkfs.afs, afscp and fsck.afs
     # (fs/afs/host): the afs driver's own sources with kernel_shim.c in place
     # of the kernel, and the check of fsck.afs, which is no driver code,

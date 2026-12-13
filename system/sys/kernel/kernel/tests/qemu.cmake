@@ -16,3 +16,7 @@ if(SOCKETS)
 else()
     set(QEMU qemu-system-i386 -smp ${CPUS})
 endif()
+# CPU_MODEL, when set, is QEMU's model of processor, as qemu32,+arat.
+if(CPU_MODEL)
+    list(APPEND QEMU -cpu ${CPU_MODEL})
+endif()

@@ -310,8 +310,8 @@ void TimerInterrupt( SysCallRegs_s* psRegs )
  *  the clock and ends sleeps as well: every millisecond also under Hyper-V,
  *  whose PIT gives about 64 interrupts a second. The PIT's interrupt does the
  *  same still, for a machine whose local APIC timer stops while the
- *  processor sleeps deeply; as both read the PM timer, neither counts time
- *  twice.
+ *  processor sleeps deeply (apic_timer_started()); as both read the PM
+ *  timer, neither counts time twice.
  * \ingroup Timers
  * \sa TimerInterrupt()
  *****************************************************************************/
@@ -320,6 +320,25 @@ void apic_timer_tick( void )
 	if ( g_nPmTimerPort != 0 )
 	{
 		timer_tick();
+	}
+}
+
+//****************************************************************************/
+/** Called by the boot processor once its local APIC timer runs (idle_loop()).
+ *  With a PM timer, that timer moves the clock (apic_timer_tick()), and the
+ *  PIT's interrupt is only a backup for a local APIC timer that stops while
+ *  the processor sleeps deeply, as older processors' do in C3 and some of
+ *  AMD's even in hlt. A processor with ARAT says that its timer never stops:
+ *  then the PIT's interrupt is masked, as Linux does, for 1000 interrupts a
+ *  second fewer.
+ * \ingroup Timers
+ *****************************************************************************/
+void apic_timer_started( void )
+{
+	if ( g_nPmTimerPort != 0 && g_asProcessorDescs[g_nBootCPU].pi_bArat )
+	{
+		disable_irq_nosync( 0 );
+		printk( "The PIT's interrupt is off: the local APIC timer never stops (ARAT)\n" );
 	}
 }
 

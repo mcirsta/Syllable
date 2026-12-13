@@ -797,6 +797,8 @@ void idle_loop( void )
 
 		apic_write( APIC_LVTT, APIC_LVT_TIMER_PERIODIC | INT_SCHEDULE );	/* Make APIC local timer trig int INT_SCHEDULE */
 		apic_write( APIC_TMICT, nAPICDiv );									/* Start APIC timer */
+		if( nProcessor == g_nBootCPU )
+			apic_timer_started();
 	}
 	
 	sti();

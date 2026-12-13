@@ -55,6 +55,7 @@ typedef struct
 	bool pi_bHaveFXSR; 		/* CPU has fast FPU save and restore */
 	bool pi_bHaveXMM;		/* CPU has SSE extensions */
 	bool pi_bHaveMTRR;		/* CPU has MTRRs */
+	bool pi_bArat;			/* its local APIC timer runs in every sleep state */
 	uint32 pi_nFeatures;
 } ProcessorInfo_s;
 

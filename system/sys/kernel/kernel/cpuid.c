@@ -113,6 +113,15 @@ void init_cpuid( void )
 		if ( nRegs2[3] & ( 1 << 12 ) )
 			g_asProcessorDescs[g_nBootCPU].pi_bHaveMTRR = true;
 	}
+	/* ARAT: the local APIC timer runs on while the processor sleeps, in
+	   every C-state (timer.c apic_timer_started()) */
+	if ( nRegs[0] >= 0x00000006 )
+	{
+		unsigned int nRegs6[4];
+
+		read_cpu_id( 0x00000006, nRegs6 );
+		g_asProcessorDescs[g_nBootCPU].pi_bArat = ( nRegs6[0] & ( 1 << 2 ) ) != 0;
+	}
 	read_cpu_id( 0x80000000, nRegs3 );
 	if ( nRegs3[0] >= 0x80000001 )
 	{
