@@ -75,6 +75,7 @@ static uint32 g_nMemSize = 64 * 1024 * 1024;
 static bool g_bSwapEnabled = false;
 bool g_bDisableSMP = false;
 static bool g_bDisableACPI = false;
+static bool g_bDisableIOAPIC = false;
 bool g_bDisableGFXDrivers = false;
 bool g_bDisableKernelConfig = false;
 #ifdef SYLLABLE_KASAN
@@ -133,6 +134,15 @@ extern void irqc( void );
 extern void irqd( void );
 extern void irqe( void );
 extern void irqf( void );
+extern void irq10( void );
+extern void irq11( void );
+extern void irq12( void );
+extern void irq13( void );
+extern void irq14( void );
+extern void irq15( void );
+extern void irq16( void );
+extern void irq17( void );
+extern void init_irq_ioapic( bool bUse );
 
 extern void TSIHand( void );
 
@@ -298,6 +308,14 @@ static void init_interrupt_table( void )
 	set_interrupt_gate( 0x2b, irqb );
 	set_interrupt_gate( 0x2c, irqc );
 	set_interrupt_gate( 0x2d, irqd );
+	set_interrupt_gate( 0x30, irq10 );
+	set_interrupt_gate( 0x31, irq11 );
+	set_interrupt_gate( 0x32, irq12 );
+	set_interrupt_gate( 0x33, irq13 );
+	set_interrupt_gate( 0x34, irq14 );
+	set_interrupt_gate( 0x35, irq15 );
+	set_interrupt_gate( 0x36, irq16 );
+	set_interrupt_gate( 0x37, irq17 );
 	set_interrupt_gate( 0x2e, irqe );
 	set_interrupt_gate( 0x2f, irqf );
 
@@ -963,6 +981,8 @@ static void parse_kernel_params( char *pzParams )
 			printk( "  SMP scan is %s\n", ( ( g_bDisableSMP ) ? "disabled" : "enabled" ) );
 		if( get_bool_arg( &g_bDisableACPI, "disable_acpi=", pzArg, nLen ) ) 
 			printk( "  ACPI SMP scan and PM timer are %s\n", ( ( g_bDisableACPI ) ? "disabled" : "enabled" ) );
+		if( get_bool_arg( &g_bDisableIOAPIC, "disable_ioapic=", pzArg, nLen ) )
+			printk( "  I/O APIC is %s\n", ( ( g_bDisableIOAPIC ) ? "disabled" : "enabled" ) );
 		if( get_bool_arg( &g_bDisableKernelConfig, "disable_config=", pzArg, nLen ) )
 			printk( "  Kernel config is %s\n", ( ( g_bDisableKernelConfig ) ? "disabled" : "enabled" ) );
 		if( get_bool_arg( &g_bSwapEnabled, "enable_swap=", pzArg, nLen ) )
@@ -1101,6 +1121,7 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 	/* before init_smp(), which measures the local APIC timer by it */
 	init_pm_timer( g_bDisableACPI == false );
 	init_smp( g_bDisableSMP == false, g_bDisableACPI == false );
+	init_irq_ioapic( g_bDisableACPI == false && g_bDisableIOAPIC == false );
 	
 	
 	/* Create the semaphore for the kernel memory context */

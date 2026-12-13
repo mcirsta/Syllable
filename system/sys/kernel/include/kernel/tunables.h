@@ -49,8 +49,8 @@
 #define	AREA_FIRST_USER_ADDRESS		0x80000000
 #define AREA_LAST_USER_ADDRESS		0xffffffff
 
-/* Dual 8259A configuration has 16 interrupts, but APIC allows for more. */
-#define	IRQ_COUNT	16
+/* Dual 8259A configuration has 16 interrupts, an I/O APIC 24 (irq.h) */
+#define	IRQ_COUNT	24
 
 #include <atheos/stddef.h>
 

@@ -209,6 +209,9 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( release_irq ),
 	KSYMBOL( enable_irq ),
 	KSYMBOL( disable_irq_nosync ),
+	KSYMBOL( irq_uses_ioapic ),
+	KSYMBOL( gsi_to_irq ),
+	KSYMBOL( set_irq_mode ),
 
 	// DMA functions:
 	KSYMBOL( request_dma ),

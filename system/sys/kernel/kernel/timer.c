@@ -38,6 +38,7 @@
 #include <inc/io_ports.h>
 #include <inc/pit_timer.h>
 #include <inc/acpi.h>
+#include <inc/apic.h>
 #include <inc/mc146818.h>
 #include <inc/global.h>
 #include <inc/smp.h>
@@ -315,7 +316,10 @@ void TimerInterrupt( SysCallRegs_s* psRegs )
 		return;
 	}
 
-	outb( 0x20, PIC_MASTER_CMD );	/* Give handshake to interupt controller        */
+	if ( irq_uses_ioapic() )
+		apic_eoi();
+	else
+		outb( 0x20, PIC_MASTER_CMD );	/* Give handshake to interupt controller        */
 
 	timer_tick();
 	if( g_bAPICPresent == false )

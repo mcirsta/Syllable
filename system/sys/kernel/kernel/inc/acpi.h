@@ -34,6 +34,7 @@
 #define ACPI_FADT_PM_TMR_LEN	91
 #define ACPI_FADT_FLAGS		112
 #define ACPI_FADT_TMR_VAL_EXT	( 1 << 8 )
+#define ACPI_FADT_SCI_INT	46	/* 16 bits */
 #define ACPI_FADT_SIZE		116
 
 typedef struct
@@ -73,6 +74,7 @@ typedef struct
 
 #define ACPI_MADT_PROCESSOR	0
 #define ACPI_MADT_IOAPIC	1
+#define ACPI_MADT_ISO		2	/* an interrupt source override */
 #define ACPI_MADT_LAPIC_OVR	5
 
 typedef struct
@@ -98,8 +100,17 @@ typedef struct
 	uint8 ami_nId;
 	uint8 ami_nReserved;
 	uint32 ami_nAddr;
-	uint32 ami_nReserved2;
+	uint32 ami_nGsiBase;
 } __attribute__ ((packed)) AcpiMadtIoApic_s;
+
+typedef struct
+{
+	AcpiMadtEntry_s ais_sHeader;
+	uint8 ais_nBus;		/* 0, ISA */
+	uint8 ais_nSource;	/* its IRQ */
+	uint32 ais_nGsi;
+	uint16 ais_nFlags;	/* polarity in bits 0-1, trigger in 2-3 */
+} __attribute__ ((packed)) AcpiMadtIso_s;
 
 typedef struct
 {

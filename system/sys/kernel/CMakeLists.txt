@@ -926,6 +926,7 @@ if(SYLLABLE_USERLAND)
         "-DMODULES=${RELEASE_MODULES}"
         -DIMAGE=${image_dir}/syllable.iso
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
+        "-DEXPECT=Interrupts go through the I/O APIC"
         -P ${tests}/image_test.cmake)
     # image_up_test: the same on one processor, as a machine with one has,
     # now that the tests have two
@@ -935,6 +936,18 @@ if(SYLLABLE_USERLAND)
         -DIMAGE=${image_dir}/syllable.iso
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_up_test
         -DCPUS=1
+        "-DEXPECT=Interrupts go through the I/O APIC"
+        -P ${tests}/image_test.cmake)
+    # image_pic_test: the same with the 8259s, as a machine without ACPI
+    # has (kernel/irq.c); its network card's IRQ is level-triggered, as
+    # ACPI's _PRT says
+    add_test(NAME image_pic_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DIMAGE=${image_dir}/syllable.iso
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_pic_test
+        -DARGS=disable_ioapic=true
+        "-DEXPECT=Interrupts go through the 8259s"
         -P ${tests}/image_test.cmake)
     # The afs tools for the build host, mkfs.afs, afscp and fsck.afs
     # (fs/afs/host): the afs driver's own sources with kernel_shim.c in place

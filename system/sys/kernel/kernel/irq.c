@@ -32,6 +32,8 @@
 #include <inc/scheduler.h>
 #include <inc/io_ports.h>
 #include <inc/smp.h>
+#include <inc/apic.h>
+#include <inc/ioapic.h>
 
 static IrqAction_s *g_psIrqHandlerLists[IRQ_COUNT] = { 0, };
 
@@ -40,6 +42,10 @@ static unsigned int cached_irq_mask = 0xffff;
 /* For cached_irq_mask and the 8259s' registers: one processor may change a
  * mask while another takes an interrupt. Taken with interrupts off. */
 static SPIN_LOCK( g_sPicLock, "pic_lock" );
+
+/* Whether the interrupts come through the I/O APIC (init_irq_ioapic()),
+ * else through the 8259s */
+static bool g_bIoApic = false;
 
 #define __byte(x,y) 	(((uint8*)&(y))[x])
 #define cached_21	(__byte(0,cached_irq_mask))
@@ -100,12 +106,33 @@ static void enable_8259A_irq( int irq )
  * SEE ALSO:
  ****************************************************************************/
 
+/* Whether there is such an IRQ */
+static bool irq_exists( int nIrqNum )
+{
+	if ( nIrqNum < 0 || nIrqNum >= IRQ_COUNT )
+		return ( false );
+	return ( g_bIoApic ? ioapic_has_pin( nIrqNum ) : ( nIrqNum < 16 ) );
+}
+
+/* With interrupts off */
+static void mask_irq( int nIrqNum, bool bMask )
+{
+	if ( g_bIoApic )
+		ioapic_mask_irq( nIrqNum, bMask );
+	else if ( bMask )
+		disable_8259A_irq( nIrqNum );
+	else
+		enable_8259A_irq( nIrqNum );
+}
+
 void disable_irq_nosync( int nIrqNum )
 {
 	uint32 nFlags;
 
+	if ( irq_exists( nIrqNum ) == false )
+		return;
 	nFlags = cli();
-	disable_8259A_irq( nIrqNum );
+	mask_irq( nIrqNum, true );
 	put_cpu_flags( nFlags );
 }
 
@@ -120,9 +147,73 @@ void enable_irq( int nIrqNum )
 {
 	uint32 nFlags;
 
+	if ( irq_exists( nIrqNum ) == false )
+		return;
 	nFlags = cli();
-	enable_8259A_irq( nIrqNum );
+	mask_irq( nIrqNum, false );
 	put_cpu_flags( nFlags );
+}
+
+//****************************************************************************/
+/** Whether the devices' interrupts come through the I/O APIC, else through
+ *  the 8259s. Then a PCI device's interrupt is a global system interrupt
+ *  of ACPI (gsi_to_irq()), and ACPI's interrupt model is the APIC's.
+ * \ingroup Interrupts
+ *****************************************************************************/
+bool irq_uses_ioapic( void )
+{
+	return ( g_bIoApic );
+}
+
+//****************************************************************************/
+/** The IRQ of one of ACPI's global system interrupts: with the 8259s the
+ *  same number, below 16; with the I/O APIC it may differ, where the MADT
+ *  moves an ISA interrupt.
+ * \return The IRQ, or -EINVAL when there is none
+ * \ingroup Interrupts
+ *****************************************************************************/
+int gsi_to_irq( int nGsi )
+{
+	if ( g_bIoApic )
+		return ( ioapic_gsi_to_irq( nGsi ) );
+	return ( ( nGsi >= 0 && nGsi < 16 ) ? nGsi : -EINVAL );
+}
+
+//****************************************************************************/
+/** Sets how the line of an IRQ signals, for one that the firmware routes, as
+ *  ACPI's _PRT does a PCI device's, before it is requested. The 8259s take
+ *  the trigger only, in their edge/level control register; their polarity
+ *  is fixed.
+ * \param nMode	IRQ_MODE_LEVEL and IRQ_MODE_ACTIVE_LOW, or 0 for an edge
+ *			active when high
+ * \return 0, or -EINVAL when there is no such IRQ
+ * \ingroup Interrupts
+ *****************************************************************************/
+int set_irq_mode( int nIrqNum, uint32 nMode )
+{
+	uint32 nFlags;
+	int nPort;
+	uint8 nBit;
+	uint8 nValue;
+
+	if ( irq_exists( nIrqNum ) == false )
+		return ( -EINVAL );
+	if ( g_bIoApic )
+		return ( ioapic_set_mode( nIrqNum, nMode ) );
+
+	nPort = 0x4d0 + ( nIrqNum >> 3 );
+	nBit = 1 << ( nIrqNum & 7 );
+	nFlags = cli();
+	spinlock( &g_sPicLock );
+	nValue = inb( nPort );
+	if ( nMode & IRQ_MODE_LEVEL )
+		nValue |= nBit;
+	else
+		nValue &= ~nBit;
+	outb( nValue, nPort );
+	spinunlock( &g_sPicLock );
+	put_cpu_flags( nFlags );
+	return ( 0 );
 }
 
 
@@ -140,7 +231,7 @@ int request_irq( int nIrqNum, irq_top_handler *pTopHandler, irq_bottom_handler *
 	int nError;
 	static atomic_t nIrqHandle = ATOMIC_INIT(1);
 
-	if ( nIrqNum < 0 || nIrqNum >= IRQ_COUNT )
+	if ( irq_exists( nIrqNum ) == false )
 	{
 		return ( -EINVAL );
 	}
@@ -182,7 +273,7 @@ int request_irq( int nIrqNum, irq_top_handler *pTopHandler, irq_bottom_handler *
 	{
 		g_psIrqHandlerLists[nIrqNum] = psAction;
 		nError = psAction->nHandle;
-		enable_8259A_irq( nIrqNum );
+		mask_irq( nIrqNum, false );
 		printk( "IRQ %i enabled\n", nIrqNum );
 	}
 
@@ -221,7 +312,7 @@ int release_irq( int nIrqNum, int nHandle )
 	}
 	if ( g_psIrqHandlerLists[nIrqNum] == NULL )
 	{
-		disable_8259A_irq( nIrqNum );
+		mask_irq( nIrqNum, true );
 	}
 	put_cpu_flags( nEFlags );
 
@@ -269,6 +360,18 @@ static inline void mask_and_ack_8259A( int irq )
 	spinunlock( &g_sPicLock );
 }
 
+/* For an interrupt handled outside the drivers: masked until it is done */
+static void mask_and_ack_irq( int nIrqNum )
+{
+	if ( g_bIoApic )
+	{
+		ioapic_mask_irq( nIrqNum, true );
+		apic_eoi();
+	}
+	else
+		mask_and_ack_8259A( nIrqNum );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -293,7 +396,8 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 	
 	if ( NULL != g_psIrqHandlerLists[nIrqNum] )
 	{
-		mask_and_ack_8259A( nIrqNum );
+		if ( g_bIoApic == false )
+			mask_and_ack_8259A( nIrqNum );
 
 		for ( psAction = g_psIrqHandlerLists[nIrqNum]; NULL != psAction; psAction = psAction->psNext )
 		{
@@ -324,7 +428,13 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 				}
 			}
 		}
-		enable_8259A_irq( nIrqNum );
+		/* The I/O APIC's pin needs no mask: until the EOI the local APIC
+		   takes no more of this vector, nor the I/O APIC of a level pin.
+		   Unlike the 8259s', a mask set by a handler stays. */
+		if ( g_bIoApic )
+			apic_eoi();
+		else
+			enable_8259A_irq( nIrqNum );
 
 		nIn = nBottomIn & 1023;
 
@@ -364,26 +474,31 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 		{
 			int n;
 
-			mask_and_ack_8259A( nIrqNum );
+			mask_and_ack_irq( nIrqNum );
 			inb_p( 0x60 );
 			n = inb_p( 0x61 );
 			outb_p( n | 0x80, 0x61 );
 			outb_p( n & ~0x80, 0x61 );
-			enable_8259A_irq( nIrqNum );
+			mask_irq( nIrqNum, false );
 		}
 		else if ( nIrqNum == 13 )
 		{
 			// reset FPU busy latch
-			mask_and_ack_8259A( nIrqNum );
+			mask_and_ack_irq( nIrqNum );
 			outb( 0, 0xF0 );
-			enable_8259A_irq( nIrqNum );
+			mask_irq( nIrqNum, false );
 			printk( "IRQ13 received!\n" );
+		}
+		else if ( nIrqNum < 16 )
+		{
+			mask_and_ack_irq( nIrqNum );
+			reflect_irq_to_realmode( psRegs, nIrqNum + ( ( nIrqNum < 8 ) ? 0x08 : 0x68 ) );
+			mask_irq( nIrqNum, false );
 		}
 		else
 		{
-			mask_and_ack_8259A( nIrqNum );
-			reflect_irq_to_realmode( psRegs, nIrqNum + ( ( nIrqNum < 8 ) ? 0x08 : 0x68 ) );
-			enable_8259A_irq( nIrqNum );
+			/* The BIOS knows of no IRQ from 16 on */
+			mask_and_ack_irq( nIrqNum );
 		}
 	}
 	if ( bNeedSchedule )
@@ -418,6 +533,36 @@ void init_irq_controller( void )
 	enable_8259A_irq( 0 );
 	enable_8259A_irq( 2 );
 	enable_8259A_irq( 6 );
+}
+
+//****************************************************************************/
+/** Moves the devices' interrupts from the 8259s to the I/O APIC, when bUse
+ *  and ACPI names one (kernel/ioapic.c), as Linux does on a PC with ACPI:
+ *  once, before interrupts are first enabled, after init_smp() has set up
+ *  the boot processor's local APIC. The 8259s stay set up, all masked.
+ *  The IRQs enabled so far stay so.
+ * \ingroup Interrupts
+ *****************************************************************************/
+void init_irq_ioapic( bool bUse )
+{
+	uint32 nEnabled = ~cached_irq_mask & 0xffff & ~( 1 << PIC_CASCADE_IR );
+
+	if ( bUse && g_bAPICPresent && init_ioapic( nEnabled ) )
+	{
+		/* The 8259s before LINT0: their output must fall while LINT0
+		   still takes it, or the processor may keep an interrupt they
+		   raised, with no vector. QEMU then gives vector -1 at the first
+		   sti(), a general protection fault. */
+		outb( 0xff, PIC_SLAVE_IMR );
+		outb( 0xff, PIC_MASTER_IMR );
+		apic_write( APIC_LVT0, APIC_DM_EXTINT | APIC_LVT_MASKED );
+		g_bIoApic = true;
+		printk( "Interrupts go through the I/O APIC\n" );
+	}
+	else
+	{
+		printk( "Interrupts go through the 8259s\n" );
+	}
 }
 
 

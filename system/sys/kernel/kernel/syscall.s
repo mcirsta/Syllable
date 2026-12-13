@@ -45,6 +45,14 @@
 	.global	_C_SYM( irqd )
 	.global	_C_SYM( irqe )
 	.global	_C_SYM( irqf )
+	.global	_C_SYM( irq10 )
+	.global	_C_SYM( irq11 )
+	.global	_C_SYM( irq12 )
+	.global	_C_SYM( irq13 )
+	.global	_C_SYM( irq14 )
+	.global	_C_SYM( irq15 )
+	.global	_C_SYM( irq16 )
+	.global	_C_SYM( irq17 )
 	.global _C_SYM( smp_invalidate_pgt )
 	.global _C_SYM( smp_preempt )
 	.global _C_SYM( smp_spurious_irq )
@@ -351,6 +359,40 @@ _C_SYM( Schedule ):
 	
 
 
+
+# IRQ 16 to 23, from the I/O APIC
+_C_SYM( irq10 ):
+	pushl	%eax
+	movl	$0x10,%eax
+	jmp	irq
+_C_SYM( irq11 ):
+	pushl	%eax
+	movl	$0x11,%eax
+	jmp	irq
+_C_SYM( irq12 ):
+	pushl	%eax
+	movl	$0x12,%eax
+	jmp	irq
+_C_SYM( irq13 ):
+	pushl	%eax
+	movl	$0x13,%eax
+	jmp	irq
+_C_SYM( irq14 ):
+	pushl	%eax
+	movl	$0x14,%eax
+	jmp	irq
+_C_SYM( irq15 ):
+	pushl	%eax
+	movl	$0x15,%eax
+	jmp	irq
+_C_SYM( irq16 ):
+	pushl	%eax
+	movl	$0x16,%eax
+	jmp	irq
+_C_SYM( irq17 ):
+	pushl	%eax
+	movl	$0x17,%eax
+	jmp	irq
 
 _C_SYM( irq1 ):
 	pushl	%eax

@@ -23,7 +23,8 @@
 #include <kernel/types.h>
 #include <kernel/syscall.h>
 
-#define	IRQ_COUNT	16
+/* 16 of the 8259s, the 24 pins of an I/O APIC (kernel/ioapic.c) */
+#define	IRQ_COUNT	24
 #define	TIMER_IRQ	0
 
 typedef struct irqaction IrqAction_s;
@@ -70,6 +71,7 @@ struct irqaction
 #define INT_IRQ13	0x2d
 #define INT_IRQ14	0x2e
 #define INT_IRQ15	0x2f
+/* and up to INT_IRQ0 + IRQ_COUNT - 1 */
 
 #define	INT_INVAL_PGT	0xf0	/* Used to broadcast page-table invalidations on SMP machines	*/
 #define	INT_SCHEDULE	0xf1	/* Driven by the local APIC timer on SMP machines		*/
@@ -83,6 +85,14 @@ int	get_cpu_flags( void );
 
 void disable_irq_nosync( int nIrqNum );
 void enable_irq( int nIrqNum );
+
+/* How the line of an IRQ signals, for set_irq_mode() */
+#define IRQ_MODE_LEVEL		0x01	/* level-triggered, else edge */
+#define IRQ_MODE_ACTIVE_LOW	0x02	/* active when low, else high */
+
+bool irq_uses_ioapic( void );
+int gsi_to_irq( int nGsi );
+int set_irq_mode( int nIrqNum, uint32 nMode );
 
 int request_irq( int nIrqNum, irq_top_handler* pTopHandler, irq_bottom_handler* pBottomHandler,
 		 uint32 nFlags, const char* pzDevName, void* pData );
