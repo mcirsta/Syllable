@@ -872,9 +872,8 @@ static uint32 sys_brk( uint32 nNewBrk )
 	uint32 nWanted;
 	AreaInfo_s sInfo;
 
-	if ( psProc->pr_nHeapArea != -1 )
+	if ( psProc->pr_nHeapArea != -1 && get_area_info( psProc->pr_nHeapArea, &sInfo ) >= 0 )
 	{
-		get_area_info( psProc->pr_nHeapArea, &sInfo );
 		nBase = ( uint32 )sInfo.pAddress;
 		nMapped = sInfo.nSize;
 	}
@@ -896,8 +895,7 @@ static uint32 sys_brk( uint32 nNewBrk )
 		if ( nMapped == 0 )
 		{
 			/* a new heap: it must lie where the program was told it starts */
-			get_area_info( psProc->pr_nHeapArea, &sInfo );
-			if ( ( uint32 )sInfo.pAddress != nBase )
+			if ( get_area_info( psProc->pr_nHeapArea, &sInfo ) < 0 || ( uint32 )sInfo.pAddress != nBase )
 			{
 				sys_sbrk( -nWanted );
 				return ( psProc->pr_nBrk );

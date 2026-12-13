@@ -388,6 +388,22 @@ static void free_area_page_tables( MemArea_s *psArea, uint32_t nStart, uint32_t 
  * \sa free_area_pages(), free_area_page_tables(), remove_area()
  * \author Kurt Skauen (kurt@atheos.cx)
  */
+/* The heap of sys_sbrk() and brk() is an area that grows at its top: when
+ * the area is cut, the heap is the upper part, and when it goes, the
+ * process has no heap. Areas are cut or unmapped by the process they
+ * belong to.
+ */
+static void move_heap_area( MemContext_s *psCtx, area_id hOld, area_id hNew )
+{
+	Thread_s *psThread = CURRENT_THREAD;	/* none early in the boot */
+	Process_s *psProc = ( psThread != NULL ) ? psThread->tr_psProcess : NULL;
+
+	if ( psProc != NULL && psProc->tc_psMemSeg == psCtx && psProc->pr_nHeapArea == hOld )
+	{
+		psProc->pr_nHeapArea = hNew;
+	}
+}
+
 static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 {
 	if ( atomic_read( &psArea->a_nRefCount ) != 0 )
@@ -400,6 +416,7 @@ static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 		panic( "do_delete_area() tried to delete already deleted area %s\n", psArea->a_zName );
 		return ( -EINVAL );
 	}
+	move_heap_area( psCtx, psArea->a_nAreaID, -1 );
 	if ( psArea->a_psFile != NULL )
 	{
 		if ( psArea->a_psNextShared == psArea )
@@ -3257,6 +3274,7 @@ static status_t split_area_at( MemContext_s *psCtx, uintptr_t nAddress )
 		kfree( psNew );
 		return ( nError );
 	}
+	move_heap_area( psCtx, psArea->a_nAreaID, psNew->a_nAreaID );
 	if ( psArea->a_psFile != NULL )
 	{
 		/* Each part keeps its part of the file, and both are in the list
@@ -3347,6 +3365,7 @@ static status_t do_unmap_memory( MemContext_s *psCtx, uintptr_t nStart, uintptr_
 			break;
 		}
 		nStart = psArea->a_nEnd;
+		move_heap_area( psCtx, psArea->a_nAreaID, -1 );
 		/* an area that somebody else still uses goes when it is put back */
 		if ( atomic_dec_and_test( &psArea->a_nRefCount ) )
 		{

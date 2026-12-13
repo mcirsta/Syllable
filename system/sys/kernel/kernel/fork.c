@@ -662,8 +662,11 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 		AreaInfo_s sInfo;
 		MemArea_s *psArea;
 
-		get_area_info( psParent->pr_nHeapArea, &sInfo );
-		psArea = get_area( psMemSeg, ( uint32 )sInfo.pAddress );
+		psArea = NULL;
+		if ( get_area_info( psParent->pr_nHeapArea, &sInfo ) >= 0 )
+		{
+			psArea = get_area( psMemSeg, ( uint32 )sInfo.pAddress );
+		}
 
 		psProc->pr_nHeapArea = -1;
 		if ( psArea == NULL )
