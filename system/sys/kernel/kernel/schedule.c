@@ -2067,7 +2067,7 @@ void DoSchedule( SysCallRegs_s* psRegs )
 	__asm__ __volatile__( "movl %0,%%cr2"::"r"( psNext->tr_nCR2 ) );
 
 	psNext->tr_nCurrentCPU = nThisProc;
-	set_gdt_desc_base( g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS, ( uint32 )psNext->tr_pThreadData );
+	set_cpu_gdt_desc_base( nThisProc, GS_TLS, ( uint32 )psNext->tr_pThreadData );
 
 	if ( atomic_read( &g_sSchedSpinLock.sl_nNest ) != 1 )
 	{
@@ -2092,7 +2092,7 @@ void DoSchedule( SysCallRegs_s* psRegs )
 	 * processor may run the previous thread once it has the lock, and
 	 * this one must have left that thread's stack by then. */
 	__asm__ __volatile__( "movl %0,%%gs\n\t" "movl %1,%%esp\n\t" "call sched_unlock\n\t" "jmp ret_from_sys_call":	/* no outputs */
- 		:"r"( g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS ), "r"( psNext->tr_pESP ) : "memory" );
+ 		:"r"( ( uint32 )GS_TLS ), "r"( psNext->tr_pESP ) : "memory" );
 }
 
 

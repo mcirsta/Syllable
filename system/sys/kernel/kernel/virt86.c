@@ -376,10 +376,10 @@ static inline void return_to_32bit( Virtual86Regs_s * regs16, int retval )
 
 	cli();		/* Will be reset when we return to caller */
 
-	nGS = g_asProcessorDescs[get_processor_id()].pi_nGS;
+	nGS = GS_TLS;
 	__asm__ __volatile__( "mov %0,%%gs"::"r"( nGS ) );
 
-	set_gdt_desc_base( nGS, ( uint32 )psThread->tr_pThreadData );
+	set_cpu_gdt_desc_base( get_processor_id(), nGS, ( uint32 )psThread->tr_pThreadData );
 	
 	__asm__ __volatile__( "movl %0,%%gs\n\t" :	/* no outputs */
 		:"r"( nGS ) );

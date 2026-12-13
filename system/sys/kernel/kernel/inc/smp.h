@@ -27,15 +27,21 @@
 #include <inc/intel.h>
 #include <inc/apic.h>
 
+/* Each processor has a GDT of its own, as on Linux, so that the descriptor of
+ * thread-local storage (GS_TLS) can be that of the thread it runs. Entries: 0
+ * null, 1 to 4 the code and data descriptors, 6 thread-local storage, from 8
+ * the TSS of every processor, then the double fault's TSS (kasan.c). */
+#define GDT_ENTRY_COUNT		( 8 + MAX_CPU_COUNT + 1 )
+
 typedef struct
 {
+	struct i3Desc pi_asGDT[GDT_ENTRY_COUNT] __attribute__ ( ( aligned( 8 ) ) );
 	int pi_nAcpiId;
 	char pi_anVendorID[16];
 	char pi_zName[255];
 	uint64 pi_nCoreSpeed;
 	uint64 pi_nBusSpeed;
 	uint32 pi_nDelayCount;
-	uint32 pi_nGS;			/* GS segment, used for thread specific data */
 	int64 pi_nCPUTime; /* Time of last schedule */	
 	int pi_nFamily;
 	int pi_nModel;

@@ -62,6 +62,9 @@ static const uint16_t CS_USER		= 0x13;	/* User (Ring 3) code segment */
 static const uint16_t DS_KERNEL	= 0x18;	/* Kernel (Ring 0) data segment */
 static const uint16_t DS_USER		= 0x23;	/* User (Ring 3) data segment */
 
+  /* Thread-local storage (Ring 3): entry 6, as on Linux, in each processor's GDT */
+static const uint16_t GS_TLS		= 0x33;
+
 
 /**** END OF VM86 STUFF ***************************************/
 
@@ -301,8 +304,8 @@ bool set_gdt_desc_limit( uint16 desc, uint32 limit );
 uint32 get_gdt_desc_limit( uint16 desc );
 bool set_gdt_desc_access( uint16 desc, uint8 acc );
 uint8 get_gdt_desc_access( uint16 desc );
-uint16 alloc_gdt_desc( int32 table );
-void free_gdt_desc( uint16 desc );
+void set_cpu_gdt_desc_base( int nCPU, uint16 desc, uint32 base );
+void load_processor_gdt( int nCPU );
 void write_mtrr_descs( void );
 status_t alloc_mtrr_desc( uint64 nBase, uint64 nSize, int nType );
 status_t free_mtrr_desc( uint64 nBase );

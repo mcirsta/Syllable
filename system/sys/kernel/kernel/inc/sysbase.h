@@ -59,8 +59,6 @@ struct SystemBase
       /*** Other Globals ***/
 
 	struct i3IntrGate ex_IDT[256];	/* Interrupt Descriptor Table   */
-	struct i3Desc ex_GDT[8192];	/* Global Descriptor Table      */
-	uint8 ex_DTAllocList[8192];	/* array describing whitch descriptors allocated in the different tables */
 	struct i3MTRRDescrTable ex_sMTRR; /* The MTRR descriptor table */
 
 	char *ex_pNullPage;
@@ -108,10 +106,6 @@ struct SystemBase
 
 extern struct SystemBase *SysBase;
 extern struct SystemBase g_sSysBase;
-
-static const uint8_t DTAL_IDT = 0x01;		/* allocated in IDT     */
-static const uint8_t DTAL_GDT = 0x02;		/* allocated in GDT     */
-static const uint8_t DTAL_LDT = 0x04;		/* allocated in LDT     */
 
 #ifdef __cplusplus
 }

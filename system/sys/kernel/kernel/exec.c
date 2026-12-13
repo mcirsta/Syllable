@@ -641,8 +641,8 @@ int sys_execve( SysCallRegs_s *psRegs )
 		psRegs->fs = DS_USER;
 
 		nFlg = cli();
-		psRegs->gs = g_asProcessorDescs[get_processor_id()].pi_nGS;
-		set_gdt_desc_base( psRegs->gs, ( uint32 )psThread->tr_pThreadData );
+		psRegs->gs = GS_TLS;
+		set_cpu_gdt_desc_base( get_processor_id(), GS_TLS, ( uint32 )psThread->tr_pThreadData );
 
 		g_bKernelInitialized = true;
 

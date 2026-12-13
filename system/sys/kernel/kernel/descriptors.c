@@ -30,6 +30,7 @@
 #include <posix/errno.h>
 
 #include <inc/scheduler.h>
+#include <inc/smp.h>
 #include <inc/sysbase.h>
 #include <inc/areas.h>
 
@@ -46,29 +47,51 @@ extern vuint32 g_nMTRRInvalidateMask;
 
 bool set_gdt_desc_base( uint16 desc, uint32 base )
 {
-	desc >>= 3;
-	g_sSysBase.ex_GDT[desc].desc_bsl = base & 0xffff;
-	g_sSysBase.ex_GDT[desc].desc_bsm = ( base >> 16 ) & 0xff;
-	g_sSysBase.ex_GDT[desc].desc_bsh = ( base >> 24 ) & 0xff;
+	int i;
+
+	/* set_gdt_desc_base(), set_gdt_desc_limit() and set_gdt_desc_access()
+	 * change the descriptor in the GDT of every processor */
+	for ( i = 0; i < MAX_CPU_COUNT; i++ )
+	{
+		set_cpu_gdt_desc_base( i, desc, base );
+	}
 	return ( true );
+}
+
+/** Sets the base of a descriptor in the GDT of one processor
+ * \par Description:
+ * For the descriptor of thread-local storage (GS_TLS), whose base on each
+ * processor is that of the thread it runs. A caller that changes its own
+ * processor's descriptor has interrupts off, so that it is not moved to
+ * another processor before it writes.
+ * \param nCPU	The processor, as get_processor_id() gives it
+ * \param desc	The selector of the descriptor
+ * \param base	The base address
+ ****************************************************************************/
+void set_cpu_gdt_desc_base( int nCPU, uint16 desc, uint32 base )
+{
+	struct i3Desc *psDesc = &g_asProcessorDescs[nCPU].pi_asGDT[desc >> 3];
+
+	psDesc->desc_bsl = base & 0xffff;
+	psDesc->desc_bsm = ( base >> 16 ) & 0xff;
+	psDesc->desc_bsh = ( base >> 24 ) & 0xff;
 }
 
 /*****************************************************************************
  * NAME:
- * DESC:
+ * DESC: The get_gdt_desc_*() calls read the GDT of the calling processor.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
 uint32 get_gdt_desc_base( uint16 desc )
 {
+	struct i3Desc *psDesc = &g_asProcessorDescs[get_processor_id()].pi_asGDT[desc >> 3];
 	uint32 base;
 
-	desc >>= 3;
-
-	base = g_sSysBase.ex_GDT[desc].desc_bsl;
-	base += g_sSysBase.ex_GDT[desc].desc_bsm << 16;
-	base += g_sSysBase.ex_GDT[desc].desc_bsh << 24;
+	base = psDesc->desc_bsl;
+	base += psDesc->desc_bsm << 16;
+	base += psDesc->desc_bsh << 24;
 	return ( base );
 }
 
@@ -81,19 +104,21 @@ uint32 get_gdt_desc_base( uint16 desc )
 
 bool set_gdt_desc_limit( uint16 desc, uint32 limit )
 {
-	desc >>= 3;
-//  g_sSysBase.ex_GDT[desc].desc_lmh &= 0x70;   /* mask out hi nibble, and granularity bit      */
-	g_sSysBase.ex_GDT[desc].desc_lmh = 0x40;	/* mask out hi nibble, and granularity bit      */
+	uint8 nHigh = 0x40;	/* a 32 bit segment */
+	int i;
 
 	if ( limit > 0x000fffff )
 	{
-		g_sSysBase.ex_GDT[desc].desc_lmh |= 0x80;	/* 4K granularity       */
+		nHigh |= 0x80;	/* 4K granularity       */
 		limit >>= 12;
 	}
+	nHigh |= ( limit >> 16 ) & 0x0f;
 
-	g_sSysBase.ex_GDT[desc].desc_lml = limit & 0xffff;
-	g_sSysBase.ex_GDT[desc].desc_lmh |= ( limit >> 16 ) & 0x0f;
-
+	for ( i = 0; i < MAX_CPU_COUNT; i++ )
+	{
+		g_asProcessorDescs[i].pi_asGDT[desc >> 3].desc_lml = limit & 0xffff;
+		g_asProcessorDescs[i].pi_asGDT[desc >> 3].desc_lmh = nHigh;
+	}
 	return ( true );
 }
 
@@ -106,14 +131,13 @@ bool set_gdt_desc_limit( uint16 desc, uint32 limit )
 
 uint32 get_gdt_desc_limit( uint16 desc )
 {
+	struct i3Desc *psDesc = &g_asProcessorDescs[get_processor_id()].pi_asGDT[desc >> 3];
 	uint32 limit;
 
-	desc >>= 3;
+	limit = psDesc->desc_lml;
+	limit += ( psDesc->desc_lmh & 0x0f ) << 16;
 
-	limit = g_sSysBase.ex_GDT[desc].desc_lml;
-	limit += ( g_sSysBase.ex_GDT[desc].desc_lmh & 0x0f ) << 16;
-
-	if ( g_sSysBase.ex_GDT[desc].desc_lmh & 0x80 )	/* check granularity bit        */
+	if ( psDesc->desc_lmh & 0x80 )	/* check granularity bit        */
 	{
 		limit <<= 12;
 	}
@@ -123,14 +147,25 @@ uint32 get_gdt_desc_limit( uint16 desc )
 /*****************************************************************************
  * NAME:
  * DESC:
- * NOTE:
+ * NOTE: A system descriptor, such as a TSS, gets bit 22 clear: call it after
+ *	set_gdt_desc_limit(), which sets the bit.
  * SEE ALSO:
  ****************************************************************************/
 
 bool set_gdt_desc_access( uint16 desc, uint8 acc )
 {
-	desc >>= 3;
-	g_sSysBase.ex_GDT[desc].desc_acc = acc;
+	int i;
+
+	for ( i = 0; i < MAX_CPU_COUNT; i++ )
+	{
+		struct i3Desc *psDesc = &g_asProcessorDescs[i].pi_asGDT[desc >> 3];
+
+		psDesc->desc_acc = acc;
+		if ( ( acc & 0x10 ) == 0 )
+		{
+			psDesc->desc_lmh &= 0x8f;
+		}
+	}
 	return ( true );
 }
 
@@ -143,53 +178,23 @@ bool set_gdt_desc_access( uint16 desc, uint8 acc )
 
 uint8 get_gdt_desc_access( uint16 desc )
 {
-	return ( g_sSysBase.ex_GDT[desc >> 3].desc_acc );
+	return ( g_asProcessorDescs[get_processor_id()].pi_asGDT[desc >> 3].desc_acc );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
+/** Loads a processor's GDT and task register
+ * \par Description:
+ * Called on the processor itself: on the boot processor once init_apic()
+ * knows its number, on another when it starts.
+ * \param nCPU	The processor, as get_processor_id() gives it
  ****************************************************************************/
-
-uint16 alloc_gdt_desc( int32 table )
+void load_processor_gdt( int nCPU )
 {
-	int i;
-	uint32 nFlg = cli();
+	DescriptorTable_s sGDT;
 
-	sched_lock();
-
-	for ( i = 0; i < 8192; i++ )
-	{
-		if ( !( g_sSysBase.ex_DTAllocList[i] & DTAL_GDT ) )
-		{
-			g_sSysBase.ex_DTAllocList[i] |= DTAL_GDT;
-			sched_unlock();
-			put_cpu_flags( nFlg );
-			return ( i << 3 );
-		}
-	}
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	return ( 0 );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void free_gdt_desc( uint16 desc )
-{
-	uint32 nFlg = cli();
-
-	sched_lock();
-	g_sSysBase.ex_DTAllocList[desc >> 3] &= ~DTAL_GDT;
-	sched_unlock();
-	put_cpu_flags( nFlg );
+	sGDT.Base = ( uint32 )g_asProcessorDescs[nCPU].pi_asGDT;
+	sGDT.Limit = sizeof( g_asProcessorDescs[nCPU].pi_asGDT ) - 1;
+	SetGDT( &sGDT );
+	SetTR( ( 8 + nCPU ) << 3 );
 }
 
 /**
@@ -419,6 +424,12 @@ void init_descriptors()
 	set_gdt_desc_base( DS_USER, 0x00000000 );
 	set_gdt_desc_limit( DS_USER, 0xffffffff );
 	set_gdt_desc_access( DS_USER, 0xf2 );
+
+	/* Thread-local storage, which lies below the base that DoSchedule()
+	 * gives the descriptor of each processor */
+	set_gdt_desc_base( GS_TLS, 0x00000000 );
+	set_gdt_desc_limit( GS_TLS, 0xffffffff );
+	set_gdt_desc_access( GS_TLS, 0xf2 );
 	
 	/* Initialize the TSS descriptors for every CPU */
 	for ( i = 0; i < MAX_CPU_COUNT; i++ )
@@ -443,23 +454,15 @@ void init_descriptors()
 		set_gdt_desc_limit( ( 8 + i ) << 3, 0xffff );
 		set_gdt_desc_base( ( 8 + i ) << 3, ( uint32 )psTSS );
 		set_gdt_desc_access( ( 8 + i ) << 3, 0x89 );
-		g_sSysBase.ex_GDT[8+i].desc_lmh &= 0x8f;	// TSS descriptor has bit 22 clear (as opposed to 32 bit data and code descriptors)
 	}
 
 	
-	IDT.Base = ( uint32 )g_sSysBase.ex_GDT;
-	IDT.Limit = 0xffff;
+	/* Until init_apic() knows the boot processor's number, it uses the first
+	 * GDT: they are all the same so far. */
+	IDT.Base = ( uint32 )g_asProcessorDescs[0].pi_asGDT;
+	IDT.Limit = sizeof( g_asProcessorDescs[0].pi_asGDT ) - 1;
 	SetGDT( &IDT );
 	__asm__ volatile ( "mov %0,%%ds;mov %0,%%es;mov %0,%%fs;mov %0,%%gs;mov %0,%%ss;"::"r" ( 0x18 ) );
-
-	/* mark the first descriptors in GDT as used      */
-	for ( i = 0; i < 8 + MAX_CPU_COUNT; i++ )
-	{
-		g_sSysBase.ex_DTAllocList[i] |= DTAL_GDT;
-	}
-#ifdef SYLLABLE_KASAN
-	g_sSysBase.ex_DTAllocList[KASAN_DOUBLE_FAULT_GDT] |= DTAL_GDT;	/* the double fault task (kasan.c) */
-#endif
 }
  
  

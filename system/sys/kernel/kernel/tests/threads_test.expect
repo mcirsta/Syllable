@@ -18,6 +18,8 @@ signals
   handled by: the other thread
 a detached thread
   ran: yes
+%gs kept and loaded again
+  its own thread each time: yes
 the end
   a thread ends the process
 exit status 5

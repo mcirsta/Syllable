@@ -183,9 +183,10 @@ struct user_desc
 
 /**
  * Sets the address that the calling thread reaches through %gs. Only the
- * base address of the descriptor is used. The entry number returned is that
- * of the descriptor of the current processor: Schedule() loads %gs again
- * whenever the thread is given a processor.
+ * base address of the descriptor is used. There is one descriptor, entry 6
+ * (GS_TLS) as on Linux, in each processor's GDT: Schedule() gives it the base
+ * of the thread that the processor runs, and loads %gs with it. The entry
+ * number asked for must be that one, or -1 for any.
  */
 static int sys_set_thread_area( struct user_desc *psUserDesc )
 {
@@ -197,10 +198,14 @@ static int sys_set_thread_area( struct user_desc *psUserDesc )
 	{
 		return ( -EFAULT );
 	}
+	if ( sDesc.entry_number != ( uint32 )-1 && sDesc.entry_number != ( GS_TLS >> 3 ) )
+	{
+		return ( -EINVAL );
+	}
+	sDesc.entry_number = GS_TLS >> 3;
 	nFlg = cli();
-	sDesc.entry_number = g_asProcessorDescs[get_processor_id()].pi_nGS >> 3;
 	psThread->tr_pThreadData = ( uint8 * )sDesc.base_addr;
-	set_gdt_desc_base( sDesc.entry_number << 3, sDesc.base_addr );
+	set_cpu_gdt_desc_base( get_processor_id(), GS_TLS, sDesc.base_addr );
 	put_cpu_flags( nFlg );
 
 	if ( memcpy_to_user( psUserDesc, &sDesc, sizeof( sDesc ) ) < 0 )

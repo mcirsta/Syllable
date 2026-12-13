@@ -1345,8 +1345,8 @@ static void __attribute__(( noreturn )) double_fault( void )
 	}
 }
 
-/* Point the double fault at a task gate (init_descriptors() keeps its GDT
- * entry free). */
+/* Point the double fault at a task gate, whose TSS has the last entry of
+ * each processor's GDT (inc/smp.h). */
 static void init_double_fault( void )
 {
 	TaskStateSeg_s *psTSS = &g_sDoubleFaultTSS;
@@ -1368,7 +1368,6 @@ static void init_double_fault( void )
 	set_gdt_desc_limit( nSelector, 103 );
 	set_gdt_desc_base( nSelector, ( uint32 )psTSS );
 	set_gdt_desc_access( nSelector, 0x89 );	/* present, a 32-bit TSS that is not busy */
-	g_sSysBase.ex_GDT[KASAN_DOUBLE_FAULT_GDT].desc_lmh &= 0x8f;	/* bit 22 clear, as in a TSS */
 
 	g_sSysBase.ex_IDT[8].igt_sel = nSelector;
 	g_sSysBase.ex_IDT[8].igt_offl = 0;

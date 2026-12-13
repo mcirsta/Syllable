@@ -142,6 +142,29 @@ static void *outlive_main( void *pArg )
 	return NULL;
 }
 
+/* A thread keeps %gs, sleeps, which may move it to another processor, and
+   loads %gs again: it must still reach its own thread-local storage. */
+static void *keep_gs( void *pArg )
+{
+	pthread_t hSelf = pthread_self();
+	long nWrong = 0;
+	int i;
+
+	for ( i = 0; i < 100; ++i )
+	{
+		unsigned short nGS;
+
+		__asm__ __volatile__( "mov %%gs,%0" : "=r" ( nGS ) );
+		nap( 1 );
+		__asm__ __volatile__( "mov %0,%%gs" : : "r" ( nGS ) );
+		if ( pthread_self() != hSelf )
+		{
+			nWrong++;
+		}
+	}
+	return ( void * )nWrong;
+}
+
 int main( void )
 {
 	pthread_t ahThreads[8];
@@ -285,6 +308,19 @@ int main( void )
 		nap( 50 );
 		printf( "  ran: %s\n", ( nResult == 0 ) ? "yes" : strerror( nResult ) );
 	}
+
+	printf( "%%gs kept and loaded again\n" );
+	nSum = 0;
+	for ( i = 0; i < THREADS; ++i )
+	{
+		pthread_create( &ahThreads[i], NULL, keep_gs, NULL );
+	}
+	for ( i = 0; i < THREADS; ++i )
+	{
+		pthread_join( ahThreads[i], &pResult );
+		nSum += ( long )pResult;
+	}
+	printf( "  its own thread each time: %s\n", ( nSum == 0 ) ? "yes" : "no" );
 
 	printf( "the end\n" );
 	fflush( stdout );

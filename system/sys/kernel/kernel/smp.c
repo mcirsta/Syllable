@@ -338,11 +338,7 @@ static void ap_start( void )
 	sIDT.Limit = 0x7ff;
 	SetIDT( &sIDT );
 
-	sIDT.Base = (uint32)g_sSysBase.ex_GDT;
-	sIDT.Limit = 0xffff;
-	SetGDT( &sIDT );
-
-	SetTR( ( 8 + nCPU ) << 3 );
+	load_processor_gdt( nCPU );
 	__asm__ __volatile__( "mov %0,%%ds;mov %0,%%es;mov %0,%%fs;mov %0,%%gs;mov %0,%%ss;"::"r" ( 0x18 ) );
 
 	/* Ensure our APIC is working correctly */
@@ -399,7 +395,6 @@ static void install_trampoline( char *pBuffer )
 #endif
 	psCfg->tc_nKernelDS = DS_KERNEL;
 	psCfg->tc_nKernelCS = CS_KERNEL;
-	psCfg->tc_nGdt = (uint32)g_sSysBase.ex_GDT;	/* Pointer to global descriptor table */
 }
 
 /* Create trampoline and send STARTUP to the aux. processors */
@@ -853,7 +848,7 @@ void init_smp( bool bInitSMP, bool bScanACPI )
 void boot_ap_processors( void )
 {
 	uint32 nFlags = 0;
-	int i, nCPU;
+	int nCPU;
 
 	kerndbg( KERN_DEBUG, "boot_ap_processors()\n" );
 
@@ -867,19 +862,6 @@ void boot_ap_processors( void )
 		nFlags = cli();
 		startup_ap_processors( nCPU );
 		put_cpu_flags( nFlags );
-	}
-
-	/* Create GS segment for each active processor */
-	for( i = 0; i < MAX_CPU_COUNT; ++i )
-	{
-		if( g_asProcessorDescs[i].pi_bIsPresent && g_asProcessorDescs[i].pi_bIsRunning )
-		{
-			g_asProcessorDescs[i].pi_nGS = alloc_gdt_desc( 0 );
-			set_gdt_desc_limit( g_asProcessorDescs[i].pi_nGS, 0xffffffff );	/* thread-local storage lies below the base */
-			set_gdt_desc_base( g_asProcessorDescs[i].pi_nGS, 0 );
-			set_gdt_desc_access( g_asProcessorDescs[i].pi_nGS, 0xf2 );
-			kerndbg( KERN_DEBUG, "CPU #%d got GS=%d\n", i, g_asProcessorDescs[i].pi_nGS );
-		}
 	}
 }
 

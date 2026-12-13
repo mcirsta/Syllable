@@ -775,8 +775,8 @@ int init_apic( bool bScanACPI )
 			}
 		}
 
-		/* g_nBootCPU is now valid no matter which CPU we booted on, so we can set the task register */
-		SetTR( ( 8 + g_nBootCPU ) << 3 );
+		/* g_nBootCPU is now valid no matter which CPU we booted on, so we can load its GDT and task register */
+		load_processor_gdt( g_nBootCPU );
 
 		/* This may be useful information */
 		printk( "Boot from CPU #%d.\n", g_nBootCPU );
