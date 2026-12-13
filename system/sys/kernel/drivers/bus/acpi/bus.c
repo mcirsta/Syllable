@@ -29,13 +29,12 @@
 #include <kernel/semaphore.h>
 #include <kernel/acpi.h>
 #include <kernel/kdebug.h>
+#include <kernel/irq.h>
 #include <posix/errno.h>
 
 
 #define _COMPONENT		ACPI_BUS_COMPONENT
 ACPI_MODULE_NAME		("acpi_bus")
-
-extern void acpi_pic_sci_set_trigger(unsigned int irq, u16 trigger);
 
 EXPORT_SYMBOL(acpi_fadt);
 
@@ -527,17 +526,14 @@ acpi_bus_init (void)
 		goto error0;
 	}
 
-	/* With the I/O APIC the kernel set the SCI's mode from the MADT */
-	if (acpi_irq_model == ACPI_IRQ_MODEL_PIC) {
-		extern acpi_interrupt_flags acpi_sci_flags;
-
-		/* compatible (0) means level (3) */
-		if (acpi_sci_flags.trigger == 0)
-			acpi_sci_flags.trigger = 3;
-
-		/* Set PIC-mode SCI trigger type */
-		acpi_pic_sci_set_trigger(acpi_gbl_FADT.sci_interrupt, acpi_sci_flags.trigger);
-	}
+	/*
+	 * With the I/O APIC the kernel set the SCI's mode from the MADT. The
+	 * 8259s' edge/level control register is set here: level, as the SCI
+	 * is unless the MADT says otherwise, which the kernel reads only for
+	 * the I/O APIC.
+	 */
+	if (acpi_irq_model == ACPI_IRQ_MODEL_PIC)
+		set_irq_mode(acpi_gbl_FADT.sci_interrupt, IRQ_MODE_LEVEL | IRQ_MODE_ACTIVE_LOW);
 	
 #if 0
 	 else {

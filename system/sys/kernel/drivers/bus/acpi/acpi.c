@@ -22,7 +22,6 @@
 
 #include <posix/errno.h>
 #include <kernel/malloc.h>
-#include <kernel/isa_io.h>
 #include <kernel/types.h>
 #include <kernel/pci.h>
 #include <kernel/spinlock.h>
@@ -45,7 +44,6 @@ int acpi_strict = 0;
 acpi_native_uint acpi_gbl_permanent_mmap = 1;
 
 enum acpi_irq_model_id		acpi_irq_model;
-acpi_interrupt_flags acpi_sci_flags;
 
 extern void simple_pci_init();
 extern int acpi_init();
@@ -62,57 +60,6 @@ extern int acpi_video_init(void);
 static struct acpi_table_desc initial_tables[ACPI_MAX_TABLES];
 
 
-/*
- * acpi_pic_sci_set_trigger()
- * 
- * use ELCR to set PIC-mode trigger type for SCI
- *
- * If a PIC-mode SCI is not recognized or gives spurious IRQ7's
- * it may require Edge Trigger -- use "acpi_sci=edge"
- *
- * Port 0x4d0-4d1 are ECLR1 and ECLR2, the Edge/Level Control Registers
- * for the 8259 PIC.  bit[n] = 1 means irq[n] is Level, otherwise Edge.
- * ECLR1 is IRQ's 0-7 (IRQ 0, 1, 2 must be 0)
- * ECLR2 is IRQ's 8-15 (IRQ 8, 13 must be 0)
- */
-
-void
-acpi_pic_sci_set_trigger(unsigned int irq, u16 trigger)
-{
-	unsigned int mask = 1 << irq;
-	unsigned int old, new;
-
-	/* Real old ELCR mask */
-	old = inb(0x4d0) | (inb(0x4d1) << 8);
-
-	/*
-	 * If we use ACPI to set PCI irq's, then we should clear ELCR
-	 * since we will set it correctly as we enable the PCI irq
-	 * routing.
-	 */
-	new = old;
-
-	/*
-	 * Update SCI information in the ELCR, it isn't in the PCI
-	 * routing tables..
-	 */
-	switch (trigger) {
-	case 1:	/* Edge - clear */
-		new &= ~mask;
-		break;
-	case 3: /* Level - set */
-		new |= mask;
-		break;
-	}
-
-	if (old == new)
-		return;
-
-	kerndbg( KERN_DEBUG, "ACPI: Setting ELCR to %04x (from %04x)\n", new, old);
-	outb(new, 0x4d0);
-	outb(new >> 8, 0x4d1);
-}
-
 int 
 acpi_boot_init (void)
 {
@@ -124,9 +71,6 @@ acpi_boot_init (void)
 	 */
 	acpi_irq_model = irq_uses_ioapic() ? ACPI_IRQ_MODEL_IOAPIC : ACPI_IRQ_MODEL_PIC;
 
-	
-	acpi_sci_flags.polarity = 0;
-	acpi_sci_flags.trigger = 0;
 
 	
 	return 0;
