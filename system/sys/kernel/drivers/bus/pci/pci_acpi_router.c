@@ -75,27 +75,6 @@ static ACPI_bus_s* g_psBus = NULL;
 #undef DEBUG_LIMIT
 #define DEBUG_LIMIT KERN_DEBUG
 
-static void eisa_set_edge_irq( unsigned int nIRQ )
-{
-	unsigned char nMask = 1 << ( nIRQ & 7 );
-	unsigned int nPort = 0x4d0 + ( nIRQ >> 3 );
-	unsigned char nVal = inb( nPort );
-	if( ( nVal & nMask ) ) {
-		outb( nVal & ~nMask, nPort );
-	}
-}
-
-
-static void eisa_set_level_irq( unsigned int nIRQ )
-{
-	unsigned char nMask = 1 << ( nIRQ & 7 );
-	unsigned int nPort = 0x4d0 + ( nIRQ >> 3 );
-	unsigned char nVal = inb( nPort );
-	if( !( nVal & nMask ) ) {
-		outb( nVal | nMask, nPort );
-	}
-}
-
 /* Add a bridge/device routing table */
 static status_t acpi_pci_add_prt( acpi_handle nHandle, int nSegment, int nBus )
 {
@@ -321,6 +300,7 @@ static bool acpi_pci_find_prt_entry( PCI_Entry_s* psEntryDev, PCI_Entry_s* psRea
 {
 	int j;
 	int nIrq = -1;
+	int nGsi;
 	
 	for( j = 0; j < g_nNumRoutingEntries; j++ )
 	{
@@ -346,18 +326,27 @@ static bool acpi_pci_find_prt_entry( PCI_Entry_s* psEntryDev, PCI_Entry_s* psRea
 		
 			if( nIrq < 0 )
 				return( true ); // ???
-		
+
+			/* A global system interrupt: with the I/O APIC its IRQ may
+			   differ, where the MADT moves an ISA interrupt */
+			nGsi = nIrq;
+			nIrq = gsi_to_irq( nGsi );
+			if( nIrq < 0 )
+			{
+				kerndbg( KERN_WARNING, "PCI: Device 0x%x:0x%x is on global interrupt %d, which has no IRQ\n", (uint)psRealDev->nVendorID, (uint)psRealDev->nDeviceID, nGsi );
+				return( true );
+			}
+
 			kerndbg( KERN_DEBUG, "PCI: Device 0x%x:0x%x IRQ transform %i -> %i\n", (uint)psRealDev->nVendorID, (uint)psRealDev->nDeviceID, (int)psRealDev->u.h0.nInterruptLine, (int)nIrq );
 			psRealDev->u.h0.nInterruptLine = nIrq;
-		
-			/* Necessary for via chipsets */
-			write_pci_config( psRealDev->nBus, psRealDev->nDevice, psRealDev->nFunction, PCI_INTERRUPT_LINE, 1, nIrq & 15 );
-		
-			/* Set interrupt trigger */
-			if( nEdgeLevel == ACPI_LEVEL_SENSITIVE )
-				eisa_set_level_irq( nIrq );
-			else
-				eisa_set_edge_irq( nIrq );
+
+			/* Necessary for via chipsets, in the 8259s' numbers */
+			if( nIrq < 16 )
+				write_pci_config( psRealDev->nBus, psRealDev->nDevice, psRealDev->nFunction, PCI_INTERRUPT_LINE, 1, nIrq );
+
+			/* Set interrupt trigger, and with the I/O APIC polarity */
+			set_irq_mode( nIrq, ( ( nEdgeLevel == ACPI_LEVEL_SENSITIVE ) ? IRQ_MODE_LEVEL : 0 ) |
+				( ( nActiveHighLow == ACPI_ACTIVE_LOW ) ? IRQ_MODE_ACTIVE_LOW : 0 ) );
 					
 			return( true );
 		}

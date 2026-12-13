@@ -33,6 +33,7 @@
 #include <kernel/acpi.h>
 #include <kernel/kdebug.h>
 #include <kernel/args.h>
+#include <kernel/irq.h>
 
 #include <macros.h>
 
@@ -116,11 +117,13 @@ int
 acpi_boot_init (void)
 {
 	/*
-	 * The default interrupt routing model is PIC (8259).  This gets
-	 * overriden if IOAPICs are enumerated (below).
+	 * The interrupt routing model is the kernel's: the I/O APIC when it
+	 * took the interrupts at boot, as the MADT describes it
+	 * (kernel/ioapic.c), else the PIC (8259). acpi_bus_init_irq() tells
+	 * the firmware, by _PIC.
 	 */
-	acpi_irq_model = ACPI_IRQ_MODEL_PIC;
-	
+	acpi_irq_model = irq_uses_ioapic() ? ACPI_IRQ_MODEL_IOAPIC : ACPI_IRQ_MODEL_PIC;
+
 	
 	acpi_sci_flags.polarity = 0;
 	acpi_sci_flags.trigger = 0;

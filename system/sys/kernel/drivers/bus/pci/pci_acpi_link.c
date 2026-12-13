@@ -83,6 +83,13 @@ static int g_nIRQPenalty[16] = {
 	0, 0, 0, 0, 1000, 100000, 100000, 100000
 };
 
+/* A link may give a global system interrupt from 16 on, with the I/O APIC:
+   none of the ISA devices' */
+static int irq_penalty( int nIrq )
+{
+	return ( ( nIrq < 16 ) ? g_nIRQPenalty[nIrq] : 0 );
+}
+
 
 static ACPI_bus_s* g_psBus = NULL;
 
@@ -433,7 +440,7 @@ static int acpi_pci_link_allocate(struct acpi_pci_link* link) {
 		 */
 		 
 		for (i = (link->sIrq.nPossibleCount - 1); i >= 0; i--) {
-			if( g_nIRQPenalty[link->sIrq.nPossible[i]] < g_nIRQPenalty[irq] )
+			if( irq_penalty( link->sIrq.nPossible[i] ) < irq_penalty( irq ) )
 				irq = link->sIrq.nPossible[i];
 		}
 	}
@@ -446,7 +453,8 @@ static int acpi_pci_link_allocate(struct acpi_pci_link* link) {
 			acpi_device_bid(link->psDevice));
 		return_VALUE(-ENODEV);
 	} else {
-		g_nIRQPenalty[link->sIrq.nActive]++;
+		if( link->sIrq.nActive < 16 )
+			g_nIRQPenalty[link->sIrq.nActive]++;
 		kerndbg( KERN_DEBUG, "PCI: %s [%s] enabled at IRQ %d\n", 
 			acpi_device_name(link->psDevice),
 			acpi_device_bid(link->psDevice), link->sIrq.nActive);

@@ -527,7 +527,8 @@ acpi_bus_init (void)
 		goto error0;
 	}
 
-	if (1/*!acpi_ioapic*/) {
+	/* With the I/O APIC the kernel set the SCI's mode from the MADT */
+	if (acpi_irq_model == ACPI_IRQ_MODEL_PIC) {
 		extern acpi_interrupt_flags acpi_sci_flags;
 
 		/* compatible (0) means level (3) */
