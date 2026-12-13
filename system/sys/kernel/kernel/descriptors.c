@@ -60,10 +60,11 @@ bool set_gdt_desc_base( uint16 desc, uint32 base )
 
 /** Sets the base of a descriptor in the GDT of one processor
  * \par Description:
- * For the descriptor of thread-local storage (GS_TLS), whose base on each
- * processor is that of the thread it runs. A caller that changes its own
- * processor's descriptor has interrupts off, so that it is not moved to
- * another processor before it writes.
+ * For the descriptors of which each processor has its own: that of
+ * thread-local storage (GS_TLS), whose base on each processor is that of
+ * the thread it runs, and the double fault's TSS. A caller that changes its
+ * own processor's descriptor has interrupts off, so that it is not moved
+ * to another processor before it writes.
  * \param nCPU	The processor, as get_processor_id() gives it
  * \param desc	The selector of the descriptor
  * \param base	The base address

@@ -190,8 +190,9 @@ that another thread is loading, and would try again for ever. Its shadow
 has a value of its own, so that KASAN names it. The stack of a thread that ran off its end cannot take the page
 fault, which makes a double fault, so the double fault is a task gate: its
 TSS, at the GDT entry after the TSS of each CPU, has a stack of its own.
-The handler reads the registers of what faulted from the CPU's TSS, reports
-them with the thread's stack and call stack, and stops that CPU.
+Each CPU has its own GDT and such a TSS, so that two CPUs can report at
+once. The handler reads the registers of what faulted from the CPU's TSS,
+reports them with the thread's stack and call stack, and stops that CPU.
 
 **Kernel areas.** `find_unmapped_area()` looks for room for a kernel area
 and a page on each side of it, and puts the area between the two pages.

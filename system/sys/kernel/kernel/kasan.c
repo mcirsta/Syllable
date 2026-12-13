@@ -1298,9 +1298,10 @@ void kasan_free_stack( void *pBlock )
 /* The double fault handler runs in a task of its own, with its own stack:
  * after a kernel stack overflow, the processor cannot push the page fault
  * on the stack, which is a double fault, and there is no stack to handle
- * that on either. */
-static TaskStateSeg_s g_sDoubleFaultTSS __attribute__(( aligned( 128 ) ));
-static uint32 g_anDoubleFaultStack[4096] __attribute__(( aligned( 16 ) ));
+ * that on either. Each processor has its own, so that two can report at
+ * once. */
+static TaskStateSeg_s g_asDoubleFaultTSS[MAX_CPU_COUNT] __attribute__(( aligned( 128 ) ));
+static uint32 g_aanDoubleFaultStack[MAX_CPU_COUNT][4096] __attribute__(( aligned( 16 ) ));
 
 /** Report a double fault, a kernel stack overflow above all
  * \par Description:
@@ -1310,7 +1311,8 @@ static uint32 g_anDoubleFaultStack[4096] __attribute__(( aligned( 16 ) ));
  *****************************************************************************/
 static void __attribute__(( noreturn )) double_fault( void )
 {
-	int nCPU = ( g_sDoubleFaultTSS.previous >> 3 ) - 8;
+	TaskStateSeg_s *psTask = &g_asDoubleFaultTSS[get_processor_id()];
+	int nCPU = ( psTask->previous >> 3 ) - 8;
 	Thread_s *psThread = get_current_thread();
 	TaskStateSeg_s *psOld;
 	uintptr_t nFault;
@@ -1319,7 +1321,7 @@ static void __attribute__(( noreturn )) double_fault( void )
 	dbcon_panic();
 	if ( nCPU < 0 || nCPU >= MAX_CPU_COUNT )
 	{
-		printk( "Double fault from the task %04x\n", g_sDoubleFaultTSS.previous );
+		printk( "Double fault from the task %04x\n", psTask->previous );
 	}
 	else
 	{
@@ -1346,27 +1348,31 @@ static void __attribute__(( noreturn )) double_fault( void )
 }
 
 /* Point the double fault at a task gate, whose TSS has the last entry of
- * each processor's GDT (inc/smp.h). */
+ * each processor's GDT (inc/smp.h), a TSS of the processor's own. */
 static void init_double_fault( void )
 {
-	TaskStateSeg_s *psTSS = &g_sDoubleFaultTSS;
 	uint16 nSelector = KASAN_DOUBLE_FAULT_GDT << 3;
+	int i;
 
-	memset( psTSS, 0, sizeof( *psTSS ) );
-	psTSS->cr3 = ( uint32 * )g_psKernelSeg->mc_pPageDir;
-	psTSS->eip = ( void * )double_fault;
-	psTSS->eflags = 0x2;	/* interrupts off */
-	psTSS->esp = &g_anDoubleFaultStack[4096];
-	psTSS->cs = CS_KERNEL;
-	psTSS->ss = DS_KERNEL;
-	psTSS->ds = DS_KERNEL;
-	psTSS->es = DS_KERNEL;
-	psTSS->fs = DS_KERNEL;
-	psTSS->gs = DS_KERNEL;
-	psTSS->IOMapBase = 104;	/* past the limit: no I/O map */
+	for ( i = 0; i < MAX_CPU_COUNT; i++ )
+	{
+		TaskStateSeg_s *psTSS = &g_asDoubleFaultTSS[i];
 
+		memset( psTSS, 0, sizeof( *psTSS ) );
+		psTSS->cr3 = ( uint32 * )g_psKernelSeg->mc_pPageDir;
+		psTSS->eip = ( void * )double_fault;
+		psTSS->eflags = 0x2;	/* interrupts off */
+		psTSS->esp = &g_aanDoubleFaultStack[i][4096];
+		psTSS->cs = CS_KERNEL;
+		psTSS->ss = DS_KERNEL;
+		psTSS->ds = DS_KERNEL;
+		psTSS->es = DS_KERNEL;
+		psTSS->fs = DS_KERNEL;
+		psTSS->gs = DS_KERNEL;
+		psTSS->IOMapBase = 104;	/* past the limit: no I/O map */
+		set_cpu_gdt_desc_base( i, nSelector, ( uint32 )psTSS );
+	}
 	set_gdt_desc_limit( nSelector, 103 );
-	set_gdt_desc_base( nSelector, ( uint32 )psTSS );
 	set_gdt_desc_access( nSelector, 0x89 );	/* present, a 32-bit TSS that is not busy */
 
 	g_sSysBase.ex_IDT[8].igt_sel = nSelector;
