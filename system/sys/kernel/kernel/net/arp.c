@@ -291,7 +291,7 @@ static void arp_reply( EthInterface_s *psInterface, PacketBuf_s *psPkt )
 
 
 	psArpHdr->ar_nCommand = htonw( ARPOP_REPLY );
-	write( psInterface->ei_nDevice, psPkt->pb_uMacHdr.pRaw, psPkt->pb_nSize + ETH_HLEN );
+	write( psInterface->ei_nDevice, psPkt->pb_uMacHdr.pRaw, ETH_HLEN + sizeof( ArpHeader_s ) );
 }
 
 /**
@@ -318,7 +318,7 @@ static void arp_send_request( EthInterface_s *psInterface, ArpEntry_s *psEntry )
 
 	psPkt->pb_uMacHdr.pRaw = psPkt->pb_pHead;
 	psPkt->pb_uNetworkHdr.pRaw = psPkt->pb_uMacHdr.pRaw + ETH_HLEN;
-	psPkt->pb_nSize = ETH_HLEN + sizeof( ArpHeader_s );
+	psPkt->pb_nSize = sizeof( ArpHeader_s );	/* arp_do_send() adds the Ethernet header */
 
 	psArpHdr = psPkt->pb_uNetworkHdr.psArp;
 
