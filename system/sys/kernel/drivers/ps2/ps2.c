@@ -243,7 +243,8 @@ static uint ConvertKeyCode( uint8 nCode )
     if ( 0xe0 == nLastCode ) {
 	nKey = g_anExtRawKeyTab[ nCode & ~0x80 ];
     } else {
-	if ( 0xe0 != nCode ) {
+	/* a code past the table is no key */
+	if ( 0xe0 != nCode && ( nCode & ~0x80 ) < sizeof( g_anRawKeyTab ) ) {
 	    nKey = g_anRawKeyTab[ nCode & ~0x80 ];
 	} else {
 	    nKey = 0;
@@ -278,13 +279,18 @@ static int ps2_interrupt( int nIrqNum, void* pData, SysCallRegs_s* psRegs )
 
 	if( !psPort->bIsAux )
 	{
+		/* The keyboard's answers to a command are no key codes: they
+		 * went through the key table, and past its end, before. */
 		if( nData == 0xfa ) {
 			psPort->nAckReceived = 1; // Received ack
+			nData = 0;
 		}
 		else if( nData == 0xfe ) {
 			psPort->nAckReceived = -1; // Received noack
+			nData = 0;
 		}
-		nData = ConvertKeyCode( nData );
+		else
+			nData = ConvertKeyCode( nData );
 	}
     
     if( atomic_read( &psPort->nBytesReceived ) < PS2_BUF_SIZE ) {
