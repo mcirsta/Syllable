@@ -23,6 +23,7 @@
 #include <kernel/irq.h>
 #include <kernel/isa_io.h>
 #include <kernel/smp.h>
+#include <kernel/spinlock.h>
 #include <kernel/malloc.h>
 #include <kernel/kdebug.h>
 #include <posix/errno.h>
@@ -35,6 +36,10 @@
 static IrqAction_s *g_psIrqHandlerLists[IRQ_COUNT] = { 0, };
 
 static unsigned int cached_irq_mask = 0xffff;
+
+/* For cached_irq_mask and the 8259s' registers: one processor may change a
+ * mask while another takes an interrupt. Taken with interrupts off. */
+static SPIN_LOCK( g_sPicLock, "pic_lock" );
 
 #define __byte(x,y) 	(((uint8*)&(y))[x])
 #define cached_21	(__byte(0,cached_irq_mask))
@@ -51,6 +56,7 @@ void disable_8259A_irq( int irq )
 {
 	unsigned int mask = 1 << irq;
 
+	spinlock( &g_sPicLock );
 	cached_irq_mask |= mask;
 	if ( irq & 8 )
 	{
@@ -60,6 +66,7 @@ void disable_8259A_irq( int irq )
 	{
 		outb( cached_21, PIC_MASTER_IMR );
 	}
+	spinunlock( &g_sPicLock );
 }
 
 /*****************************************************************************
@@ -73,6 +80,7 @@ static void enable_8259A_irq( int irq )
 {
 	unsigned int mask = ~( 1 << irq );
 
+	spinlock( &g_sPicLock );
 	cached_irq_mask &= mask;
 	if ( irq & 8 )
 	{
@@ -82,6 +90,7 @@ static void enable_8259A_irq( int irq )
 	{
 		outb( cached_21, PIC_MASTER_IMR );
 	}
+	spinunlock( &g_sPicLock );
 }
 
 /*****************************************************************************
@@ -242,6 +251,7 @@ int release_irq( int nIrqNum, int nHandle )
 
 static inline void mask_and_ack_8259A( int irq )
 {
+	spinlock( &g_sPicLock );
 	cached_irq_mask |= 1 << irq;
 	if ( irq & 8 )
 	{
@@ -256,6 +266,7 @@ static inline void mask_and_ack_8259A( int irq )
 		outb( cached_21, PIC_MASTER_IMR );
 		outb( 0x60 + irq, PIC_MASTER_CMD );
 	}
+	spinunlock( &g_sPicLock );
 }
 
 /*****************************************************************************
