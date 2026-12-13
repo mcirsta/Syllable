@@ -581,7 +581,7 @@ static int smp_read_mpc( MpConfigTable_s * mpc )
 					if( m->mpc_cpuflag & CPU_BOOTPROCESSOR )
 						printk( "    Bootup CPU\n" );
 
-					if( m->mpc_nAPICID > MAX_CPU_COUNT )
+					if( m->mpc_nAPICID >= MAX_CPU_COUNT )
 						printk( "Processor #%d unused. (Max %d processors).\n", m->mpc_nAPICID, MAX_CPU_COUNT );
 					else
 					{
