@@ -259,10 +259,11 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
 
-# Tests with more than one processor. Every test that starts QEMU takes the
-# number from SYLLABLE_TEST_CPUS in the environment, 1 if it is not set, so
-# that SYLLABLE_TEST_CPUS=2 ctest runs them all so (kernel/tests/qemu.cmake);
-# the tests named *_smp_test have a number of their own and always run.
+# The number of processors. Every test that starts QEMU takes it from
+# SYLLABLE_TEST_CPUS in the environment, 2 if it is not set, so that
+# SYLLABLE_TEST_CPUS=4 ctest runs them all so (kernel/tests/qemu.cmake);
+# the tests named *_smp_test, and image_up_test, have a number of their
+# own and always run.
 # boot_smp_test: boot_test on four processors, which must all start.
 add_test(NAME boot_smp_test COMMAND ${CMAKE_COMMAND}
     -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
@@ -914,14 +915,14 @@ if(SYLLABLE_USERLAND)
         -DIMAGE=${image_dir}/syllable.iso
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_test
         -P ${tests}/image_test.cmake)
-    # image_smp_test: the same on two processors, up to turning off, which
-    # stops the second
-    add_test(NAME image_smp_test COMMAND ${CMAKE_COMMAND}
+    # image_up_test: the same on one processor, as a machine with one has,
+    # now that the tests have two
+    add_test(NAME image_up_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
         -DIMAGE=${image_dir}/syllable.iso
-        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_smp_test
-        -DCPUS=2
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/image_up_test
+        -DCPUS=1
         -P ${tests}/image_test.cmake)
     # The afs tools for the build host, mkfs.afs, afscp and fsck.afs
     # (fs/afs/host): the afs driver's own sources with kernel_shim.c in place

@@ -9,7 +9,8 @@
 # guest mounts on /test; SCRIPT is run by the guest's sh. QEMU is stopped when
 # the script ends, or after SECONDS (default 120).
 # The disk image is not changed: its writes are thrown away. Disks given
-# in QEMU-ARGS are written as usual.
+# in QEMU-ARGS are written as usual. The guest has SYLLABLE_TEST_CPUS
+# processors, 2 if it is not set, as the tests have.
 #
 #   -g   wait for gdb before starting (QEMU -s -S; in gdb: target remote :1234)
 #
@@ -54,7 +55,7 @@ END
 xorriso -as mkisofs -quiet -R -o "$work/test.iso" "$work/cd" 2> /dev/null
 
 sh "$tools/../system/sys/kernel/kernel/tests/run_qemu.sh" "$work/test.out" "TEST END" "$seconds" "$work/kernel.log" \
-	qemu-system-i386 -kernel "$build/kernel/kernel.so" -initrd "$modules" \
+	qemu-system-i386 -smp "${SYLLABLE_TEST_CPUS:-2}" -kernel "$build/kernel/kernel.so" -initrd "$modules" \
 	-append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true" \
 	-drive "file=$disk,format=raw,if=ide,index=0,snapshot=on" \
 	-drive "file=$work/test.iso,media=cdrom,if=ide,index=1" \
