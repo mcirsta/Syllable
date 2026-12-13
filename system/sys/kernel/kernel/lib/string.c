@@ -48,8 +48,13 @@ char *strncpy( char *dest, const char *src, size_t count )
 {
 	char *tmp = dest;
 
-	while ( count-- && ( *dest++ = *src++ ) != '\0' )
-		/* nothing */ ;
+	while ( count > 0 && ( *dest = *src++ ) != '\0' )
+	{
+		dest++;
+		count--;
+	}
+	while ( count-- > 0 )
+		*dest++ = '\0';
 
 	return tmp;
 }
@@ -95,15 +100,16 @@ char *strncat( char *dest, const char *src, size_t count )
 #ifndef __HAVE_ARCH_STRCMP
 int strcmp( const char *cs, const char *ct )
 {
-	register signed char __res;
+	const unsigned char *su1 = ( const unsigned char * )cs;
+	const unsigned char *su2 = ( const unsigned char * )ct;
 
-	while ( 1 )
+	while ( *su1 == *su2 && *su1 != '\0' )
 	{
-		if ( ( __res = *cs - *ct++ ) != 0 || !*cs++ )
-			break;
+		su1++;
+		su2++;
 	}
 
-	return __res;
+	return ( *su1 > *su2 ) - ( *su1 < *su2 );
 }
 #endif
 
@@ -123,16 +129,18 @@ int stricmp( const char *cs, const char *ct )
 #ifndef __HAVE_ARCH_STRNCMP
 int strncmp( const char *cs, const char *ct, size_t count )
 {
-	register signed char __res = 0;
+	const unsigned char *su1 = ( const unsigned char * )cs;
+	const unsigned char *su2 = ( const unsigned char * )ct;
 
-	while ( count )
+	if ( count == 0 )
+		return 0;
+	while ( --count > 0 && *su1 == *su2 && *su1 != '\0' )
 	{
-		if ( ( __res = *cs - *ct++ ) != 0 || !*cs++ )
-			break;
-		count--;
+		su1++;
+		su2++;
 	}
 
-	return __res;
+	return ( *su1 > *su2 ) - ( *su1 < *su2 );
 }
 #endif
 
@@ -323,6 +331,18 @@ void *memmove( void *dest, const void *src, size_t count )
 	}
 
 	return dest;
+}
+#endif
+
+#ifndef __HAVE_ARCH_MEMCHR
+void *memchr( const void *cs, int c, size_t count )
+{
+	const unsigned char *p = cs;
+
+	for ( ; count > 0; ++p, count-- )
+		if ( *p == ( unsigned char )c )
+			return ( void * )p;
+	return NULL;
 }
 #endif
 
