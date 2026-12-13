@@ -34,6 +34,7 @@
 #include <inc/areas.h>
 #include <inc/intel.h>
 #include <inc/smp.h>
+#include <kernel/kasan.h>
 
 static const uint16_t V86_STACK_SIZE = 0x4000;
 
@@ -409,6 +410,8 @@ static inline void return_to_32bit( Virtual86Regs_s * regs16, int retval )
 	atomic_dec( &psThread->tr_nInV86 );
 	psCallerRegs->eax = retval;
 
+	/* The frames below the caller's registers are left. */
+	kasan_unpoison_stack_below( psCallerRegs );
 	__asm__ __volatile__( "movl %0,%%esp\n\t" "jmp exit_from_sys_call"::"r"( psCallerRegs ) : "memory" );
 }
 

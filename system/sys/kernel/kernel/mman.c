@@ -31,6 +31,7 @@
 #include <inc/bcache.h>
 #include <inc/areas.h>
 #include <inc/swap.h>
+#include <kernel/kasan.h>
 
 Page_s *g_psFirstPage;
 Page_s *g_psFirstFreePage = NULL;
@@ -227,6 +228,10 @@ uint32 get_free_pages( int nPageCount, int nFlags )
 	}
 	spinunlock_enable( &g_sPageListSpinLock, nEFlg );
 
+	if ( 0 != nPage )
+	{
+		kasan_unpoison( ( void * )nPage, PAGE_SIZE * nPageCount );
+	}
 	if ( ( 0 != nPage ) && ( nFlags & MEMF_CLEAR ) )
 	{
 		memset( ( void * )nPage, 0, PAGE_SIZE * nPageCount );

@@ -37,6 +37,7 @@
 #include <inc/mc146818.h>
 #include <inc/sysbase.h>
 #include <inc/areas.h>
+#include <kernel/kasan.h>
 
 /* Kernel-global variables */
 ProcessorInfo_s g_asProcessorDescs[MAX_CPU_COUNT];
@@ -294,17 +295,25 @@ static void calibrate_apic_timer( int nProcessor )
 	printk( "CPU %d bus runs at %d.%04d MHz\n", nProcessor, (int)( g_asProcessorDescs[nProcessor].pi_nBusSpeed / 1000000 ), (int)( ( g_asProcessorDescs[nProcessor].pi_nBusSpeed / 100 ) % 10000 ) );
 }
 
-/* Entry point into the kernel from the 16bit trampoline for aux. processors */
-static void ap_entry_proc( void )
+static void ap_start( void ) __attribute__(( noinline, noreturn ));
+
+/* Entry point into the kernel from the 16bit trampoline for aux. processors.
+ * Paging is off: no stack variables may be checked here (KASAN). */
+static void __no_kasan ap_entry_proc( void )
 {
-	struct i3DescrTable sIDT;
 	unsigned int nDummy;
-	uint32 nCR0;
-	int nCPU;
-	bool bAPIC;
 
 	set_page_directory_base_reg( g_psKernelSeg->mc_pPageDir );
 	__asm__ __volatile__( "movl %%cr0,%0; orl $0x80010000,%0; movl %0,%%cr0" : "=r" (nDummy) );	/* Set PG & WP bit in cr0 */
+	ap_start();
+}
+
+static void ap_start( void )
+{
+	struct i3DescrTable sIDT;
+	uint32 nCR0;
+	int nCPU;
+	bool bAPIC;
 
 	nCPU = get_processor_id();
 	kerndbg( KERN_DEBUG, "CPU #%d in ap_entry_proc()\n", nCPU );
@@ -382,7 +391,12 @@ static void install_trampoline( char *pBuffer )
 	memcpy( pBuffer, g_anTrampoline, sizeof( g_anTrampoline ) );
 
 	psCfg->tc_nKernelEntry = (uint32)ap_entry_proc;
+#ifdef SYLLABLE_KASAN
+	/* Stack variables have redzones between them. */
+	psCfg->tc_nKernelStack = ( (uint32)kmalloc( 16384, MEMF_KERNEL ) ) + 16380;
+#else
 	psCfg->tc_nKernelStack = ( (uint32)kmalloc( 4096, MEMF_KERNEL ) ) + 4092;
+#endif
 	psCfg->tc_nKernelDS = DS_KERNEL;
 	psCfg->tc_nKernelCS = CS_KERNEL;
 	psCfg->tc_nGdt = (uint32)g_sSysBase.ex_GDT;	/* Pointer to global descriptor table */

@@ -70,6 +70,8 @@ bool kasan_handle_shadow_fault( uintptr_t nAddress, bool bWrite );
 
 void kasan_check_read( const void *pAddress, size_t nSize );
 void kasan_check_write( const void *pAddress, size_t nSize );
+void kasan_unpoison_stack_below( const void *pTop );
+void kasan_unpoison_stack_above( const void *pBottom );
 
 #else /* SYLLABLE_KASAN */
 
@@ -80,6 +82,8 @@ static inline void kasan_unpoison( const void *pAddress, size_t nSize ) {}
 static inline void kasan_clear( uintptr_t nStart, size_t nSize ) {}
 static inline void kasan_check_read( const void *pAddress, size_t nSize ) {}
 static inline void kasan_check_write( const void *pAddress, size_t nSize ) {}
+static inline void kasan_unpoison_stack_below( const void *pTop ) {}
+static inline void kasan_unpoison_stack_above( const void *pBottom ) {}
 
 #endif /* SYLLABLE_KASAN */
 

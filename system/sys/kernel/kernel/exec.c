@@ -42,6 +42,7 @@
 #include <inc/intel.h>
 #include <inc/smp.h>
 #include <vfs/vfs.h>
+#include <kernel/kasan.h>
 
 #define MAX_ARGS_PER_NODE 500
 
@@ -651,6 +652,10 @@ int sys_execve( SysCallRegs_s *psRegs )
 
 		kfree( pzPath );
 		end_exec_wait( psProc );
+
+		/* A kernel thread that becomes a program (init) leaves the frame
+		 * that made this call, above its registers (KASAN). */
+		kasan_unpoison_stack_above( psRegs );
 
 #ifdef __PROFILE_EXEC
 		nTime9 = read_pentium_clock();

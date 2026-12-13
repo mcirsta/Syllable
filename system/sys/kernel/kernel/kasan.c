@@ -463,8 +463,9 @@ static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh )
 
 	if ( psThread != NULL && psThread->tc_plKStack != NULL )
 	{
-		*pnLow = ( uintptr_t )psThread->tc_plKStack;
-		*pnHigh = *pnLow + psThread->tc_lKStackSize;
+		/* tc_plKStack is the stack's last long. */
+		*pnHigh = ( uintptr_t )( psThread->tc_plKStack + 1 );
+		*pnLow = *pnHigh - psThread->tc_lKStackSize;
 	}
 	else
 	{
@@ -659,16 +660,15 @@ void __asan_storeN_noabort( uintptr_t nAddress, size_t nSize )
 }
 
 
-/** Called before a function that does not return
+/** Forget the stack variables below an address of the current stack
  * \par Description:
- * The frames below it on the stack are left without their epilogues, which
- * would have cleared the shadow of their variables. The function may have
- * been called on another stack, for which nothing is done.
+ * For code that leaves frames without their epilogues, which would have
+ * cleared the shadow of their variables: a jump up the stack. Nothing is
+ * done for an address outside the current stack.
  *****************************************************************************/
-void __asan_handle_no_return( void );
-void __asan_handle_no_return( void )
+void kasan_unpoison_stack_below( const void *pTop )
 {
-	uintptr_t nSP = ( uintptr_t )__builtin_frame_address( 0 );
+	uintptr_t nTop = ( uintptr_t )pTop & ~( KASAN_GRANULE - 1 );
 	uintptr_t nLow, nHigh;
 
 	if ( g_bReady == false )
@@ -676,10 +676,42 @@ void __asan_handle_no_return( void )
 		return;
 	}
 	current_stack( &nLow, &nHigh );
-	if ( nSP > nLow && nSP < nHigh )
+	if ( nTop > nLow && nTop <= nHigh )
 	{
-		kasan_unpoison( ( void * )( nLow & ~( KASAN_GRANULE - 1 ) ), ( nSP & ~( KASAN_GRANULE - 1 ) ) - ( nLow & ~( KASAN_GRANULE - 1 ) ) );
+		kasan_unpoison( ( void * )nLow, nTop - nLow );
 	}
+}
+
+/** Forget the stack variables above an address of the current stack
+ * \par Description:
+ * For a thread that goes to user mode from a system call that a kernel
+ * function made: that function's frame, above the registers of the call,
+ * is left.
+ *****************************************************************************/
+void kasan_unpoison_stack_above( const void *pBottom )
+{
+	uintptr_t nBottom = ( uintptr_t )pBottom & ~( KASAN_GRANULE - 1 );
+	uintptr_t nLow, nHigh;
+
+	if ( g_bReady == false )
+	{
+		return;
+	}
+	current_stack( &nLow, &nHigh );
+	if ( nBottom >= nLow && nBottom < nHigh )
+	{
+		kasan_unpoison( ( void * )nBottom, nHigh - nBottom );
+	}
+}
+
+/** Called before a function that does not return
+ * \par Description:
+ * The frames below it are left as they are, such as by a thread that exits.
+ *****************************************************************************/
+void __asan_handle_no_return( void );
+void __asan_handle_no_return( void )
+{
+	kasan_unpoison_stack_below( __builtin_frame_address( 0 ) );
 }
 
 
@@ -704,6 +736,20 @@ void __asan_allocas_unpoison( uintptr_t nTop, uintptr_t nBottom )
 		return;
 	}
 	kasan_unpoison( ( void * )nTop, nBottom - nTop );
+}
+
+
+/* A large stack variable that goes out of its scope and comes back. */
+void __asan_poison_stack_memory( uintptr_t nAddress, size_t nSize );
+void __asan_poison_stack_memory( uintptr_t nAddress, size_t nSize )
+{
+	kasan_poison( ( void * )nAddress, nSize, KASAN_STACK_SCOPE );
+}
+
+void __asan_unpoison_stack_memory( uintptr_t nAddress, size_t nSize );
+void __asan_unpoison_stack_memory( uintptr_t nAddress, size_t nSize )
+{
+	kasan_unpoison( ( void * )nAddress, nSize );
 }
 
 

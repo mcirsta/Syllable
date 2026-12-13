@@ -32,6 +32,7 @@
 #include <inc/mman.h>
 #include <inc/smp.h>
 #include <inc/ptrace.h>
+#include <kernel/kasan.h>
 
 
 /*****************************************************************************
@@ -128,7 +129,8 @@ void print_symbol( int nIndex, uint32 nAddress )
 	printk( "   %s + %08x -> %s + %08x\n", zModuleName, nAddress - nTxtAddr, zSymName, nAddress - ( uint32 )pSymAddr );
 }
 
-void trace_stack( uint32 nEIP, uint32 *pStack )
+/* Reads the frames it follows whatever they are: not checked (KASAN). */
+void __no_kasan trace_stack( uint32 nEIP, uint32 *pStack )
 {
 	int i;
 

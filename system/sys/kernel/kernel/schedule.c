@@ -34,6 +34,7 @@
 #include <inc/smp.h>
 #include <inc/areas.h>
 #include <inc/ptrace.h>
+#include <kernel/kasan.h>
 
 static WaitQueue_s *g_psFirstSleeping = NULL;
 
@@ -1983,6 +1984,9 @@ void DoSchedule( SysCallRegs_s* psRegs )
 		
 		__asm__ __volatile__( "movl %%cr2,%0":"=r"( psPrev->tr_nCR2 ) );
 		psPrev->tr_pESP = (void*)psRegs;
+		/* It will go on from its registers, without the epilogues of the
+		 * frames below them, which would clear their shadow (KASAN). */
+		kasan_unpoison_stack_below( psRegs );
 		psPrev->tr_nLastEIP = psRegs->eip;
 	}
 	g_asProcessorDescs[nThisProc].pi_psCurrentThread = psNext;

@@ -24,6 +24,7 @@
 
 #include <inc/scheduler.h>
 #include <inc/sysbase.h>
+#include <kernel/kasan.h>
 
 SPIN_LOCK( g_sMemSpinLock, "kmalloc_lock" );
 
@@ -110,9 +111,16 @@ static const unsigned int blocksize[] = {
 	32,
 	64,
 	128,
+#ifdef SYLLABLE_KASAN
+	/* Blocks at multiples of 8, which KASAN's shadow can describe. */
+	248,
+	504,
+	1016,
+#else
 	252,
 	508,
 	1020,
+#endif
 	2040,
 	4096 - 16,
 	8192 - 16,
@@ -361,6 +369,7 @@ void *kmalloc( size_t size, int priority )
 	p->bh_flags = type;	/* As of now this block is officially in use */
 	p->bh_length = size;
 
+	kasan_unpoison( p + 1, size );
 	memset( p +1, 0, size );
 
 	atomic_add( &g_sSysBase.ex_nKernelMemSize, size );

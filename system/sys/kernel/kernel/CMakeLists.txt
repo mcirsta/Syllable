@@ -22,8 +22,18 @@ if(SYLLABLE_LOCK_ORDER)
 endif()
 target_include_directories(kernel_flags INTERFACE ${CMAKE_CURRENT_SOURCE_DIR} ${GEN_DIR})
 
+# KASAN (Debug): its own code and the allocators, which write what the
+# checks read, are not checked: they are built apart.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(KASAN_SOURCES kasan.c)
+    set(KMALLOC_SOURCE "")
+    set(MMAN_SOURCE "")
+    add_library(kernel_objs_unchecked OBJECT kasan.c kmalloc.c mman.c)
+    target_link_libraries(kernel_objs_unchecked PRIVATE kernel_flags kernel_kasan)
+    set(UNCHECKED_OBJECTS $<TARGET_OBJECTS:kernel_objs_unchecked>)
+else()
+    set(KMALLOC_SOURCE kmalloc.c)
+    set(MMAN_SOURCE mman.c)
+    set(UNCHECKED_OBJECTS "")
 endif()
 
 # SMP startup code: real-mode binary, included by smp.c as a hex list.
@@ -41,11 +51,11 @@ set_source_files_properties(${ASM_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-x;assembler-with-cpp")
 
 add_library(kernel_objs OBJECT
-    ${ASM_SOURCES} ${LOCK_ORDER_SOURCES} ${KASAN_SOURCES}
+    ${ASM_SOURCES} ${LOCK_ORDER_SOURCES}
     cpuid.c descriptors.c kernel.c dbconsole.c ksyms.c init.c fork.c
     debug.c timer.c process.c threads.c sema.c msgport.c memory.c strace.c
-    smp.c apic.c udelay.c fault.c exec.c linux_calls.c syllable_calls.c pci.c pgroup.c kmalloc.c swap.c dma.c
-    elf.c timecalc.c virt86.c irq.c array.c schedule.c psignals.c mman.c
+    smp.c apic.c udelay.c fault.c exec.c linux_calls.c syllable_calls.c pci.c pgroup.c ${KMALLOC_SOURCE} swap.c dma.c
+    elf.c timecalc.c virt86.c irq.c array.c schedule.c psignals.c ${MMAN_SOURCE}
     areas.c dma_map.c deferred.c vmalloc.c pagefault.c bcache.c bcalloc.c vesa_gfx.c random.c
     devices.c config.c ptrace.c save_i387.c resource.c version.c
     lib/ct_flags.c lib/ct_upper.c lib/ct_lower.c lib/vsprintf.c lib/string.c
@@ -60,6 +70,7 @@ add_library(kernel_objs OBJECT
     nls/nls_cp850.c nls/nls_cp852.c
     ${GEN_DIR}/objs/smp_entry.hex)
 target_link_libraries(kernel_objs PRIVATE kernel_flags kernel_kasan)
+target_compile_options(kernel_objs PRIVATE $<$<COMPILE_LANGUAGE:C>:${KASAN_FLAGS}>)
 
 # kernel.so is linked as the old Makefile did: ld with the kernel's own
 # linker script, plus libgcc for the 64-bit division helpers.
@@ -70,8 +81,8 @@ add_custom_command(
     OUTPUT kernel.so
     COMMAND ${CMAKE_LINKER} -m elf_i386 -z noseparate-code
             -T ${CMAKE_CURRENT_SOURCE_DIR}/kernel.lnk
-            $<TARGET_OBJECTS:kernel_objs> -o kernel.so ${LIBGCC}
-    DEPENDS kernel_objs $<TARGET_OBJECTS:kernel_objs> kernel.lnk
+            $<TARGET_OBJECTS:kernel_objs> ${UNCHECKED_OBJECTS} -o kernel.so ${LIBGCC}
+    DEPENDS kernel_objs $<TARGET_OBJECTS:kernel_objs> ${UNCHECKED_OBJECTS} kernel.lnk
     COMMAND_EXPAND_LISTS VERBATIM)
 add_custom_target(kernel ALL DEPENDS kernel.so)
 

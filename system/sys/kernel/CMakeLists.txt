@@ -86,7 +86,14 @@ target_compile_options(kernel_cflags INTERFACE
 # keeps them for GDB.
 target_compile_options(kernel_cflags INTERFACE
     $<$<NOT:$<CONFIG:Debug>>:-fno-asynchronous-unwind-tables>)
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    # The assembly entry code assumes a 4-byte aligned stack. With KASAN,
+    # GCC lays out the redzones of stack variables for a frame at a
+    # multiple of 8, which it does not make itself: told that a function
+    # may be entered at any multiple of 4, it realigns the frames that
+    # have them.
+    target_compile_options(kernel_cflags INTERFACE -mpreferred-stack-boundary=3 -mincoming-stack-boundary=2)
+elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     # The assembly entry code assumes a 4-byte aligned stack.
     target_compile_options(kernel_cflags INTERFACE -mpreferred-stack-boundary=2)
 else()
@@ -100,6 +107,15 @@ endif()
 add_library(kernel_kasan INTERFACE)
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_definitions(kernel_kasan INTERFACE SYLLABLE_KASAN)
+    # Every access through a call, so that one function sees them all;
+    # GCC writes the shadow of stack variables itself.
+    set(KASAN_FLAGS
+        -fsanitize=kernel-address
+        -fasan-shadow-offset=0x70000000
+        --param=asan-instrumentation-with-call-threshold=0
+        --param=asan-stack=1
+        --param=asan-globals=1
+        -fsanitize-address-use-after-scope)
 endif()
 
 add_subdirectory(kernel)

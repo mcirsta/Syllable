@@ -618,7 +618,13 @@ Thread_s *Thread_New( Process_s *psProc )
 	}
 	psThread->tr_nStackArea = -1;
 
+#ifdef SYLLABLE_KASAN
+	/* Stack variables have redzones between them; 15 pages fill a 64 KB
+	 * block of kmalloc() with its header. */
+	psThread->tc_lKStackSize = PAGE_SIZE * 15;
+#else
 	psThread->tc_lKStackSize = PAGE_SIZE * 5;
+#endif
 
 	psThread->tc_plKStack = kmalloc( psThread->tc_lKStackSize, MEMF_KERNEL | MEMF_OKTOFAIL );
 
