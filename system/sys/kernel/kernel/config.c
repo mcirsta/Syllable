@@ -178,14 +178,23 @@ status_t read_kernel_config_entry( char *pzName, uint8 **pBuffer, size_t *pnSize
 void write_kernel_config( void )
 {
 
-	char zPath[255];	/* /system/config/kernel.cfg */
+	char zPath[256];	/* /system/config/kernel.cfg */
+	static const char zName[] = "system/config/kernel.cfg";
 	
 	if( g_bDisableKernelConfig )
 		return;
 
-	/* Build path */
-	sys_get_system_path( zPath, 256 );
-	strcat( zPath, "system/config/kernel.cfg" );
+	/* Build path. The buffer was a byte shorter than the size given, and
+	 * get_system_path() pads it to that size with zeros: at -O0 the zero
+	 * went to the saved frame pointer, and shut_down_system() returned
+	 * into nowhere. */
+	sys_get_system_path( zPath, sizeof( zPath ) );
+	if ( strlen( zPath ) + sizeof( zName ) > sizeof( zPath ) )
+	{
+		printk( "The kernel configfile's path is too long\n" );
+		return;
+	}
+	strcat( zPath, zName );
 
 	/* Open file */
 	g_nConfigFd = open( zPath, O_WRONLY | O_CREAT | O_TRUNC );
