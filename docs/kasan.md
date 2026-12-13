@@ -208,9 +208,9 @@ that do the most work take 3 to 6 times as long: `install_test` 172 s
 against 30, `network_test` 114 s against 37, `boot_disk_test` 181 s against
 75. None has reached its time limit.
 
-## To decide
+## In CI
 
-- **A Debug job in CI.** Recommended: yes, the Debug suite on every push,
-  beside the two jobs there now, since no other build runs these checks.
-  It costs CI time: a build of the Debug tree, and about two and a half
-  times the Release tests' time.
+CI builds the Debug tree and runs its tests on every push, in a third job
+beside the two Release ones (`.github/workflows/kernel.yml`, owner,
+2026-12-13), since no other build runs these checks. A report fails the
+test that has it, as on the build host; the logs are kept as `logs-debug`.

@@ -3,9 +3,11 @@
 # library tests, the QEMU boot test and the tests of programs on our image.
 # Arch Linux, as on the build host (docs/milestone-1.md).
 #
-# Two jobs at the same time: the kernel as it is used, and the kernel with
-# the lock order checker (kernel/lockorder.c), where a test fails when locks
-# are taken in two orders.
+# Three jobs at the same time: the kernel as it is used; the kernel with the
+# lock order checker (kernel/lockorder.c), where a test fails when locks are
+# taken in two orders; and a Debug build, with KASAN and the other memory
+# checks (docs/kasan.md), where a test fails on any of their reports and
+# five more tests check that each kind of bug is reported.
 name: kernel
 
 on:
@@ -17,8 +19,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lock_order: ['OFF', 'ON']
-    name: ${{ matrix.lock_order == 'ON' && 'with the lock order checker' || 'build and boot' }}
+        include:
+          - name: build and boot
+            build_type: Release
+            lock_order: 'OFF'
+            logs: logs
+          - name: with the lock order checker
+            build_type: Release
+            lock_order: 'ON'
+            logs: logs-lock-order
+          - name: Debug, with KASAN
+            build_type: Debug
+            lock_order: 'OFF'
+            logs: logs-debug
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -74,6 +88,7 @@ jobs:
           -DSYLLABLE_TOYBOX_SOURCE=$PWD/deps/toybox-0.8.15
           -DSYLLABLE_LIBS_SOURCE=$PWD/deps
           -DSYLLABLE_TZDATA_SOURCE=$PWD/deps/tzdata2026f
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DSYLLABLE_LOCK_ORDER=${{ matrix.lock_order }}
       - name: Build
         run: cmake --build build
@@ -83,7 +98,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.lock_order == 'ON' && 'logs-lock-order' || 'logs' }}
+          name: ${{ matrix.logs }}
           path: |
             build/*.log
             build/*_test/test.out
