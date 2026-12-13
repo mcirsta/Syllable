@@ -274,6 +274,25 @@ void area_gap_self_test( void )
 	printk( "Area gap: the self-test came back\n" );
 }
 
+static void __attribute__(( noinline )) guard_page_test_read( volatile uint8 *pGuard )
+{
+	g_nSink = pGuard[g_nZero];
+}
+
+/* guard_page_test=true (tests/panic_test.cmake): a read through a pointer
+ * into the guard page under the thread's stack, with room left on the
+ * stack. KASAN reports it, and then the page fault, which kills the
+ * thread. */
+void guard_page_self_test( void )
+{
+	Thread_s *psThread = get_current_thread();
+	uintptr_t nLow = ( uintptr_t )( psThread->tc_plKStack + 1 ) - psThread->tc_lKStackSize;
+
+	printk( "Guard page: the self-test starts, with the stack at %08lx\n", ( unsigned long )nLow );
+	guard_page_test_read( ( volatile uint8 * )( nLow - 64 ) );
+	printk( "Guard page: the self-test came back\n" );
+}
+
 /* stack_protector_test=true (tests/panic_test.cmake): the thread does not
  * come back. */
 void stack_protector_self_test( void )

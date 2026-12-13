@@ -82,6 +82,7 @@ static bool g_bKasanTest = false;	/* kasan_test=true: kernel/kasan_test.c */
 static bool g_bStackProtectorTest = false;	/* stack_protector_test=true: the same */
 static bool g_bStackOverflowTest = false;	/* stack_overflow_test=true: the same */
 static bool g_bAreaGapTest = false;	/* area_gap_test=true: the same */
+static bool g_bGuardPageTest = false;	/* guard_page_test=true: the same */
 #endif
 
 bool g_bRootFSMounted = false;
@@ -586,6 +587,10 @@ static int kernel_init( void )
 	{
 		area_gap_self_test();
 	}
+	if ( g_bGuardPageTest )
+	{
+		guard_page_self_test();
+	}
 #endif
 	
 	
@@ -953,6 +958,8 @@ static void parse_kernel_params( char *pzParams )
 			printk( "  Stack overflow self-test:  %s\n", ( g_bStackOverflowTest ) ? "yes" : "no" );
 		if( get_bool_arg( &g_bAreaGapTest, "area_gap_test=", pzArg, nLen ) )
 			printk( "  Area gap self-test:  %s\n", ( g_bAreaGapTest ) ? "yes" : "no" );
+		if( get_bool_arg( &g_bGuardPageTest, "guard_page_test=", pzArg, nLen ) )
+			printk( "  Guard page self-test:  %s\n", ( g_bGuardPageTest ) ? "yes" : "no" );
 #endif
 					
 		if( get_num_arg( &g_sSysBase.sb_nFirstUserAddress, "uspace_start=", pzArg, nLen ) )

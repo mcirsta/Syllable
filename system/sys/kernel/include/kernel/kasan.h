@@ -40,6 +40,7 @@
 #define KASAN_KMALLOC_FREE	0xfb	/* a kfree()d block */
 #define KASAN_POOL_FREE		0xfa	/* a free object of a pool (inodes, cache blocks) */
 #define KASAN_GLOBAL_REDZONE	0xf9	/* after a global variable */
+#define KASAN_STACK_GUARD	0xf5	/* the guard page under a kernel stack */
 #define KASAN_STACK_LEFT	0xf1	/* around stack variables, written by GCC */
 #define KASAN_STACK_MID		0xf2
 #define KASAN_STACK_RIGHT	0xf3
@@ -103,12 +104,14 @@ bool kasan_find_driver( uintptr_t nAddress, char *pzName, size_t nNameSize, uint
 void stack_protector_self_test( void );
 void stack_overflow_self_test( void );
 void area_gap_self_test( void );
+void guard_page_self_test( void );
 
 /* Kernel stacks with a guard page under them, and the double fault
  * handler that reports a thread that runs into one, in its own task: the
  * GDT entry of its TSS, after the TSS of each CPU. */
 void *kasan_alloc_stack( size_t nSize, void **ppBlock );
 void kasan_free_stack( void *pBlock );
+void kasan_describe_fault( uintptr_t nAddress );
 #define KASAN_DOUBLE_FAULT_GDT	( 8 + MAX_CPU_COUNT )
 
 /* The stack protector: GCC puts this word under the return address of

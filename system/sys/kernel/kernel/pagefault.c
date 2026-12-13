@@ -690,6 +690,9 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
 	if ( ( nErrorCode & PFE_USER ) == 0 || get_signal_mode( SIGSEGV ) != SIG_HANDLED )
 	{
 		printk( "Invalid pagefault at %08x (%s:%s:%s)\n", nFaultAddr, ( nErrorCode & PFE_PROTVIOL ) ? "PROTV" : "NOTP", ( nErrorCode & PFE_WRITE ) ? "WRITE" : "READ", ( nErrorCode & PFE_USER ) ? "USER" : "SUPER" );
+#ifdef SYLLABLE_KASAN
+		kasan_describe_fault( nFaultAddr );
+#endif
 
 		UNLOCK( g_hAreaTableSema );
 		print_registers( psRegs );

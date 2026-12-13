@@ -266,6 +266,8 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # stack protector must stop the kernel in it. stack_overflow_test: a thread
 # runs off its stack, and the double fault handler must report it.
 # area_gap_test: a read past a kernel area must fault on the page after it.
+# guard_page_test: a read through a pointer into the guard page under the
+# thread's stack must be reported by KASAN and by the page fault handler.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_kernel_module(kasan_driver_test kernel/tests/kasan_driver_test.c)
     add_test(NAME kasan_test COMMAND ${CMAKE_COMMAND}
@@ -305,6 +307,18 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         "-DREPORT=Invalid pagefault"
         -DFUNCTION=area_gap_test_read
         "-DEND=Invalid pagefault"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
+    add_test(NAME guard_page_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES}"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/guard_page_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -DPARAM=guard_page_test
+        "-DREPORT=KASAN: use of the guard page under a kernel stack"
+        -DFUNCTION=guard_page_test_read
+        "-DEND=The fault is in the guard page under this thread's kernel stack"
+        -DKASAN=true
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
 endif()
 

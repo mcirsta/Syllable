@@ -127,6 +127,7 @@ SPIN_LOCK( g_sStackLock, "kasan_stacks" );
 static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh );
 static void print_address( int nIndex, uintptr_t nAddress );
 static void init_double_fault( void );
+static void describe_guard( uintptr_t nAddress, const char *pzWhat );
 
 
 /** Turn paging on with page tables that map every address to itself
@@ -479,6 +480,8 @@ static const char *bug_name( uint8 nShadow )
 		return ( "use of a free object of a pool" );
 	case KASAN_GLOBAL_REDZONE:
 		return ( "out of bounds of a global variable" );
+	case KASAN_STACK_GUARD:
+		return ( "use of the guard page under a kernel stack" );
 	case KASAN_STACK_LEFT:
 	case KASAN_STACK_MID:
 	case KASAN_STACK_RIGHT:
@@ -895,6 +898,10 @@ static void report( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP
 	{
 		describe_global( nBad );
 	}
+	else if ( nShadow == KASAN_STACK_GUARD )
+	{
+		describe_guard( nBad, "It is" );
+	}
 	else if ( nShadow == KASAN_KMALLOC_FREE || nShadow == KASAN_KMALLOC_REDZONE )
 	{
 		KasanBlock_s *psBlock = nShadow == KASAN_KMALLOC_FREE ? block_of( nBad ) : block_near( nBad );
@@ -1203,18 +1210,54 @@ void __attribute__(( noreturn, no_stack_protector )) __stack_chk_fail( void )
  * A guard page is left out of the page tables that every memory context
  * shares for the kernel, so that any use of it faults.
  *****************************************************************************/
+/* The page table entry of a guard page is 0, not just not present: the page
+ * fault handler takes a not-present entry with a page in it for a page that
+ * another thread is loading, and tries again for ever. With 0, it reports
+ * the fault. The kernel maps its memory one to one, so the entry that goes
+ * back is known. Its shadow says what it is, for KASAN's report. */
 static void set_guard_page( uintptr_t nPage, bool bGuard )
 {
 	pte_t *pPte = pte_offset( pgd_offset( g_psKernelSeg, nPage ), nPage );
 
 	if ( bGuard )
 	{
-		PTE_VALUE( *pPte ) &= ~PTE_PRESENT;
+		kasan_poison( ( void * )nPage, PAGE_SIZE, KASAN_STACK_GUARD );
+		PTE_VALUE( *pPte ) = 0;
 		flush_tlb_global();	/* no CPU may still have the page */
 	}
 	else
 	{
-		PTE_VALUE( *pPte ) |= PTE_PRESENT;	/* no CPU keeps a page that is not present */
+		PTE_VALUE( *pPte ) = nPage | PTE_PRESENT | PTE_WRITE;	/* no CPU keeps a page that is not present */
+		kasan_unpoison( ( void * )nPage, PAGE_SIZE );
+	}
+}
+
+/* Say whose stack the guard page that holds nAddress is under. */
+static void describe_guard( uintptr_t nAddress, const char *pzWhat )
+{
+	Thread_s *psThread = get_current_thread();
+	uintptr_t nStack = ( nAddress & PAGE_MASK ) + PAGE_SIZE;
+
+	if ( psThread != NULL && psThread->tc_plKStack != NULL && ( uintptr_t )( psThread->tc_plKStack + 1 ) - psThread->tc_lKStackSize == nStack )
+	{
+		printk( "%s in the guard page under this thread's kernel stack, which starts at %08lx\n", pzWhat, ( unsigned long )nStack );
+	}
+	else
+	{
+		printk( "%s in the guard page under the kernel stack that starts at %08lx\n", pzWhat, ( unsigned long )nStack );
+	}
+}
+
+/** Say what a faulting kernel address is, if KASAN knows
+ * \par Description:
+ * For the page fault handler's report: a guard page under a kernel stack
+ * is named, with whose stack it is.
+ *****************************************************************************/
+void kasan_describe_fault( uintptr_t nAddress )
+{
+	if ( g_bReady && nAddress < KASAN_SHADOW_START && *kasan_shadow( ( void * )nAddress ) == KASAN_STACK_GUARD )
+	{
+		describe_guard( nAddress, "The fault is" );
 	}
 }
 
