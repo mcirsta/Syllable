@@ -210,6 +210,29 @@ static void __no_kasan __attribute__(( noinline )) stack_protector_test_overflow
 	}
 }
 
+/* Its frames are larger than a page, which GCC touches a page at a time
+ * as it makes one, so that the overflow cannot jump over the guard page. */
+static int __attribute__(( noinline )) stack_overflow_test_recurse( int nDepth )
+{
+	volatile char acFrame[6000];
+
+	acFrame[g_nZero] = ( char )nDepth;
+	if ( nDepth > 1000000 + g_nZero )
+	{
+		return ( acFrame[g_nZero] );
+	}
+	return ( stack_overflow_test_recurse( nDepth + 1 ) + acFrame[g_nZero] );
+}
+
+/* stack_overflow_test=true (tests/panic_test.cmake): the thread runs off
+ * its stack and does not come back. */
+void stack_overflow_self_test( void )
+{
+	printk( "Stack overflow: the self-test starts\n" );
+	g_nSink = stack_overflow_test_recurse( 0 );
+	printk( "Stack overflow: the self-test came back\n" );
+}
+
 /* stack_protector_test=true (tests/panic_test.cmake): the thread does not
  * come back. */
 void stack_protector_self_test( void )

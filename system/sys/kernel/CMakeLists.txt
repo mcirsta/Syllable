@@ -109,9 +109,11 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_definitions(kernel_kasan INTERFACE SYLLABLE_KASAN)
     # And the stack protector, in every function, against the one word
     # __stack_chk_guard (kernel/kasan.c). These come after kernel_cflags'
-    # -fno-stack-protector.
+    # -fno-stack-protector. A stack frame of more than a page is touched a
+    # page at a time as it is made, so that an overflow cannot jump over the
+    # guard page under a kernel stack.
     target_compile_options(kernel_kasan INTERFACE
-        $<$<COMPILE_LANGUAGE:C>:-fstack-protector-all -mstack-protector-guard=global>)
+        $<$<COMPILE_LANGUAGE:C>:-fstack-protector-all -mstack-protector-guard=global -fstack-clash-protection>)
     # Every access through a call, so that one function sees them all;
     # GCC writes the shadow of stack variables itself.
     set(KASAN_FLAGS
@@ -261,7 +263,8 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # and each must be reported.
 # kasan_driver_test, a boot module of this test only, makes bugs in a
 # driver. stack_protector_test: a function writes past its array, and the
-# stack protector must stop the kernel in it.
+# stack protector must stop the kernel in it. stack_overflow_test: a thread
+# runs off its stack, and the double fault handler must report it.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_kernel_module(kasan_driver_test kernel/tests/kasan_driver_test.c)
     add_test(NAME kasan_test COMMAND ${CMAKE_COMMAND}
@@ -280,6 +283,16 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         -DPARAM=stack_protector_test
         "-DREPORT=Stack protector: a stack frame was overwritten"
         -DFUNCTION=stack_protector_test_overflow
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
+    add_test(NAME stack_overflow_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES}"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/stack_overflow_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -DPARAM=stack_overflow_test
+        "-DREPORT=Kernel stack overflow"
+        -DFUNCTION=stack_overflow_test_recurse
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
 endif()
 

@@ -101,6 +101,14 @@ void kasan_poison_free_pages( void );
 void kasan_self_test( void );
 bool kasan_find_driver( uintptr_t nAddress, char *pzName, size_t nNameSize, uintptr_t *pnLinkAddress );
 void stack_protector_self_test( void );
+void stack_overflow_self_test( void );
+
+/* Kernel stacks with a guard page under them, and the double fault
+ * handler that reports a thread that runs into one, in its own task: the
+ * GDT entry of its TSS, after the TSS of each CPU. */
+void *kasan_alloc_stack( size_t nSize, void **ppBlock );
+void kasan_free_stack( void *pBlock );
+#define KASAN_DOUBLE_FAULT_GDT	( 8 + MAX_CPU_COUNT )
 
 /* The stack protector: GCC puts this word under the return address of
  * every function and calls __stack_chk_fail() if it has changed when the

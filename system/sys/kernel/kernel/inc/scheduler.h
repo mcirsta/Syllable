@@ -131,6 +131,9 @@ struct _Thread
 
 	uint32 *tc_plKStack;	/* Top of kernel stack                                  */
 	uint32 tc_lKStackSize;	/* Size (in bytes) of kernel stack                      */
+#ifdef SYLLABLE_KASAN
+	void *tc_pKStackBlock;	/* What kasan_free_stack() takes                        */
+#endif
 
 
 	void *tr_pData;		/* Data sendt by som other thread                       */

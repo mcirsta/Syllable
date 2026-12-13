@@ -28,6 +28,8 @@
 #include <posix/errno.h>
 #include <macros.h>
 
+#include <kernel/kasan.h>
+
 #include <inc/scheduler.h>
 #include <inc/areas.h>
 #include <inc/semaphore.h>
@@ -599,6 +601,22 @@ int sys_has_data( const thread_id hThread )
 	return ( nStatus );
 }
 
+static void free_kernel_stack( Thread_s *psThread )
+{
+#ifdef SYLLABLE_KASAN
+	kasan_free_stack( psThread->tc_pKStackBlock );
+#else
+	kfree( psThread->tc_plKStack - ( psThread->tc_lKStackSize / 4 - 1 ) );
+#endif
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -619,14 +637,14 @@ Thread_s *Thread_New( Process_s *psProc )
 	psThread->tr_nStackArea = -1;
 
 #ifdef SYLLABLE_KASAN
-	/* Stack variables have redzones between them; 15 pages fill a 64 KB
-	 * block of kmalloc() with its header. */
+	/* Stack variables have redzones between them. A guard page is under
+	 * the stack. */
 	psThread->tc_lKStackSize = PAGE_SIZE * 15;
+	psThread->tc_plKStack = kasan_alloc_stack( psThread->tc_lKStackSize, &psThread->tc_pKStackBlock );
 #else
 	psThread->tc_lKStackSize = PAGE_SIZE * 5;
-#endif
-
 	psThread->tc_plKStack = kmalloc( psThread->tc_lKStackSize, MEMF_KERNEL | MEMF_OKTOFAIL );
+#endif
 
 	if ( psThread->tc_plKStack == NULL )
 	{
@@ -674,7 +692,7 @@ Thread_s *Thread_New( Process_s *psProc )
 	return ( psThread );
 	delete_semaphore( psThread->tr_hRecvSem );
       error3:
-	kfree( psThread->tc_plKStack - ( psThread->tc_lKStackSize / 4 - 1 ) );
+	free_kernel_stack( psThread );
       error2:
 	kfree( psThread );
       error1:
@@ -712,7 +730,7 @@ void Thread_Delete( Thread_s *psThread )
 	sched_unlock();
 	put_cpu_flags( nOldFlg );
 
-	kfree( pStack );
+	free_kernel_stack( psThread );
 
 	delete_semaphore( psThread->tr_hRecvSem );
 

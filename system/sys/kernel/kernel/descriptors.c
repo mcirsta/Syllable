@@ -26,6 +26,7 @@
 #include <kernel/tlb.h>
 #include <kernel/stdlib.h>
 #include <kernel/kdebug.h>
+#include <kernel/kasan.h>
 #include <posix/errno.h>
 
 #include <inc/scheduler.h>
@@ -456,6 +457,9 @@ void init_descriptors()
 	{
 		g_sSysBase.ex_DTAllocList[i] |= DTAL_GDT;
 	}
+#ifdef SYLLABLE_KASAN
+	g_sSysBase.ex_DTAllocList[KASAN_DOUBLE_FAULT_GDT] |= DTAL_GDT;	/* the double fault task (kasan.c) */
+#endif
 }
  
  

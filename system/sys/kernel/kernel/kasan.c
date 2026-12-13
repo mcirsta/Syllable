@@ -48,6 +48,7 @@
 #include <kernel/string.h>
 #include <kernel/stdlib.h>
 #include <kernel/smp.h>
+#include <kernel/malloc.h>
 #include <macros.h>
 
 #include <inc/scheduler.h>
@@ -125,6 +126,7 @@ SPIN_LOCK( g_sStackLock, "kasan_stacks" );
 
 static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh );
 static void print_address( int nIndex, uintptr_t nAddress );
+static void init_double_fault( void );
 
 
 /** Turn paging on with page tables that map every address to itself
@@ -233,6 +235,7 @@ void kasan_init_late( void )
 
 	g_bReady = true;
 	kasan_poison_free_pages();
+	init_double_fault();
 
 	/* GCC's constructors register the global variables of each source file
 	 * of the kernel (kasan.lnk). */
@@ -1192,6 +1195,142 @@ void __attribute__(( noreturn, no_stack_protector )) __stack_chk_fail( void )
 	panic( "Stack protector: a stack frame was overwritten\n" );
 	for ( ;; )
 		;
+}
+
+
+/** Make a page of the kernel's memory a guard page, or a page again
+ * \par Description:
+ * A guard page is left out of the page tables that every memory context
+ * shares for the kernel, so that any use of it faults.
+ *****************************************************************************/
+static void set_guard_page( uintptr_t nPage, bool bGuard )
+{
+	pte_t *pPte = pte_offset( pgd_offset( g_psKernelSeg, nPage ), nPage );
+
+	if ( bGuard )
+	{
+		PTE_VALUE( *pPte ) &= ~PTE_PRESENT;
+		flush_tlb_global();	/* no CPU may still have the page */
+	}
+	else
+	{
+		PTE_VALUE( *pPte ) |= PTE_PRESENT;	/* no CPU keeps a page that is not present */
+	}
+}
+
+/** Allocate a kernel stack with a guard page under it
+ * \par Description:
+ * A thread that runs off the end of its stack faults on the guard page at
+ * once, instead of overwriting what is under its stack, and the double
+ * fault handler reports it. The stack is a kmalloc() block, so that a
+ * freed one waits in the quarantine: a use of a dead thread's stack is
+ * reported.
+ * \param nSize	The size of the stack, a multiple of PAGE_SIZE
+ * \param ppBlock	Gets what kasan_free_stack() takes
+ * \return The lowest address of the stack, or NULL if there is no memory
+ *****************************************************************************/
+void *kasan_alloc_stack( size_t nSize, void **ppBlock )
+{
+	uint8 *pBlock = kmalloc( nSize + 2 * PAGE_SIZE, MEMF_KERNEL | MEMF_OKTOFAIL );
+	uintptr_t nGuard;
+
+	if ( pBlock == NULL )
+	{
+		return ( NULL );
+	}
+	nGuard = ( ( uintptr_t )pBlock + PAGE_SIZE - 1 ) & PAGE_MASK;
+	set_guard_page( nGuard, true );
+	*ppBlock = pBlock;
+	return ( ( void * )( nGuard + PAGE_SIZE ) );
+}
+
+/** Free a stack of kasan_alloc_stack() */
+void kasan_free_stack( void *pBlock )
+{
+	set_guard_page( ( ( uintptr_t )pBlock + PAGE_SIZE - 1 ) & PAGE_MASK, false );
+	kfree( pBlock );
+}
+
+
+/* The double fault handler runs in a task of its own, with its own stack:
+ * after a kernel stack overflow, the processor cannot push the page fault
+ * on the stack, which is a double fault, and there is no stack to handle
+ * that on either. */
+static TaskStateSeg_s g_sDoubleFaultTSS __attribute__(( aligned( 128 ) ));
+static uint32 g_anDoubleFaultStack[4096] __attribute__(( aligned( 16 ) ));
+
+/** Report a double fault, a kernel stack overflow above all
+ * \par Description:
+ * The task of the double fault gate. The processor saved the registers of
+ * what faulted in the TSS of its CPU. The thread cannot go on, so the CPU
+ * stops here.
+ *****************************************************************************/
+static void __attribute__(( noreturn )) double_fault( void )
+{
+	int nCPU = ( g_sDoubleFaultTSS.previous >> 3 ) - 8;
+	Thread_s *psThread = get_current_thread();
+	TaskStateSeg_s *psOld;
+	uintptr_t nFault;
+
+	__asm__ __volatile__( "movl %%cr2,%0" : "=r" ( nFault ) );
+	dbcon_panic();
+	if ( nCPU < 0 || nCPU >= MAX_CPU_COUNT )
+	{
+		printk( "Double fault from the task %04x\n", g_sDoubleFaultTSS.previous );
+	}
+	else
+	{
+		psOld = &g_asProcessorDescs[nCPU].pi_sTSS;
+		if ( psThread != NULL && psThread->tc_plKStack != NULL )
+		{
+			uintptr_t nHigh = ( uintptr_t )( psThread->tc_plKStack + 1 );
+			uintptr_t nLow = nHigh - psThread->tc_lKStackSize;
+			uintptr_t nESP = ( uintptr_t )psOld->esp;
+
+			if ( ( nFault >= nLow - PAGE_SIZE && nFault < nLow ) || ( nESP >= nLow - PAGE_SIZE && nESP < nLow ) )
+			{
+				printk( "Kernel stack overflow: the thread ran off its stack (%08lx-%08lx) into the guard page under it\n", ( unsigned long )nLow, ( unsigned long )nHigh );
+			}
+		}
+		printk( "Double fault: eip %08lx, esp %08lx, ebp %08lx, last page fault at %08lx\n", ( unsigned long )psOld->eip, ( unsigned long )psOld->esp, ( unsigned long )psOld->ebp, ( unsigned long )nFault );
+		print_stack( ( uintptr_t )psOld->eip, ( uint32 * )psOld->ebp );
+	}
+	printk( "kernel panic : Double fault\n" );
+	for ( ;; )
+	{
+		__asm__ __volatile__( "cli; hlt" );
+	}
+}
+
+/* Point the double fault at a task gate (init_descriptors() keeps its GDT
+ * entry free). */
+static void init_double_fault( void )
+{
+	TaskStateSeg_s *psTSS = &g_sDoubleFaultTSS;
+	uint16 nSelector = KASAN_DOUBLE_FAULT_GDT << 3;
+
+	memset( psTSS, 0, sizeof( *psTSS ) );
+	psTSS->cr3 = ( uint32 * )g_psKernelSeg->mc_pPageDir;
+	psTSS->eip = ( void * )double_fault;
+	psTSS->eflags = 0x2;	/* interrupts off */
+	psTSS->esp = &g_anDoubleFaultStack[4096];
+	psTSS->cs = CS_KERNEL;
+	psTSS->ss = DS_KERNEL;
+	psTSS->ds = DS_KERNEL;
+	psTSS->es = DS_KERNEL;
+	psTSS->fs = DS_KERNEL;
+	psTSS->gs = DS_KERNEL;
+	psTSS->IOMapBase = 104;	/* past the limit: no I/O map */
+
+	set_gdt_desc_limit( nSelector, 103 );
+	set_gdt_desc_base( nSelector, ( uint32 )psTSS );
+	set_gdt_desc_access( nSelector, 0x89 );	/* present, a 32-bit TSS that is not busy */
+	g_sSysBase.ex_GDT[KASAN_DOUBLE_FAULT_GDT].desc_lmh &= 0x8f;	/* bit 22 clear, as in a TSS */
+
+	g_sSysBase.ex_IDT[8].igt_sel = nSelector;
+	g_sSysBase.ex_IDT[8].igt_offl = 0;
+	g_sSysBase.ex_IDT[8].igt_offh = 0;
+	g_sSysBase.ex_IDT[8].igt_ctrl = 0x8500;	/* present, a task gate */
 }
 
 
