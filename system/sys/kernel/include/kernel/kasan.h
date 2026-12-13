@@ -97,6 +97,33 @@ size_t kasan_kmalloc_redzone( size_t nSize );
 void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock );
 void kasan_poison_free_pages( void );
 void kasan_self_test( void );
+bool kasan_find_driver( uintptr_t nAddress, char *pzName, size_t nNameSize, uintptr_t *pnLinkAddress );
+
+/* What GCC calls from checked code, which the kernel exports to drivers
+ * (ksyms.c). */
+struct kasan_global;
+void __asan_load1_noabort( uintptr_t nAddress );
+void __asan_load2_noabort( uintptr_t nAddress );
+void __asan_load4_noabort( uintptr_t nAddress );
+void __asan_load8_noabort( uintptr_t nAddress );
+void __asan_load16_noabort( uintptr_t nAddress );
+void __asan_loadN_noabort( uintptr_t nAddress, size_t nSize );
+void __asan_store1_noabort( uintptr_t nAddress );
+void __asan_store2_noabort( uintptr_t nAddress );
+void __asan_store4_noabort( uintptr_t nAddress );
+void __asan_store8_noabort( uintptr_t nAddress );
+void __asan_store16_noabort( uintptr_t nAddress );
+void __asan_storeN_noabort( uintptr_t nAddress, size_t nSize );
+void *__asan_memcpy( void *pTo, const void *pFrom, size_t nSize );
+void *__asan_memmove( void *pTo, const void *pFrom, size_t nSize );
+void *__asan_memset( void *pTo, int nValue, size_t nSize );
+void __asan_register_globals( struct kasan_global *psGlobals, size_t nCount );
+void __asan_unregister_globals( struct kasan_global *psGlobals, size_t nCount );
+void __asan_handle_no_return( void );
+void __asan_alloca_poison( uintptr_t nAddress, size_t nSize );
+void __asan_allocas_unpoison( uintptr_t nTop, uintptr_t nBottom );
+void __asan_poison_stack_memory( uintptr_t nAddress, size_t nSize );
+void __asan_unpoison_stack_memory( uintptr_t nAddress, size_t nSize );
 
 #else /* SYLLABLE_KASAN */
 

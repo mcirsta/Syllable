@@ -28,6 +28,8 @@
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
 #include <kernel/kdebug.h>
+#include <kernel/kasan.h>
+#include <kernel/spinlock.h>
 #include <posix/fcntl.h>
 #include <posix/errno.h>
 #include <posix/limits.h>
@@ -364,6 +366,12 @@ static int parse_dynamic_section( ElfImage_s *psImage, Elf32_SectionHeader_s * p
 			break;
 		case DT_FINI:
 			psImage->im_nFini = psDyn->d_un.d_nPointer;
+			break;
+		case DT_INIT_ARRAY:
+			psImage->im_nInitArray = psDyn->d_un.d_nPointer;
+			break;
+		case DT_INIT_ARRAYSZ:
+			psImage->im_nInitArraySize = psDyn->d_un.d_nValue;
 			break;
 		default:
 //      printk( "Unknown dyamic entry %d, %d\n", psDyn->d_nTag, psDyn->d_un.d_nValue );
@@ -1458,6 +1466,93 @@ static int reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int nMod
  * SEE ALSO:
  ****************************************************************************/
 
+#ifdef SYLLABLE_KASAN
+/* Where each driver is, by its handle, for KASAN's reports: they name the
+ * driver of an address in any context, also with interrupts off, when the
+ * image lock cannot be taken. Not checked, so that a report cannot come
+ * while the lock is held. */
+static struct
+{
+	uint32 nStart;
+	uint32 nEnd;
+	uint32 nLinkAddress;
+	char zName[64];
+} g_asDrivers[MAX_IMAGE_COUNT];
+SPIN_LOCK( g_sDriversLock, "kasan_drivers" );
+
+static void __no_kasan set_driver_range( ElfImageInst_s *psInst, uint32 nStart, uint32 nEnd )
+{
+	uint32 nFlags;
+	int i;
+
+	nFlags = spinlock_disable( &g_sDriversLock );
+	g_asDrivers[psInst->ii_nHandle].nStart = nStart;
+	g_asDrivers[psInst->ii_nHandle].nEnd = nEnd;
+	g_asDrivers[psInst->ii_nHandle].nLinkAddress = psInst->ii_psImage->im_nVirtualAddress;
+	for ( i = 0; i < 63 && psInst->ii_psImage->im_zName[i] != '\0'; ++i )
+	{
+		g_asDrivers[psInst->ii_nHandle].zName[i] = psInst->ii_psImage->im_zName[i];
+	}
+	g_asDrivers[psInst->ii_nHandle].zName[i] = '\0';
+	spinunlock_enable( &g_sDriversLock, nFlags );
+}
+
+/** The driver that an address is in, for KASAN's reports
+ * \param nAddress	The address
+ * \param pzName	Gets the driver's name
+ * \param nNameSize	The size of pzName
+ * \param pnLinkAddress	Gets the address the driver was linked for, which
+ *			tools/decode-fault.sh looks up in it
+ * \return true if the address is in a driver
+ *****************************************************************************/
+bool __no_kasan kasan_find_driver( uintptr_t nAddress, char *pzName, size_t nNameSize, uintptr_t *pnLinkAddress )
+{
+	bool bFound = false;
+	uint32 nFlags;
+	size_t j;
+	int i;
+
+	nFlags = spinlock_disable( &g_sDriversLock );
+	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
+	{
+		if ( nAddress >= g_asDrivers[i].nStart && nAddress < g_asDrivers[i].nEnd )
+		{
+			for ( j = 0; j + 1 < nNameSize && g_asDrivers[i].zName[j] != '\0'; ++j )
+			{
+				pzName[j] = g_asDrivers[i].zName[j];
+			}
+			pzName[j] = '\0';
+			*pnLinkAddress = nAddress - g_asDrivers[i].nStart + g_asDrivers[i].nLinkAddress;
+			bFound = true;
+			break;
+		}
+	}
+	spinunlock_enable( &g_sDriversLock, nFlags );
+	return ( bFound );
+}
+
+/* A checked driver has a constructor from GCC for each of its source files,
+ * which registers the file's global variables with KASAN: they are run once
+ * the driver is relocated. Nothing need undo them: deleting the driver's
+ * areas forgets its globals (kasan_clear()). */
+static void run_kernel_constructors( ElfImageInst_s *psInst )
+{
+	ElfImage_s *psImage = psInst->ii_psImage;
+	void ( **ppfConstructor )( void );
+	uint32 i;
+
+	if ( psImage->im_nInitArray == 0 )
+	{
+		return;
+	}
+	ppfConstructor = ( void ( ** )( void ) )( psInst->ii_nTextAddress + psImage->im_nInitArray - psImage->im_nVirtualAddress );
+	for ( i = 0; i < psImage->im_nInitArraySize / sizeof( *ppfConstructor ); ++i )
+	{
+		ppfConstructor[i] ();
+	}
+}
+#endif
+
 static ElfImageInst_s *find_inst( ImageContext_s * psCtx, int nFile )
 {
 	File_s *psFile = get_fd( true, nFile );
@@ -1525,6 +1620,12 @@ static void close_image_inst( ImageContext_s * psCtx, ElfImageInst_s *psInst )
 			kfree( psInst->ii_apsSubImages );
 		}
 		psCtx->ic_psInstances[psInst->ii_nHandle] = NULL;
+#ifdef SYLLABLE_KASAN
+		if ( psCtx == g_psKernelCtx )
+		{
+			set_driver_range( psInst, 0, 0 );
+		}
+#endif
 
 		if ( psInst->ii_nTextArea != -1 )
 		{
@@ -1713,6 +1814,16 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
 			goto error7;
 		}
 	}
+#ifdef SYLLABLE_KASAN
+	if ( nMode == IM_KERNEL_SPACE )
+	{
+		AreaInfo_s sAreaInfo;
+
+		get_area_info( ( psInst->ii_nDataArea != -1 ) ? psInst->ii_nDataArea : psInst->ii_nTextArea, &sAreaInfo );
+		set_driver_range( psInst, psInst->ii_nTextAddress, ( uint32 )sAreaInfo.pAddress + sAreaInfo.nSize );
+		run_kernel_constructors( psInst );
+	}
+#endif
 	*ppsInst = psInst;
 
 	atomic_inc( &g_sSysBase.ex_nImageInstanceCount );

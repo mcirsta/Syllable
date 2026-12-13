@@ -142,6 +142,7 @@ function(add_kernel_module name)
         POSITION_INDEPENDENT_CODE OFF
         LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/modules)
     target_link_libraries(${name} PRIVATE kernel_module)
+    target_compile_options(${name} PRIVATE $<$<COMPILE_LANGUAGE:C>:${KASAN_FLAGS}>)
 endfunction()
 
 # Ethernet interface module. Its sources live in the kernel directory and
@@ -253,10 +254,13 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 
 # kasan_test: the Debug kernel makes one bug of each kind that KASAN finds,
 # and each must be reported.
+# kasan_driver_test, a boot module of this test only, makes bugs in a
+# driver.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_kernel_module(kasan_driver_test kernel/tests/kasan_driver_test.c)
     add_test(NAME kasan_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        "-DMODULES=${BOOT_MODULES}"
+        "-DMODULES=${BOOT_MODULES},$<TARGET_FILE:kasan_driver_test> /system/drivers/dev/kasan_driver_test"
         -DLOG=${CMAKE_CURRENT_BINARY_DIR}/kasan_test.log
         -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
         -DBUILD=${CMAKE_BINARY_DIR}

@@ -1,5 +1,6 @@
 # Boots the Debug KERNEL with kasan_test=true, which makes one bug of each
-# kind that KASAN finds (kernel/kasan_test.c), and checks that each is
+# kind that KASAN finds (kernel/kasan_test.c), and with the driver
+# kasan_driver_test, which makes some in a driver; checks that each is
 # reported, in that order, in the function that has it, and nothing else.
 # The kernel has no disk, so it stops after failing to mount the boot file
 # system.
@@ -15,9 +16,13 @@ file(READ ${LOG} log)
 if(NOT log MATCHES "KASAN: the self-test is done")
     message(FATAL_ERROR "The self-test did not end:\n${log}")
 endif()
+if(NOT log MATCHES "kasan_driver_test: done")
+    message(FATAL_ERROR "The driver's test did not end:\n${log}")
+endif()
 
 # What each report begins with, and the function that it names in its first
-# frame, or its second for a string function of lib/string.c
+# frame, or its second for a string function of lib/string.c; a frame in a
+# driver names the driver and the address in it first
 set(expected
     "out of bounds of a kmalloc() block@kasan_test_kmalloc_right"
     "out of bounds of a kmalloc() block@kasan_test_kmalloc_left"
@@ -33,7 +38,12 @@ set(expected
     "out of bounds of a kmalloc() block@kasan_test_memcpy"
     "out of bounds of a kmalloc() block@kasan_test_strcpy"
     "out of bounds of a kmalloc() block@kasan_test_strcpy_again"
-    "use of a free page@kasan_test_free_page")
+    "use of a free page@kasan_test_free_page"
+    "out of bounds of a kmalloc() block@kasan_driver_test_kmalloc"
+    "use after kfree()@kasan_driver_test_use_after_free"
+    "out of bounds of a global variable@kasan_driver_test_global"
+    "out of bounds of a stack variable@kasan_driver_test_stack"
+    "out of bounds of a kmalloc() block@kasan_driver_test_memcpy")
 set(rest "${decoded}")
 foreach(entry ${expected})
     string(FIND "${entry}" "@" at)
@@ -50,7 +60,7 @@ foreach(entry ${expected})
         message(FATAL_ERROR "The report '${bug}' has no end:\n${decoded}")
     endif()
     string(SUBSTRING "${rest}" 0 ${end} report)
-    string(REGEX MATCH " [01] -> [0-9a-f]+ +<${function} " frame "${report}")
+    string(REGEX MATCH " [01] -> [0-9a-f]+ +([^ <]+ +)?<${function} " frame "${report}")
     if(NOT frame)
         message(FATAL_ERROR "The report '${bug}' does not begin in ${function}:\n${report}")
     endif()

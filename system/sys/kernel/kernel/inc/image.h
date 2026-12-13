@@ -97,6 +97,8 @@ struct _ElfImage
 	uint32 im_nEntry;	/* Offset to entry point */
 	uint32 im_nInit;	/* Offset to init routine (c-tors) */
 	uint32 im_nFini;	/* Offset to fini routine (d-tors) */
+	uint32 im_nInitArray;	/* Offset to the array of init routines */
+	uint32 im_nInitArraySize;	/* Its size in bytes */
 	File_s *im_psFile;
 	BootModule_s *im_psModule;
 };

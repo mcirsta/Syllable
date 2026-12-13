@@ -268,6 +268,8 @@ enum
 	DT_DEBUG,		/* Not defined							*/
 	DT_TEXTREL,		/* If present relocs may alter read-only sections		*/
 	DT_JMPREL,		/* Reloc entries for PLT (If lazy binding is enabled)		*/
+	DT_INIT_ARRAY = 25,	/* Address of the array of initialization functions		*/
+	DT_INIT_ARRAYSZ = 27,	/* Size in bytes of DT_INIT_ARRAY				*/
 	DT_LOPROC  = 0x70000000,
 	DT_HIPROC  = 0x7fffffff
 };

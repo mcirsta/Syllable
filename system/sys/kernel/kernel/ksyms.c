@@ -59,6 +59,7 @@
 #include <kernel/kdebug.h>
 #include <kernel/dma_map.h>
 #include <kernel/deferred.h>
+#include <kernel/kasan.h>
 #include <atheos/v86.h>
 #include <atheos/power.h>
 #include <posix/unistd.h>
@@ -571,6 +572,46 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	// NLS
 	KSYMBOL( nls_conv_cp_to_utf8 ),
 	KSYMBOL( nls_conv_utf8_to_cp ),
+
+#ifdef SYLLABLE_KASAN
+	// KASAN: what GCC calls from a checked driver, and the string
+	// functions that <kernel/string.h> gives it out of line
+	KSYMBOL( __asan_load1_noabort ),
+	KSYMBOL( __asan_load2_noabort ),
+	KSYMBOL( __asan_load4_noabort ),
+	KSYMBOL( __asan_load8_noabort ),
+	KSYMBOL( __asan_load16_noabort ),
+	KSYMBOL( __asan_loadN_noabort ),
+	KSYMBOL( __asan_store1_noabort ),
+	KSYMBOL( __asan_store2_noabort ),
+	KSYMBOL( __asan_store4_noabort ),
+	KSYMBOL( __asan_store8_noabort ),
+	KSYMBOL( __asan_store16_noabort ),
+	KSYMBOL( __asan_storeN_noabort ),
+	KSYMBOL( __asan_memcpy ),
+	KSYMBOL( __asan_memmove ),
+	KSYMBOL( __asan_memset ),
+	KSYMBOL( memcpy ),		/* how GCC copies a large struct, once it has checked both */
+	KSYMBOL( __asan_register_globals ),
+	KSYMBOL( __asan_unregister_globals ),
+	KSYMBOL( __asan_handle_no_return ),
+	KSYMBOL( __asan_alloca_poison ),
+	KSYMBOL( __asan_allocas_unpoison ),
+	KSYMBOL( __asan_poison_stack_memory ),
+	KSYMBOL( __asan_unpoison_stack_memory ),
+	KSYMBOL( strcpy ),
+	KSYMBOL( strncpy ),
+	KSYMBOL( strcat ),
+	KSYMBOL( strncat ),
+	KSYMBOL( strcmp ),
+	KSYMBOL( strncmp ),
+	KSYMBOL( strchr ),
+	KSYMBOL( strrchr ),
+	KSYMBOL( strlen ),
+	KSYMBOL( strnlen ),
+	KSYMBOL( memchr ),
+	KSYMBOL( memscan ),
+#endif
 
 	{NULL, NULL}
 };

@@ -61,7 +61,6 @@
 extern uint32 g_anKernelStack[];	/* the boot stack, intel.s */
 extern uint32 g_anKernelStackEnd[];
 
-void print_symbol( int nIndex, uint32 nAddress );
 
 /* The page tables of kasan_early_init(), and the shadow of the boot stack,
  * which is at most 32 KB: its 4 KB of shadow can touch two pages. */
@@ -125,7 +124,7 @@ static size_t g_nStackSpaceLeft = 0;
 SPIN_LOCK( g_sStackLock, "kasan_stacks" );
 
 static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh );
-static void print_address( int nIndex, uintptr_t nAddress, bool bNames );
+static void print_address( int nIndex, uintptr_t nAddress );
 
 
 /** Turn paging on with page tables that map every address to itself
@@ -513,11 +512,11 @@ static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh )
 /** Print a call stack
  * \par Description:
  * Follows the frame pointers from pFrame up, as long as they stay in the
- * current stack. With bNames, each address is printed with the function and
- * the driver it is in, which takes the image lock; with interrupts off,
- * only the address, which tools/decode-fault.sh names for the kernel.
+ * current stack. An address in a driver is printed with the driver and the
+ * address in it, in any context; tools/decode-fault.sh names the function
+ * for both.
  *****************************************************************************/
-static void print_stack( uintptr_t nIP, uint32 *pFrame, bool bNames )
+static void print_stack( uintptr_t nIP, uint32 *pFrame )
 {
 	uintptr_t nLow, nHigh;
 	int i;
@@ -525,7 +524,7 @@ static void print_stack( uintptr_t nIP, uint32 *pFrame, bool bNames )
 	current_stack( &nLow, &nHigh );
 	for ( i = 0; i < 64; ++i )
 	{
-		print_address( i, nIP, bNames );
+		print_address( i, nIP );
 		if ( ( uintptr_t )pFrame < nLow || ( uintptr_t )pFrame > nHigh - 8 )
 		{
 			break;
@@ -535,7 +534,7 @@ static void print_stack( uintptr_t nIP, uint32 *pFrame, bool bNames )
 		{
 			if ( nIP != 0 )
 			{
-				print_address( ++i, nIP, bNames );
+				print_address( ++i, nIP );
 			}
 			break;
 		}
@@ -544,11 +543,14 @@ static void print_stack( uintptr_t nIP, uint32 *pFrame, bool bNames )
 }
 
 
-static void print_address( int nIndex, uintptr_t nAddress, bool bNames )
+static void print_address( int nIndex, uintptr_t nAddress )
 {
-	if ( bNames )
+	char zDriver[64];
+	uintptr_t nLinkAddress;
+
+	if ( kasan_find_driver( nAddress, zDriver, sizeof( zDriver ), &nLinkAddress ) )
 	{
-		print_symbol( nIndex, nAddress );
+		printk( "%d -> %08lx  %s+%lx\n", nIndex, ( unsigned long )nAddress, zDriver, ( unsigned long )nLinkAddress );
 	}
 	else
 	{
@@ -633,7 +635,7 @@ uint32 kasan_save_stack( int nSkip )
 }
 
 
-static void print_saved_stack( uint32 nStack, bool bNames )
+static void print_saved_stack( uint32 nStack )
 {
 	SavedStack_s *psStack = ( SavedStack_s * )nStack;
 	uint32 i;
@@ -645,7 +647,7 @@ static void print_saved_stack( uint32 nStack, bool bNames )
 	}
 	for ( i = 0; i < psStack->ss_nCount; ++i )
 	{
-		print_address( i, psStack->ss_anFrames[i], bNames );
+		print_address( i, psStack->ss_anFrames[i] );
 	}
 }
 
@@ -734,33 +736,34 @@ static KasanBlock_s *block_near( uintptr_t nAddress )
 }
 
 
-static void describe_block( uintptr_t nAddress, KasanBlock_s *psBlock, bool bNames )
+/* One printk() for each line: each one begins a line of the log. */
+static void describe_block( uintptr_t nAddress, KasanBlock_s *psBlock )
 {
 	uintptr_t nStart = ( uintptr_t )( psBlock + 1 );
+	char zWhere[64];
 
 	if ( nAddress < nStart )
 	{
-		printk( "It is %ld bytes before ", ( long )( nStart - nAddress ) );
+		sprintf( zWhere, "%ld bytes before", ( long )( nStart - nAddress ) );
 	}
 	else if ( nAddress >= nStart + psBlock->kb_nSize )
 	{
-		printk( "It is %ld bytes after the end of ", ( long )( nAddress - ( nStart + psBlock->kb_nSize ) ) );
+		sprintf( zWhere, "%ld bytes after the end of", ( long )( nAddress - ( nStart + psBlock->kb_nSize ) ) );
 	}
 	else
 	{
-		printk( "It is %ld bytes into ", ( long )( nAddress - nStart ) );
+		sprintf( zWhere, "%ld bytes into", ( long )( nAddress - nStart ) );
 	}
-	printk( "a %s %ld-byte block at %08lx, allocated by thread %d at:\n", psBlock->kb_nState == KASAN_BLOCK_FREED ? "freed" : "used", ( long )psBlock->kb_nSize, ( unsigned long )nStart, psBlock->kb_hAllocThread );
-	print_saved_stack( psBlock->kb_nAllocStack, bNames );
+	printk( "It is %s a %s %ld-byte block at %08lx, allocated by thread %d at:\n", zWhere, psBlock->kb_nState == KASAN_BLOCK_FREED ? "freed" : "used", ( long )psBlock->kb_nSize, ( unsigned long )nStart, psBlock->kb_hAllocThread );
+	print_saved_stack( psBlock->kb_nAllocStack );
 	if ( psBlock->kb_nState == KASAN_BLOCK_FREED )
 	{
 		printk( "and freed by thread %d at:\n", psBlock->kb_hFreeThread );
-		print_saved_stack( psBlock->kb_nFreeStack, bNames );
+		print_saved_stack( psBlock->kb_nFreeStack );
 	}
 }
 
 
-/* True the first time a place is to be reported. */
 /* Each place is reported once. A place is the access and the call of the
  * function that made it, given by its frame: a string function that two
  * callers use wrongly is reported for both. */
@@ -809,7 +812,7 @@ static bool first_report_from( uintptr_t nIP, uint32 *pFrame )
 
 static void report( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP, uint32 *pFrame, uintptr_t nBad )
 {
-	bool bNames = ( get_cpu_flags() & EFLG_IF ) != 0;
+	bool bInterrupts = ( get_cpu_flags() & EFLG_IF ) != 0;
 	Thread_s *psThread;
 	uint8 nShadow;
 
@@ -827,13 +830,13 @@ static void report( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP
 	printk( "KASAN: %s at %08lx, a %s of %ld bytes at %08lx\n", bug_name( nShadow ), ( unsigned long )nBad, bWrite ? "write" : "read", ( long )nSize, ( unsigned long )nAddress );
 	if ( psThread != NULL )
 	{
-		printk( "By thread %d (%s) on processor %d%s, from:\n", psThread->tr_hThreadID, psThread->tr_zName, get_processor_id(), bNames ? "" : ", interrupts off" );
+		printk( "By thread %d (%s) on processor %d%s, from:\n", psThread->tr_hThreadID, psThread->tr_zName, get_processor_id(), bInterrupts ? "" : ", interrupts off" );
 	}
 	else
 	{
 		printk( "By the boot code, from:\n" );
 	}
-	print_stack( nIP, pFrame, bNames );
+	print_stack( nIP, pFrame );
 	if ( nShadow == KASAN_GLOBAL_REDZONE )
 	{
 		describe_global( nBad );
@@ -844,7 +847,7 @@ static void report( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP
 
 		if ( psBlock != NULL )
 		{
-			describe_block( nBad, psBlock, bNames );
+			describe_block( nBad, psBlock );
 		}
 	}
 	print_shadow( nBad );
@@ -960,7 +963,7 @@ void __asan_storeN_noabort( uintptr_t nAddress, size_t nSize )
  *****************************************************************************/
 void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock )
 {
-	bool bNames = ( get_cpu_flags() & EFLG_IF ) != 0;
+	bool bInterrupts = ( get_cpu_flags() & EFLG_IF ) != 0;
 	uint32 *pFrame = CALLER_FRAME;	/* kfree()'s */
 	uintptr_t nIP = pFrame[1];	/* in its caller, the place to report */
 	Thread_s *psThread;
@@ -980,13 +983,13 @@ void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock )
 	}
 	if ( psThread != NULL )
 	{
-		printk( "By thread %d (%s) on processor %d%s, from:\n", psThread->tr_hThreadID, psThread->tr_zName, get_processor_id(), bNames ? "" : ", interrupts off" );
+		printk( "By thread %d (%s) on processor %d%s, from:\n", psThread->tr_hThreadID, psThread->tr_zName, get_processor_id(), bInterrupts ? "" : ", interrupts off" );
 	}
 	else
 	{
 		printk( "By the boot code, from:\n" );
 	}
-	print_stack( nIP, ( uint32 * )pFrame[0], bNames );
+	print_stack( nIP, ( uint32 * )pFrame[0] );
 	if ( psBlock == NULL )
 	{
 		uint8 nShadow = *kasan_shadow( pAddress );
@@ -995,7 +998,7 @@ void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock )
 	}
 	if ( psBlock != NULL )
 	{
-		describe_block( ( uintptr_t )pAddress, psBlock, bNames );
+		describe_block( ( uintptr_t )pAddress, psBlock );
 	}
 	print_shadow( ( uintptr_t )pAddress );
 	printk( "KASAN: end of report\n" );

@@ -22,6 +22,7 @@
  */
 #define __HAVE_ARCH_MEMCPY
 #define memcpy __builtin_memcpy
+#define __memcpy __builtin_memcpy	/* memcpy_fromio(): the memory side is checked */
 #define __HAVE_ARCH_MEMMOVE
 #define memmove __builtin_memmove
 #define __HAVE_ARCH_MEMSET
