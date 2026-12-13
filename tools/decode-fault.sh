@@ -4,8 +4,8 @@
 #
 #   tools/decode-fault.sh [-b BUILD] LOG
 #
-# Looks for page faults, panics, failed assertions and unimplemented system
-# calls. Addresses inside the kernel image are looked up in BUILD's
+# Looks for page faults, panics, failed assertions, UBSan and KASAN reports
+# and unimplemented system calls. Addresses inside the kernel image are looked up in BUILD's
 # kernel/kernel.so (default ~/build-kernel); addresses in drivers and in
 # programs are printed as they are.
 build=$HOME/build-kernel
@@ -21,7 +21,7 @@ shift $((OPTIND - 1))
 kernel=$build/kernel/kernel.so
 
 tr -d '\r' < "$1" | grep -a -n -E \
-	'[Pp]anic|Assertion failure|UBSan|Illegal instruction|Invalid pagefault|NO AREA FOR ADDRESS|CS::EIP|^[^ ]* : [0-9]+ -> [0-9a-f]{8}|Killed by signal|Unimplemented system call|called with invalid' |
+	'[Pp]anic|Assertion failure|UBSan|KASAN|Illegal instruction|Invalid pagefault|NO AREA FOR ADDRESS|CS::EIP|^[^ ]* : [0-9]+ -> [0-9a-f]{8}|Killed by signal|Unimplemented system call|called with invalid' |
 while IFS= read -r line
 do
 	address=$(printf '%s\n' "$line" | sed -n -E 's/.*(CS::EIP = [0-9a-f]{4}::| -> )([0-9a-f]{8})$/\2/p')

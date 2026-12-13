@@ -22,6 +22,10 @@ if(SYLLABLE_LOCK_ORDER)
 endif()
 target_include_directories(kernel_flags INTERFACE ${CMAKE_CURRENT_SOURCE_DIR} ${GEN_DIR})
 
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(KASAN_SOURCES kasan.c)
+endif()
+
 # SMP startup code: real-mode binary, included by smp.c as a hex list.
 add_custom_command(
     OUTPUT ${GEN_DIR}/objs/smp_entry.hex
@@ -37,7 +41,7 @@ set_source_files_properties(${ASM_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-x;assembler-with-cpp")
 
 add_library(kernel_objs OBJECT
-    ${ASM_SOURCES} ${LOCK_ORDER_SOURCES}
+    ${ASM_SOURCES} ${LOCK_ORDER_SOURCES} ${KASAN_SOURCES}
     cpuid.c descriptors.c kernel.c dbconsole.c ksyms.c init.c fork.c
     debug.c timer.c process.c threads.c sema.c msgport.c memory.c strace.c
     smp.c apic.c udelay.c fault.c exec.c linux_calls.c syllable_calls.c pci.c pgroup.c kmalloc.c swap.c dma.c
@@ -55,7 +59,7 @@ add_library(kernel_objs OBJECT
     nls/nls_cp1255.c nls/nls_koi8-u.c nls/nls_koi8-r.c nls/nls_cp437.c
     nls/nls_cp850.c nls/nls_cp852.c
     ${GEN_DIR}/objs/smp_entry.hex)
-target_link_libraries(kernel_objs PRIVATE kernel_flags)
+target_link_libraries(kernel_objs PRIVATE kernel_flags kernel_kasan)
 
 # kernel.so is linked as the old Makefile did: ld with the kernel's own
 # linker script, plus libgcc for the 64-bit division helpers.

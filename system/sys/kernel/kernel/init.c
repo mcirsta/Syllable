@@ -53,6 +53,7 @@
 #include <inc/swap.h>
 #include <inc/pit_timer.h>
 #include <version.h>
+#include <kernel/kasan.h>
 
 extern int _end;
 
@@ -979,6 +980,15 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 
 	set_debug_port_params( g_nDebugBaudRate, g_nDebugSerialPort, g_bPlainTextDebug );
 
+#ifdef SYLLABLE_KASAN
+	/* The memory mapped one to one must end well below KASAN's shadow,
+	 * also when memsize= asks for more. */
+	if( g_nMemSize > 1024 * 1024 * 1500 )
+	{
+		g_nMemSize = 1024 * 1024 * 1500;
+		printk( "WARNING: Memory size limited to 1.5Gb\n" );
+	}
+#endif
 	g_sSysBase.ex_nTotalPageCount = g_nMemSize / PAGE_SIZE;
 	
 	v86Stack_seg = ( ( uint32 )pRealMemBase ) >> 4;
@@ -999,6 +1009,9 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 	init_kmalloc();
 	
 	init_kernel_mem_context();
+#ifdef SYLLABLE_KASAN
+	kasan_init();
+#endif
 	
 	g_sSysBase.ex_pNullPage = ( char * )get_free_page( MEMF_CLEAR );
 
@@ -1007,6 +1020,9 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 	/* Initialize the descriptors and enable the mmu */
 	set_page_directory_base_reg( g_psKernelSeg->mc_pPageDir );
 	enable_mmu();
+#ifdef SYLLABLE_KASAN
+	kasan_init_late();
+#endif
 
 	kassertw( ( get_cpu_flags() & EFLG_IF ) == 0 );
 	
@@ -1070,9 +1086,15 @@ status_t get_boot_framebuffer( BootFramebuffer_s * psInfo )
 	return ( 0 );
 }
 
-void init_kernel_mb( MultiBootHeader_s * psInfo )
+void __no_kasan init_kernel_mb( MultiBootHeader_s * psInfo )
 {
-	uint32 nKernelSize = ( ( int )&_end ) - KERNEL_LOAD_ADDR;
+	uint32 nKernelSize;
+
+#ifdef SYLLABLE_KASAN
+	/* Before any function with stack variables. */
+	kasan_early_init();
+#endif
+	nKernelSize = ( ( int )&_end ) - KERNEL_LOAD_ADDR;
 
 	g_sMultiBootHeader = *psInfo;
 	g_nMemSize = psInfo->mem_upper * 1024 + 1024 * 1024;

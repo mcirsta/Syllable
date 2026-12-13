@@ -32,6 +32,7 @@
 #include <inc/sysbase.h>
 #include <inc/areas.h>
 #include <inc/swap.h>
+#include <kernel/kasan.h>
 
 static const uint32_t WAIT_LENGTH = 10000;
 
@@ -567,6 +568,14 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
 
 	// Get the fault address
       __asm__( "movl %%cr2,%0":"=r"( nFaultAddr ) );
+
+#ifdef SYLLABLE_KASAN
+	/* A part of KASAN's shadow that is written for the first time. */
+	if ( ( nErrorCode & PFE_USER ) == 0 && kasan_handle_shadow_fault( nFaultAddr, bWriteAccess ) )
+	{
+		return;
+	}
+#endif
 
 #if 0
     if ( (nErrorCode & PFE_USER) == 0 && g_bKernelInitialized ) {

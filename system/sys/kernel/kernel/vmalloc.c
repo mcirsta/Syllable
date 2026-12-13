@@ -320,7 +320,7 @@ uint32 find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32 nSize, ui
 		if ( nAllocMode & AREA_KERNEL )
 		{
 			nStart = 1024 * 1024;
-			nEnd = 0x7fffffff;
+			nEnd = AREA_LAST_KERNEL_ADDRESS;
 		}
 		else
 		{

@@ -23,6 +23,7 @@
 #define _C_SYM( sym ) sym
 	
 	.global	_start
+	.global _C_SYM( g_anKernelStack )
 	.global _C_SYM( g_anKernelStackEnd )
 
 	.global	_C_SYM( irq0 )
@@ -182,9 +183,16 @@ _C_SYM( _GETDS ):
 	popl	%ds
 	ret
 
+#ifdef SYLLABLE_KASAN
+/* 32 KB: with KASAN, stack variables have redzones between them. */
+#define BOOT_STACK_LONGS	8192
+#else
+#define BOOT_STACK_LONGS	2048
+#endif
+
 .bss
-g_KernelStack:
-	.rept	2047
+_C_SYM( g_anKernelStack ):
+	.rept	BOOT_STACK_LONGS - 1
 	.long	0
 	.endr
 _C_SYM( g_anKernelStackEnd ):

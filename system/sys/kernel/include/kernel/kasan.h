@@ -1,0 +1,86 @@
+/*
+ *  The Syllable kernel
+ *  KASAN, the kernel address sanitizer
+ *
+ *  This program is free software; you can redistribute it and/or
+ *  modify it under the terms of version 2 of the GNU Library
+ *  General Public License as published by the Free Software
+ *  Foundation.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program; if not, write to the Free Software
+ *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+
+#ifndef __F_KERNEL_KASAN_H__
+#define __F_KERNEL_KASAN_H__
+
+#include <kernel/types.h>
+
+/* A Debug build checks every memory access of the kernel and its drivers
+ * against a shadow of the kernel's memory (kernel/kasan.c). One shadow byte
+ * describes 8 bytes: 0, all 8 may be used; 1 to 7, only the first so many;
+ * a value from 0x80 up, none, and the value says why.
+ *
+ * The shadow of address A is at (A >> 3) + KASAN_SHADOW_OFFSET: the kernel's
+ * 2 GB need 256 MB, the top of kernel space. User memory, from 2 GB up, is
+ * not described. */
+#define KASAN_SHADOW_START	0x70000000
+#define KASAN_SHADOW_END	0x80000000	/* the first address after it */
+#define KASAN_SHADOW_OFFSET	0x70000000	/* GCC's -fasan-shadow-offset */
+#define KASAN_GRANULE		8
+
+#define KASAN_PAGE_FREE		0xff	/* a page on the free list */
+#define KASAN_KMALLOC_REDZONE	0xfc	/* around a kmalloc() block, and its unused blocks */
+#define KASAN_KMALLOC_FREE	0xfb	/* a kfree()d block */
+#define KASAN_POOL_FREE		0xfa	/* a free object of a pool (inodes, cache blocks) */
+#define KASAN_GLOBAL_REDZONE	0xf9	/* after a global variable */
+#define KASAN_STACK_LEFT	0xf1	/* around stack variables, written by GCC */
+#define KASAN_STACK_MID		0xf2
+#define KASAN_STACK_RIGHT	0xf3
+#define KASAN_STACK_SCOPE	0xf8	/* a stack variable out of its scope, written by GCC */
+#define KASAN_ALLOCA_LEFT	0xca	/* around an alloca() block */
+#define KASAN_ALLOCA_RIGHT	0xcb
+
+#ifdef SYLLABLE_KASAN
+
+/* Code that must not be checked: what runs before the shadow is there, and
+ * what reads memory it does not own on purpose (the debugger, stack traces). */
+#define __no_kasan	__attribute__(( no_sanitize_address ))
+
+static inline uint8 *kasan_shadow( const void *pAddress )
+{
+	return ( ( uint8 * )( ( ( uintptr_t )pAddress >> 3 ) + KASAN_SHADOW_OFFSET ) );
+}
+
+void kasan_early_init( void );
+void kasan_init( void );
+void kasan_init_late( void );
+bool kasan_is_ready( void );
+
+void kasan_poison( const void *pAddress, size_t nSize, uint8 nValue );
+void kasan_unpoison( const void *pAddress, size_t nSize );
+void kasan_clear( uintptr_t nStart, size_t nSize );
+bool kasan_handle_shadow_fault( uintptr_t nAddress, bool bWrite );
+
+void kasan_check_read( const void *pAddress, size_t nSize );
+void kasan_check_write( const void *pAddress, size_t nSize );
+
+#else /* SYLLABLE_KASAN */
+
+#define __no_kasan
+
+static inline void kasan_poison( const void *pAddress, size_t nSize, uint8 nValue ) {}
+static inline void kasan_unpoison( const void *pAddress, size_t nSize ) {}
+static inline void kasan_clear( uintptr_t nStart, size_t nSize ) {}
+static inline void kasan_check_read( const void *pAddress, size_t nSize ) {}
+static inline void kasan_check_write( const void *pAddress, size_t nSize ) {}
+
+#endif /* SYLLABLE_KASAN */
+
+#endif /* __F_KERNEL_KASAN_H__ */

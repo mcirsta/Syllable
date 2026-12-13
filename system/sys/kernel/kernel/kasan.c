@@ -1,0 +1,755 @@
+/*
+ *  The Syllable kernel
+ *  KASAN, the kernel address sanitizer
+ *
+ *  This program is free software; you can redistribute it and/or
+ *  modify it under the terms of version 2 of the GNU Library
+ *  General Public License as published by the Free Software
+ *  Foundation.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program; if not, write to the Free Software
+ *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+
+/* A Debug build (owner, 2026-12-13) compiles the kernel and its drivers
+ * with GCC's -fsanitize=kernel-address: every load and store calls one of
+ * the __asan_* functions here first, which looks at the shadow of the
+ * memory (<kernel/kasan.h>) and reports an access that the shadow does not
+ * allow. GCC itself writes the shadow of stack variables; the allocators
+ * write the rest.
+ *
+ * The shadow of the memory that the kernel maps one to one, from 0 to the
+ * memory size, is real pages from the start. The shadow of the rest of
+ * kernel space, where kernel areas and drivers go, is one page of zeros,
+ * mapped read-only (all valid), until something writes to it: the page
+ * fault then gives that part of the shadow a page of its own.
+ *
+ * The shadow must be there before the first C function that has stack
+ * variables runs, which is before the kernel has its page tables:
+ * kasan_early_init(), the first thing the kernel does, turns paging on with
+ * page tables that map every address to itself, except the shadow of the
+ * boot stack, which is a page here. The kernel's own page tables keep that
+ * page, with what the first functions wrote in it.
+ *
+ * This file is not checked itself (CMakeLists.txt), and nothing here may
+ * call checked code on the way of a check that passes. */
+
+#include <kernel/kasan.h>
+#include <kernel/types.h>
+#include <kernel/spinlock.h>
+#include <kernel/tlb.h>
+#include <kernel/kdebug.h>
+#include <kernel/string.h>
+#include <kernel/stdlib.h>
+#include <kernel/smp.h>
+#include <macros.h>
+
+#include <inc/scheduler.h>
+#include <inc/sysbase.h>
+#include <inc/areas.h>
+#include <inc/mman.h>
+#include <inc/intel.h>
+
+#define PDE_4MB		0x080	/* a page directory entry that maps 4 MB itself */
+
+extern uint32 g_anKernelStack[];	/* the boot stack, intel.s */
+extern uint32 g_anKernelStackEnd[];
+
+void print_symbol( int nIndex, uint32 nAddress );
+
+/* The page tables of kasan_early_init(), and the shadow of the boot stack,
+ * which is at most 32 KB: its 4 KB of shadow can touch two pages. */
+static uint32 g_anEarlyPageDir[1024] __attribute__(( aligned( PAGE_SIZE ) ));
+static uint32 g_anEarlyShadowTable[1024] __attribute__(( aligned( PAGE_SIZE ) ));
+static uint8 g_anBootStackShadow[2 * PAGE_SIZE] __attribute__(( aligned( PAGE_SIZE ) ));
+
+static bool g_bReady = false;		/* the shadow describes the memory */
+static uint32 g_nZeroPage = 0;		/* the shadow of what has none of its own */
+static uintptr_t g_nMemEnd = 0;		/* the end of the one-to-one mapping */
+SPIN_LOCK( g_sShadowLock, "kasan_shadow" );
+
+/* The places that have been reported, each once. That also ends a circle
+ * of reports from a bug in what a report calls. */
+#define MAX_REPORTS	256
+static uintptr_t g_anReported[MAX_REPORTS];
+static int g_nReportCount = 0;
+SPIN_LOCK( g_sReportLock, "kasan_report" );
+
+/* The global variables that GCC has registered, for the reports. The
+ * descriptions are GCC's, in the image of the kernel or of a driver. */
+struct kasan_global
+{
+	const void *beg;
+	size_t size;
+	size_t size_with_redzone;
+	const char *name;
+	const char *module_name;
+	uintptr_t has_dynamic_init;
+	void *location;
+	const char *odr_indicator;
+};
+
+#define MAX_GLOBAL_SETS	2048
+static struct
+{
+	struct kasan_global *psGlobals;
+	size_t nCount;
+} g_asGlobalSets[MAX_GLOBAL_SETS];
+static int g_nGlobalSetCount = 0;
+SPIN_LOCK( g_sGlobalsLock, "kasan_globals" );
+
+
+/** Turn paging on with page tables that map every address to itself
+ * \par Description:
+ * The first thing the kernel does, before any function with stack
+ * variables, whose shadow GCC writes. 4 MB pages map all 4 GB to
+ * themselves, as without paging, except the shadow of the boot stack.
+ *****************************************************************************/
+void __no_kasan kasan_early_init( void )
+{
+	uintptr_t nShadow = ( uintptr_t )kasan_shadow( g_anKernelStack ) & PAGE_MASK;
+	uint32 nTmp;
+	int i;
+
+	for ( i = 0; i < 1024; ++i )
+	{
+		g_anEarlyPageDir[i] = ( ( uint32 )i << PGDIR_SHIFT ) | PDE_4MB | PTE_PRESENT | PTE_WRITE;
+	}
+	for ( i = 0; i < 1024; ++i )
+	{
+		g_anEarlyShadowTable[i] = ( ( KASAN_SHADOW_START & PGDIR_MASK ) + i * PAGE_SIZE ) | PTE_PRESENT | PTE_WRITE;
+	}
+	for ( i = 0; i < 2; ++i )
+	{
+		g_anEarlyShadowTable[( ( nShadow >> PAGE_SHIFT ) + i ) & 1023] = ( ( uint32 )g_anBootStackShadow + i * PAGE_SIZE ) | PTE_PRESENT | PTE_WRITE;
+	}
+	g_anEarlyPageDir[nShadow >> PGDIR_SHIFT] = ( uint32 )g_anEarlyShadowTable | PTE_PRESENT | PTE_WRITE;
+
+	__asm__ __volatile__( "movl %%cr4,%0; orl $0x10,%0; movl %0,%%cr4" : "=r" ( nTmp ) );	/* 4 MB pages */
+	__asm__ __volatile__( "movl %0,%%cr3" : : "r" ( g_anEarlyPageDir ) : "memory" );
+	__asm__ __volatile__( "movl %%cr0,%0; orl $0x80000000,%0; movl %0,%%cr0" : "=r" ( nTmp ) : : "memory" );
+}
+
+
+/** Map the shadow in the kernel's page tables
+ * \par Description:
+ * Called when the kernel's page tables are made, before they are used. The
+ * shadow of the memory mapped one to one gets pages of its own, the shadow
+ * of the boot stack keeps its page, and the rest is the page of zeros.
+ *****************************************************************************/
+void kasan_init( void )
+{
+	pgd_t *pDir = g_psKernelSeg->mc_pPageDir;
+	uintptr_t nBootShadow = ( uintptr_t )kasan_shadow( g_anKernelStack ) & PAGE_MASK;
+	uint32 *pnTable = NULL;
+	uintptr_t nAddress;
+	int nPages = 0;
+
+	g_nMemEnd = g_sSysBase.ex_nTotalPageCount * PAGE_SIZE;
+	g_nZeroPage = get_free_page( MEMF_CLEAR );
+
+	for ( nAddress = KASAN_SHADOW_START; nAddress < KASAN_SHADOW_END; nAddress += PAGE_SIZE )
+	{
+		uintptr_t nDescribed = ( nAddress - KASAN_SHADOW_OFFSET ) << 3;
+		uint32 nPage;
+
+		if ( ( nAddress & ~PGDIR_MASK ) == 0 )
+		{
+			pnTable = ( uint32 * )get_free_page( MEMF_CLEAR );
+			if ( pnTable == NULL )
+			{
+				break;
+			}
+			PGD_VALUE( pDir[nAddress >> PGDIR_SHIFT] ) = MK_PGDIR( ( uint32 )pnTable );
+		}
+		if ( nAddress >= nBootShadow && nAddress < nBootShadow + 2 * PAGE_SIZE )
+		{
+			nPage = ( uint32 )g_anBootStackShadow + ( nAddress - nBootShadow );
+		}
+		else if ( nDescribed < g_nMemEnd )
+		{
+			nPage = get_free_page( MEMF_CLEAR );
+			if ( nPage == 0 )
+			{
+				break;
+			}
+			nPages++;
+		}
+		else
+		{
+			pnTable[( nAddress >> PAGE_SHIFT ) & 1023] = g_nZeroPage | PTE_PRESENT;
+			continue;
+		}
+		pnTable[( nAddress >> PAGE_SHIFT ) & 1023] = nPage | PTE_PRESENT | PTE_WRITE;
+	}
+	if ( nAddress < KASAN_SHADOW_END || g_nZeroPage == 0 )
+	{
+		printk( "PANIC: KASAN: no memory for the shadow (%d pages)\n", nPages );
+		for ( ;; )
+			__asm__ __volatile__( "cli; hlt" );
+	}
+	printk( "KASAN: the shadow of the memory takes %d KB\n", nPages * ( int )( PAGE_SIZE / 1024 ) );
+}
+
+
+/** Start checking
+ * \par Description:
+ * Called when the kernel's page tables are in use, before the first
+ * kmalloc(). The checks pass everything before.
+ *****************************************************************************/
+void kasan_init_late( void )
+{
+	g_bReady = true;
+}
+
+bool kasan_is_ready( void )
+{
+	return ( g_bReady );
+}
+
+
+static inline pte_t *shadow_pte( uintptr_t nAddress )
+{
+	return ( PGD_TABLE( g_psKernelSeg->mc_pPageDir[nAddress >> PGDIR_SHIFT] ) + ( ( nAddress >> PAGE_SHIFT ) & 1023 ) );
+}
+
+
+/** Give a part of the shadow a page of its own
+ * \par Description:
+ * Called by the page fault handler first, for a write fault in the kernel.
+ * A write to the page of zeros gets the shadow page there a page of its own;
+ * a write on another processor may have given it one already, which this
+ * processor's TLB does not know yet.
+ * \return true if the fault was a write to the shadow and is handled
+ *****************************************************************************/
+bool kasan_handle_shadow_fault( uintptr_t nAddress, bool bWrite )
+{
+	pte_t *pPte;
+	uint32 nFlags;
+
+	if ( nAddress < KASAN_SHADOW_START || nAddress >= KASAN_SHADOW_END || bWrite == false || g_nZeroPage == 0 )
+	{
+		return ( false );
+	}
+	nFlags = spinlock_disable( &g_sShadowLock );
+	pPte = shadow_pte( nAddress );
+	if ( PTE_PAGE( *pPte ) == g_nZeroPage )
+	{
+		uint32 nPage = get_free_page( MEMF_CLEAR );
+
+		if ( nPage == 0 )
+		{
+			spinunlock_enable( &g_sShadowLock, nFlags );
+			panic( "KASAN: no memory for the shadow of %08x\n", ( unsigned int )( ( nAddress - KASAN_SHADOW_OFFSET ) << 3 ) );
+			return ( false );
+		}
+		PTE_VALUE( *pPte ) = nPage | PTE_PRESENT | PTE_WRITE;
+	}
+	spinunlock_enable( &g_sShadowLock, nFlags );
+	flush_tlb_page( nAddress & PAGE_MASK );
+	return ( true );
+}
+
+
+/** Mark memory as not to be used
+ * \param pAddress	The first byte, at a multiple of 8
+ * \param nSize		How many bytes; a part of 8 at the end counts as 8
+ * \param nValue	Why (KASAN_*)
+ *****************************************************************************/
+void kasan_poison( const void *pAddress, size_t nSize, uint8 nValue )
+{
+	if ( g_bReady == false || ( uintptr_t )pAddress >= KASAN_SHADOW_START )
+	{
+		return;
+	}
+	memset( kasan_shadow( pAddress ), nValue, ( nSize + KASAN_GRANULE - 1 ) / KASAN_GRANULE );
+}
+
+
+/** Mark memory as to be used
+ * \param pAddress	The first byte, at a multiple of 8
+ * \param nSize		How many bytes; the rest of the last 8 stays out
+ *****************************************************************************/
+void kasan_unpoison( const void *pAddress, size_t nSize )
+{
+	uint8 *pnShadow;
+
+	if ( g_bReady == false || ( uintptr_t )pAddress >= KASAN_SHADOW_START )
+	{
+		return;
+	}
+	pnShadow = kasan_shadow( pAddress );
+	memset( pnShadow, 0, nSize / KASAN_GRANULE );
+	if ( nSize % KASAN_GRANULE )
+	{
+		pnShadow[nSize / KASAN_GRANULE] = nSize % KASAN_GRANULE;
+	}
+}
+
+
+/** Forget what the shadow says about a kernel area that goes away
+ * \par Description:
+ * What a driver's globals or a pool wrote in the shadow of an area must not
+ * be found by the next area at that address. Only parts of the shadow that
+ * have pages of their own are written; the globals registered from there
+ * are forgotten too.
+ *****************************************************************************/
+void kasan_clear( uintptr_t nStart, size_t nSize )
+{
+	uintptr_t nEnd = nStart + nSize;
+	uintptr_t nShadow;
+	uint32 nFlags;
+	int i;
+
+	if ( g_bReady == false )
+	{
+		return;
+	}
+	if ( nStart < g_nMemEnd )
+	{
+		nStart = g_nMemEnd;
+	}
+	if ( nEnd > KASAN_SHADOW_START || nEnd < nStart )
+	{
+		nEnd = KASAN_SHADOW_START;
+	}
+	if ( nStart >= nEnd )
+	{
+		return;
+	}
+	for ( nShadow = ( uintptr_t )kasan_shadow( ( void * )nStart ); nShadow < ( uintptr_t )kasan_shadow( ( void * )nEnd ); nShadow = ( nShadow + PAGE_SIZE ) & PAGE_MASK )
+	{
+		uintptr_t nPageEnd = min( ( nShadow + PAGE_SIZE ) & PAGE_MASK, ( uintptr_t )kasan_shadow( ( void * )nEnd ) );
+
+		if ( PTE_PAGE( *shadow_pte( nShadow ) ) != g_nZeroPage )
+		{
+			memset( ( void * )nShadow, 0, nPageEnd - nShadow );
+		}
+	}
+
+	nFlags = spinlock_disable( &g_sGlobalsLock );
+	for ( i = 0; i < g_nGlobalSetCount; )
+	{
+		uintptr_t nSet = ( uintptr_t )g_asGlobalSets[i].psGlobals;
+
+		if ( nSet >= nStart && nSet < nEnd )
+		{
+			g_asGlobalSets[i] = g_asGlobalSets[--g_nGlobalSetCount];
+		}
+		else
+		{
+			i++;
+		}
+	}
+	spinunlock_enable( &g_sGlobalsLock, nFlags );
+}
+
+
+/* The first byte of nAddress to nAddress + nSize that may not be used, or 0. */
+static uintptr_t first_bad_byte( uintptr_t nAddress, size_t nSize )
+{
+	uintptr_t nEnd = nAddress + nSize;
+
+	while ( nAddress < nEnd )
+	{
+		int8 nShadow = *( int8 * )kasan_shadow( ( void * )nAddress );
+
+		if ( nShadow == 0 )
+		{
+			nAddress = ( nAddress | ( KASAN_GRANULE - 1 ) ) + 1;
+		}
+		else if ( nShadow < 0 || ( int )( nAddress % KASAN_GRANULE ) >= nShadow )
+		{
+			return ( nAddress );
+		}
+		else
+		{
+			nAddress++;
+		}
+	}
+	return ( 0 );
+}
+
+
+static const char *bug_name( uint8 nShadow )
+{
+	switch ( nShadow )
+	{
+	case KASAN_PAGE_FREE:
+		return ( "use of a free page" );
+	case KASAN_KMALLOC_REDZONE:
+		return ( "out of bounds of a kmalloc() block" );
+	case KASAN_KMALLOC_FREE:
+		return ( "use after kfree()" );
+	case KASAN_POOL_FREE:
+		return ( "use of a free object of a pool" );
+	case KASAN_GLOBAL_REDZONE:
+		return ( "out of bounds of a global variable" );
+	case KASAN_STACK_LEFT:
+	case KASAN_STACK_MID:
+	case KASAN_STACK_RIGHT:
+		return ( "out of bounds of a stack variable" );
+	case KASAN_STACK_SCOPE:
+		return ( "use of a stack variable out of its scope" );
+	case KASAN_ALLOCA_LEFT:
+	case KASAN_ALLOCA_RIGHT:
+		return ( "out of bounds of an alloca() block" );
+	default:
+		return ( "use of memory that may not be used" );
+	}
+}
+
+
+static void describe_global( uintptr_t nAddress )
+{
+	int i;
+	size_t j;
+
+	for ( i = 0; i < g_nGlobalSetCount; ++i )
+	{
+		for ( j = 0; j < g_asGlobalSets[i].nCount; ++j )
+		{
+			struct kasan_global *psGlobal = &g_asGlobalSets[i].psGlobals[j];
+			uintptr_t nBeg = ( uintptr_t )psGlobal->beg;
+
+			if ( nAddress >= nBeg && nAddress < nBeg + psGlobal->size_with_redzone )
+			{
+				printk( "It is %ld bytes after the start of the %ld-byte global %s, of %s\n", ( long )( nAddress - nBeg ), ( long )psGlobal->size, psGlobal->name, psGlobal->module_name );
+				return;
+			}
+		}
+	}
+}
+
+
+/* Rows of the shadow around nAddress, the byte of nAddress in brackets. */
+static void print_shadow( uintptr_t nAddress )
+{
+	uintptr_t nRow = ( nAddress & ~( 16 * KASAN_GRANULE - 1 ) ) - 2 * 16 * KASAN_GRANULE;
+	int i, j;
+
+	printk( "The shadow, one byte for each 8 bytes:\n" );
+	for ( i = 0; i < 5; ++i, nRow += 16 * KASAN_GRANULE )
+	{
+		char zLine[100];
+		char *p = zLine;
+
+		if ( nRow >= KASAN_SHADOW_START )
+		{
+			break;
+		}
+		for ( j = 0; j < 16; ++j )
+		{
+			uintptr_t nByte = nRow + j * KASAN_GRANULE;
+			bool bHere = ( nAddress & ~( KASAN_GRANULE - 1 ) ) == nByte;
+
+			p += sprintf( p, bHere ? "[%02x]" : " %02x ", *kasan_shadow( ( void * )nByte ) );
+		}
+		printk( "  %08lx:%s\n", ( unsigned long )nRow, zLine );
+	}
+}
+
+
+/* The stack of the current thread, or the boot stack before there is one. */
+static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh )
+{
+	Thread_s *psThread = get_current_thread();
+
+	if ( psThread != NULL && psThread->tc_plKStack != NULL )
+	{
+		*pnLow = ( uintptr_t )psThread->tc_plKStack;
+		*pnHigh = *pnLow + psThread->tc_lKStackSize;
+	}
+	else
+	{
+		*pnLow = ( uintptr_t )g_anKernelStack;
+		*pnHigh = ( uintptr_t )( g_anKernelStackEnd + 1 );
+	}
+}
+
+
+/** Print a call stack
+ * \par Description:
+ * Follows the frame pointers from pFrame up, as long as they stay in the
+ * current stack. With bNames, each address is printed with the function and
+ * the driver it is in, which takes the image lock; with interrupts off,
+ * only the address, which tools/decode-fault.sh names for the kernel.
+ *****************************************************************************/
+static void print_stack( uintptr_t nIP, uint32 *pFrame, bool bNames )
+{
+	uintptr_t nLow, nHigh;
+	int i;
+
+	current_stack( &nLow, &nHigh );
+	for ( i = 0; i < 64; ++i )
+	{
+		if ( bNames )
+		{
+			print_symbol( i, nIP );
+		}
+		else
+		{
+			printk( "%d -> %08lx\n", i, ( unsigned long )nIP );
+		}
+		if ( ( uintptr_t )pFrame < nLow || ( uintptr_t )pFrame + 8 > nHigh )
+		{
+			break;
+		}
+		nIP = pFrame[1];
+		if ( pFrame[0] <= ( uint32 )pFrame )
+		{
+			if ( nIP != 0 )
+			{
+				i++;
+				bNames ? print_symbol( i, nIP ) : printk( "%d -> %08lx\n", i, ( unsigned long )nIP );
+			}
+			break;
+		}
+		pFrame = ( uint32 * )pFrame[0];
+	}
+}
+
+
+/* True the first time a place is to be reported. */
+static bool first_report_from( uintptr_t nIP )
+{
+	bool bFirst = true;
+	uint32 nFlags;
+	int i;
+
+	nFlags = spinlock_disable( &g_sReportLock );
+	for ( i = 0; i < g_nReportCount && i < MAX_REPORTS; ++i )
+	{
+		if ( g_anReported[i] == nIP )
+		{
+			bFirst = false;
+			break;
+		}
+	}
+	if ( bFirst )
+	{
+		if ( g_nReportCount < MAX_REPORTS )
+		{
+			g_anReported[g_nReportCount] = nIP;
+		}
+		else
+		{
+			bFirst = false;
+		}
+		if ( g_nReportCount++ == MAX_REPORTS )
+		{
+			printk( "KASAN: no more reports, %d places have been reported\n", MAX_REPORTS );
+		}
+	}
+	spinunlock_enable( &g_sReportLock, nFlags );
+	return ( bFirst );
+}
+
+
+static void report( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP, uint32 *pFrame, uintptr_t nBad )
+{
+	bool bNames = ( get_cpu_flags() & EFLG_IF ) != 0;
+	Thread_s *psThread;
+	uint8 nShadow;
+
+	if ( first_report_from( nIP ) == false )
+	{
+		return;
+	}
+	nShadow = *kasan_shadow( ( void * )nBad );
+	if ( nShadow < KASAN_GRANULE )
+	{
+		nShadow = *kasan_shadow( ( void * )( nBad + KASAN_GRANULE ) );
+	}
+	psThread = get_current_thread();
+
+	printk( "KASAN: %s at %08lx, a %s of %ld bytes at %08lx\n", bug_name( nShadow ), ( unsigned long )nBad, bWrite ? "write" : "read", ( long )nSize, ( unsigned long )nAddress );
+	if ( psThread != NULL )
+	{
+		printk( "By thread %d (%s) on processor %d%s, from:\n", psThread->tr_hThreadID, psThread->tr_zName, get_processor_id(), bNames ? "" : ", interrupts off" );
+	}
+	else
+	{
+		printk( "By the boot code, from:\n" );
+	}
+	print_stack( nIP, pFrame, bNames );
+	if ( nShadow == KASAN_GLOBAL_REDZONE )
+	{
+		describe_global( nBad );
+	}
+	print_shadow( nBad );
+	printk( "KASAN: end of report\n" );
+}
+
+
+static inline void check( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP, uint32 *pFrame )
+{
+	uintptr_t nBad;
+
+	if ( g_bReady == false || nSize == 0 || nAddress >= KASAN_SHADOW_START )
+	{
+		return;
+	}
+	if ( nAddress + nSize > KASAN_SHADOW_START || nAddress + nSize < nAddress )
+	{
+		nSize = KASAN_SHADOW_START - nAddress;
+	}
+	nBad = first_bad_byte( nAddress, nSize );
+	if ( nBad != 0 )
+	{
+		report( nAddress, nSize, bWrite, nIP, pFrame, nBad );
+	}
+}
+
+#define CALLER_IP	( ( uintptr_t )__builtin_return_address( 0 ) )
+#define CALLER_FRAME	( *( uint32 ** )__builtin_frame_address( 0 ) )
+
+/** Check memory that is about to be read, as GCC would
+ * \par Description:
+ * For code that reads memory without GCC seeing it: the kernel's string
+ * functions are written in assembly.
+ *****************************************************************************/
+void kasan_check_read( const void *pAddress, size_t nSize )
+{
+	check( ( uintptr_t )pAddress, nSize, false, CALLER_IP, CALLER_FRAME );
+}
+
+void kasan_check_write( const void *pAddress, size_t nSize )
+{
+	check( ( uintptr_t )pAddress, nSize, true, CALLER_IP, CALLER_FRAME );
+}
+
+
+/* What GCC calls. */
+
+#define DEFINE_ASAN_ACCESS( size )							\
+void __asan_load##size##_noabort( uintptr_t nAddress );					\
+void __asan_load##size##_noabort( uintptr_t nAddress )					\
+{											\
+	check( nAddress, size, false, CALLER_IP, CALLER_FRAME );			\
+}											\
+void __asan_store##size##_noabort( uintptr_t nAddress );				\
+void __asan_store##size##_noabort( uintptr_t nAddress )					\
+{											\
+	check( nAddress, size, true, CALLER_IP, CALLER_FRAME );				\
+}
+
+DEFINE_ASAN_ACCESS( 1 )
+DEFINE_ASAN_ACCESS( 2 )
+DEFINE_ASAN_ACCESS( 4 )
+DEFINE_ASAN_ACCESS( 8 )
+DEFINE_ASAN_ACCESS( 16 )
+
+void __asan_loadN_noabort( uintptr_t nAddress, size_t nSize );
+void __asan_loadN_noabort( uintptr_t nAddress, size_t nSize )
+{
+	check( nAddress, nSize, false, CALLER_IP, CALLER_FRAME );
+}
+
+void __asan_storeN_noabort( uintptr_t nAddress, size_t nSize );
+void __asan_storeN_noabort( uintptr_t nAddress, size_t nSize )
+{
+	check( nAddress, nSize, true, CALLER_IP, CALLER_FRAME );
+}
+
+
+/** Called before a function that does not return
+ * \par Description:
+ * The frames below it on the stack are left without their epilogues, which
+ * would have cleared the shadow of their variables. The function may have
+ * been called on another stack, for which nothing is done.
+ *****************************************************************************/
+void __asan_handle_no_return( void );
+void __asan_handle_no_return( void )
+{
+	uintptr_t nSP = ( uintptr_t )__builtin_frame_address( 0 );
+	uintptr_t nLow, nHigh;
+
+	if ( g_bReady == false )
+	{
+		return;
+	}
+	current_stack( &nLow, &nHigh );
+	if ( nSP > nLow && nSP < nHigh )
+	{
+		kasan_unpoison( ( void * )( nLow & ~( KASAN_GRANULE - 1 ) ), ( nSP & ~( KASAN_GRANULE - 1 ) ) - ( nLow & ~( KASAN_GRANULE - 1 ) ) );
+	}
+}
+
+
+#define ALLOCA_REDZONE	32
+
+void __asan_alloca_poison( uintptr_t nAddress, size_t nSize );
+void __asan_alloca_poison( uintptr_t nAddress, size_t nSize )
+{
+	size_t nRoundedUp = ( nSize + KASAN_GRANULE - 1 ) & ~( KASAN_GRANULE - 1 );
+	size_t nPadding = ( ( nSize + ALLOCA_REDZONE - 1 ) & ~( ALLOCA_REDZONE - 1 ) ) - nRoundedUp;
+
+	kasan_unpoison( ( void * )nAddress, nSize );
+	kasan_poison( ( void * )( nAddress - ALLOCA_REDZONE ), ALLOCA_REDZONE, KASAN_ALLOCA_LEFT );
+	kasan_poison( ( void * )( nAddress + nRoundedUp ), nPadding + ALLOCA_REDZONE, KASAN_ALLOCA_RIGHT );
+}
+
+void __asan_allocas_unpoison( uintptr_t nTop, uintptr_t nBottom );
+void __asan_allocas_unpoison( uintptr_t nTop, uintptr_t nBottom )
+{
+	if ( nTop == 0 || nTop > nBottom )
+	{
+		return;
+	}
+	kasan_unpoison( ( void * )nTop, nBottom - nTop );
+}
+
+
+/** Poison the redzones after the global variables of a source file
+ * \par Description:
+ * GCC calls this from a constructor of each source file, which the kernel
+ * runs after kasan_init_late() and the driver loader after relocating a
+ * driver.
+ *****************************************************************************/
+void __asan_register_globals( struct kasan_global *psGlobals, size_t nCount );
+void __asan_register_globals( struct kasan_global *psGlobals, size_t nCount )
+{
+	uint32 nFlags;
+	size_t i;
+
+	for ( i = 0; i < nCount; ++i )
+	{
+		size_t nRoundedUp = ( psGlobals[i].size + KASAN_GRANULE - 1 ) & ~( KASAN_GRANULE - 1 );
+
+		kasan_unpoison( psGlobals[i].beg, psGlobals[i].size );
+		kasan_poison( ( uint8 * )psGlobals[i].beg + nRoundedUp, psGlobals[i].size_with_redzone - nRoundedUp, KASAN_GLOBAL_REDZONE );
+	}
+	nFlags = spinlock_disable( &g_sGlobalsLock );
+	if ( g_nGlobalSetCount < MAX_GLOBAL_SETS )
+	{
+		g_asGlobalSets[g_nGlobalSetCount].psGlobals = psGlobals;
+		g_asGlobalSets[g_nGlobalSetCount].nCount = nCount;
+		g_nGlobalSetCount++;
+	}
+	spinunlock_enable( &g_sGlobalsLock, nFlags );
+}
+
+void __asan_unregister_globals( struct kasan_global *psGlobals, size_t nCount );
+void __asan_unregister_globals( struct kasan_global *psGlobals, size_t nCount )
+{
+	uint32 nFlags;
+	int i;
+
+	nFlags = spinlock_disable( &g_sGlobalsLock );
+	for ( i = 0; i < g_nGlobalSetCount; ++i )
+	{
+		if ( g_asGlobalSets[i].psGlobals == psGlobals )
+		{
+			g_asGlobalSets[i] = g_asGlobalSets[--g_nGlobalSetCount];
+			break;
+		}
+	}
+	spinunlock_enable( &g_sGlobalsLock, nFlags );
+}

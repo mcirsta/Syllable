@@ -93,12 +93,21 @@ else()
     target_compile_options(kernel_cflags INTERFACE -mstack-alignment=4)
 endif()
 
+# KASAN (owner, 2026-12-13): a Debug build checks every memory access of
+# the kernel and its drivers against a shadow of the memory
+# (kernel/kasan.c), for the kernel's objects and the drivers, not for the
+# programs that share the kernel's settings (lib_test).
+add_library(kernel_kasan INTERFACE)
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_definitions(kernel_kasan INTERFACE SYLLABLE_KASAN)
+endif()
+
 add_subdirectory(kernel)
 
 # A driver is a non-PIC shared object that needs libkernel.so. This is what
 # the -kernel option of the old Syllable GCC produced.
 add_library(kernel_module INTERFACE)
-target_link_libraries(kernel_module INTERFACE kernel_cflags kernel_stub ${LIBGCC})
+target_link_libraries(kernel_module INTERFACE kernel_cflags kernel_kasan kernel_stub ${LIBGCC})
 target_link_options(kernel_module INTERFACE
     -m32 -nostdlib
     -Wl,--hash-style=sysv   # the kernel's loader reads .hash only

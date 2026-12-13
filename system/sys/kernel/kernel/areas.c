@@ -64,6 +64,7 @@
 #include <inc/bcache.h>
 #include <inc/swap.h>
 #include <inc/aio.h>
+#include <kernel/kasan.h>
 
 /** A private shared MultiArray for managing areas. */
 MultiArray_s g_sAreas;
@@ -451,6 +452,10 @@ static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 		}
 	}
 
+	if ( psArea->a_nStart < AREA_FIRST_USER_ADDRESS )
+	{
+		kasan_clear( psArea->a_nStart, psArea->a_nEnd - psArea->a_nStart + 1 );
+	}
 	if( ( psArea->a_nProtection & AREA_REMAPPED ) == 0 )
 		free_area_pages( psArea, psArea->a_nStart, psArea->a_nEnd );
 	free_area_page_tables( psArea, psArea->a_nStart, psArea->a_nEnd, false );
@@ -1054,6 +1059,10 @@ status_t resize_area( area_id hArea, size_t nNewSize, bool bAtomic )
 			goto again;;
 		}
 		psArea->a_nEnd = psArea->a_nStart + nNewSize - 1;
+		if ( psArea->a_nStart < AREA_FIRST_USER_ADDRESS )
+		{
+			kasan_clear( psArea->a_nStart + nNewSize, nOldEnd - ( psArea->a_nStart + nNewSize ) + 1 );
+		}
 		free_area_pages( psArea, psArea->a_nStart + nNewSize, nOldEnd );
 		free_area_page_tables( psArea, psArea->a_nStart + nNewSize, nOldEnd, true );
 	}

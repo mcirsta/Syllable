@@ -36,9 +36,14 @@
 /* Kernel load address is currently @ 1MB */
 #define KERNEL_LOAD_ADDR 0x100000
 
-/* Kernel address space goes from 1MB-2GB. */
+/* Kernel address space goes from 1MB-2GB. With KASAN, its shadow takes
+ * the top 256 MB (kernel/kasan.c), and kernel areas end below it. */
 #define	AREA_FIRST_KERNEL_ADDRESS	0x00100000
+#ifdef SYLLABLE_KASAN
+#define	AREA_LAST_KERNEL_ADDRESS	0x6fffffff
+#else
 #define	AREA_LAST_KERNEL_ADDRESS	0x7fffffff
+#endif
 
 /* User program address space is currently upper 2GB. */
 #define	AREA_FIRST_USER_ADDRESS		0x80000000
