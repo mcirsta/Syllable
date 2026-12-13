@@ -2129,6 +2129,7 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	WaitQueue_s sWaitNode;
 	WaitQueue_s sSleepNode;
 	bigtime_t nResumeTime = get_resume_time( nTimeOut );
+	bool bTimedOut;
 	int nError;
 
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
@@ -2174,7 +2175,6 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 		{
 			psThread->tr_nState = TS_SLEEP;
 			sSleepNode.wq_bIsMember = false;
-			sSleepNode.wq_hThread = -1;
 			sSleepNode.wq_nResumeTime = nResumeTime;
 			add_to_sleeplist( false, &sSleepNode );
 		}
@@ -2194,6 +2194,12 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	cli();
 	spinlock( &g_sSemListSpinLock );
 
+	/* wake_up_sleepers() took the node off its list if the time ran out:
+	   the system time moves on at its ticks only, so it may still be the
+	   time the wait was to end */
+	sched_lock();
+	bTimedOut = ( nTimeOut != INFINITE_TIMEOUT && sSleepNode.wq_bIsMember == false );
+	sched_unlock();
 	if ( INFINITE_TIMEOUT != nTimeOut )
 	{
 		remove_from_sleeplist( &sSleepNode );
@@ -2216,7 +2222,7 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	{
 		return ( -EINTR );
 	}
-	else if ( nTimeOut != INFINITE_TIMEOUT && get_system_time() > nResumeTime )
+	else if ( bTimedOut )
 	{
 		return ( -ETIME );
 	}

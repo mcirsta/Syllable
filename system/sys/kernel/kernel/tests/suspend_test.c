@@ -1,6 +1,6 @@
 /*
- * For suspend_test: a driver that tries unlock_and_suspend_ex() when it is
- * started and writes what it found to the kernel's log. The last line is
+ * For suspend_test: a driver that tries unlock_and_suspend_ex() and
+ * spinunlock_and_suspend() when it is started and writes what it found to the kernel's log. The last line is
  * "suspend_test: passed" or "suspend_test: N checks failed".
  */
 
@@ -11,6 +11,7 @@
 #include <kernel/device.h>
 #include <kernel/kdebug.h>
 #include <kernel/semaphore.h>
+#include <kernel/spinlock.h>
 #include <kernel/threads.h>
 #include <kernel/timer.h>
 #include <macros.h>
@@ -148,11 +149,28 @@ static void test_signals( void )
 	CHECK( g_anResult[4] == 0 );
 }
 
+/* spinunlock_and_suspend(), the same wait for a spinlock: nobody wakes us,
+   and the time runs out */
+static void test_spin_time( void )
+{
+	SpinLock_s sLock = INIT_SPIN_LOCK( "suspend_test_lock" );
+	bigtime_t nStart;
+	bigtime_t nTime;
+	uint32 nFlg;
+
+	nFlg = spinlock_disable( &sLock );
+	nStart = get_system_time();
+	CHECK( spinunlock_and_suspend( g_hQueue, &sLock, nFlg, 200000 ) == -ETIME );
+	nTime = get_system_time() - nStart;
+	CHECK( nTime >= 190000 && nTime < 1000000 );
+}
+
 status_t device_init( int nDeviceID )
 {
 	g_hQueue = create_semaphore( "suspend_test_queue", 0, 0 );
 	g_hMutex = create_semaphore( "suspend_test_mutex", 1, 0 );
 	test_time();
+	test_spin_time();
 	test_signals();
 	delete_semaphore( g_hQueue );
 	delete_semaphore( g_hMutex );
