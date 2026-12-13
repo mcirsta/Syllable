@@ -2372,13 +2372,16 @@ static int hc_interrupt (int irq, void *dev_id, SysCallRegs_s *sys_regs )
 	struct ohci_regs * regs = ohci->regs;
  	int ints; 
 
-	/* avoid (slow) readl if only WDH happened */
-	if ((ohci->hcca->done_head != 0)
-			&& !(le32_to_cpup (&ohci->hcca->done_head) & 0x01)) {
-		ints =  OHCI_INTR_WDH;
+	/* The interrupt status decides, not a done head that is not zero, as
+	 * Linux 2.4 had it to save a readl: a done head is not always a new
+	 * one (QEMU writes back the one it read at the start of a frame at its
+	 * end, also when it was cleared in between), and its list was then
+	 * handled twice, with its TDs freed. Linux's ohci-hcd reads only the
+	 * status too.
+	 */
 
 	/* cardbus/... hardware gone before remove() */
-	} else if ((ints = readl (&regs->intrstatus)) == ~(u32)0) {
+	if ((ints = readl (&regs->intrstatus)) == ~(u32)0) {
 		ohci->disabled++;
 		printk("%i device removed!\n", ohci->ohci_dev.nDevice);
 		return( 0 );
