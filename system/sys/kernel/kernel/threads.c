@@ -729,6 +729,8 @@ void Thread_Delete( Thread_s *psThread )
 
 		while( psExc != NULL )
 		{
+			SyscallExc_s *psPrev = psExc->psPrev;
+
 			if( psExc->psPrev )
 				psExc->psPrev->psNext = psExc->psNext;
 			if( psExc->psNext )
@@ -738,7 +740,7 @@ void Thread_Delete( Thread_s *psThread )
 
 			kfree( psExc );
 
-			psExc = psExc->psPrev;
+			psExc = psPrev;
 		}
 	}
 
