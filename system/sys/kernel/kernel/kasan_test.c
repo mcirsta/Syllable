@@ -30,6 +30,8 @@
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/irq.h>
+#include <kernel/atomic.h>
+#include <kernel/bitops.h>
 #include <macros.h>
 
 #include <inc/scheduler.h>
@@ -186,6 +188,24 @@ TEST_FUNCTION kasan_test_pool( void )
 	kfree( psObject );
 }
 
+/* The atomic and bit operations are assembly, which GCC does not check:
+ * they check their word themselves. */
+TEST_FUNCTION kasan_test_atomic( void )
+{
+	atomic_t *psCount = kmalloc( sizeof( *psCount ), MEMF_KERNEL );
+
+	kfree( psCount );
+	atomic_inc( psCount );
+}
+
+TEST_FUNCTION kasan_test_bit( void )
+{
+	uint32 *pnBits = kmalloc( sizeof( *pnBits ), MEMF_KERNEL );
+
+	set_bit( 32 + g_nZero, pnBits );
+	kfree( pnBits );
+}
+
 TEST_FUNCTION kasan_test_free_page( void )
 {
 	uint32 nFlags = cli();	/* nobody may take the page again before */
@@ -260,6 +280,8 @@ void kasan_self_test( void )
 	kasan_test_strcpy();
 	kasan_test_strcpy_again();
 	kasan_test_pool();
+	kasan_test_atomic();
+	kasan_test_bit();
 	kasan_test_free_page();
 	printk( "KASAN: the self-test is done\n" );
 }

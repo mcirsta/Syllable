@@ -39,6 +39,8 @@ set(expected
     "out of bounds of a kmalloc() block@kasan_test_strcpy"
     "out of bounds of a kmalloc() block@kasan_test_strcpy_again"
     "use of a free object of a pool@kasan_test_pool"
+    "use after kfree()@kasan_test_atomic"
+    "out of bounds of a kmalloc() block@kasan_test_bit"
     "use of a free page@kasan_test_free_page"
     "out of bounds of a kmalloc() block@kasan_driver_test_kmalloc"
     "use after kfree()@kasan_driver_test_use_after_free"

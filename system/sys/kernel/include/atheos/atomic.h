@@ -25,6 +25,15 @@ struct __atomic_fool_gcc_struct { unsigned long a[100]; };
  * 
  * Atomically reads the value of @v.
  */ 
+#if defined( __KERNEL__ ) && defined( __SANITIZE_ADDRESS__ )
+/* KASAN (Debug): GCC does not see the memory that the assembly here uses,
+ * so each operation has its word checked first. */
+void __asan_store4_noabort( __UINTPTR_TYPE__ nAddress );
+#define __atomic_check( v )	__asan_store4_noabort( ( __UINTPTR_TYPE__ )( v ) )
+#else
+#define __atomic_check( v )	( ( void )0 )
+#endif
+
 #define atomic_read(v)		((v)->counter)
 
 /**
@@ -45,6 +54,7 @@ struct __atomic_fool_gcc_struct { unsigned long a[100]; };
  */
 static __inline__ void atomic_add( atomic_t* v, int i )
 {
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "addl %1,%0"
 		:"=m" (v->counter)
@@ -60,6 +70,7 @@ static __inline__ void atomic_add( atomic_t* v, int i )
  */
 static __inline__ void atomic_sub( atomic_t *v, int i )
 {
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "subl %1,%0"
 		:"=m" (v->counter)
@@ -75,6 +86,7 @@ static __inline__ void atomic_sub( atomic_t *v, int i )
  */
 static __inline__ void atomic_or( atomic_t *v, int i )
 {
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "orl %1,%0"
 		:"=m" (v->counter)
@@ -90,6 +102,7 @@ static __inline__ void atomic_or( atomic_t *v, int i )
  */
 static __inline__ void atomic_and( atomic_t *v, int i )
 {
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "andl %1,%0"
 		:"=m" (v->counter)
@@ -109,6 +122,7 @@ static __inline__ int atomic_sub_and_test( atomic_t *v, int i )
 {
 	unsigned char c;
 
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "subl %2,%0; sete %1"
 		:"=m" (v->counter), "=qm" (c)
@@ -124,6 +138,7 @@ static __inline__ int atomic_sub_and_test( atomic_t *v, int i )
  */ 
 static __inline__ void atomic_inc(atomic_t *v)
 {
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "incl %0"
 		:"=m" (v->counter)
@@ -138,6 +153,7 @@ static __inline__ void atomic_inc(atomic_t *v)
  */ 
 static __inline__ void atomic_dec(atomic_t *v)
 {
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "decl %0"
 		:"=m" (v->counter)
@@ -156,6 +172,7 @@ static __inline__ int atomic_dec_and_test(atomic_t *v)
 {
 	unsigned char c;
 
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "decl %0; sete %1"
 		:"=m" (v->counter), "=qm" (c)
@@ -175,6 +192,7 @@ static __inline__ int atomic_inc_and_test(atomic_t *v)
 {
 	unsigned char c;
 
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "incl %0; sete %1"
 		:"=m" (v->counter), "=qm" (c)
@@ -194,6 +212,7 @@ static __inline__ int atomic_inc_and_read(atomic_t *v)
 	int nOldVal;
 	int nTmp = 0;
 
+	__atomic_check( v );
 	__asm__ __volatile__(
 		"movl %3,%0\n\t"	// Start with the old value in EAX
 		"0:\n\t"
@@ -219,6 +238,7 @@ static __inline__ int atomic_add_negative( atomic_t *v, int i )
 {
 	unsigned char c;
 
+	__atomic_check( v );
 	__asm__ __volatile__(
 		LOCK_ "addl %2,%0; sets %1"
 		:"=m" (v->counter), "=qm" (c)
@@ -236,6 +256,7 @@ static __inline__ int atomic_add_negative( atomic_t *v, int i )
  */
 static __inline__ int atomic_swap( volatile void *v, int i )
 {
+	__atomic_check( v );
 	__asm__ __volatile__("xchgl %0,%1"
 		:"=r" (i)
 		:"m" (__atomic_fool_gcc(v)), "0" (i)
@@ -247,6 +268,7 @@ static __inline__ int atomic_cmp_and_set( volatile void *dst, int exp, int src )
 {
 	int res = exp;
 
+	__atomic_check( dst );
 	__asm__ __volatile__ (
 	"	lock ;			"
 	"	cmpxchgl %1,%2 ;	"

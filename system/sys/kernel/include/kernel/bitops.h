@@ -38,10 +38,28 @@
  */
 struct __dummy { unsigned long a[100]; };
 #define ADDR (*(volatile struct __dummy *) addr)
+
+#if defined( __KERNEL__ ) && defined( __SANITIZE_ADDRESS__ )
+/* KASAN (Debug): GCC does not see the memory that the assembly here uses,
+ * so each operation has the word of its bit, or the words it scans,
+ * checked first. */
+void __asan_load4_noabort( __UINTPTR_TYPE__ nAddress );
+void __asan_store4_noabort( __UINTPTR_TYPE__ nAddress );
+void __asan_loadN_noabort( __UINTPTR_TYPE__ nAddress, __SIZE_TYPE__ nSize );
+#define __bit_word( nr, addr )	( ( __UINTPTR_TYPE__ )( addr ) + ( ( nr ) >> 5 ) * 4 )
+#define __bit_check_write( nr, addr )	__asan_store4_noabort( __bit_word( nr, addr ) )
+#define __bit_check_read( nr, addr )	__asan_load4_noabort( __bit_word( nr, addr ) )
+#define __bit_check_scan( addr, size )	__asan_loadN_noabort( ( __UINTPTR_TYPE__ )( addr ), ( ( ( size ) + 31 ) >> 5 ) * 4 )
+#else
+#define __bit_check_write( nr, addr )	( ( void )0 )
+#define __bit_check_read( nr, addr )	( ( void )0 )
+#define __bit_check_scan( addr, size )	( ( void )0 )
+#endif
 #define CONST_ADDR (*(volatile const struct __dummy *) addr)
 
 INLINE void set_bit(int nr, volatile void * addr)
 {
+	__bit_check_write( nr, addr );
 	__asm__ __volatile__( LOCK_PREFIX
 		"btsl %1,%0"
 		:"=m" (ADDR)
@@ -50,6 +68,7 @@ INLINE void set_bit(int nr, volatile void * addr)
 
 INLINE void clear_bit(int nr, volatile void * addr)
 {
+	__bit_check_write( nr, addr );
 	__asm__ __volatile__( LOCK_PREFIX
 		"btrl %1,%0"
 		:"=m" (ADDR)
@@ -58,6 +77,7 @@ INLINE void clear_bit(int nr, volatile void * addr)
 
 INLINE void change_bit(int nr, volatile void * addr)
 {
+	__bit_check_write( nr, addr );
 	__asm__ __volatile__( LOCK_PREFIX
 		"btcl %1,%0"
 		:"=m" (ADDR)
@@ -68,6 +88,7 @@ INLINE int test_and_set_bit(int nr, volatile void * addr)
 {
 	int oldbit;
 
+	__bit_check_write( nr, addr );
 	__asm__ __volatile__( LOCK_PREFIX
 		"btsl %2,%1\n\tsbbl %0,%0"
 		:"=r" (oldbit),"=m" (ADDR)
@@ -79,6 +100,7 @@ INLINE int test_and_clear_bit(int nr, volatile void * addr)
 {
 	int oldbit;
 
+	__bit_check_write( nr, addr );
 	__asm__ __volatile__( LOCK_PREFIX
 		"btrl %2,%1\n\tsbbl %0,%0"
 		:"=r" (oldbit),"=m" (ADDR)
@@ -90,6 +112,7 @@ INLINE int test_and_change_bit(int nr, volatile void * addr)
 {
 	int oldbit;
 
+	__bit_check_write( nr, addr );
 	__asm__ __volatile__( LOCK_PREFIX
 		"btcl %2,%1\n\tsbbl %0,%0"
 		:"=r" (oldbit),"=m" (ADDR)
@@ -109,6 +132,7 @@ INLINE int __test_bit(int nr, volatile void * addr)
 {
 	int oldbit;
 
+	__bit_check_read( nr, addr );
 	__asm__ __volatile__(
 		"btl %2,%1\n\tsbbl %0,%0"
 		:"=r" (oldbit)
@@ -129,6 +153,7 @@ INLINE int find_first_zero_bit(void * addr, unsigned size)
 	int d0, d1, d2;
 	int res;
 
+	__bit_check_scan( addr, size );
 	if (!size)
 		return 0;
 	__asm__("cld\n\t"
