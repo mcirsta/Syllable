@@ -146,7 +146,8 @@ void __no_kasan trace_stack( uint32 nEIP, uint32 *pStack )
 	{
 		MemArea_s *psArea;
 
-		if ( ( ( uint32 )pStack ) >= 1024 * 1024 && ( ( uint32 )pStack + 8 ) < ( g_sSysBase.ex_nTotalPageCount * PAGE_SIZE ) )
+		/* a frame pointer near the end of the address space must not wrap */
+		if ( ( ( uint32 )pStack ) >= 1024 * 1024 && ( ( uint32 )pStack ) < ( g_sSysBase.ex_nTotalPageCount * PAGE_SIZE ) - 8 )
 		{
 			psArea = NULL;
 		}
@@ -184,7 +185,16 @@ void print_registers( SysCallRegs_s * psRegs )
 
 	printk( "EAX = %08lx : EBX = %08lx : ECX = %08lx : EDX = %08lx\n", psRegs->eax, psRegs->ebx, psRegs->ecx, psRegs->edx );
 	printk( "ESI = %08lx : EDI = %08lx : EBP = %08lx\n", psRegs->esi, psRegs->edi, psRegs->ebp );
-	printk( "SS::ESP = %04x::%08lx\n", psRegs->oldss, psRegs->oldesp );
+	if ( ( psRegs->cs & 3 ) == 0 && ( psRegs->eflags & EFLG_VM ) == 0 )
+	{
+		/* From the kernel the processor saves no stack: it is the kernel's,
+		 * and it went on where the registers end. */
+		printk( "SS::ESP = %04x::%08lx\n", DS_KERNEL, ( unsigned long )&psRegs->oldesp );
+	}
+	else
+	{
+		printk( "SS::ESP = %04x::%08lx\n", psRegs->oldss, psRegs->oldesp );
+	}
 	printk( "CS::EIP = %04x::%08lx\n", psRegs->cs, psRegs->eip );
 	printk( "DS = %04x : ES = %04x : FS = %04x : GS = %04x\n", psRegs->ds, psRegs->es, psRegs->fs, psRegs->gs );
 	printk( "EFLAGS = %08lx (%s)\n", psRegs->eflags, zBuffer );
