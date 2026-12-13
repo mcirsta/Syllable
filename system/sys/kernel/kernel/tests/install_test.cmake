@@ -8,7 +8,9 @@
 # checked: the boot partition by fsck.fat, the root by fsck.afs.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+# a call that got a kernel address: dd loads the BIOS disk driver, whose
+# realint() is the kernel's own system call made in a Linux-shaped program
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call|got kernel address")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/install ${WORK}/installed)
 execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/install/disk.img RESULT_VARIABLE result)

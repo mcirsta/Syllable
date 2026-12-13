@@ -284,6 +284,8 @@ _C_SYM( SysCallEntry ):
 	pushl	%eax
 	ENTER_SYSCALL
 
+	testl	$3,CS(%esp)		/* the kernel's own calls, such as call_v86 */
+	jz	old_sys			/* from realint(), have the old numbers */
 	pushl	EAX(%esp)
 	call	_C_SYM( get_linux_call )	/* NULL: the process uses the old calls */
 	addl	$4,%esp
