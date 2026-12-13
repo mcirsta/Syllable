@@ -159,11 +159,9 @@ static int cfs_locate_inode( Inode_s *psParent, const char *pzName, int nNameLen
 	nError = psParent->i_psOperations->locate_inode( psParent->i_psVolume->v_pFSData, psParent->i_pFSData, pzName, nNameLen, &nInodeNum );
 	if ( nError >= 0 )
 	{
-		*ppsRes = get_inode( psParent->i_psVolume->v_nDevNum, nInodeNum, bFollowMount );
-		if ( NULL == *ppsRes )
-		{
-			nError = -EIO;
-		}
+		/* the file system's error: devfs gives -ENOENT for a node that
+		   went after locate_inode() found it */
+		*ppsRes = do_get_inode( psParent->i_psVolume->v_nDevNum, nInodeNum, bFollowMount, true, &nError );
 	}
       error:
 	UNLOCK_INODE_RO( psParent );

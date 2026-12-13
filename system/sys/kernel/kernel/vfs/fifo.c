@@ -70,7 +70,7 @@ Inode_s *create_fifo_inode( Inode_s *psHostInode )
 
 	if ( psHostInode != NULL && psHostInode->i_psPipe != NULL )
 	{
-		psInode = do_get_inode( FSID_PIPE, psHostInode->i_psPipe->i_nInode, false, false );
+		psInode = do_get_inode( FSID_PIPE, psHostInode->i_psPipe->i_nInode, false, false, NULL );
 		UNLOCK( g_hPipeMutex );
 		return ( psInode );
 	}
@@ -105,7 +105,7 @@ Inode_s *create_fifo_inode( Inode_s *psHostInode )
 	if ( psNode->pn_hWriterQueue < 0 )
 		goto error5;
 
-	psInode = do_get_inode( FSID_PIPE, ( ino_t )( ( int )psNode ), false, false );
+	psInode = do_get_inode( FSID_PIPE, ( ino_t )( ( int )psNode ), false, false, NULL );
 	if ( psInode == NULL )
 	{
 		printk( "Error: create_fifo_inode() failed to load inode\n" );

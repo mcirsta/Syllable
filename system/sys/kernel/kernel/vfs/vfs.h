@@ -248,7 +248,7 @@ ssize_t writev_pos_p( File_s *psFile, off_t nPos, const struct iovec *psVector, 
 
 int get_file_blocks_p( File_s *psFile, off_t nPos, int nBlockCount, off_t *pnStart, int *pnActualCount );
 
-Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOkToFlush );
+Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOkToFlush, int *pnError );
 Inode_s *get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount );
 Inode_s *get_inode_in_use( kdev_t nDevNum, ino_t nInoNum );
 void put_inode( Inode_s *psInode );

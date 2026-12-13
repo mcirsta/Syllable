@@ -99,6 +99,7 @@ struct FileNode
 {
 	FileNode_s *fn_psNextSibling;
 	FileNode_s *fn_psNextInDevice;
+	FileNode_s *fn_psNextInHash;	/* in g_apsInodeHash, while in the tree */
 	FileNode_s *fn_psParent;
 	FileNode_s *fn_psFirstChild;
 	int fn_nDeviceHandle;
@@ -134,6 +135,57 @@ static Device_s *g_psFirstDevice = NULL;
 static DisabledDevice_s *g_psFirstDisabled = NULL;
 static DevVolume_s *g_psVolume = NULL;
 
+/* A node's inode number is given once and never again, so that the number
+ * that dfs_lookup() returned names no node, rather than a freed one, if
+ * the node goes before dfs_read_inode() is called with it. The nodes in
+ * the tree are found by number in a hash table. All three are kept with
+ * devfs_lock held. */
+#define DFS_INODE_HASH	64
+static FileNode_s *g_apsInodeHash[DFS_INODE_HASH];
+static int g_nNextInodeNum = DEVFS_DEVTTY + 1;
+
+/* Gives a new node its number and puts it in the table. */
+static void dfs_hash_node( FileNode_s *psNode )
+{
+	FileNode_s **ppsBucket;
+
+	psNode->fn_nInodeNum = g_nNextInodeNum++;
+	ppsBucket = &g_apsInodeHash[psNode->fn_nInodeNum % DFS_INODE_HASH];
+	psNode->fn_psNextInHash = *ppsBucket;
+	*ppsBucket = psNode;
+}
+
+/* Takes a node that leaves the tree out of the table. */
+static void dfs_unhash_node( FileNode_s *psNode )
+{
+	FileNode_s **ppsTmp;
+
+	for ( ppsTmp = &g_apsInodeHash[psNode->fn_nInodeNum % DFS_INODE_HASH]; NULL != *ppsTmp; ppsTmp = &( *ppsTmp )->fn_psNextInHash )
+	{
+		if ( *ppsTmp == psNode )
+		{
+			*ppsTmp = psNode->fn_psNextInHash;
+			psNode->fn_psNextInHash = NULL;
+			break;
+		}
+	}
+}
+
+/* The node in the tree with the number, or NULL. */
+static FileNode_s *dfs_find_inode( ino_t nInodeNum )
+{
+	FileNode_s *psNode;
+
+	for ( psNode = g_apsInodeHash[nInodeNum % DFS_INODE_HASH]; NULL != psNode; psNode = psNode->fn_psNextInHash )
+	{
+		if ( psNode->fn_nInodeNum == nInodeNum )
+		{
+			break;
+		}
+	}
+	return ( psNode );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -164,7 +216,7 @@ static FileNode_s *dfs_create_node( FileNode_s *psParent, const char *pzName, in
 		psNewNode->fn_nLinkCount = 1;
 		psNewNode->fn_hScanner = -1;
 
-		psNewNode->fn_nInodeNum = ( int )psNewNode;
+		dfs_hash_node( psNewNode );
 
 		return ( psNewNode );
 	}
@@ -263,6 +315,7 @@ static void unload_device( Device_s *psDevice )
 			psNode->fn_nLinkCount--;
 			psNode->fn_psOps = NULL;
 			psNode->fn_psTty = NULL;
+			dfs_unhash_node( psNode );
 
 			kassertw( 0 == psNode->fn_nLinkCount );
 
@@ -751,33 +804,20 @@ void init_boot_device( const char *pzPath )
 }
 
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static void dfs_DeleteNode( FileNode_s *psNode )
+/* The child of psParent named pzName, or NULL. Called with devfs_lock
+ * held. */
+static FileNode_s *dfs_find_child( FileNode_s *psParent, const char *pzName, int nNameLen )
 {
-	FileNode_s *psParent = psNode->fn_psParent;
-	FileNode_s **ppsTmp;
+	FileNode_s *psNode;
 
-	if ( NULL == psParent )
+	for ( psNode = psParent->fn_psFirstChild; NULL != psNode; psNode = psNode->fn_psNextSibling )
 	{
-		printk( "eeek, sombody tried to delete '/dev' !!!\n" );
-		return;
-	}
-
-	for ( ppsTmp = &psParent->fn_psFirstChild; NULL != *ppsTmp; ppsTmp = &( ( *ppsTmp )->fn_psNextSibling ) )
-	{
-		if ( *ppsTmp == psNode )
+		if ( strlen( psNode->fn_zName ) == nNameLen && strncmp( psNode->fn_zName, pzName, nNameLen ) == 0 )
 		{
-			*ppsTmp = psNode->fn_psNextSibling;
 			break;
 		}
 	}
-	kfree( psNode );
+	return ( psNode );
 }
 
 /*****************************************************************************
@@ -808,12 +848,15 @@ static int dfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 		psVolume->nDevNum = nDevNum;
 
 		psVolume->psDevNullNode = dfs_create_node( psRootNode, "null", 4, S_IFCHR | S_IRUGO | S_IWUGO );
+		dfs_unhash_node( psVolume->psDevNullNode );
 		psVolume->psDevNullNode->fn_nInodeNum = DEVFS_DEVNULL;
 
 		psVolume->psDevZeroNode = dfs_create_node( psRootNode, "zero", 4, S_IFCHR | S_IRUGO | S_IWUGO );
+		dfs_unhash_node( psVolume->psDevZeroNode );
 		psVolume->psDevZeroNode->fn_nInodeNum = DEVFS_DEVZERO;
 
 		psVolume->psDevTTYNode = dfs_create_node( psRootNode, "tty", 4, S_IFCHR | S_IRUGO | S_IWUGO );
+		dfs_unhash_node( psVolume->psDevTTYNode );
 		psVolume->psDevTTYNode->fn_nInodeNum = DEVFS_DEVTTY;
 
 		g_psVolume = psVolume;
@@ -873,11 +916,13 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 	*pnResInode = 0;
 	if ( nNameLen == 2 && '.' == pzName[0] && '.' == pzName[1] )
 	{
+		LOCK( g_hMutex );
 		if ( NULL != psParentNode->fn_psParent )
 		{
 			*pnResInode = psParentNode->fn_psParent->fn_nInodeNum;
 		}
-		else
+		UNLOCK( g_hMutex );
+		if ( 0 == *pnResInode )
 		{
 			return ( -ENOENT );
 		}
@@ -895,33 +940,28 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 			zPath[nPathLen + 1] = '\0';
 		}
 		
+		strcat( zPath, "system/drivers/dev/" );
+
 		/* Look if we already have a driver for this device */
 		LOCK( g_hMutex );
-		for ( psNode = psParentNode->fn_psFirstChild; NULL != psNode; psNode = psNode->fn_psNextSibling )
+		psNode = dfs_find_child( psParentNode, pzName, nNameLen );
+		if ( psNode != NULL )
 		{
-			if ( strlen( psNode->fn_zName ) == nNameLen && strncmp( psNode->fn_zName, pzName, nNameLen ) == 0 )
-			{
-				psDevice = psNode->fn_psDevice;
-				break;
-			}
+			psDevice = psNode->fn_psDevice;
 		}
+		get_node_path( psParentNode, zPath );
 		UNLOCK( g_hMutex );
 		if ( psDevice == NULL || device_is_current( psDevice ) == false )
 		{
-			strcat( zPath, "system/drivers/dev/" );
-			get_node_path( psParentNode, zPath );
 			scan_driver_dir( psParentNode, zPath, strlen( zPath ) );
 		}
 	}
 
 	LOCK( g_hMutex );
-	for ( psNode = psParentNode->fn_psFirstChild; NULL != psNode; psNode = psNode->fn_psNextSibling )
+	psNode = dfs_find_child( psParentNode, pzName, nNameLen );
+	if ( psNode != NULL )
 	{
-		if ( strlen( psNode->fn_zName ) == nNameLen && strncmp( psNode->fn_zName, pzName, nNameLen ) == 0 )
-		{
-			*pnResInode = psNode->fn_nInodeNum;
-			break;
-		}
+		*pnResInode = psNode->fn_nInodeNum;
 	}
 	UNLOCK( g_hMutex );
 	if ( 0L != *pnResInode )
@@ -1512,7 +1552,9 @@ int dfs_read_dir( void *pVolume, void *pNode, void *pCookie, int nPos, struct ke
 	FileNode_s *psParentNode = pNode;
 	FileNode_s *psNode;
 	int nCurPos = nPos;
+	int nFound = 0;
 
+	LOCK( g_hMutex );
 	for ( psNode = psParentNode->fn_psFirstChild; NULL != psNode; psNode = psNode->fn_psNextSibling )
 	{
 		if ( nCurPos == 0 )
@@ -1520,11 +1562,13 @@ int dfs_read_dir( void *pVolume, void *pNode, void *pCookie, int nPos, struct ke
 			strcpy( psFileInfo->d_name, psNode->fn_zName );
 			psFileInfo->d_namlen = strlen( psFileInfo->d_name );
 			psFileInfo->d_ino = psNode->fn_nInodeNum;
-			return ( 1 );
+			nFound = 1;
+			break;
 		}
 		nCurPos--;
 	}
-	return ( 0 );
+	UNLOCK( g_hMutex );
+	return ( nFound );
 }
 
 /*****************************************************************************
@@ -1645,6 +1689,9 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 	DevVolume_s *psVolume = pVolume;
 	FileNode_s *psNode;
 
+	/* Found and marked as loaded at once: delete_device_node() frees a
+	   node that is not loaded. */
+	LOCK( g_hMutex );
 	switch ( nInodeNum )
 	{
 	case DEVFS_ROOT:
@@ -1660,14 +1707,16 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 		psNode = psVolume->psDevTTYNode;
 		break;
 	default:
-		psNode = ( FileNode_s * )( ( int )nInodeNum );
-		if ( psNode->fn_nInodeNum != ( int )psNode )
-		{
-			printk( "dfs_read_inode() invalid inode %Ld\n", nInodeNum );
-			psNode = NULL;
-		}
+		/* NULL for a node that went after dfs_lookup() found it */
+		psNode = dfs_find_inode( nInodeNum );
 		break;
 	}
+	if ( NULL != psNode )
+	{
+		kassertw( false == psNode->fn_bIsLoaded );
+		psNode->fn_bIsLoaded = true;
+	}
+	UNLOCK( g_hMutex );
 
 	if ( NULL != psNode )
 	{
@@ -1675,6 +1724,7 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 		{
 			char zPath[256];
 			int nPathLen;
+			Device_s *psDevice;
 
 			sys_get_system_path( zPath, 256 );
 
@@ -1687,23 +1737,24 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 			}
 			
 			strcat( zPath, "system/drivers/dev/" );
+			LOCK( g_hMutex );
 			get_node_path( psNode, zPath );
+			psDevice = psNode->fn_psDevice;
+			UNLOCK( g_hMutex );
 			/* Check if already loaded */
-			if ( psNode->fn_psDevice == NULL || device_is_current( psNode->fn_psDevice ) == false )
+			if ( psDevice == NULL || device_is_current( psDevice ) == false )
 			{
 				scan_driver_dir( psNode, zPath, strlen( zPath ) );
 			}
 		}
 
-		kassertw( false == psNode->fn_bIsLoaded );
-		psNode->fn_bIsLoaded = true;
 		*ppNode = psNode;
 		return ( 0 );
 	}
 	else
 	{
 		*ppNode = NULL;
-		return ( -EINVAL );
+		return ( -ENOENT );
 	}
 }
 
@@ -1718,6 +1769,9 @@ static int dfs_write_inode( void *pVolData, void *pNode )
 {
 	FileNode_s *psNode = pNode;
 
+	/* with the lock, so that this or delete_device_node() frees the node,
+	   not both */
+	LOCK( g_hMutex );
 	psNode->fn_bIsLoaded = false;
 
 	if ( 0 == psNode->fn_nLinkCount )
@@ -1730,6 +1784,7 @@ static int dfs_write_inode( void *pVolData, void *pNode )
 		}
 		kfree( psNode );
 	}
+	UNLOCK( g_hMutex );
 	return ( 0 );
 }
 
@@ -1743,13 +1798,19 @@ static int dfs_write_inode( void *pVolData, void *pNode )
 static int dfs_mkdir( void *pVolume, void *pParent, const char *pzName, int nNameLen, int nPerms )
 {
 	FileNode_s *psParentNode = pParent;
-	FileNode_s *psNewNode;
+	int nError = 0;
 
-	if ( ( psNewNode = dfs_create_node( psParentNode, pzName, nNameLen, S_IFDIR | S_IRWXUGO ) ) )
+	LOCK( g_hMutex );
+	if ( dfs_find_child( psParentNode, pzName, nNameLen ) != NULL )
 	{
-		return ( 0 );
+		nError = -EEXIST;
 	}
-	return ( -1 );
+	else if ( dfs_create_node( psParentNode, pzName, nNameLen, S_IFDIR | S_IRWXUGO ) == NULL )
+	{
+		nError = -1;
+	}
+	UNLOCK( g_hMutex );
+	return ( nError );
 }
 
 /*****************************************************************************
@@ -1766,6 +1827,7 @@ static int dfs_rmdir( void *pVolData, void *pParentNode, const char *pzName, int
 	FileNode_s **ppsTmp;
 	int nError = -ENOENT;
 
+	LOCK( g_hMutex );
 	for ( ppsTmp = &psParent->fn_psFirstChild; NULL != *ppsTmp; ppsTmp = &( ( *ppsTmp )->fn_psNextSibling ) )
 	{
 		if ( strlen( ( *ppsTmp )->fn_zName ) == nNameLen && strncmp( ( *ppsTmp )->fn_zName, pzName, nNameLen ) == 0 )
@@ -1787,6 +1849,7 @@ static int dfs_rmdir( void *pVolData, void *pParentNode, const char *pzName, int
 	{
 		psNode->fn_psParent = NULL;
 		psNode->fn_nLinkCount--;
+		dfs_unhash_node( psNode );
 
 		kassertw( 0 == psNode->fn_nLinkCount );
 
@@ -1800,6 +1863,7 @@ static int dfs_rmdir( void *pVolData, void *pParentNode, const char *pzName, int
 			kfree( psNode );
 		}
 	}
+	UNLOCK( g_hMutex );
 	return ( nError );
 }
 
@@ -1825,27 +1889,35 @@ static int dfs_symlink( void *pVolume, void *pParentNode, const char *pzName, in
 {
 	FileNode_s *psParent = pParentNode;
 	FileNode_s *psNode;
+	char *pzLinkPath;
 	int nError = 0;
 
-	psNode = dfs_create_node( psParent, pzName, nNameLen, S_IFLNK | S_IRWXUGO );
-
-	if ( NULL != psNode )
+	/* the node is seen once it is made: it has its path by then */
+	pzLinkPath = kmalloc( strlen( pzNewPath ) + 1, MEMF_KERNEL | MEMF_OKTOFAIL );
+	if ( NULL == pzLinkPath )
 	{
-		psNode->fn_pzSymLinkPath = kmalloc( strlen( pzNewPath ) + 1, MEMF_KERNEL );
+		return ( -ENOMEM );
+	}
+	strcpy( pzLinkPath, pzNewPath );
 
-		if ( NULL != psNode->fn_pzSymLinkPath )
-		{
-			strcpy( psNode->fn_pzSymLinkPath, pzNewPath );
-		}
-		else
-		{
-			nError = -ENOMEM;
-			dfs_DeleteNode( psNode );
-		}
+	LOCK( g_hMutex );
+	if ( dfs_find_child( psParent, pzName, nNameLen ) != NULL )
+	{
+		nError = -EEXIST;
+	}
+	else if ( ( psNode = dfs_create_node( psParent, pzName, nNameLen, S_IFLNK | S_IRWXUGO ) ) != NULL )
+	{
+		psNode->fn_pzSymLinkPath = pzLinkPath;
+		pzLinkPath = NULL;
 	}
 	else
 	{
 		nError = -ENOMEM;
+	}
+	UNLOCK( g_hMutex );
+	if ( NULL != pzLinkPath )
+	{
+		kfree( pzLinkPath );
 	}
 	return ( nError );
 }
@@ -2335,7 +2407,7 @@ int create_device_node( int nDeviceID, int nDeviceHandle, const char *pzPath, co
 		goto error2;
 	}
 	psTmp->fn_nMode = S_IFCHR | S_IRUGO | S_IWUGO;
-	psTmp->fn_nInodeNum = ( int )psTmp;
+	dfs_hash_node( psTmp );
 	psTmp->fn_hScanner = -1;
 
 	psTmp->fn_nDeviceHandle = nDeviceHandle;
@@ -2349,7 +2421,7 @@ int create_device_node( int nDeviceID, int nDeviceHandle, const char *pzPath, co
 		psDevice->d_psFirstNode = psTmp;
 	}
 	UNLOCK( g_hMutex );
-	return ( psTmp->fn_nInodeNum );
+	return ( ( int )psTmp );
       error2:
 	kfree( psTmp );
       error1:
@@ -2401,6 +2473,7 @@ int delete_device_node( int nHandle )
 	LOCK( g_hMutex );
 
 	nError = unlink_device_node( psNode );
+	dfs_unhash_node( psNode );
 	if ( psDevice != NULL )
 	{
 		FileNode_s **ppsTmp;

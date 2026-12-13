@@ -651,10 +651,17 @@ static void write_inode( Inode_s *psInode )
  * SEE ALSO:
  ****************************************************************************/
 
-Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOkToFlush )
+Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOkToFlush, int *pnError )
 {
 	Inode_s *psInode;
 	int nRetries = 0;
+	int nDummy;
+
+	if ( pnError == NULL )
+	{
+		pnError = &nDummy;
+	}
+	*pnError = -EIO;
 
 	LOCK( g_hInodeHashSem );
 	for ( ;; )
@@ -703,6 +710,7 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 				atomic_inc( &g_sSysBase.ex_nUsedInodeCount );
 			}
 			UNLOCK( g_hInodeHashSem );
+			*pnError = 0;
 			return ( psInode );
 		}
 		else
@@ -761,7 +769,7 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 						add_to_free_list( psInode, true );
 						psInode = NULL;
 						UNLOCK( g_hInodeHashSem );
-//                      printk( "Error : get_inode( %d, %d, %d ) failed to load i-node\n", nDevNum, (int)nInoNum, bCrossMount );
+						*pnError = nError;
 						return ( NULL );
 					}
 					else
@@ -770,6 +778,7 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 						atomic_inc( &psInode->i_nCount );
 						psInode->i_bBusy = false;	// tell the world that a new i-node is born
 						atomic_inc( &g_sSysBase.ex_nUsedInodeCount );
+						*pnError = 0;
 						return ( psInode );
 					}
 				}
@@ -812,6 +821,7 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 			{
 				printk( "Error : No memory for new inodes\n" );
 				UNLOCK( g_hInodeHashSem );
+				*pnError = -ENOMEM;
 				return ( NULL );
 			}
 		}
@@ -820,7 +830,7 @@ Inode_s *do_get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount, bool bOk
 
 Inode_s *get_inode( kdev_t nDevNum, ino_t nInoNum, bool bCrossMount )
 {
-	return ( do_get_inode( nDevNum, nInoNum, bCrossMount, true ) );
+	return ( do_get_inode( nDevNum, nInoNum, bCrossMount, true, NULL ) );
 }
 
 /* The i-node if someone holds it, with one more reference, or NULL. The
@@ -980,7 +990,7 @@ int flush_inode( int nDev, ino_t nInode )
 
 int get_vnode( int nDev, ino_t nInode, void **pNode )
 {
-	Inode_s *psInode = do_get_inode( nDev, nInode, false, false );
+	Inode_s *psInode = do_get_inode( nDev, nInode, false, false, NULL );
 
 	if ( NULL != psInode )
 	{
@@ -1006,7 +1016,7 @@ int put_vnode( int nDev, ino_t nInode )
 	Inode_s *psInode;
 	int nError = 0;
 
-	psInode = do_get_inode( nDev, nInode, false, false );
+	psInode = do_get_inode( nDev, nInode, false, false, NULL );
 
 	if ( NULL == psInode )
 	{

@@ -685,6 +685,15 @@ if(SYLLABLE_USERLAND)
     set(MUSL_TEST_CPUS 4)
     add_musl_program_test(driver_load ${CMAKE_CURRENT_BINARY_DIR}/driver_load_test/driver_load)
     unset(MUSL_TEST_CPUS)
+    # devfs's own mkdir, rmdir, listing and opens at the same time as a
+    # driver that makes and deletes nodes in the same directory
+    # (kernel/vfs/dev.c); devfs_smp_test: the same on four processors
+    add_kernel_module(devfs_churn kernel/tests/devfs_churn.c)
+    set(MUSL_TEST_DRIVER $<TARGET_FILE:devfs_churn>)
+    add_musl_test(devfs)
+    set(MUSL_TEST_CPUS 4)
+    add_musl_program_test(devfs ${CMAKE_CURRENT_BINARY_DIR}/devfs_test/devfs)
+    unset(MUSL_TEST_CPUS)
     unset(MUSL_TEST_DRIVER)
     add_musl_test(spawn)
     add_musl_test(sockets)
