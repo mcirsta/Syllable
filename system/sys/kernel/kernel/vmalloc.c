@@ -447,15 +447,14 @@ static uint32 do_find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32
 uint32 find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32 nSize, uint32 nAddress )
 {
 #ifdef SYLLABLE_KASAN
-	/* Debug: a page that nothing maps between kernel areas, so that a use
-	 * past the end of one faults instead of reaching the next. A search
-	 * from the bottom finds room just after an area, from the top just
-	 * before one. */
-	if ( ( nAllocMode & AREA_KERNEL ) && ( nAllocMode & AREA_ADDR_SPEC_MASK ) != AREA_EXACT_ADDRESS )
+	/* Debug: a page that nothing maps on each side of a kernel area, so
+	 * that a use past either end faults instead of reaching the next area,
+	 * whichever way the room was found and whatever is around it. */
+	if ( ( nAllocMode & AREA_KERNEL ) && ( nAllocMode & AREA_ADDR_SPEC_MASK ) != AREA_EXACT_ADDRESS && nSize + 2 * PAGE_SIZE > nSize )
 	{
-		uint32 nFound = do_find_unmapped_area( psCtx, nAllocMode, nSize + PAGE_SIZE, nAddress );
+		uint32 nFound = do_find_unmapped_area( psCtx, nAllocMode, nSize + 2 * PAGE_SIZE, nAddress );
 
-		if ( nFound == ( uint32 )-1 || ( nAllocMode & AREA_TOP_DOWN ) )
+		if ( nFound == ( uint32 )-1 )
 		{
 			return ( nFound );
 		}
