@@ -12,7 +12,40 @@
  */
 
 #include <kernel/types.h>
-#if FIXED_486_STRING && (CPU == 486 || CPU == 586)
+#if defined( __SANITIZE_ADDRESS__ )
+/*
+ * KASAN (Debug): code that is checked uses string functions that check what
+ * they read and write. memcpy(), memmove() and memset() are GCC's, which it
+ * turns into calls of __asan_memcpy() and the others: they check the whole
+ * range first, in the name of their caller (kernel/kasan.c). The others are
+ * the C of lib/string.c, whose every byte is checked.
+ */
+#define __HAVE_ARCH_MEMCPY
+#define memcpy __builtin_memcpy
+#define __HAVE_ARCH_MEMMOVE
+#define memmove __builtin_memmove
+#define __HAVE_ARCH_MEMSET
+#define memset __builtin_memset
+#define memcmp __builtin_memcmp
+char *strcpy( char *dest, const char *src );
+char *strncpy( char *dest, const char *src, size_t count );
+char *strcat( char *dest, const char *src );
+char *strncat( char *dest, const char *src, size_t count );
+int strcmp( const char *cs, const char *ct );
+int strncmp( const char *cs, const char *ct, size_t count );
+char *strchr( const char *s, int c );
+char *strrchr( const char *s, int c );
+size_t strlen( const char *s );
+size_t strnlen( const char *s, size_t count );
+void *memchr( const void *cs, int c, size_t count );
+void *memscan( void *addr, int c, size_t size );
+#define __HAVE_ARCH_STRSTR
+extern char *strstr( const char *cs, const char *ct );
+long strtol( const char *nptr, char **endptr, int base );
+long strtoul( const char *nptr, char **endptr, int base );
+size_t strlcpy( char *dst, const char *src, size_t size );
+size_t strlcat( char *dst, const char *src, size_t size );
+#elif FIXED_486_STRING && (CPU == 486 || CPU == 586)
 #include <kernel/string-486.h>
 #else
 

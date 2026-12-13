@@ -116,6 +116,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         --param=asan-stack=1
         --param=asan-globals=1
         --param=asan-instrument-allocas=1
+        --param=asan-kernel-mem-intrinsic-prefix=1
         -fsanitize-address-use-after-scope)
 endif()
 

@@ -129,6 +129,33 @@ TEST_FUNCTION kasan_test_alloca( void )
 	g_nSink = pc[nSize];
 }
 
+TEST_FUNCTION kasan_test_memcpy( void )
+{
+	uint8 *pBlock = kmalloc( 10, MEMF_KERNEL );
+	uint8 anSource[11] = { 0 };
+
+	memcpy( pBlock, anSource, 11 + g_nZero );
+	kfree( pBlock );
+}
+
+/* Two callers of one string function that both use it wrongly: both are
+ * reported. */
+TEST_FUNCTION kasan_test_strcpy( void )
+{
+	char *pzBlock = kmalloc( 4, MEMF_KERNEL );
+
+	strcpy( pzBlock, "four" );
+	kfree( pzBlock );
+}
+
+TEST_FUNCTION kasan_test_strcpy_again( void )
+{
+	char *pzBlock = kmalloc( 5, MEMF_KERNEL );
+
+	strcpy( pzBlock, "fives" );
+	kfree( pzBlock );
+}
+
 static char g_acGlobal[13];
 
 TEST_FUNCTION kasan_test_global( void )
@@ -162,6 +189,9 @@ void kasan_self_test( void )
 	kasan_test_scope();
 	kasan_test_alloca();
 	kasan_test_global();
+	kasan_test_memcpy();
+	kasan_test_strcpy();
+	kasan_test_strcpy_again();
 	kasan_test_free_page();
 	printk( "KASAN: the self-test is done\n" );
 }

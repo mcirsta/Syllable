@@ -16,7 +16,8 @@ if(NOT log MATCHES "KASAN: the self-test is done")
     message(FATAL_ERROR "The self-test did not end:\n${log}")
 endif()
 
-# What each report begins with, and the function that its first frame names
+# What each report begins with, and the function that it names in its first
+# frame, or its second for a string function of lib/string.c
 set(expected
     "out of bounds of a kmalloc() block@kasan_test_kmalloc_right"
     "out of bounds of a kmalloc() block@kasan_test_kmalloc_left"
@@ -29,6 +30,9 @@ set(expected
     "use of a stack variable out of its scope@kasan_test_scope"
     "out of bounds of an alloca() block@kasan_test_alloca"
     "out of bounds of a global variable@kasan_test_global"
+    "out of bounds of a kmalloc() block@kasan_test_memcpy"
+    "out of bounds of a kmalloc() block@kasan_test_strcpy"
+    "out of bounds of a kmalloc() block@kasan_test_strcpy_again"
     "use of a free page@kasan_test_free_page")
 set(rest "${decoded}")
 foreach(entry ${expected})
@@ -46,7 +50,7 @@ foreach(entry ${expected})
         message(FATAL_ERROR "The report '${bug}' has no end:\n${decoded}")
     endif()
     string(SUBSTRING "${rest}" 0 ${end} report)
-    string(REGEX MATCH " 0 -> [0-9a-f]+ +<${function} " frame "${report}")
+    string(REGEX MATCH " [01] -> [0-9a-f]+ +<${function} " frame "${report}")
     if(NOT frame)
         message(FATAL_ERROR "The report '${bug}' does not begin in ${function}:\n${report}")
     endif()

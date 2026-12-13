@@ -77,7 +77,11 @@ SPIN_LOCK( g_sShadowLock, "kasan_shadow" );
 /* The places that have been reported, each once. That also ends a circle
  * of reports from a bug in what a report calls. */
 #define MAX_REPORTS	256
-static uintptr_t g_anReported[MAX_REPORTS];
+static struct
+{
+	uintptr_t nIP;
+	uintptr_t nCaller;
+} g_asReported[MAX_REPORTS];
 static int g_nReportCount = 0;
 SPIN_LOCK( g_sReportLock, "kasan_report" );
 
@@ -757,16 +761,26 @@ static void describe_block( uintptr_t nAddress, KasanBlock_s *psBlock, bool bNam
 
 
 /* True the first time a place is to be reported. */
-static bool first_report_from( uintptr_t nIP )
+/* Each place is reported once. A place is the access and the call of the
+ * function that made it, given by its frame: a string function that two
+ * callers use wrongly is reported for both. */
+static bool first_report_from( uintptr_t nIP, uint32 *pFrame )
 {
+	uintptr_t nCaller = 0;
+	uintptr_t nLow, nHigh;
 	bool bFirst = true;
 	uint32 nFlags;
 	int i;
 
+	current_stack( &nLow, &nHigh );
+	if ( ( uintptr_t )pFrame >= nLow && ( uintptr_t )pFrame <= nHigh - 8 )
+	{
+		nCaller = pFrame[1];
+	}
 	nFlags = spinlock_disable( &g_sReportLock );
 	for ( i = 0; i < g_nReportCount && i < MAX_REPORTS; ++i )
 	{
-		if ( g_anReported[i] == nIP )
+		if ( g_asReported[i].nIP == nIP && g_asReported[i].nCaller == nCaller )
 		{
 			bFirst = false;
 			break;
@@ -776,7 +790,8 @@ static bool first_report_from( uintptr_t nIP )
 	{
 		if ( g_nReportCount < MAX_REPORTS )
 		{
-			g_anReported[g_nReportCount] = nIP;
+			g_asReported[g_nReportCount].nIP = nIP;
+			g_asReported[g_nReportCount].nCaller = nCaller;
 		}
 		else
 		{
@@ -798,7 +813,7 @@ static void report( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP
 	Thread_s *psThread;
 	uint8 nShadow;
 
-	if ( first_report_from( nIP ) == false )
+	if ( first_report_from( nIP, pFrame ) == false )
 	{
 		return;
 	}
@@ -869,6 +884,36 @@ void kasan_check_read( const void *pAddress, size_t nSize )
 	check( ( uintptr_t )pAddress, nSize, false, CALLER_IP, CALLER_FRAME );
 }
 
+/** memcpy(), memmove() and memset() of checked code
+ * \par Description:
+ * GCC calls these for its own memcpy(), memmove() and memset(), which
+ * <kernel/string.h> gives checked code (asan-kernel-mem-intrinsic-prefix).
+ * The whole range is checked first, in the name of the caller, and the work
+ * is then done as in unchecked code.
+ *****************************************************************************/
+void *__asan_memcpy( void *pTo, const void *pFrom, size_t nSize );
+void *__asan_memcpy( void *pTo, const void *pFrom, size_t nSize )
+{
+	check( ( uintptr_t )pFrom, nSize, false, CALLER_IP, CALLER_FRAME );
+	check( ( uintptr_t )pTo, nSize, true, CALLER_IP, CALLER_FRAME );
+	return ( memcpy( pTo, pFrom, nSize ) );
+}
+
+void *__asan_memmove( void *pTo, const void *pFrom, size_t nSize );
+void *__asan_memmove( void *pTo, const void *pFrom, size_t nSize )
+{
+	check( ( uintptr_t )pFrom, nSize, false, CALLER_IP, CALLER_FRAME );
+	check( ( uintptr_t )pTo, nSize, true, CALLER_IP, CALLER_FRAME );
+	return ( memmove( pTo, pFrom, nSize ) );
+}
+
+void *__asan_memset( void *pTo, int nValue, size_t nSize );
+void *__asan_memset( void *pTo, int nValue, size_t nSize )
+{
+	check( ( uintptr_t )pTo, nSize, true, CALLER_IP, CALLER_FRAME );
+	return ( memset( pTo, nValue, nSize ) );
+}
+
 void kasan_check_write( const void *pAddress, size_t nSize )
 {
 	check( ( uintptr_t )pAddress, nSize, true, CALLER_IP, CALLER_FRAME );
@@ -920,7 +965,7 @@ void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock )
 	uintptr_t nIP = pFrame[1];	/* in its caller, the place to report */
 	Thread_s *psThread;
 
-	if ( first_report_from( nIP ) == false )
+	if ( first_report_from( nIP, ( uint32 * )pFrame[0] ) == false )
 	{
 		return;
 	}
