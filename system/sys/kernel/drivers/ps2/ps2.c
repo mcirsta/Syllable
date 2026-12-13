@@ -265,16 +265,26 @@ static int ps2_interrupt( int nIrqNum, void* pData, SysCallRegs_s* psRegs )
 {
     uint32 nFlg;
     int	   nData;
-    
-    PS2_Port_s* psPort = (PS2_Port_s*)pData;
+    int	   nStatus;
+    PS2_Port_s* psPort;
     
     nFlg = spinlock_disable( &g_sLock );
 
-    if( ( inb( PS2_STATUS_REG ) & PS2_STS_OBF ) != PS2_STS_OBF ) {
+    nStatus = inb( PS2_STATUS_REG );
+    if( ( nStatus & PS2_STS_OBF ) != PS2_STS_OBF ) {
 		spinunlock_enable( &g_sLock, nFlg );
 		return( 0 );
     }
 	nData = inb( PS2_DATA_REG );
+
+	/* The controller holds one byte for both ports, and the handler of the
+	 * one interrupt may find the other port's byte: the status says whose
+	 * it is. A port that is not open has no use for it. */
+	psPort = ( nStatus & PS2_STS_AUXDATA ) ? &g_sAuxPort : &g_sKbdPort;
+	if( atomic_read( &psPort->nOpenCount ) == 0 ) {
+		spinunlock_enable( &g_sLock, nFlg );
+		return( 0 );
+	}
 	
 
 	if( !psPort->bIsAux )
