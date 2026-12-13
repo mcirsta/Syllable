@@ -32,6 +32,7 @@
 #include <kernel/irq.h>
 #include <kernel/atomic.h>
 #include <kernel/bitops.h>
+#include <kernel/areas.h>
 #include <macros.h>
 
 #include <inc/scheduler.h>
@@ -251,6 +252,26 @@ void stack_overflow_self_test( void )
 	printk( "Stack overflow: the self-test starts\n" );
 	g_nSink = stack_overflow_test_recurse( 0 );
 	printk( "Stack overflow: the self-test came back\n" );
+}
+
+static void __attribute__(( noinline )) area_gap_test_read( volatile uint8 *pArea )
+{
+	g_nSink = pArea[PAGE_SIZE + g_nZero];
+}
+
+/* area_gap_test=true (tests/panic_test.cmake): two kernel areas made one
+ * after the other, and a read past the first, which must fault on the page
+ * between them. The thread does not come back. */
+void area_gap_self_test( void )
+{
+	void *pFirst = NULL;
+	void *pSecond = NULL;
+
+	create_area( "area_gap_test_1", &pFirst, PAGE_SIZE, PAGE_SIZE, AREA_KERNEL | AREA_FULL_ACCESS, AREA_FULL_LOCK );
+	create_area( "area_gap_test_2", &pSecond, PAGE_SIZE, PAGE_SIZE, AREA_KERNEL | AREA_FULL_ACCESS, AREA_FULL_LOCK );
+	printk( "Area gap: the self-test starts, with areas at %p and %p\n", pFirst, pSecond );
+	area_gap_test_read( pFirst );
+	printk( "Area gap: the self-test came back\n" );
 }
 
 /* stack_protector_test=true (tests/panic_test.cmake): the thread does not

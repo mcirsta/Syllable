@@ -265,6 +265,7 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # driver. stack_protector_test: a function writes past its array, and the
 # stack protector must stop the kernel in it. stack_overflow_test: a thread
 # runs off its stack, and the double fault handler must report it.
+# area_gap_test: a read past a kernel area must fault on the page after it.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_kernel_module(kasan_driver_test kernel/tests/kasan_driver_test.c)
     add_test(NAME kasan_test COMMAND ${CMAKE_COMMAND}
@@ -293,6 +294,17 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         -DPARAM=stack_overflow_test
         "-DREPORT=Kernel stack overflow"
         -DFUNCTION=stack_overflow_test_recurse
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
+    add_test(NAME area_gap_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES}"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/area_gap_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -DPARAM=area_gap_test
+        "-DREPORT=Invalid pagefault"
+        -DFUNCTION=area_gap_test_read
+        "-DEND=Invalid pagefault"
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
 endif()
 

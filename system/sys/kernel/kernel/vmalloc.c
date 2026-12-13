@@ -305,7 +305,7 @@ void remove_area( MemContext_s *psCtx, MemArea_s *psArea )
  * SEE ALSO:
  ****************************************************************************/
 
-uint32 find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32 nSize, uint32 nAddress )
+static uint32 do_find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32 nSize, uint32 nAddress )
 {
 	MemArea_s *psArea;
 	uint32 nStart;
@@ -442,4 +442,25 @@ uint32 find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32 nSize, ui
 			return ( -1 );
 		}
 	}
+}
+
+uint32 find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32 nSize, uint32 nAddress )
+{
+#ifdef SYLLABLE_KASAN
+	/* Debug: a page that nothing maps between kernel areas, so that a use
+	 * past the end of one faults instead of reaching the next. A search
+	 * from the bottom finds room just after an area, from the top just
+	 * before one. */
+	if ( ( nAllocMode & AREA_KERNEL ) && ( nAllocMode & AREA_ADDR_SPEC_MASK ) != AREA_EXACT_ADDRESS )
+	{
+		uint32 nFound = do_find_unmapped_area( psCtx, nAllocMode, nSize + PAGE_SIZE, nAddress );
+
+		if ( nFound == ( uint32 )-1 || ( nAllocMode & AREA_TOP_DOWN ) )
+		{
+			return ( nFound );
+		}
+		return ( nFound + PAGE_SIZE );
+	}
+#endif
+	return ( do_find_unmapped_area( psCtx, nAllocMode, nSize, nAddress ) );
 }

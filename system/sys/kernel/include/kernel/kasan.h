@@ -102,6 +102,7 @@ void kasan_self_test( void );
 bool kasan_find_driver( uintptr_t nAddress, char *pzName, size_t nNameSize, uintptr_t *pnLinkAddress );
 void stack_protector_self_test( void );
 void stack_overflow_self_test( void );
+void area_gap_self_test( void );
 
 /* Kernel stacks with a guard page under them, and the double fault
  * handler that reports a thread that runs into one, in its own task: the
