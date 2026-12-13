@@ -7,7 +7,7 @@
 # and TALK_ENV (NAME=VALUE) to TALK's environment.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|general protection fault|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/run)
 get_filename_component(name ${PROGRAM} NAME)
