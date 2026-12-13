@@ -406,14 +406,19 @@ ssize_t shrink_cache_heaps( int nIgnoredOrder )
 				if ( ( ( psBlock->cb_nFlags & CBF_USED ) && psBlock->cb_nRefCount > 0 ) || ( psBlock->cb_nFlags & CBF_BUSY ) )
 				{
 					printk( "Error: Tried to remove non-removable blocks!\n" );
-					psHeap->ch_bBusy = false;
-					continue;
+					break;
 				} 
 				else if ( psBlock->cb_nFlags & CBF_USED )
 				{
 					nBlocksToMove++;
 				}
 				psBlock = ( CacheBlock_s * )( ( ( uint8 * )psBlock ) - nBlockSize );
+			}
+			if ( j < nBlocksToRemove )
+			{
+				/* A block became busy since the scan above: leave this heap */
+				psHeap->ch_bBusy = false;
+				continue;
 			}
 			
 
