@@ -265,6 +265,7 @@ void do_free_pages( uint32 nPage, int nCount )
 
 		if ( 0 == atomic_read( &psPage->p_nCount ) )
 		{
+			kasan_poison( ( void * )nPage, PAGE_SIZE, KASAN_PAGE_FREE );
 			g_nAllocatedPages--;
 			atomic_inc( &g_sSysBase.ex_nFreePageCount );
 

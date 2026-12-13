@@ -115,6 +115,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         --param=asan-instrumentation-with-call-threshold=0
         --param=asan-stack=1
         --param=asan-globals=1
+        --param=asan-instrument-allocas=1
         -fsanitize-address-use-after-scope)
 endif()
 
@@ -248,6 +249,18 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
     "-DMODULES=${BOOT_MODULES}"
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/boot_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/boot_test.cmake)
+
+# kasan_test: the Debug kernel makes one bug of each kind that KASAN finds,
+# and each must be reported.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_test(NAME kasan_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES}"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/kasan_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/kasan_test.cmake)
+endif()
 
 # dma_test, deferred_test, suspend_test: each is a driver that tries a part of the kernel
 # when it is started (kernel/tests/NAME.c) and writes "NAME: passed" to the

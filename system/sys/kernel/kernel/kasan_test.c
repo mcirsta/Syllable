@@ -1,0 +1,157 @@
+/*
+ *  The Syllable kernel
+ *  KASAN: one bug of each kind, to see that it is reported
+ *
+ *  This program is free software; you can redistribute it and/or
+ *  modify it under the terms of version 2 of the GNU Library
+ *  General Public License as published by the Free Software
+ *  Foundation.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program; if not, write to the Free Software
+ *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+
+/* With the kernel argument kasan_test=true, a Debug build makes one bug of
+ * each kind that KASAN finds, early in the boot, and then boots as usual.
+ * tests/kasan_test.cmake looks for the reports, in this order. Each bug is
+ * in a function of its own, which the report must name: KASAN reports each
+ * place once.
+ */
+
+#include <kernel/kasan.h>
+#include <kernel/types.h>
+#include <kernel/kdebug.h>
+#include <kernel/malloc.h>
+#include <kernel/string.h>
+#include <kernel/irq.h>
+#include <macros.h>
+
+#include <inc/scheduler.h>
+#include <inc/mman.h>
+#include <inc/intel.h>
+
+#define TEST_FUNCTION	static void __attribute__(( noinline ))
+
+/* Not known when compiling: the bugs are made when the kernel runs. */
+static volatile int g_nZero = 0;
+static volatile uint8 g_nSink;
+
+TEST_FUNCTION kasan_test_kmalloc_right( void )
+{
+	uint8 *pBlock = kmalloc( 13, MEMF_KERNEL );
+
+	g_nSink = pBlock[13 + g_nZero];
+	kfree( pBlock );
+}
+
+TEST_FUNCTION kasan_test_kmalloc_left( void )
+{
+	uint8 *pBlock = kmalloc( 16, MEMF_KERNEL );
+
+	g_nSink = pBlock[-1 + g_nZero];
+	kfree( pBlock );
+}
+
+TEST_FUNCTION kasan_test_large_right( void )
+{
+	uint8 *pBlock = kmalloc( 20000, MEMF_KERNEL );
+
+	pBlock[20000 + g_nZero] = 1;
+	kfree( pBlock );
+}
+
+TEST_FUNCTION kasan_test_use_after_free( void )
+{
+	uint8 *pBlock = kmalloc( 40, MEMF_KERNEL );
+
+	kfree( pBlock );
+	g_nSink = pBlock[8 + g_nZero];
+}
+
+TEST_FUNCTION kasan_test_large_use_after_free( void )
+{
+	uint8 *pBlock = kmalloc( 20000, MEMF_KERNEL );
+
+	kfree( pBlock );
+	pBlock[19999 + g_nZero] = 1;
+}
+
+TEST_FUNCTION kasan_test_double_free( void )
+{
+	uint8 *pBlock = kmalloc( 24, MEMF_KERNEL );
+
+	kfree( pBlock );
+	kfree( pBlock );
+}
+
+TEST_FUNCTION kasan_test_bad_free( void )
+{
+	uint8 *pBlock = kmalloc( 24, MEMF_KERNEL );
+
+	kfree( pBlock + 8 );
+	kfree( pBlock );
+}
+
+/* The arrays are read through a pointer: UBSan checks an index into an
+ * array whose size it knows, and would stop first. */
+TEST_FUNCTION kasan_test_stack( void )
+{
+	char acBuffer[8];
+	volatile char *pc = acBuffer;
+
+	pc[8 + g_nZero] = 0;
+}
+
+TEST_FUNCTION kasan_test_scope( void )
+{
+	volatile char *pc;
+
+	{
+		char c = 1;
+
+		pc = &c;
+	}
+	g_nSink = *pc;
+}
+
+TEST_FUNCTION kasan_test_alloca( void )
+{
+	int nSize = 5 + g_nZero;
+	char acBuffer[nSize];
+	volatile char *pc = acBuffer;
+
+	g_nSink = pc[nSize];
+}
+
+TEST_FUNCTION kasan_test_free_page( void )
+{
+	uint32 nFlags = cli();	/* nobody may take the page again before */
+	uint32 nPage = get_free_page( 0 );
+
+	free_pages( nPage, 1 );
+	g_nSink = *( volatile uint8 * )( nPage + g_nZero );
+	put_cpu_flags( nFlags );
+}
+
+void kasan_self_test( void )
+{
+	printk( "KASAN: the self-test starts\n" );
+	kasan_test_kmalloc_right();
+	kasan_test_kmalloc_left();
+	kasan_test_large_right();
+	kasan_test_use_after_free();
+	kasan_test_large_use_after_free();
+	kasan_test_double_free();
+	kasan_test_bad_free();
+	kasan_test_stack();
+	kasan_test_scope();
+	kasan_test_alloca();
+	kasan_test_free_page();
+	printk( "KASAN: the self-test is done\n" );
+}

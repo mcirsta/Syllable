@@ -206,6 +206,16 @@ struct size_descriptor sizes[] = {
 #define BLOCKSIZE(order)        (blocksize[order])
 #define AREASIZE(order)		(PAGE_SIZE<<(sizes[order].gfporder))
 
+#ifdef SYLLABLE_KASAN
+/* KASAN (kernel/kasan.c): a block is its header, KASAN's record of it, the
+ * memory it gives and a redzone; the header and the record are the redzone
+ * before it. 40 bytes, as 8 without KASAN, keep the memory at 8 past a
+ * multiple of 16, which Thread_s counts on. */
+#define KASAN_LEFT	( sizeof( struct block_header ) + sizeof( KasanBlock_s ) )
+
+static void *kasan_give_block( struct block_header *psHeader, size_t nBlockSize, size_t nSize );
+#endif
+
 /*
  * Create a small cache of page allocations: this helps a bit with
  * those pesky 8kB+ allocations for NFS when we're temporarily
@@ -309,6 +319,15 @@ void *kmalloc( size_t size, int priority )
 	{
 		unsigned int realsize = size + sizeof( struct block_header );
 
+#ifdef SYLLABLE_KASAN
+		/* KASAN's record, then the memory, then a redzone. */
+		realsize = KASAN_LEFT + ( ( size + KASAN_GRANULE - 1 ) & ~( KASAN_GRANULE - 1 ) ) + kasan_kmalloc_redzone( size );
+		if ( realsize < size )
+		{
+			realsize = ~0U;
+		}
+#endif
+
 		// kmalloc() is inefficient for allocations >= 128K
 		//if ( realsize > BLOCKSIZE( 12 ) )
 		//{
@@ -369,11 +388,13 @@ void *kmalloc( size_t size, int priority )
 	p->bh_flags = type;	/* As of now this block is officially in use */
 	p->bh_length = size;
 
-	kasan_unpoison( p + 1, size );
-	memset( p +1, 0, size );
-
 	atomic_add( &g_sSysBase.ex_nKernelMemSize, size );
+#ifdef SYLLABLE_KASAN
+	return ( kasan_give_block( p, BLOCKSIZE( order ), size ) );
+#else
+	memset( p +1, 0, size );
 	return ( p +1 );	/* Pointer arithmetic: increments past header */
+#endif
 
 
       no_bucket_page:
@@ -396,6 +417,7 @@ void *kmalloc( size_t size, int priority )
 			goto no_free_page;
 	      found_cached_page:
 		bucket->npages++;
+		kasan_poison( page, AREASIZE( order ), KASAN_KMALLOC_REDZONE );
 
 		page->order = order;
 		/* Loop for all but last block: */
@@ -449,7 +471,7 @@ void *kmalloc( size_t size, int priority )
 	return NULL;
 }
 
-int __kfree( void *__ptr )
+static int do_kfree( void *__ptr )
 {
 	int dma;
 	unsigned long flags;
@@ -537,3 +559,119 @@ int __kfree( void *__ptr )
 	spinunlock_enable( &g_sMemSpinLock, flags );
 	return ( -EINVAL );
 }
+
+#ifdef SYLLABLE_KASAN
+
+/* Freed blocks wait here, the oldest first, before kmalloc() may give them
+ * again, so that a use after kfree() finds them freed: as many as fill a
+ * 32nd of the memory. */
+static KasanBlock_s *g_psQuarantineFirst = NULL;
+static KasanBlock_s *g_psQuarantineLast = NULL;
+static size_t g_nQuarantineSize = 0;
+SPIN_LOCK( g_sQuarantineLock, "kasan_quarantine" );
+
+
+static void *kasan_give_block( struct block_header *psHeader, size_t nBlockSize, size_t nSize )
+{
+	KasanBlock_s *psBlock = ( KasanBlock_s * )( psHeader + 1 );
+	uint8 *pMemory = ( uint8 * )( psBlock + 1 );
+	size_t nRounded = ( nSize + KASAN_GRANULE - 1 ) & ~( KASAN_GRANULE - 1 );
+	Thread_s *psThread = CURRENT_THREAD;
+
+	kasan_poison( psHeader, KASAN_LEFT, KASAN_KMALLOC_REDZONE );
+	kasan_unpoison( pMemory, nSize );
+	kasan_poison( pMemory + nRounded, nBlockSize - KASAN_LEFT - nRounded, KASAN_KMALLOC_REDZONE );
+
+	psBlock->kb_nSize = nSize;
+	psBlock->kb_nBlockSize = nBlockSize;
+	psBlock->kb_nAllocStack = kasan_save_stack( 2 );
+	psBlock->kb_nFreeStack = 0;
+	psBlock->kb_hAllocThread = ( psThread != NULL ) ? psThread->tr_hThreadID : -1;
+	psBlock->kb_hFreeThread = -1;
+	psBlock->kb_psNext = NULL;
+	psBlock->kb_nState = KASAN_BLOCK_USED;
+
+	memset( pMemory, 0, nSize );
+	return ( pMemory );
+}
+
+
+int __kfree( void *pMemory )
+{
+	KasanBlock_s *psBlock;
+	KasanBlock_s *psOld = NULL;
+	struct block_header *psHeader;
+	Thread_s *psThread = CURRENT_THREAD;
+	uint32 nState;
+	uint32 nFlags;
+
+	if ( pMemory == NULL )
+	{
+		return ( 0 );
+	}
+	psBlock = ( KasanBlock_s * )pMemory - 1;
+	psHeader = ( struct block_header * )psBlock - 1;
+	if ( ( ( uintptr_t )pMemory & ( KASAN_GRANULE - 1 ) ) != 0 || *kasan_shadow( psBlock ) != KASAN_KMALLOC_REDZONE ||
+	     ( psBlock->kb_nState != KASAN_BLOCK_USED && psBlock->kb_nState != KASAN_BLOCK_FREED ) )
+	{
+		kasan_report_bad_free( pMemory, NULL );
+		return ( 0 );
+	}
+	nState = atomic_swap( ( int * )&psBlock->kb_nState, KASAN_BLOCK_FREED );
+	if ( nState != KASAN_BLOCK_USED || psHeader->bh_flags != MF_USED )
+	{
+		kasan_report_bad_free( pMemory, psBlock );
+		return ( 0 );
+	}
+
+	psBlock->kb_nFreeStack = kasan_save_stack( 1 );
+	psBlock->kb_hFreeThread = ( psThread != NULL ) ? psThread->tr_hThreadID : -1;
+	memset( pMemory, KASAN_FREED_BYTE, psBlock->kb_nSize );
+	kasan_poison( pMemory, psBlock->kb_nSize, KASAN_KMALLOC_FREE );
+
+	/* Into the quarantine; the oldest out of it while it is too full. */
+	nFlags = spinlock_disable( &g_sQuarantineLock );
+	psBlock->kb_psNext = NULL;
+	if ( g_psQuarantineLast != NULL )
+	{
+		g_psQuarantineLast->kb_psNext = psBlock;
+	}
+	else
+	{
+		g_psQuarantineFirst = psBlock;
+	}
+	g_psQuarantineLast = psBlock;
+	g_nQuarantineSize += psBlock->kb_nBlockSize;
+	while ( g_nQuarantineSize > g_sSysBase.ex_nTotalPageCount * ( PAGE_SIZE / 32 ) && g_psQuarantineFirst != NULL )
+	{
+		KasanBlock_s *psOldest = g_psQuarantineFirst;
+
+		g_psQuarantineFirst = psOldest->kb_psNext;
+		if ( g_psQuarantineFirst == NULL )
+		{
+			g_psQuarantineLast = NULL;
+		}
+		g_nQuarantineSize -= psOldest->kb_nBlockSize;
+		psOldest->kb_psNext = psOld;
+		psOld = psOldest;
+	}
+	spinunlock_enable( &g_sQuarantineLock, nFlags );
+
+	while ( psOld != NULL )
+	{
+		KasanBlock_s *psNext = psOld->kb_psNext;
+
+		do_kfree( psOld );	/* the header is just before the record */
+		psOld = psNext;
+	}
+	return ( 0 );
+}
+
+#else
+
+int __kfree( void *__ptr )
+{
+	return ( do_kfree( __ptr ) );
+}
+
+#endif

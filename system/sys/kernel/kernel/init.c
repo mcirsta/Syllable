@@ -77,6 +77,9 @@ bool g_bDisableSMP = false;
 static bool g_bDisableACPI = false;
 bool g_bDisableGFXDrivers = false;
 bool g_bDisableKernelConfig = false;
+#ifdef SYLLABLE_KASAN
+static bool g_bKasanTest = false;	/* kasan_test=true: kernel/kasan_test.c */
+#endif
 
 bool g_bRootFSMounted = false;
 bool g_bKernelInitialized = false;
@@ -563,6 +566,12 @@ static int kernel_init( void )
 
 	printk( "Enable interrupts\n" );
 	sti();
+#ifdef SYLLABLE_KASAN
+	if ( g_bKasanTest )
+	{
+		kasan_self_test();
+	}
+#endif
 	
 	
 	get_cmos_time();
@@ -920,6 +929,10 @@ static void parse_kernel_params( char *pzParams )
 			printk( "  Swapping is %s\n", ( ( g_bSwapEnabled ) ? "enabled" : "disabled" ) );
 		if( get_bool_arg( &g_bDisableGFXDrivers, "disable_gfx_drivers=", pzArg, nLen ) )
 			printk( "  Graphics drivers are %s\n", ( ( g_bDisableGFXDrivers ) ? "disabled" : "enabled" ) );
+#ifdef SYLLABLE_KASAN
+		if( get_bool_arg( &g_bKasanTest, "kasan_test=", pzArg, nLen ) )
+			printk( "  KASAN self-test:  %s\n", ( g_bKasanTest ) ? "yes" : "no" );
+#endif
 					
 		if( get_num_arg( &g_sSysBase.sb_nFirstUserAddress, "uspace_start=", pzArg, nLen ) )
 			printk( "  UAS start:        %08x\n", g_sSysBase.sb_nFirstUserAddress );

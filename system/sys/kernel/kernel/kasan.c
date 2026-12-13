@@ -104,6 +104,25 @@ static struct
 static int g_nGlobalSetCount = 0;
 SPIN_LOCK( g_sGlobalsLock, "kasan_globals" );
 
+/* The call stacks of allocations and frees, each kept once: a stack is
+ * known by its address here. The memory is never given back. */
+#define STACK_FRAMES	16
+#define STACK_HASH	4096
+typedef struct SavedStack
+{
+	struct SavedStack *ss_psNext;
+	uint32 ss_nHash;
+	uint32 ss_nCount;
+	uint32 ss_anFrames[];
+} SavedStack_s;
+static SavedStack_s *g_apsStacks[STACK_HASH];
+static uint8 *g_pStackSpace = NULL;
+static size_t g_nStackSpaceLeft = 0;
+SPIN_LOCK( g_sStackLock, "kasan_stacks" );
+
+static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh );
+static void print_address( int nIndex, uintptr_t nAddress, bool bNames );
+
 
 /** Turn paging on with page tables that map every address to itself
  * \par Description:
@@ -206,6 +225,7 @@ void kasan_init( void )
 void kasan_init_late( void )
 {
 	g_bReady = true;
+	kasan_poison_free_pages();
 }
 
 bool kasan_is_ready( void )
@@ -490,15 +510,8 @@ static void print_stack( uintptr_t nIP, uint32 *pFrame, bool bNames )
 	current_stack( &nLow, &nHigh );
 	for ( i = 0; i < 64; ++i )
 	{
-		if ( bNames )
-		{
-			print_symbol( i, nIP );
-		}
-		else
-		{
-			printk( "%d -> %08lx\n", i, ( unsigned long )nIP );
-		}
-		if ( ( uintptr_t )pFrame < nLow || ( uintptr_t )pFrame + 8 > nHigh )
+		print_address( i, nIP, bNames );
+		if ( ( uintptr_t )pFrame < nLow || ( uintptr_t )pFrame > nHigh - 8 )
 		{
 			break;
 		}
@@ -507,12 +520,227 @@ static void print_stack( uintptr_t nIP, uint32 *pFrame, bool bNames )
 		{
 			if ( nIP != 0 )
 			{
-				i++;
-				bNames ? print_symbol( i, nIP ) : printk( "%d -> %08lx\n", i, ( unsigned long )nIP );
+				print_address( ++i, nIP, bNames );
 			}
 			break;
 		}
 		pFrame = ( uint32 * )pFrame[0];
+	}
+}
+
+
+static void print_address( int nIndex, uintptr_t nAddress, bool bNames )
+{
+	if ( bNames )
+	{
+		print_symbol( nIndex, nAddress );
+	}
+	else
+	{
+		printk( "%d -> %08lx\n", nIndex, ( unsigned long )nAddress );
+	}
+}
+
+
+/** Keep the current call stack
+ * \par Description:
+ * For the reports: where a block was allocated and freed. A stack that is
+ * kept already is not kept again.
+ * \param nSkip	How many of the innermost callers to leave out
+ * \return What kasan_print_saved_stack() takes, or 0 if there was no memory
+ *****************************************************************************/
+uint32 kasan_save_stack( int nSkip )
+{
+	uint32 anFrames[STACK_FRAMES];
+	uint32 *pFrame = __builtin_frame_address( 0 );
+	uintptr_t nLow, nHigh;
+	SavedStack_s *psStack;
+	uint32 nHash = 2166136261U;
+	uint32 nFlags;
+	int nCount = 0;
+	int i;
+
+	current_stack( &nLow, &nHigh );
+	/* The frames end in what an interrupt or a system call came from,
+	 * which may be anything: nothing may wrap. */
+	while ( nCount < STACK_FRAMES && ( uintptr_t )pFrame >= nLow && ( uintptr_t )pFrame <= nHigh - 8 )
+	{
+		if ( nSkip > 0 )
+		{
+			nSkip--;
+		}
+		else
+		{
+			anFrames[nCount++] = pFrame[1];
+		}
+		if ( pFrame[0] <= ( uint32 )pFrame )
+		{
+			break;
+		}
+		pFrame = ( uint32 * )pFrame[0];
+	}
+	for ( i = 0; i < nCount; ++i )
+	{
+		nHash = ( nHash ^ anFrames[i] ) * 16777619U;
+	}
+
+	nFlags = spinlock_disable( &g_sStackLock );
+	for ( psStack = g_apsStacks[nHash % STACK_HASH]; psStack != NULL; psStack = psStack->ss_psNext )
+	{
+		if ( psStack->ss_nHash == nHash && psStack->ss_nCount == nCount && memcmp( psStack->ss_anFrames, anFrames, nCount * 4 ) == 0 )
+		{
+			break;
+		}
+	}
+	if ( psStack == NULL )
+	{
+		size_t nSize = sizeof( SavedStack_s ) + nCount * 4;
+
+		if ( g_nStackSpaceLeft < nSize )
+		{
+			g_pStackSpace = ( uint8 * )get_free_pages( 16, 0 );
+			g_nStackSpaceLeft = ( g_pStackSpace != NULL ) ? 16 * PAGE_SIZE : 0;
+		}
+		if ( g_nStackSpaceLeft >= nSize )
+		{
+			psStack = ( SavedStack_s * )g_pStackSpace;
+			g_pStackSpace += nSize;
+			g_nStackSpaceLeft -= nSize;
+			psStack->ss_nHash = nHash;
+			psStack->ss_nCount = nCount;
+			memcpy( psStack->ss_anFrames, anFrames, nCount * 4 );
+			psStack->ss_psNext = g_apsStacks[nHash % STACK_HASH];
+			g_apsStacks[nHash % STACK_HASH] = psStack;
+		}
+	}
+	spinunlock_enable( &g_sStackLock, nFlags );
+	return ( ( uint32 )psStack );
+}
+
+
+static void print_saved_stack( uint32 nStack, bool bNames )
+{
+	SavedStack_s *psStack = ( SavedStack_s * )nStack;
+	uint32 i;
+
+	if ( psStack == NULL )
+	{
+		printk( "  (not kept)\n" );
+		return;
+	}
+	for ( i = 0; i < psStack->ss_nCount; ++i )
+	{
+		print_address( i, psStack->ss_anFrames[i], bNames );
+	}
+}
+
+
+/** The redzone after a kmalloc() block of nSize bytes
+ * \par Description:
+ * As Linux: larger blocks get larger redzones, which catch accesses further
+ * past their end.
+ *****************************************************************************/
+size_t kasan_kmalloc_redzone( size_t nSize )
+{
+	return ( nSize <= 64 - 16 ? 16 :
+		 nSize <= 128 - 32 ? 32 :
+		 nSize <= 512 - 64 ? 64 :
+		 nSize <= 4096 - 128 ? 128 :
+		 nSize <= ( 1 << 14 ) - 256 ? 256 :
+		 nSize <= ( 1 << 15 ) - 512 ? 512 :
+		 nSize <= ( 1 << 16 ) - 1024 ? 1024 : 2048 );
+}
+
+
+/* The kmalloc() block whose memory, used or freed, holds nAddress, or NULL. */
+static KasanBlock_s *block_of( uintptr_t nAddress )
+{
+	uintptr_t nGranule = nAddress & ~( KASAN_GRANULE - 1 );
+	KasanBlock_s *psBlock;
+	int i;
+
+	for ( i = 0; i < ( 1 << 21 ) && nGranule >= KERNEL_LOAD_ADDR; ++i, nGranule -= KASAN_GRANULE )
+	{
+		uint8 nShadow = *kasan_shadow( ( void * )nGranule );
+
+		if ( nShadow == KASAN_KMALLOC_REDZONE )
+		{
+			break;
+		}
+		if ( nShadow >= KASAN_GRANULE && nShadow != KASAN_KMALLOC_FREE )
+		{
+			return ( NULL );
+		}
+	}
+	psBlock = ( KasanBlock_s * )( nGranule + KASAN_GRANULE ) - 1;
+	if ( psBlock->kb_nState != KASAN_BLOCK_USED && psBlock->kb_nState != KASAN_BLOCK_FREED )
+	{
+		return ( NULL );
+	}
+	return ( psBlock );
+}
+
+
+/* The kmalloc() block next to the redzone at nAddress, before or after it,
+ * whichever is closer. */
+static KasanBlock_s *block_near( uintptr_t nAddress )
+{
+	uintptr_t nGranule = nAddress & ~( KASAN_GRANULE - 1 );
+	KasanBlock_s *psBefore = NULL;
+	KasanBlock_s *psAfter = NULL;
+	uintptr_t nBefore, nAfter;
+	int i;
+
+	for ( nBefore = nGranule, i = 0; i < 4096 && *kasan_shadow( ( void * )nBefore ) == KASAN_KMALLOC_REDZONE; ++i )
+	{
+		nBefore -= KASAN_GRANULE;
+	}
+	if ( i < 4096 )
+	{
+		psBefore = block_of( nBefore );
+	}
+	for ( nAfter = nGranule, i = 0; i < 4096 && *kasan_shadow( ( void * )nAfter ) == KASAN_KMALLOC_REDZONE; ++i )
+	{
+		nAfter += KASAN_GRANULE;
+	}
+	if ( i < 4096 )
+	{
+		psAfter = block_of( nAfter );
+	}
+	if ( psBefore == NULL )
+	{
+		return ( psAfter );
+	}
+	if ( psAfter == NULL )
+	{
+		return ( psBefore );
+	}
+	return ( nAddress - ( nBefore + KASAN_GRANULE ) <= nAfter - nAddress ? psBefore : psAfter );
+}
+
+
+static void describe_block( uintptr_t nAddress, KasanBlock_s *psBlock, bool bNames )
+{
+	uintptr_t nStart = ( uintptr_t )( psBlock + 1 );
+
+	if ( nAddress < nStart )
+	{
+		printk( "It is %ld bytes before ", ( long )( nStart - nAddress ) );
+	}
+	else if ( nAddress >= nStart + psBlock->kb_nSize )
+	{
+		printk( "It is %ld bytes after the end of ", ( long )( nAddress - ( nStart + psBlock->kb_nSize ) ) );
+	}
+	else
+	{
+		printk( "It is %ld bytes into ", ( long )( nAddress - nStart ) );
+	}
+	printk( "a %s %ld-byte block at %08lx, allocated by thread %d at:\n", psBlock->kb_nState == KASAN_BLOCK_FREED ? "freed" : "used", ( long )psBlock->kb_nSize, ( unsigned long )nStart, psBlock->kb_hAllocThread );
+	print_saved_stack( psBlock->kb_nAllocStack, bNames );
+	if ( psBlock->kb_nState == KASAN_BLOCK_FREED )
+	{
+		printk( "and freed by thread %d at:\n", psBlock->kb_hFreeThread );
+		print_saved_stack( psBlock->kb_nFreeStack, bNames );
 	}
 }
 
@@ -583,6 +811,15 @@ static void report( uintptr_t nAddress, size_t nSize, bool bWrite, uintptr_t nIP
 	if ( nShadow == KASAN_GLOBAL_REDZONE )
 	{
 		describe_global( nBad );
+	}
+	else if ( nShadow == KASAN_KMALLOC_FREE || nShadow == KASAN_KMALLOC_REDZONE )
+	{
+		KasanBlock_s *psBlock = nShadow == KASAN_KMALLOC_FREE ? block_of( nBad ) : block_near( nBad );
+
+		if ( psBlock != NULL )
+		{
+			describe_block( nBad, psBlock, bNames );
+		}
 	}
 	print_shadow( nBad );
 	printk( "KASAN: end of report\n" );
@@ -660,6 +897,75 @@ void __asan_storeN_noabort( uintptr_t nAddress, size_t nSize )
 }
 
 
+/** Report a kfree() that kmalloc() did not give, or one given twice
+ * \param pAddress	What kfree() was given
+ * \param psBlock	KASAN's record of the block, if pAddress is the start of
+ *			one, used or freed; or NULL
+ *****************************************************************************/
+void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock )
+{
+	bool bNames = ( get_cpu_flags() & EFLG_IF ) != 0;
+	uint32 *pFrame = CALLER_FRAME;	/* kfree()'s */
+	uintptr_t nIP = pFrame[1];	/* in its caller, the place to report */
+	Thread_s *psThread;
+
+	if ( first_report_from( nIP ) == false )
+	{
+		return;
+	}
+	psThread = get_current_thread();
+	if ( psBlock != NULL && psBlock->kb_nState == KASAN_BLOCK_FREED )
+	{
+		printk( "KASAN: kfree() of a block that is freed already, at %08lx\n", ( unsigned long )pAddress );
+	}
+	else
+	{
+		printk( "KASAN: kfree() of memory that kmalloc() did not give, at %08lx\n", ( unsigned long )pAddress );
+	}
+	if ( psThread != NULL )
+	{
+		printk( "By thread %d (%s) on processor %d%s, from:\n", psThread->tr_hThreadID, psThread->tr_zName, get_processor_id(), bNames ? "" : ", interrupts off" );
+	}
+	else
+	{
+		printk( "By the boot code, from:\n" );
+	}
+	print_stack( nIP, ( uint32 * )pFrame[0], bNames );
+	if ( psBlock == NULL )
+	{
+		uint8 nShadow = *kasan_shadow( pAddress );
+
+		psBlock = ( nShadow == KASAN_KMALLOC_REDZONE ) ? block_near( ( uintptr_t )pAddress ) : block_of( ( uintptr_t )pAddress );
+	}
+	if ( psBlock != NULL )
+	{
+		describe_block( ( uintptr_t )pAddress, psBlock, bNames );
+	}
+	print_shadow( ( uintptr_t )pAddress );
+	printk( "KASAN: end of report\n" );
+}
+
+
+/** Mark the pages on the free list as free
+ * \par Description:
+ * When the checks start; from then on the page allocator marks each page it
+ * gives and takes back.
+ *****************************************************************************/
+void kasan_poison_free_pages( void )
+{
+	extern SpinLock_s g_sPageListSpinLock;
+	Page_s *psPage;
+	uint32 nFlags;
+
+	nFlags = spinlock_disable( &g_sPageListSpinLock );
+	for ( psPage = g_psFirstFreePage; psPage != NULL; psPage = psPage->p_psNext )
+	{
+		kasan_poison( ( void * )( psPage->p_nPageNum * PAGE_SIZE ), PAGE_SIZE, KASAN_PAGE_FREE );
+	}
+	spinunlock_enable( &g_sPageListSpinLock, nFlags );
+}
+
+
 /** Forget the stack variables below an address of the current stack
  * \par Description:
  * For code that leaves frames without their epilogues, which would have
@@ -731,11 +1037,16 @@ void __asan_alloca_poison( uintptr_t nAddress, size_t nSize )
 void __asan_allocas_unpoison( uintptr_t nTop, uintptr_t nBottom );
 void __asan_allocas_unpoison( uintptr_t nTop, uintptr_t nBottom )
 {
+	uintptr_t nStart = nTop & ~( KASAN_GRANULE - 1 );
+	uintptr_t nEnd = ( nBottom + KASAN_GRANULE - 1 ) & ~( KASAN_GRANULE - 1 );
+
 	if ( nTop == 0 || nTop > nBottom )
 	{
 		return;
 	}
-	kasan_unpoison( ( void * )nTop, nBottom - nTop );
+	/* Whole granules: the frame above may end in the middle of the last,
+	 * and a part of it left as not to be used is not. */
+	kasan_unpoison( ( void * )nStart, nEnd - nStart );
 }
 
 

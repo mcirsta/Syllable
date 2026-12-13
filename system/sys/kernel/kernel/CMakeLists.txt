@@ -30,6 +30,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_library(kernel_objs_unchecked OBJECT kasan.c kmalloc.c mman.c)
     target_link_libraries(kernel_objs_unchecked PRIVATE kernel_flags kernel_kasan)
     set(UNCHECKED_OBJECTS $<TARGET_OBJECTS:kernel_objs_unchecked>)
+    set(KASAN_TEST_SOURCE kasan_test.c)
 else()
     set(KMALLOC_SOURCE kmalloc.c)
     set(MMAN_SOURCE mman.c)
@@ -51,7 +52,7 @@ set_source_files_properties(${ASM_SOURCES} PROPERTIES
     COMPILE_OPTIONS "-x;assembler-with-cpp")
 
 add_library(kernel_objs OBJECT
-    ${ASM_SOURCES} ${LOCK_ORDER_SOURCES}
+    ${ASM_SOURCES} ${LOCK_ORDER_SOURCES} ${KASAN_TEST_SOURCE}
     cpuid.c descriptors.c kernel.c dbconsole.c ksyms.c init.c fork.c
     debug.c timer.c process.c threads.c sema.c msgport.c memory.c strace.c
     smp.c apic.c udelay.c fault.c exec.c linux_calls.c syllable_calls.c pci.c pgroup.c ${KMALLOC_SOURCE} swap.c dma.c

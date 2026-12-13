@@ -47,6 +47,25 @@
 #define KASAN_ALLOCA_LEFT	0xca	/* around an alloca() block */
 #define KASAN_ALLOCA_RIGHT	0xcb
 
+/* What KASAN keeps of a kmalloc() block, between its header and the memory
+ * that kmalloc() gives, where it is also a redzone: who allocated it and
+ * who freed it. */
+typedef struct KasanBlock
+{
+	uint32 kb_nState;		/* KASAN_BLOCK_USED or KASAN_BLOCK_FREED */
+	uint32 kb_nSize;		/* what was asked for */
+	uint32 kb_nBlockSize;		/* the whole block, its header included */
+	uint32 kb_nAllocStack;		/* call stacks, from kasan_save_stack() */
+	uint32 kb_nFreeStack;
+	int kb_hAllocThread;
+	int kb_hFreeThread;
+	struct KasanBlock *kb_psNext;	/* in the quarantine */
+} KasanBlock_s;
+
+#define KASAN_BLOCK_USED	0x4b41534d
+#define KASAN_BLOCK_FREED	0x4b415346
+#define KASAN_FREED_BYTE	0x6b	/* what freed memory is filled with */
+
 #ifdef SYLLABLE_KASAN
 
 /* Code that must not be checked: what runs before the shadow is there, and
@@ -72,6 +91,12 @@ void kasan_check_read( const void *pAddress, size_t nSize );
 void kasan_check_write( const void *pAddress, size_t nSize );
 void kasan_unpoison_stack_below( const void *pTop );
 void kasan_unpoison_stack_above( const void *pBottom );
+
+uint32 kasan_save_stack( int nSkip );
+size_t kasan_kmalloc_redzone( size_t nSize );
+void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock );
+void kasan_poison_free_pages( void );
+void kasan_self_test( void );
 
 #else /* SYLLABLE_KASAN */
 
