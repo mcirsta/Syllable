@@ -196,6 +196,29 @@ TEST_FUNCTION kasan_test_free_page( void )
 	put_cpu_flags( nFlags );
 }
 
+/* Writes past its array, unchecked by KASAN, whose redzones would take
+ * the bytes: the stack protector must stop the thread here. */
+static void __no_kasan __attribute__(( noinline )) stack_protector_test_overflow( void )
+{
+	char acBuffer[8];
+	volatile char *pc = acBuffer;
+	int i;
+
+	for ( i = 0; i < 16 + g_nZero; ++i )
+	{
+		pc[i] = 'x';
+	}
+}
+
+/* stack_protector_test=true (tests/panic_test.cmake): the thread does not
+ * come back. */
+void stack_protector_self_test( void )
+{
+	printk( "Stack protector: the self-test starts\n" );
+	stack_protector_test_overflow();
+	printk( "Stack protector: the self-test came back\n" );
+}
+
 void kasan_self_test( void )
 {
 	printk( "KASAN: the self-test starts\n" );

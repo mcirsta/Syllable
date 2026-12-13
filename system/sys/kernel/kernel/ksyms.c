@@ -599,6 +599,8 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( __asan_allocas_unpoison ),
 	KSYMBOL( __asan_poison_stack_memory ),
 	KSYMBOL( __asan_unpoison_stack_memory ),
+	KSYMBOL( __stack_chk_fail ),
+	KSYMBOL( __stack_chk_guard ),
 	KSYMBOL( strcpy ),
 	KSYMBOL( strncpy ),
 	KSYMBOL( strcat ),

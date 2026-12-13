@@ -107,6 +107,11 @@ endif()
 add_library(kernel_kasan INTERFACE)
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_definitions(kernel_kasan INTERFACE SYLLABLE_KASAN)
+    # And the stack protector, in every function, against the one word
+    # __stack_chk_guard (kernel/kasan.c). These come after kernel_cflags'
+    # -fno-stack-protector.
+    target_compile_options(kernel_kasan INTERFACE
+        $<$<COMPILE_LANGUAGE:C>:-fstack-protector-all -mstack-protector-guard=global>)
     # Every access through a call, so that one function sees them all;
     # GCC writes the shadow of stack variables itself.
     set(KASAN_FLAGS
@@ -255,7 +260,8 @@ add_test(NAME boot_test COMMAND ${CMAKE_COMMAND}
 # kasan_test: the Debug kernel makes one bug of each kind that KASAN finds,
 # and each must be reported.
 # kasan_driver_test, a boot module of this test only, makes bugs in a
-# driver.
+# driver. stack_protector_test: a function writes past its array, and the
+# stack protector must stop the kernel in it.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_kernel_module(kasan_driver_test kernel/tests/kasan_driver_test.c)
     add_test(NAME kasan_test COMMAND ${CMAKE_COMMAND}
@@ -265,6 +271,16 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
         -DBUILD=${CMAKE_BINARY_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/kasan_test.cmake)
+    add_test(NAME stack_protector_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${BOOT_MODULES}"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/stack_protector_test.log
+        -DDECODE=${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/decode-fault.sh
+        -DBUILD=${CMAKE_BINARY_DIR}
+        -DPARAM=stack_protector_test
+        "-DREPORT=Stack protector: a stack frame was overwritten"
+        -DFUNCTION=stack_protector_test_overflow
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
 endif()
 
 # dma_test, deferred_test, suspend_test: each is a driver that tries a part of the kernel

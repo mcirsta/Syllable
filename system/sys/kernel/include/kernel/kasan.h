@@ -100,6 +100,13 @@ void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock );
 void kasan_poison_free_pages( void );
 void kasan_self_test( void );
 bool kasan_find_driver( uintptr_t nAddress, char *pzName, size_t nNameSize, uintptr_t *pnLinkAddress );
+void stack_protector_self_test( void );
+
+/* The stack protector: GCC puts this word under the return address of
+ * every function and calls __stack_chk_fail() if it has changed when the
+ * function returns. */
+extern uintptr_t __stack_chk_guard;
+void __stack_chk_fail( void ) __attribute__(( noreturn ));
 
 /* What GCC calls from checked code, which the kernel exports to drivers
  * (ksyms.c). */

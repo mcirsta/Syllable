@@ -79,6 +79,7 @@ bool g_bDisableGFXDrivers = false;
 bool g_bDisableKernelConfig = false;
 #ifdef SYLLABLE_KASAN
 static bool g_bKasanTest = false;	/* kasan_test=true: kernel/kasan_test.c */
+static bool g_bStackProtectorTest = false;	/* stack_protector_test=true: the same */
 #endif
 
 bool g_bRootFSMounted = false;
@@ -571,6 +572,10 @@ static int kernel_init( void )
 	{
 		kasan_self_test();
 	}
+	if ( g_bStackProtectorTest )
+	{
+		stack_protector_self_test();
+	}
 #endif
 	
 	
@@ -932,6 +937,8 @@ static void parse_kernel_params( char *pzParams )
 #ifdef SYLLABLE_KASAN
 		if( get_bool_arg( &g_bKasanTest, "kasan_test=", pzArg, nLen ) )
 			printk( "  KASAN self-test:  %s\n", ( g_bKasanTest ) ? "yes" : "no" );
+		if( get_bool_arg( &g_bStackProtectorTest, "stack_protector_test=", pzArg, nLen ) )
+			printk( "  Stack protector self-test:  %s\n", ( g_bStackProtectorTest ) ? "yes" : "no" );
 #endif
 					
 		if( get_num_arg( &g_sSysBase.sb_nFirstUserAddress, "uspace_start=", pzArg, nLen ) )

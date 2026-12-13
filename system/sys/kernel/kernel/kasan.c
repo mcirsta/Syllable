@@ -1174,6 +1174,27 @@ void __asan_unpoison_stack_memory( uintptr_t nAddress, size_t nSize )
 }
 
 
+/* No byte is 0, so that a string written past its array always changes
+ * it. */
+uintptr_t __stack_chk_guard = 0x5a3cc3a5;
+
+/** Report a function whose stack frame was overwritten
+ * \par Description:
+ * GCC calls this when the word it put under a function's return address
+ * has changed as the function returns (the stack protector): a stack
+ * variable was written past. The function cannot return safely, so the
+ * thread stops in panic().
+ *****************************************************************************/
+void __attribute__(( noreturn, no_stack_protector )) __stack_chk_fail( void )
+{
+	printk( "Stack protector: a stack frame was overwritten in the function at:\n" );
+	print_stack( CALLER_IP, CALLER_FRAME );
+	panic( "Stack protector: a stack frame was overwritten\n" );
+	for ( ;; )
+		;
+}
+
+
 /** Poison the redzones after the global variables of a source file
  * \par Description:
  * GCC calls this from a constructor of each source file, which the kernel
