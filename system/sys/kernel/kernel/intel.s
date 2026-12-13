@@ -26,8 +26,6 @@
 	.global _C_SYM( g_anKernelStack )
 	.global _C_SYM( g_anKernelStackEnd )
 
-	.global	_C_SYM( irq0 )
-
 	.global	_C_SYM( SwitchCont )
 
 	.global	_C_SYM( load_debug_regs );
@@ -80,23 +78,6 @@ _C_SYM( v86Stack_off ):
 
 # Exception handlers moved to syscall.s.
 
-
-_C_SYM( irq0 ):                             # Do IRQs
-	pushl 	%eax
-	movb	$0x34,%al	# loop
-#	movb	$0x30,%al	# One shot
-	outb	%al,$0x43
-	movb	$0x0f,%al
-	outb	%al,$0x40
-	movb	$0,%al
-	outb	%al,$0x40
-
-
-	movb	$0x20,%al
-	outb	%al,$0x20
-
-	popl	%eax
-	iret
 
 _C_SYM( load_debug_regs ):
 	.type	 load_debug_regs, @function

@@ -63,29 +63,6 @@ static uint32 g_nPmTimerLast;	/* its count at the last interrupt */
 static uint64 g_nPmTimerRest;	/* counts, times 1000000, not yet in the clock */
 
 //****************************************************************************/
-/** Returns the number of microseconds since the last clock tick.
- * \internal
- * \ingroup Timers
- * \return the number of microseconds since the last clock tick.
- * \author Jake Hamby (jhamby@pobox.com), based on Linux kernel.
- *****************************************************************************/
-static uint32 get_pit_offset( void )
-{
-	uint32 nCount;
-	uint32 nFlg = spinlock_disable( &g_sPitTimerSpinLock );
-
-	outb_p( 0x00, PIT_MODE );	// latch the count
-	nCount = inb_p( PIT_CH0 );
-	nCount |= inb_p( PIT_CH0 ) << 8;
-
-	spinunlock_enable( &g_sPitTimerSpinLock, nFlg );
-
-	nCount = ( ( LATCH - 1 ) - nCount ) * ( 1000000 / INT_FREQ );
-	nCount = ( nCount + LATCH / 2 ) / LATCH;
-	return nCount;
-}
-
-//****************************************************************************/
 /** Returns the time elapsed since last system boot.
  * \ingroup Timers
  * \return Time since last system boot, in microseconds.
@@ -100,7 +77,6 @@ bigtime_t get_system_time( void )
 	{
 		nSeq = read_seqbegin( &g_sTimerSeqLock );
 		nTime = g_sSysBase.ex_nRealTime - g_sSysBase.ex_nBootTime;
-//		nTime += get_pit_offset();
 	}
 	while ( read_seqretry( &g_sTimerSeqLock, nSeq ) );
 
@@ -122,7 +98,6 @@ bigtime_t get_real_time( void )
 	{
 		nSeq = read_seqbegin( &g_sTimerSeqLock );
 		nTime = g_sSysBase.ex_nRealTime;
-//		nTime += get_pit_offset();
 	}
 	while ( read_seqretry( &g_sTimerSeqLock, nSeq ) );
 

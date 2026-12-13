@@ -118,7 +118,6 @@ extern void exc12( void );
 extern void exc13( void );
 
 extern void init_irq_controller( void );
-extern void irq0( void );
 extern void irq1( void );
 extern void irq2( void );
 extern void irq3( void );
