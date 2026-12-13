@@ -431,9 +431,9 @@ void *kmalloc( size_t size, int priority )
 	 * No free pages, check the kmalloc cache of
 	 * pages to see if maybe we have something available
 	 */
-	if ( !dma && order < MAX_CACHE_ORDER )
+	if ( !dma && bucket->gfporder < MAX_CACHE_ORDER )
 	{
-		page = ( struct page_descriptor * )atomic_swap( ( int * )( kmalloc_cache + order ), ( int )page );
+		page = ( struct page_descriptor * )atomic_swap( ( int * )( kmalloc_cache + bucket->gfporder ), ( int )page );
 		if ( page )
 		{
 			goto found_cached_page;
