@@ -29,7 +29,7 @@ STG2_CS	  equ	0x48
 STG2_DS	  equ	0x50
 	
 		
-	jmp	start
+	jmp	near start	; 3 bytes: the fields below start at 4, as SmpTrampolineCfg_s has them
 	db	0
 kernel_entry:	
 	dd	0x101693
