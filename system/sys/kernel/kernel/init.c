@@ -1098,8 +1098,9 @@ int init_kernel( char *pRealMemBase, int nKernelSize )
 	init_threads();
 	init_areas();
 
-	init_smp( g_bDisableSMP == false, g_bDisableACPI == false );
+	/* before init_smp(), which measures the local APIC timer by it */
 	init_pm_timer( g_bDisableACPI == false );
+	init_smp( g_bDisableSMP == false, g_bDisableACPI == false );
 	
 	
 	/* Create the semaphore for the kernel memory context */

@@ -282,16 +282,33 @@ static void calibrate_apic_timer( int nProcessor )
 	nReg |= APIC_TDR_DIV_1;
 	apic_write( APIC_TDCR, nReg );
 
-	isa_writeb( PIT_MODE, 0x34 );	/* loop mode */
-	isa_writeb( PIT_CH0, 0xff );
-	isa_writeb( PIT_CH0, 0xff );
+	if( pm_timer_present() )
+	{
+		/* For 10 ms of the ACPI PM timer: the PIT's count is not to be
+		   trusted under Hyper-V, where this gave a tenth of the rate */
+		uint32 nStart, nCounts;
 
-	wait_pit_wrap();
-	apic_write( APIC_TMICT, ~0 );	/* Start APIC timer */
-	wait_pit_wrap();
-	nAPICCount = apic_read( APIC_TMCCT );
+		nStart = pm_timer_read();
+		apic_write( APIC_TMICT, ~0 );	/* Start APIC timer */
+		while( ( nCounts = pm_timer_since( nStart ) ) < PM_TIMER_FREQ / 100 )
+			;
+		nAPICCount = apic_read( APIC_TMCCT );
 
-	g_asProcessorDescs[nProcessor].pi_nBusSpeed = (uint64)( ( uint64 )PIT_TICKS_PER_SEC * ( 0xffffffffLL - nAPICCount ) / 0xffff );
+		g_asProcessorDescs[nProcessor].pi_nBusSpeed = ( uint64 )PM_TIMER_FREQ * ( 0xffffffffLL - nAPICCount ) / nCounts;
+	}
+	else
+	{
+		isa_writeb( PIT_MODE, 0x34 );	/* loop mode */
+		isa_writeb( PIT_CH0, 0xff );
+		isa_writeb( PIT_CH0, 0xff );
+
+		wait_pit_wrap();
+		apic_write( APIC_TMICT, ~0 );	/* Start APIC timer */
+		wait_pit_wrap();
+		nAPICCount = apic_read( APIC_TMCCT );
+
+		g_asProcessorDescs[nProcessor].pi_nBusSpeed = (uint64)( ( uint64 )PIT_TICKS_PER_SEC * ( 0xffffffffLL - nAPICCount ) / 0xffff );
+	}
 	printk( "CPU %d bus runs at %d.%04d MHz\n", nProcessor, (int)( g_asProcessorDescs[nProcessor].pi_nBusSpeed / 1000000 ), (int)( ( g_asProcessorDescs[nProcessor].pi_nBusSpeed / 100 ) % 10000 ) );
 }
 
@@ -745,6 +762,8 @@ void do_smp_spurious_irq( void )
 void do_smp_preempt( SysCallRegs_s * psRegs )
 {
 	apic_eoi();
+	if( get_processor_id() == g_nBootCPU )
+		apic_timer_tick();
 	DoSchedule( psRegs );
 }
 

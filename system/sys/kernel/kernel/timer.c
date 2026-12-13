@@ -49,14 +49,13 @@ SEQ_LOCK( g_sTimerSeqLock, "timer_slock" );
 SPIN_LOCK( g_sPitTimerSpinLock, "i8253_slock" );
 
 /* The ACPI power management timer, a counter of 3.579545 MHz that every ACPI
- * machine has. When the FADT names it, each PIT interrupt advances the clock
- * by the time this counter measured since the interrupt before, so that PIT
- * interrupts that came late or not at all are not lost from the time: those
- * that wait while interrupts are off, and most of them under Hyper-V, which
- * gives about 64 a second. Without it, each interrupt counts as 1/INT_FREQ s.
- * Only TimerInterrupt() and start_timer_int(), before the first, use the
- * counts. */
-#define PM_TIMER_FREQ	3579545
+ * machine has. When the FADT names it, each timer interrupt advances the
+ * clock by the time this counter measured since the interrupt before, so
+ * that interrupts that came late or not at all are not lost from the time:
+ * those that wait while interrupts are off, and most of the PIT's under
+ * Hyper-V, which gives about 64 a second. Without it, each PIT interrupt
+ * counts as 1/INT_FREQ s. Only timer_tick() and start_timer_int(), before
+ * the first, use the counts. */
 static uint16 g_nPmTimerPort;	/* 0 when there is none */
 static uint32 g_nPmTimerMask;	/* it counts 24 or 32 bits */
 static uint32 g_nPmTimerLast;	/* its count at the last interrupt */
@@ -284,18 +283,10 @@ static void init_timer2( void )
  * \sa idle_loop()
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-void TimerInterrupt( SysCallRegs_s* psRegs )
+static void timer_tick( void )
 {
 	bigtime_t nCurTime;
 	uint32 nStep = 1000000 / INT_FREQ;
-	
-	if ( get_processor_id() != g_nBootCPU )
-	{
-		printk( "Got timer IRQ to CPU %d (Booted on %d)\n", get_processor_id(), g_nBootCPU );
-		return;
-	}
-
-	outb( 0x20, PIC_MASTER_CMD );	/* Give handshake to interupt controller        */
 
 	if ( g_nPmTimerPort != 0 )
 	{
@@ -314,9 +305,42 @@ void TimerInterrupt( SysCallRegs_s* psRegs )
 
 	send_timer_signals( nCurTime );
 	wake_up_sleepers( nCurTime );
+}
+
+void TimerInterrupt( SysCallRegs_s* psRegs )
+{
+	if ( get_processor_id() != g_nBootCPU )
+	{
+		printk( "Got timer IRQ to CPU %d (Booted on %d)\n", get_processor_id(), g_nBootCPU );
+		return;
+	}
+
+	outb( 0x20, PIC_MASTER_CMD );	/* Give handshake to interupt controller        */
+
+	timer_tick();
 	if( g_bAPICPresent == false )
 	{
 		DoSchedule( psRegs );
+	}
+}
+
+//****************************************************************************/
+/** Called on each interrupt of the boot processor's local APIC timer, which
+ *  preempts threads INT_FREQ times a second (do_smp_preempt()). When there
+ *  is a PM timer, by which the local APIC timer's rate was measured, it moves
+ *  the clock and ends sleeps as well: every millisecond also under Hyper-V,
+ *  whose PIT gives about 64 interrupts a second. The PIT's interrupt does the
+ *  same still, for a machine whose local APIC timer stops while the
+ *  processor sleeps deeply; as both read the PM timer, neither counts time
+ *  twice.
+ * \ingroup Timers
+ * \sa TimerInterrupt()
+ *****************************************************************************/
+void apic_timer_tick( void )
+{
+	if ( g_nPmTimerPort != 0 )
+	{
+		timer_tick();
 	}
 }
 
@@ -367,6 +391,35 @@ void init_pm_timer( bool bScanACPI )
 	g_nPmTimerMask = ( *( uint32 * )( anFadt + ACPI_FADT_FLAGS ) & ACPI_FADT_TMR_VAL_EXT ) ? 0xffffffff : 0xffffff;
 	g_nPmTimerPort = nPort;
 	printk( "ACPI PM timer at port 0x%x, %d bits\n", nPort, ( g_nPmTimerMask == 0xffffff ) ? 24 : 32 );
+}
+
+//****************************************************************************/
+/** Whether there is an ACPI PM timer (init_pm_timer()).
+ * \ingroup Timers
+ *****************************************************************************/
+bool pm_timer_present( void )
+{
+	return ( g_nPmTimerPort != 0 );
+}
+
+//****************************************************************************/
+/** The ACPI PM timer's count, for pm_timer_since(). Only when
+ *  pm_timer_present().
+ * \ingroup Timers
+ *****************************************************************************/
+uint32 pm_timer_read( void )
+{
+	return ( inl( g_nPmTimerPort ) & g_nPmTimerMask );
+}
+
+//****************************************************************************/
+/** The ACPI PM timer's counts, PM_TIMER_FREQ a second, since it counted
+ *  nStart (pm_timer_read()), up to one wrap: 4.7 s for a 24-bit timer.
+ * \ingroup Timers
+ *****************************************************************************/
+uint32 pm_timer_since( uint32 nStart )
+{
+	return ( ( pm_timer_read() - nStart ) & g_nPmTimerMask );
 }
 
 #if 0

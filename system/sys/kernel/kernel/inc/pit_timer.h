@@ -29,8 +29,15 @@
 /* Countdown value to load into PIT timer, rounded to nearest integer. */
 static const uint32_t LATCH = ( ( PIT_TICKS_PER_SEC + INT_FREQ/2 ) / INT_FREQ );
 
+/* The ACPI PM timer counts at this rate (kernel/timer.c) */
+#define	PM_TIMER_FREQ		3579545
+
 void start_timer_int( void );
 void init_pm_timer( bool bScanACPI );
+bool pm_timer_present( void );
+uint32 pm_timer_read( void );
+uint32 pm_timer_since( uint32 nStart );
+void apic_timer_tick( void );
 void get_cmos_time( void );
 
 #endif /* __F_PIT_TIMER_H__ */

@@ -2,9 +2,10 @@
  * For clock_test: a driver that keeps interrupts off for 200 ms and checks
  * that the clock went on meanwhile, as it does when it follows the ACPI PM
  * timer (kernel/timer.c): counting the PIT's interrupts alone, it would gain
- * 1 ms, for the one interrupt that waited. It runs on one processor, the one
- * that takes the PIT's interrupts. The last line is "clock_test: passed" or
- * "clock_test: N checks failed".
+ * 1 ms, for the one interrupt that waited. Then it turns the PIT's interrupt
+ * off and sleeps: the local APIC timer must move the clock and end the
+ * sleep. It runs on one processor, the one that takes the PIT's interrupts.
+ * The last line is "clock_test: passed" or "clock_test: N checks failed".
  */
 
 #include <posix/errno.h>
@@ -40,6 +41,16 @@ status_t device_init( int nDeviceID )
 	printk( "clock_test: %d us went by in 200 ms with interrupts off\n", ( int )nGone );
 	/* far from 200 ms both ways: udelay() keeps time only as well as the
 	   emulator runs as fast as when it was calibrated */
+	CHECK( nGone >= 100000 );
+	CHECK( nGone < 2000000 );
+
+	/* without the PIT's interrupt the sleep would not end */
+	disable_irq_nosync( 0 );
+	nStart = get_system_time();
+	snooze( 100000 );
+	nGone = get_system_time() - nStart;
+	enable_irq( 0 );
+	printk( "clock_test: a sleep of 100000 us without the PIT took %d us\n", ( int )nGone );
 	CHECK( nGone >= 100000 );
 	CHECK( nGone < 2000000 );
 	if ( g_nFailed == 0 )
