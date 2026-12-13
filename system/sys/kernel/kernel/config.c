@@ -197,7 +197,7 @@ void write_kernel_config( void )
 	strcat( zPath, zName );
 
 	/* Open file */
-	g_nConfigFd = open( zPath, O_WRONLY | O_CREAT | O_TRUNC );
+	g_nConfigFd = open( zPath, O_WRONLY | O_CREAT | O_TRUNC, 0644 );
 
 	if ( g_nConfigFd < 0 )
 	{

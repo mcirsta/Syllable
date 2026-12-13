@@ -861,7 +861,7 @@ void init_swapper( void )
 
 	register_debug_cmd( "lspc", "list number of memory pages in each age group.", db_list_swap_counts );
 	
-	nSwapFile = open( "/boot/syllable.swp", O_RDWR | O_CREAT );
+	nSwapFile = open( "/boot/syllable.swp", O_RDWR | O_CREAT, 0600 );
 	kassertw( nSwapFile >= 0 );
 
 
