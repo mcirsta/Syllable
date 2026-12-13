@@ -1,7 +1,8 @@
 # Boots KERNEL in QEMU with the test driver NAME as its only boot module
 # (MODULES) and reads the driver's verdict from the serial log.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 execute_process(
-    COMMAND qemu-system-i386 -kernel ${KERNEL}
+    COMMAND ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -display none -serial file:${LOG} -no-reboot -m 256

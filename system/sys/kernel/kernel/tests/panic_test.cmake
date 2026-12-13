@@ -2,8 +2,9 @@
 # kernel or the thread (kernel/kasan_test.c), and checks that the log has
 # REPORT, a frame in FUNCTION among the first four of the report, and END,
 # a kernel panic unless given. With KASAN, the report may be KASAN's.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 execute_process(
-    COMMAND qemu-system-i386 -kernel ${KERNEL}
+    COMMAND ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true ${PARAM}=true"
             -display none -serial file:${LOG} -no-reboot -m 256

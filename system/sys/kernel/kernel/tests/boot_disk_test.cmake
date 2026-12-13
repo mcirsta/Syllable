@@ -2,6 +2,7 @@
 # tools/make-disk.sh): QEMU is given the disk and nothing else. Limine, in
 # the first partition, loads the kernel and the drivers from there, and the
 # root is the afs volume in the second.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -14,7 +15,7 @@ endif()
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1
             sh ${tests}/image_talk.sh ${WORK}/start ${tests}/talk_boot_disk.sh
-            qemu-system-i386 -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
+            ${QEMU} -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
             -display none -vga std -no-reboot -m 512
             -nic user,model=rtl8139
     RESULT_VARIABLE result ERROR_VARIABLE error)
@@ -46,7 +47,7 @@ foreach(hc uhci xhci)
     execute_process(
         COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1
                 sh ${tests}/image_talk.sh ${WORK}/usb-${hc} ${tests}/talk_usb_keyboard.sh
-                qemu-system-i386 -M pc,i8042=off ${usb}
+                ${QEMU} -M pc,i8042=off ${usb}
                 -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
                 -display none -vga std -no-reboot -m 512
         RESULT_VARIABLE result ERROR_VARIABLE error)

@@ -6,6 +6,7 @@
 # is done: by fsck.afs -r on a copy, and by the driver when the system is
 # started from the disk again. After that start the disk must be sound as it
 # is, with the journal where it belongs.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -20,7 +21,7 @@ function(start name talk)
     execute_process(
         COMMAND ${CMAKE_COMMAND} -E env DISK_IMAGE=${WORK}/disk.img
                 sh ${tests}/image_talk.sh ${WORK}/${name} ${tests}/${talk}
-                qemu-system-i386 -kernel ${KERNEL}
+                ${QEMU} -kernel ${KERNEL}
                 -initrd "${MODULES}"
                 -append "rootfs=afs root=/dev/disk/ata/hda/raw disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
                 -drive file=${WORK}/disk.img,format=raw,if=ide,index=0

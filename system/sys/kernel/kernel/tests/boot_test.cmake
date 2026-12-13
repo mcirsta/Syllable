@@ -1,8 +1,9 @@
 # Boots KERNEL in QEMU with MODULES as boot modules and checks the serial log.
 # The kernel has no disk, so it stops after failing to mount the boot file
 # system.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 execute_process(
-    COMMAND qemu-system-i386 -kernel ${KERNEL}
+    COMMAND ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -display none -serial file:${LOG} -no-reboot -m 256

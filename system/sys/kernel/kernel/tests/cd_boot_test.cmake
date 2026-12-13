@@ -6,6 +6,7 @@
 # The repository head starts /boot/system/programs/init, and the release has
 # /boot/system/bin/init. The test therefore boots a copy of the CD that has
 # init in both places. The copy is made once, in WORK.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 file(MAKE_DIRECTORY ${WORK})
 if(NOT EXISTS ${WORK}/test.iso)
     execute_process(
@@ -29,7 +30,7 @@ endif()
 set(log ${WORK}/boot.log)
 file(REMOVE ${log})
 execute_process(
-    COMMAND qemu-system-i386 -kernel ${KERNEL}
+    COMMAND ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "rootfs=iso9660 root=@boot disable_config=true debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -cdrom ${WORK}/test.iso

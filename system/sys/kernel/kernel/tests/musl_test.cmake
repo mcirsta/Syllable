@@ -13,6 +13,7 @@
 # is that system, with our KERNEL and the drivers in MODULES as boot
 # modules. The image needs the test hook that docs/milestone-1.md
 # describes; see network_test.cmake.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 file(REMOVE_RECURSE ${WORK}/cd)
 if(IMAGE_ROOT)
     file(COPY ${IMAGE_ROOT}/ DESTINATION ${WORK}/cd)
@@ -47,7 +48,7 @@ set(out ${WORK}/test.out)
 file(REMOVE ${log} ${out})
 execute_process(
     COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS} ${log}
-            qemu-system-i386 -kernel ${KERNEL}
+            ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             ${guest}
             -display none -vga std -serial file:${out}

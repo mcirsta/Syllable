@@ -2,12 +2,13 @@
 # QEMU with our KERNEL and the drivers in MODULES as boot modules. Nothing
 # of the released Syllable is used. init puts bash on the first serial
 # port; image_talk.sh types at it over that port.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 file(MAKE_DIRECTORY ${WORK})
 set(log ${WORK}/kernel.log)
 file(REMOVE ${log})
 execute_process(
     COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/image_talk.sh ${WORK} ${CMAKE_CURRENT_LIST_DIR}/talk_shell.sh
-            qemu-system-i386 -kernel ${KERNEL}
+            ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "rootfs=iso9660 root=@boot disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
             -cdrom ${IMAGE}

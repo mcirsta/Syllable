@@ -7,6 +7,7 @@
 # (xHCI), where it is a USB 3 device. On QEMU's USB 1 controller (UHCI)
 # the system starts as well, but the BIOS reads so slowly there that
 # Limine at times fails to read the stick before the kernel is started.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -24,7 +25,7 @@ foreach(hc ehci xhci)
     endif()
     execute_process(
         COMMAND sh ${tests}/image_talk.sh ${WORK}/${hc} ${tests}/talk_stick.sh
-                qemu-system-i386 ${controller}
+                ${QEMU} ${controller}
                 -drive if=none,id=stick,file=${WORK}/${hc}/disk.img,format=raw
                 -device usb-storage,bus=hc.0,drive=stick,bootindex=0
                 -display none -vga std -no-reboot -m 512

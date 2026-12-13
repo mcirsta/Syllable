@@ -5,6 +5,7 @@
 # is its file name, and the shell on the serial port runs it as TALK, a
 # script for image_talk.sh, says. QEMU_ARGS are added to QEMU's command,
 # and TALK_ENV (NAME=VALUE) to TALK's environment.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -25,7 +26,7 @@ separate_arguments(qemu_args UNIX_COMMAND "${QEMU_ARGS}")
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1 ${TALK_ENV}
             sh ${tests}/image_talk.sh ${WORK}/run ${tests}/${TALK}
-            qemu-system-i386 -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
+            ${QEMU} -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
             -display none -vga std -no-reboot -m 512 ${qemu_args}
     RESULT_VARIABLE result ERROR_VARIABLE error)
 file(READ ${WORK}/run/test.out text)

@@ -3,6 +3,7 @@
 # formats the disk with afs and copies the system to it (disk_install.rc).
 # What is on the disk is then read on the build host with afscp (AFSCP) and
 # must be what the CD had: the kernel's afs wrote it and the host's read it.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -23,7 +24,7 @@ endif()
 
 execute_process(
     COMMAND sh ${tests}/run_qemu.sh ${WORK}/test.out "the disk is written" 120 ${WORK}/kernel.log
-            qemu-system-i386 -kernel ${KERNEL}
+            ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "rootfs=iso9660 root=@boot disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
             -cdrom ${WORK}/cd.iso -drive file=${WORK}/disk.img,format=raw,if=ide,index=0

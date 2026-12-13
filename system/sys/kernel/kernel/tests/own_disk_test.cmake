@@ -5,6 +5,7 @@
 # system is started from a copy of it twice: the first time files are
 # written, the second time they must be there. The kernel and the drivers
 # still come from QEMU, as boot modules.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -23,7 +24,7 @@ foreach(step first:talk_disk_write.sh second:talk_disk_read.sh)
     list(GET step 1 talk)
     execute_process(
         COMMAND sh ${tests}/image_talk.sh ${WORK}/${name} ${tests}/${talk}
-                qemu-system-i386 -kernel ${KERNEL}
+                ${QEMU} -kernel ${KERNEL}
                 -initrd "${MODULES}"
                 -append "rootfs=afs root=/dev/disk/ata/hda/raw disable_config=true debug_port=2 debug_baudrate=115200 debug_plaintext=true"
                 ${disk} ${rest}

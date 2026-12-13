@@ -15,6 +15,7 @@
 # they came.
 #
 # docs/milestone-1.md describes how the image is made.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(lines "Mount boot FS: /dev/disk/ata/hda/0 afs"
           "AFS filesystem successfully mounted"
           "Starting init..."
@@ -62,7 +63,7 @@ string(REPLACE ";" "\n" wanted "${lines}")
 file(WRITE ${LOG}.lines "${wanted}\n")
 execute_process(
     COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} @${LOG}.lines ${SECONDS} ${LOG}
-            qemu-system-i386 -kernel ${KERNEL}
+            ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=1 debug_baudrate=115200 debug_plaintext=true"
             -drive file=${DISK},format=raw,if=ide,index=0 -snapshot

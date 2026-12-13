@@ -6,6 +6,7 @@
 # starts from it and the kernel finds the root by the new identifier
 # (talk_installed.sh). On the build host, both of its partitions are then
 # checked: the boot partition by fsck.fat, the root by fsck.afs.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
@@ -21,7 +22,7 @@ endif()
 
 execute_process(
     COMMAND sh ${tests}/image_talk.sh ${WORK}/install ${tests}/talk_install.sh
-            qemu-system-i386
+            ${QEMU}
             -drive file=${WORK}/install/disk.img,format=raw,if=ide,index=0
             -drive file=${ISO},media=cdrom,if=ide,index=1
             -drive file=${WORK}/target.img,format=raw,if=ide,index=2
@@ -46,7 +47,7 @@ endif()
 
 execute_process(
     COMMAND sh ${tests}/image_talk.sh ${WORK}/installed ${tests}/talk_installed.sh
-            qemu-system-i386
+            ${QEMU}
             -drive file=${WORK}/target.img,format=raw,if=ide,index=0
             -display none -vga std -no-reboot -m 512
     RESULT_VARIABLE result ERROR_VARIABLE error)

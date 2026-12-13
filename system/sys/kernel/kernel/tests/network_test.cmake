@@ -7,6 +7,7 @@
 # start-up script runs test.sh from a CD in the second ATA drive and sends
 # the output to the first serial port. The kernel log is therefore on the
 # second serial port here.
+include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 file(MAKE_DIRECTORY ${WORK}/cd)
 configure_file(${SCRIPT} ${WORK}/cd/test.sh COPYONLY)
 execute_process(
@@ -31,7 +32,7 @@ set(out ${WORK}/test.out)
 file(REMOVE ${log} ${out})
 execute_process(
     COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS} ${log}
-            qemu-system-i386 -kernel ${KERNEL}
+            ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             -append "root=/dev/disk/ata/hda/0 debug_port=2 debug_baudrate=115200 debug_plaintext=true"
             -drive file=${DISK},format=raw,if=ide,index=0 -snapshot
