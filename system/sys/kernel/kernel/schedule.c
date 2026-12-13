@@ -1922,6 +1922,19 @@ void DoSchedule( SysCallRegs_s* psRegs )
 
 	kassertw( psNext != NULL );
 
+	/* A processor that is to stop does so in its idle thread, which no
+	 * other processor runs: another could take up any other thread while
+	 * this one was still on its stack. */
+	if ( g_bKernelInitialized && g_asProcessorDescs[nThisProc].pi_bIsRunning == false )
+	{
+		if ( psPrev == IDLE_THREAD )
+		{
+			sched_unlock();
+			shutdown_processor();	// never returns
+		}
+		psNext = IDLE_THREAD;
+	}
+
 	if ( psNext == psPrev )
 	{
 		sched_unlock();
@@ -1961,12 +1974,6 @@ void DoSchedule( SysCallRegs_s* psRegs )
 		psPrev->tr_nCurrentCPU = -1;
 	}
 
-	/* Check if we should shutdown this cpu */
-	if( g_bKernelInitialized && g_asProcessorDescs[nThisProc].pi_bIsRunning == false ) {
-		sched_unlock();
-		shutdown_processor(); // never returns
-	}
-	
 	if ( psNext != IDLE_THREAD )
 	{
 		remove_thread_from_ready( psNext );
