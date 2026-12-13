@@ -719,9 +719,19 @@ void Thread_Delete( Thread_s *psThread )
 
 	flock_thread_died( psThread );
 
-	nOldFlg = cli();
-
-	sched_lock();
+	/* A thread that ended may still be in Schedule() on its stack, on the
+	 * processor it ran on: it has left the stack when it runs on none. */
+	for ( ;; )
+	{
+		nOldFlg = cli();
+		sched_lock();
+		if ( psThread->tr_nCurrentCPU == -1 )
+		{
+			break;
+		}
+		sched_unlock();
+		put_cpu_flags( nOldFlg );
+	}
 
 	MArray_Remove( &g_sThreadTable, psThread->tr_hThreadID );
 

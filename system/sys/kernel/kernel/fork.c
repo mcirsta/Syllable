@@ -283,7 +283,8 @@ int do_exit( int nErrorCode )
 	psThread->tr_nState = TS_ZOMBIE;
 	wake_up_queue( false, psThread->tr_psTermWaitList, nErrorCode, true );
 
-	g_asProcessorDescs[get_processor_id()].pi_psCurrentThread = NULL;
+	/* It stays the current thread until Schedule() has left its stack,
+	 * which Thread_Delete() waits for before it frees the stack. */
 	sched_unlock();
 
 	for ( ;; )

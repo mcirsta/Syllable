@@ -1751,7 +1751,7 @@ static Thread_s *select_thread( int nThisProc, int64 nCurTime, bool *bTimedOut )
 			printk( "Panic: select_thread() Current thread is running on CPU %d while we run on %d\n", psPrev->tr_nCurrentCPU, nThisProc );
 		}
 
-		if ( atomic_read( &psPrev->tr_nInV86 ) > 0 && nThisProc == g_nBootCPU )
+		if ( atomic_read( &psPrev->tr_nInV86 ) > 0 && nThisProc == g_nBootCPU && psPrev->tr_nState != TS_ZOMBIE )
 		{
 			psNext = psPrev;
 			goto found;
