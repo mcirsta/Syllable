@@ -74,6 +74,12 @@ target_compile_options(kernel_cflags INTERFACE
     -fcf-protection=none        # no CET; the distro compiler enables it by default
     -mgeneral-regs-only         # kernel code must not use FPU/SSE registers
     -fno-strict-aliasing        # kernel C dialect; removal planned later (docs/development-practice.md)
+    # As Linux (owner, 2026-12-13): address 0 is mapped in the kernel, so
+    # a NULL pointer does not fault and a check after its use must stay;
+    # and the old code counts on signed sums that wrap, which GCC at -O3
+    # would otherwise take as never overflowing.
+    -fno-delete-null-pointer-checks
+    -fno-strict-overflow
     -fno-optimize-sibling-calls # from the old Makefile; under investigation, to be removed
     -Wall -Wstrict-prototypes -Wcast-align)
 # Nothing in the kernel reads the unwind tables (.eh_frame). A Debug build
