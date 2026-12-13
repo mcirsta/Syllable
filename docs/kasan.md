@@ -81,7 +81,7 @@ on a panic.
 
 ## Its own tests
 
-Debug builds have five more tests, each a boot with a kernel parameter that
+Debug builds have eight more tests, each a boot with a kernel parameter that
 makes bugs on purpose (`kernel/kasan_test.c`):
 
 - `kasan_test` (`kasan_test=true`, and the driver `kasan_driver_test` as a
@@ -92,6 +92,9 @@ makes bugs on purpose (`kernel/kasan_test.c`):
   function KASAN does not check, a thread that recurses until its stack runs
   out, a read past a kernel area, and a read through a pointer into the
   guard page under the thread's stack.
+- `kasan_smp_test`, `stack_overflow_smp_test` and `guard_page_smp_test`:
+  three of them on two processors, where the kernel makes its bugs on the
+  second (`run_self_tests()` in `init.c`); the reports must come from there.
 
 ## How it is built
 

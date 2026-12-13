@@ -23,7 +23,7 @@ The log-in is user "Privileged" with password `root`.
 
 Code that reached the saved registers or a further argument through the address of a function argument is rewritten, because GCC 16 drops such accesses. The system call entry code in `syscall.s` now passes a pointer to the register frame, and the `open()` family uses `va_arg`. A process started inside the kernel with `Fork()` runs a function of its own, because it has a new stack without the caller's local variables.
 
-Run the tests with `ctest -j8`: they can run side by side, and a QEMU test ends when the last line it waits for shows (`kernel/tests/run_qemu.sh`). All eight take about 3 minutes, against 13.5 one after another with fixed times.
+Run the tests with `ctest -j8`: they can run side by side, and a QEMU test ends when the last line it waits for shows (`kernel/tests/run_qemu.sh`). All eight take about 3 minutes, against 13.5 one after another with fixed times. With `SYLLABLE_TEST_CPUS=N` in the environment, each test that starts QEMU gives it N processors, 1 by default; the tests named `*_smp_test` always have two or four (open item 116).
 
 Debugging tools, in `tools/`:
 
