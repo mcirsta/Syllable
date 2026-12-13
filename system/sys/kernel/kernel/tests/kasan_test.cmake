@@ -28,6 +28,7 @@ set(expected
     "out of bounds of a stack variable@kasan_test_stack"
     "use of a stack variable out of its scope@kasan_test_scope"
     "out of bounds of an alloca() block@kasan_test_alloca"
+    "out of bounds of a global variable@kasan_test_global"
     "use of a free page@kasan_test_free_page")
 set(rest "${decoded}")
 foreach(entry ${expected})

@@ -129,6 +129,15 @@ TEST_FUNCTION kasan_test_alloca( void )
 	g_nSink = pc[nSize];
 }
 
+static char g_acGlobal[13];
+
+TEST_FUNCTION kasan_test_global( void )
+{
+	volatile char *pc = g_acGlobal;
+
+	g_nSink = pc[13 + g_nZero];
+}
+
 TEST_FUNCTION kasan_test_free_page( void )
 {
 	uint32 nFlags = cli();	/* nobody may take the page again before */
@@ -152,6 +161,7 @@ void kasan_self_test( void )
 	kasan_test_stack();
 	kasan_test_scope();
 	kasan_test_alloca();
+	kasan_test_global();
 	kasan_test_free_page();
 	printk( "KASAN: the self-test is done\n" );
 }

@@ -31,6 +31,8 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_link_libraries(kernel_objs_unchecked PRIVATE kernel_flags kernel_kasan)
     set(UNCHECKED_OBJECTS $<TARGET_OBJECTS:kernel_objs_unchecked>)
     set(KASAN_TEST_SOURCE kasan_test.c)
+    set(KASAN_LINK_SCRIPT -T ${CMAKE_CURRENT_SOURCE_DIR}/kasan.lnk)
+    set(KASAN_LINK_DEPENDS kasan.lnk)
 else()
     set(KMALLOC_SOURCE kmalloc.c)
     set(MMAN_SOURCE mman.c)
@@ -81,9 +83,9 @@ target_compile_options(kernel_objs PRIVATE $<$<COMPILE_LANGUAGE:C>:${KASAN_FLAGS
 add_custom_command(
     OUTPUT kernel.so
     COMMAND ${CMAKE_LINKER} -m elf_i386 -z noseparate-code
-            -T ${CMAKE_CURRENT_SOURCE_DIR}/kernel.lnk
+            ${KASAN_LINK_SCRIPT} -T ${CMAKE_CURRENT_SOURCE_DIR}/kernel.lnk
             $<TARGET_OBJECTS:kernel_objs> ${UNCHECKED_OBJECTS} -o kernel.so ${LIBGCC}
-    DEPENDS kernel_objs $<TARGET_OBJECTS:kernel_objs> ${UNCHECKED_OBJECTS} kernel.lnk
+    DEPENDS kernel_objs $<TARGET_OBJECTS:kernel_objs> ${UNCHECKED_OBJECTS} kernel.lnk ${KASAN_LINK_DEPENDS}
     COMMAND_EXPAND_LISTS VERBATIM)
 add_custom_target(kernel ALL DEPENDS kernel.so)
 

@@ -224,8 +224,19 @@ void kasan_init( void )
  *****************************************************************************/
 void kasan_init_late( void )
 {
+	extern void ( *__init_array_start[] )( void );
+	extern void ( *__init_array_end[] )( void );
+	void ( **ppfConstructor )( void );
+
 	g_bReady = true;
 	kasan_poison_free_pages();
+
+	/* GCC's constructors register the global variables of each source file
+	 * of the kernel (kasan.lnk). */
+	for ( ppfConstructor = __init_array_start; ppfConstructor < __init_array_end; ++ppfConstructor )
+	{
+		( *ppfConstructor )();
+	}
 }
 
 bool kasan_is_ready( void )

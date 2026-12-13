@@ -1,0 +1,13 @@
+/* Linked after kernel.lnk in Debug builds (KASAN): the constructors that
+ * GCC makes to register the global variables of each source file, which
+ * kasan_init_late() runs. */
+SECTIONS
+{
+  .init_array :
+  {
+    PROVIDE_HIDDEN( __init_array_start = . );
+    KEEP( *(SORT_BY_INIT_PRIORITY( .init_array.* )) )
+    KEEP( *(.init_array) )
+    PROVIDE_HIDDEN( __init_array_end = . );
+  }
+} INSERT AFTER .data;
