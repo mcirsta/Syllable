@@ -798,13 +798,14 @@ static int sohci_unlink_urb (USB_packet_s * urb)
 				//DECLARE_WAIT_QUEUE_HEAD (unlink_wakeup); 
 				//DECLARE_WAITQUEUE (wait, current);
 				int timeout = OHCI_UNLINK_TIMEOUT;
+				sem_id hWait = create_semaphore( "urb_delete_wait", 0, 0 );
 
 				//add_wait_queue (&unlink_wakeup, &wait);
-				urb_priv->wait = create_semaphore( "urb_delete_wait", 0, 0 );
+				urb_priv->wait = hWait;
 				spin_unlock_irqrestore (&usb_ed_lock, flags);
 
 				/* wait until all TDs are deleted */
-				sleep_on_sem( urb_priv->wait, timeout * 1000 );
+				sleep_on_sem( hWait, timeout * 1000 );
 				#if 0
 				set_current_state(TASK_UNINTERRUPTIBLE);
 				while (timeout && (urb->status == USB_ST_URB_PENDING)) {
@@ -814,8 +815,15 @@ static int sohci_unlink_urb (USB_packet_s * urb)
 				set_current_state(TASK_RUNNING);
 				remove_wait_queue (&unlink_wakeup, &wait); 
 				#endif
-				delete_semaphore( urb_priv->wait );
-				urb_priv->wait = -1;
+				/* dl_del_urb() frees urb_priv before it wakes us, under
+				   usb_ed_lock: urb_priv is still there only if the wait
+				   ran out first, and then dl_del_urb() must not wake a
+				   deleted semaphore */
+				spin_lock_irqsave (&usb_ed_lock, flags);
+				if (urb->pHCPrivate == urb_priv)
+					urb_priv->wait = -1;
+				spin_unlock_irqrestore (&usb_ed_lock, flags);
+				delete_semaphore( hWait );
 				if (urb->nStatus == -EINPROGRESS) {
 					printk("OHCI: unlink URB timeout\n");
 					return -ETIMEDOUT;
