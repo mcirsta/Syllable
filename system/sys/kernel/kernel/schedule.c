@@ -571,11 +571,13 @@ int sleep_on_queue( WaitQueue_s **ppsList )
 void wake_up_sleepers( bigtime_t nCurTime )
 {
 	WaitQueue_s *psFirstTimer = NULL;
-
+	WaitQueue_s *psPeriodic = NULL;
+	int nThisProc;
 	int nFlg;
 	int i = 0;
 
 	nFlg = cli();
+	nThisProc = get_processor_id();
 	sched_lock();
 
 	while ( g_psFirstSleeping != NULL && g_psFirstSleeping->wq_nResumeTime <= nCurTime )
@@ -615,22 +617,53 @@ void wake_up_sleepers( bigtime_t nCurTime )
 		}
 		else
 		{
-			psNode->wq_psNext = psFirstTimer;
-			psFirstTimer = psNode;
+			/* A timer's callback is called with the lock let go, and
+			 * delete_timer() on another processor waits until it has
+			 * returned. A timer whose callback still runs from the last
+			 * time is not called again. */
+			if ( psNode->wq_nFiringCPU == -1 )
+			{
+				psNode->wq_nFiringCPU = nThisProc;
+				psNode->wq_psNextDue = psFirstTimer;
+				psFirstTimer = psNode;
+			}
+			if ( psNode->wq_bOneShot == false )
+			{
+				psNode->wq_psNext = psPeriodic;
+				psPeriodic = psNode;
+			}
 		}
+	}
+	/* A periodic timer goes back on the list under the lock, where
+	 * start_timer() and delete_timer() find it, and after the loop, which
+	 * would take it again if its time were up. */
+	while ( psPeriodic != NULL )
+	{
+		WaitQueue_s *psNode = psPeriodic;
+
+		psPeriodic = psNode->wq_psNext;
+		psNode->wq_nResumeTime = nCurTime + psNode->wq_nTimeout;
+		add_to_sleeplist( false, psNode );
 	}
 	sched_unlock();
 	while ( psFirstTimer != NULL )
 	{
 		WaitQueue_s *psNode = psFirstTimer;
+		bool bDeleted;
 
-		psFirstTimer = psNode->wq_psNext;
-		if ( psNode->wq_bOneShot == false )
+		psFirstTimer = psNode->wq_psNextDue;
+		if ( psNode->wq_bDeleted == false )
 		{
-			psNode->wq_nResumeTime = nCurTime + psNode->wq_nTimeout;
-			add_to_sleeplist( true, psNode );
+			psNode->wq_pfCallBack( psNode->wq_pUserData );
 		}
-		psNode->wq_pfCallBack( psNode->wq_pUserData );
+		sched_lock();
+		psNode->wq_nFiringCPU = -1;
+		bDeleted = psNode->wq_bDeleted;
+		sched_unlock();
+		if ( bDeleted )
+		{
+			kfree( psNode );
+		}
 	}
 	put_cpu_flags( nFlg );
 }
@@ -660,6 +693,7 @@ ktimer_t create_timer( void )
 	}
 	psNode->wq_hThread = -1;
 	psNode->wq_bIsMember = false;
+	psNode->wq_nFiringCPU = -1;
 	return ( psNode );
 }
 
@@ -718,10 +752,15 @@ void start_timer( ktimer_t hTimer, timer_callback *pfCallback, void *pData, bigt
  * \par Description:
  * Delete the give timer, removing it from the sleeplist first.  The timer is freed.
  * \par Note:
+ * A callback of the timer that runs on another processor, or is about to,
+ * still uses it: delete_timer() waits until it has returned. Called from a
+ * callback, delete_timer() leaves the timer to wake_up_sleepers(), which
+ * frees it once the callbacks it calls have returned.
  * \par Locks Required:
- * None
+ * None, and no lock that the timer's callback takes
  * \par Locks Taken:
- * None
+ * Interrupts
+ * Scheduler lock
  * \par Warning:
  * \param hTimer	Timer to delete
  * \sa create_timer
@@ -729,12 +768,38 @@ void start_timer( ktimer_t hTimer, timer_callback *pfCallback, void *pData, bigt
 void delete_timer( ktimer_t hTimer )
 {
 	WaitQueue_s *psNode = hTimer;
+	int nFlg;
 
 	if ( psNode == NULL )
 	{
 		return;
 	}
-	remove_from_sleeplist( psNode );
+	for ( ;; )
+	{
+		nFlg = cli();
+		sched_lock();
+		if ( psNode->wq_bIsMember )
+		{
+			do_remove_from_sleeplist( psNode );
+		}
+		if ( psNode->wq_nFiringCPU == -1 )
+		{
+			break;
+		}
+		if ( psNode->wq_nFiringCPU == get_processor_id() )
+		{
+			/* from a callback, which wake_up_sleepers() calls with
+			 * interrupts off */
+			psNode->wq_bDeleted = true;
+			sched_unlock();
+			put_cpu_flags( nFlg );
+			return;
+		}
+		sched_unlock();
+		put_cpu_flags( nFlg );
+	}
+	sched_unlock();
+	put_cpu_flags( nFlg );
 	kfree( psNode );
 }
 

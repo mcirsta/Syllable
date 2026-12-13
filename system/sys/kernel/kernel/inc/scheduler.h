@@ -79,6 +79,9 @@ struct _WaitQueue
 	bigtime_t wq_nTimeout;
 	timer_callback *wq_pfCallBack;
 	void *wq_pUserData;
+	WaitQueue_s *wq_psNextDue;	/* a timer: the next due one, while wake_up_sleepers() calls them */
+	int wq_nFiringCPU;		/* a timer: the processor that is to call or calls its callback, or -1 */
+	bool wq_bDeleted;		/* a timer: deleted from a callback, freed by wake_up_sleepers() */
 };
 
 typedef DLIST_HEAD(, _Thread) ThreadList_s;
