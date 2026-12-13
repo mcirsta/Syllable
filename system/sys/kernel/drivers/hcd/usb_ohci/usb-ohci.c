@@ -840,12 +840,14 @@ static int sohci_unlink_urb (USB_packet_s * urb)
 			}
 		} else {
 			urb_rm_priv (urb);
-			if (urb->nTransferFlags & USB_ASYNC_UNLINK) {
+			if (urb->nTransferFlags & USB_ASYNC_UNLINK)
 				urb->nStatus = -ECONNRESET;
-				if (urb->pComplete)
-					urb->pComplete (urb); 
-			} else 
+			else
 				urb->nStatus = -ENOENT;
+			/* as for a running controller: the packet comes back by
+			   its completion (usb_submit_packet_blocked() waits for it) */
+			if (urb->pComplete)
+				urb->pComplete (urb);
 		}	
 	}	
 	return 0;

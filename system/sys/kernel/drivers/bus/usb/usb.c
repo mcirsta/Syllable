@@ -727,22 +727,28 @@ status_t usb_cancel_packet( USB_packet_s* psPacket )
 	return( psDevice->psBus->CancelPacket( psPacket ) );
 }
 
+/* The completion of a packet of usb_submit_packet_blocked(): its waiter may
+   free the packet as soon as the semaphore is unlocked, so that is the last
+   that is done with it. */
 void usb_blocked_complete( USB_packet_s* psPacket )
 {
-	psPacket->bDone = true;
-	wmb();
 	UNLOCK( psPacket->hWait );
 	
 }
 
+/* How long a packet that was cancelled at its time limit may take to come
+   back from the controller driver */
+#define USB_CANCEL_TIMEOUT	1000000
+
 int usb_submit_packet_blocked( USB_packet_s* psPacket, bigtime_t nTimeOut, int* pnLength )
 {
 	int nStatus;
+	int nError;
 	bigtime_t nTime = get_resume_time( nTimeOut );
+	bigtime_t nLeft;
 	
 	kerndbg( KERN_DEBUG, "usb_submit_packet_blocked(): Submitting usb packet...\n" );
 	
-	psPacket->bDone = false;
 	psPacket->hWait = create_semaphore( "usb_block_packet", 0, 0 );
 	
 	nStatus = usb_submit_packet( psPacket );
@@ -754,29 +760,38 @@ int usb_submit_packet_blocked( USB_packet_s* psPacket, bigtime_t nTimeOut, int* 
 		return( nStatus );
 	}
 	kerndbg( KERN_DEBUG, "usb_submit_packet_blocked(): Waiting...\n" );
-	while( nTime > get_system_time() && !psPacket->bDone )
+	do
 	{
-		lock_semaphore( psPacket->hWait, 0, nTimeOut );
-		rmb();
+		nLeft = nTime - get_system_time();
+		nError = lock_semaphore( psPacket->hWait, SEM_NOSIG, ( nLeft > 0 ) ? nLeft : 0 );
 	}
+	while( nError != 0 && nLeft > 0 );
+
+	if( nError != 0 )
+	{
+		/* At its time limit: cancel it, and wait until the controller
+		   driver has given it back by the completion, which every one of
+		   them calls for a cancelled packet, as Linux's usb_kill_urb()
+		   does. */
+		kerndbg( KERN_WARNING, "USB: usb_submit_block_packet() -> timeout\n" );
+		usb_cancel_packet( psPacket );
+		if( lock_semaphore( psPacket->hWait, SEM_NOSIG, USB_CANCEL_TIMEOUT ) != 0 )
+		{
+			/* The controller driver may still use it: keep it */
+			printk( "USB: a packet cancelled at its time limit did not come back from the controller driver; it is not freed\n" );
+			return( -ETIMEDOUT );
+		}
+		/* it may have ended meanwhile, on its own */
+		nStatus = psPacket->nStatus;
+		if( nStatus == -ENOENT || nStatus == -ECONNRESET || nStatus == -EINPROGRESS )
+			nStatus = -ETIMEDOUT;
+	}
+	else
+		nStatus = psPacket->nStatus;
 	kerndbg( KERN_DEBUG, "usb_submit_packet_blocked(): Done!\n" );
 	
 	delete_semaphore( psPacket->hWait );
 	
-	kerndbg( KERN_DEBUG, "usb_submit_packet_blocked(): Checking status...\n" );
-	
-	if( !psPacket->bDone ) {
-		if( psPacket->nStatus != -EINPROGRESS ) {
-			kerndbg( KERN_WARNING, "USB: usb_submit_block_packet() -> timeout\n" );
-			nStatus = psPacket->nStatus;
-		} else {
-			kerndbg( KERN_WARNING, "USB: usb_submit_block_packet() -> timeout (urb still pending)\n" );
-			usb_cancel_packet( psPacket );
-			nStatus = -ETIMEDOUT;
-		} 
-	} else
-		nStatus = psPacket->nStatus;
-		
 	if( pnLength )
 		*pnLength = psPacket->nActualLength;
 		

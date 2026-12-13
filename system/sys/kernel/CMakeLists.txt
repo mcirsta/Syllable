@@ -466,6 +466,32 @@ endforeach()
 list(JOIN BOOT_MODULES "," BOOT_MODULES)
 file(WRITE ${CMAKE_BINARY_DIR}/boot_modules.txt "${BOOT_MODULES}")
 
+# usb_timeout_test: a driver that sends USB control messages with time limits
+# so short that many end at their limit, through the UHCI, OHCI, EHCI and
+# xHCI drivers at once (drivers/bus/usb/usb.c usb_submit_packet_blocked()),
+# and checks that each device still answers. The kernel has no disk and stops
+# after it; in Debug, KASAN reports a packet that is freed while a controller
+# driver still has it.
+add_kernel_module(usb_timeout_test kernel/tests/usb_timeout_test.c)
+set(USB_TEST_MODULES "")
+foreach(driver ${REBUILT_DRIVERS})
+    string(REPLACE ":" ";" driver ${driver})
+    list(GET driver 0 name)
+    list(GET driver 1 path)
+    if(name MATCHES "^(acpi|pci|usb|usb_[uoex]hci)$")
+        list(APPEND USB_TEST_MODULES
+            "${CMAKE_BINARY_DIR}/modules/${name} /system/drivers/${path}")
+    endif()
+endforeach()
+list(APPEND USB_TEST_MODULES
+    "$<TARGET_FILE:usb_timeout_test> /system/drivers/dev/usb_timeout_test")
+list(JOIN USB_TEST_MODULES "," USB_TEST_MODULES)
+add_test(NAME usb_timeout_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+    "-DMODULES=${USB_TEST_MODULES}"
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/usb_timeout_test.log
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/usb_timeout_test.cmake)
+
 # CD boot test: the released 0.6.7 installation CD with our kernel and the
 # drivers above. The CD image is not in the repository; the test exists when
 # SYLLABLE_CD is its path. It needs xorriso.
