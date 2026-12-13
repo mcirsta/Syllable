@@ -577,15 +577,18 @@ void shutdown_ap_processors( void )
 	uint32 nFlags = cli();
 	while( get_processor_id() != g_nBootCPU )
 		Schedule();
-	sched_lock();
 	for ( i = 0; i < MAX_CPU_COUNT; ++i )
 	{
 		if( i == g_nBootCPU || g_asProcessorDescs[i].pi_bIsRunning == false )
 			continue;
+		/* Not under the scheduler's lock: printk() wakes the readers of
+		   the log, which takes the semaphores' lock, and that is taken
+		   before the scheduler's. */
 		printk( "Shutting down CPU #%d\n", i );
+		sched_lock();
 		g_asProcessorDescs[i].pi_bIsRunning = false;
+		sched_unlock();
 	}
-	sched_unlock();
 	put_cpu_flags( nFlags );
 	snooze( 100000 );
 }
