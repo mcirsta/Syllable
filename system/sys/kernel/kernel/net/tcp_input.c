@@ -2315,7 +2315,7 @@ void tcp_in( PacketBuf_s *psPkt, int nDataLen )
 			case TCPS_SYNSENT:
 				tcp_set_state( psTCPCtrl, TCPS_CLOSED );
 				g_nTcpAttemptFails++;
-				UNLOCK( psTCPCtrl->tcb_ocsem );
+				/* tcp_abort() wakes connect() once the error is set */
 				tcp_abort( psTCPCtrl, ECONNREFUSED );
 				break;
 			case TCPS_SYNRCVD:
