@@ -2016,9 +2016,10 @@ void DoSchedule( SysCallRegs_s* psRegs )
 	set_page_directory_base_reg( psNext->tr_psProcess->tc_psMemSeg->mc_pPageDir );
 	g_bNeedSchedule = false;
 	
-	sched_unlock();
-
-	__asm__ __volatile__( "movl %0,%%gs\n\t" "movl %1,%%esp\n\t" "jmp ret_from_sys_call":	/* no outputs */
+	/* The scheduler's lock is let go on the next thread's stack: another
+	 * processor may run the previous thread once it has the lock, and
+	 * this one must have left that thread's stack by then. */
+	__asm__ __volatile__( "movl %0,%%gs\n\t" "movl %1,%%esp\n\t" "call sched_unlock\n\t" "jmp ret_from_sys_call":	/* no outputs */
  		:"r"( g_asProcessorDescs[psNext->tr_nCurrentCPU].pi_nGS ), "r"( psNext->tr_pESP ) : "memory" );
 }
 
