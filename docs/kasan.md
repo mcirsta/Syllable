@@ -36,9 +36,10 @@ commits between the KASAN steps.
   reported, with its call stack, instead of overwriting what lies under the
   stack or resetting the machine. A frame larger than a page touches each
   page as it is made (`-fstack-clash-protection`), so no frame jumps over
-  the guard.
-- **A free page between kernel areas**, so that a use past the end of one
-  faults instead of reaching the next.
+  the guard. A use of a guard page through a pointer is reported by KASAN
+  and then by the page fault, which kills the thread.
+- **A free page on each side of a kernel area**, so that a use past either
+  end of one faults instead of reaching the next.
 - **UBSan** in trap mode, as before ([milestone-1.md](milestone-1.md)).
 
 ## Reading a report
@@ -71,23 +72,26 @@ The other reports stop the CPU, since what faulted cannot go on:
 page under it`, followed by `Double fault: eip ..., esp ..., ebp ..., last
 page fault at ...`, each with its call stack and then `kernel panic`. A use
 of the page between kernel areas is an `Invalid pagefault` of the kernel,
-which kills the thread.
+which kills the thread; so is a use of a guard page through a pointer,
+after KASAN's report, and both say that it is in the guard page under this
+thread's stack, or under the stack that starts at an address.
 
 Every test that reads the kernel's log fails on `KASAN: end of report` and
 on a panic.
 
 ## Its own tests
 
-Debug builds have four more tests, each a boot with a kernel parameter that
+Debug builds have five more tests, each a boot with a kernel parameter that
 makes bugs on purpose (`kernel/kasan_test.c`):
 
 - `kasan_test` (`kasan_test=true`, and the driver `kasan_driver_test` as a
   boot module): one bug of each kind KASAN reports, in the kernel and in a
   driver; each must be reported, in the function that has it.
-- `stack_protector_test`, `stack_overflow_test` and `area_gap_test`
-  (`tests/panic_test.cmake`): a write past an array in a function KASAN does
-  not check, a thread that recurses until its stack runs out, and a read
-  past a kernel area.
+- `stack_protector_test`, `stack_overflow_test`, `area_gap_test` and
+  `guard_page_test` (`tests/panic_test.cmake`): a write past an array in a
+  function KASAN does not check, a thread that recurses until its stack runs
+  out, a read past a kernel area, and a read through a pointer into the
+  guard page under the thread's stack.
 
 ## How it is built
 
@@ -177,14 +181,18 @@ no zero byte, so that a string written past its array always changes it.
 than the stack, so that a whole page under the stack can be taken out of
 the page tables that all memory contexts share for the kernel; it goes back
 in when the thread ends, and the block goes through the quarantine like any
-other. The stack of a thread that ran off its end cannot take the page
+other. Its page table entry is 0, not just marked not present: the page
+fault handler takes a not-present entry that still holds a page for one
+that another thread is loading, and would try again for ever. Its shadow
+has a value of its own, so that KASAN names it. The stack of a thread that ran off its end cannot take the page
 fault, which makes a double fault, so the double fault is a task gate: its
 TSS, at the GDT entry after the TSS of each CPU, has a stack of its own.
 The handler reads the registers of what faulted from the CPU's TSS, reports
 them with the thread's stack and call stack, and stops that CPU.
 
-**Kernel areas.** `find_unmapped_area()` leaves a page before a kernel area
-found from the bottom, and after one found from the top. On the way:
+**Kernel areas.** `find_unmapped_area()` looks for room for a kernel area
+and a page on each side of it, and puts the area between the two pages.
+On the way:
 deleting a remapped area left its page table entries, so its addresses
 still reached the physical memory it had mapped; that is fixed for both
 builds.
