@@ -34,6 +34,16 @@ int set_real_time( bigtime_t nTime );
 
 status_t snooze( bigtime_t nTimeout );
 
+/* The system time at which a wait of nTimeOut from now ends, and
+ * INFINITE_TIMEOUT for an infinite one: the plain sum would overflow,
+ * which C leaves undefined. */
+static inline bigtime_t get_resume_time( bigtime_t nTimeOut )
+{
+	bigtime_t nNow = get_system_time();
+
+	return ( nTimeOut > INFINITE_TIMEOUT - nNow ? INFINITE_TIMEOUT : nNow + nTimeOut );
+}
+
 #ifdef __cplusplus
 }
 #endif

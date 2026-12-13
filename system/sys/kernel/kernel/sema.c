@@ -398,6 +398,14 @@ Semaphore_s *get_semaphore_by_handle( proc_id hProcess, sem_id hSema )
 }
 
 
+/* The holder a lock is taken for: the thread, or -1, no thread, for the
+ * boot code, which runs before the first thread is scheduled and has no
+ * thread to read an id from. -1 is also a free semaphore's holder. */
+static inline thread_id current_holder_id( Thread_s *psThread )
+{
+	return ( psThread != NULL ? psThread->tr_hThreadID : -1 );
+}
+
 /** Create a semaphore.
  * \ingroup DriverAPI
  * \ingroup SysCalls
@@ -477,7 +485,7 @@ static sem_id do_create_semaphore( bool bKernel, const char *pzName, int nCount,
 	{
 	case SEMSTYLE_COUNTING:
 		psSema = kmalloc( sizeof( Semaphore_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
-		psSema->ss_hHolder = ( ( nFlags & SEM_RECURSIVE ) && nCount <= 0 ) ? CURRENT_THREAD->tr_hThreadID : -1;
+		psSema->ss_hHolder = ( ( nFlags & SEM_RECURSIVE ) && nCount <= 0 ) ? current_holder_id( CURRENT_THREAD ) : -1;
 		psSema->ss_lNestCount = nCount;
 		break;
 	case SEMSTYLE_RWLOCK:
@@ -1221,7 +1229,7 @@ static void lockorder_want_sema( sem_id hSema )
 static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
 {
 	Thread_s *psMyThread = CURRENT_THREAD;
-	thread_id hMyThread = psMyThread->tr_hThreadID;
+	thread_id hMyThread = current_holder_id( psMyThread );
 	int nFlg;
 	int nError;
 	bigtime_t nResumeTime;
@@ -1248,7 +1256,7 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 		bDumpStack = true;
 	}
 
-	nResumeTime = get_system_time() + nTimeOut;
+	nResumeTime = get_resume_time( nTimeOut );
 
 	for ( ;; )
 	{
@@ -1762,15 +1770,15 @@ static status_t do_unlock_semaphore_ex( bool bKernel, sem_id hSema, int nCount )
 
 	if ( ( psSema->ss_nFlags & SEM_RECURSIVE ) || ( psSema->ss_nFlags & SEM_WARN_DBL_UNLOCK ) )
 	{
-		if ( psThread->tr_hThreadID != psSema->ss_hHolder )
+		if ( current_holder_id( psThread ) != psSema->ss_hHolder )
 		{
 			if ( psThread != CURRENT_THREAD )
 			{
 				printk( "PANIC: We changed identity! Before spinlock : %s(%d) after: %s(%d)\n", psThread->tr_zName, psThread->tr_hThreadID, CURRENT_THREAD->tr_zName, CURRENT_THREAD->tr_hThreadID );
 			}
-			kerndbg( KERN_DEBUG, "Prev CPU: %d Cur CPU: %d\n", psThread->tr_nCurrentCPU, CURRENT_THREAD->tr_nCurrentCPU );
+			kerndbg( KERN_DEBUG, "Prev CPU: %d\n", psThread != NULL ? psThread->tr_nCurrentCPU : -1 );
 			kerndbg( KERN_DEBUG, "APIC ID=%d Lock Flg=%d Lock nest=%d Lock owner=%d\n", get_processor_id(), g_sSchedSpinLock.sl_nLocked, g_sSchedSpinLock.sl_nNest, g_sSchedSpinLock.sl_nProc );
-			kerndbg( KERN_DEBUG, "Error: unlock_semaphore_ex() sem %s (%d) not owned by us (%d) but by %d\n", psSema->ss_zName, hSema, psThread->tr_hThreadID, psSema->ss_hHolder );
+			kerndbg( KERN_DEBUG, "Error: unlock_semaphore_ex() sem %s (%d) not owned by us (%d) but by %d\n", psSema->ss_zName, hSema, current_holder_id( psThread ), psSema->ss_hHolder );
 		}
 	}
 
@@ -1959,7 +1967,7 @@ static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 n
 		psThread->tr_nState = TS_SLEEP;
 		sSleepNode.wq_bIsMember = false;
 		sSleepNode.wq_hThread = psThread->tr_hThreadID;
-		sSleepNode.wq_nResumeTime = get_system_time() + nTimeOut;
+		sSleepNode.wq_nResumeTime = get_resume_time( nTimeOut );
 		add_to_sleeplist( false, &sSleepNode );
 	}
 	psThread->tr_hBlockSema = hWaitQueue;
@@ -2114,7 +2122,7 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	Thread_s *psThread = CURRENT_THREAD;
 	WaitQueue_s sWaitNode;
 	WaitQueue_s sSleepNode;
-	bigtime_t nResumeTime = get_system_time() + nTimeOut;
+	bigtime_t nResumeTime = get_resume_time( nTimeOut );
 	int nError;
 
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
@@ -2314,7 +2322,7 @@ status_t sleep_on_sem( sem_id hSema, bigtime_t nTimeOut )
 	Semaphore_s *psSema;
 	WaitQueue_s sSleepNode;
 	WaitQueue_s sWaitNode;
-	bigtime_t nResumeTime = get_system_time() + nTimeOut;
+	bigtime_t nResumeTime = get_resume_time( nTimeOut );
 	int nFlg;
 	int nError = 0;
 
@@ -3205,7 +3213,7 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 	}
 
 	/* Calculate resume time (ignored if nTimeOut == INFINITE_TIMEOUT) */
-	nResumeTime = get_system_time() + nTimeOut;
+	nResumeTime = get_resume_time( nTimeOut );
 
 	/* Loop until we acquire the rw-lock or an error is detected. */
 

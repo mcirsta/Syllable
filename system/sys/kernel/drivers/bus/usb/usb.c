@@ -731,7 +731,7 @@ void usb_blocked_complete( USB_packet_s* psPacket )
 int usb_submit_packet_blocked( USB_packet_s* psPacket, bigtime_t nTimeOut, int* pnLength )
 {
 	int nStatus;
-	bigtime_t nTime = get_system_time() + nTimeOut;
+	bigtime_t nTime = get_resume_time( nTimeOut );
 	
 	kerndbg( KERN_DEBUG, "usb_submit_packet_blocked(): Submitting usb packet...\n" );
 	

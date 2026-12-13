@@ -285,7 +285,10 @@ thread_id get_thread_id( const char *const pzName )
 {
 	if ( pzName == NULL )
 	{
-		return ( CURRENT_THREAD->tr_hThreadID );
+		/* -1 for the boot code, before the first thread */
+		Thread_s *psThread = CURRENT_THREAD;
+
+		return ( psThread != NULL ? psThread->tr_hThreadID : -1 );
 	}
 	else
 	{

@@ -819,7 +819,7 @@ status_t snooze( bigtime_t nTimeout )
 	kassertw( psThread != NULL );
 
 
-	sWaitNode.wq_nResumeTime = get_system_time() + nTimeout;
+	sWaitNode.wq_nResumeTime = get_resume_time( nTimeout );
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
 	sWaitNode.wq_bIsMember = false;
 

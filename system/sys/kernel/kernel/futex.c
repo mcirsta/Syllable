@@ -107,7 +107,7 @@ status_t futex_wait( uint32 nAddress, uint32 nValue, bigtime_t nTimeOut )
 	sWaiter.fw_bWoken = false;
 	sWaiter.fw_psNext = NULL;
 
-	sSleepNode.wq_nResumeTime = get_system_time() + nTimeOut;
+	sSleepNode.wq_nResumeTime = get_resume_time( nTimeOut );
 	sSleepNode.wq_hThread = psThread->tr_hThreadID;
 	sSleepNode.wq_bIsMember = false;
 
