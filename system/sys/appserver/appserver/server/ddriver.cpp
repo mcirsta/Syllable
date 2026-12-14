@@ -22,6 +22,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <sys/mman.h>
 
 #include <syllable/types.h>
 #include <syllable/sysinfo.h>
@@ -1359,9 +1360,79 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-extern uint8_t g_pCopyRowCode[16384] __attribute__ ((alias ("g_nCopyRow")));
-static uint8_t g_nCopyRow[16834];
-Locker g_cCopyRowLock( "copy_row_lock" );
+/* A stretched copy within one colour space can copy its rows with machine
+   code made for the blit: a load (lods) for the first source pixel and for
+   each step to the next one, and a store (stos) for each destination pixel,
+   in the order of the C loops below. One blit at a time has the code, under
+   g_cCopyRowLock; it lives in an executable mapping made at the first such
+   blit. A row whose code would not fit takes the C loop. The code needs no
+   MMX, but it runs only where MMX was found, as it always has. */
+static const int COPY_ROW_CODE_SIZE = 16384;
+static uint8_t *g_pCopyRowCode = NULL;
+static Locker g_cCopyRowLock( "copy_row_lock" );
+
+/* lods (0xAD) or stos (0xAB) of nPixelSize bytes: the prefix 0x66 makes them move 16 bits. */
+static inline uint8_t *put_string_op( uint8_t *pCode, uint8_t nOpcode, int nPixelSize )
+{
+	if( nPixelSize == 2 )
+		*pCode++ = 0x66;
+	*pCode++ = nOpcode;
+	return ( pCode );
+}
+
+/* Takes g_cCopyRowLock and makes the row code for pixels of nPixelSize
+   bytes (2 or 4). Returns false, without the lock, when the code would not
+   fit or there is no memory for it. */
+static bool begin_copy_row( int nPixelSize, int nSrcWidth, int nDstWidth, uint32_t nStepX )
+{
+	/* At most nSrcWidth loads, nDstWidth stores and a ret. */
+	const int nOpSize = ( nPixelSize == 2 ) ? 2 : 1;
+
+	if( ( nSrcWidth + nDstWidth ) * nOpSize + 1 > COPY_ROW_CODE_SIZE )
+		return ( false );
+
+	g_cCopyRowLock.Lock();
+	if( g_pCopyRowCode == NULL )
+	{
+		void *pMap = mmap( NULL, COPY_ROW_CODE_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+
+		if( pMap == MAP_FAILED )
+		{
+			g_cCopyRowLock.Unlock();
+			return ( false );
+		}
+		g_pCopyRowCode = ( uint8_t * )pMap;
+	}
+
+	uint8_t *pCode = put_string_op( g_pCopyRowCode, 0xAD, nPixelSize );
+	uint32_t nCurrentX = 0;
+
+	for( int x = 0; x < nDstWidth; ++x )
+	{
+		while( nCurrentX >= 0x10000 ) {
+			pCode = put_string_op( pCode, 0xAD, nPixelSize );
+			nCurrentX -= 0x10000;
+		}
+		pCode = put_string_op( pCode, 0xAB, nPixelSize );
+		nCurrentX += nStepX;
+	}
+	*pCode++ = 0xC3;	// ret
+	return ( true );
+}
+
+/* Copies a row with the code begin_copy_row() made. It loads through ESI
+   and stores through EDI, and holds the pixel in AX or EAX. */
+static inline void copy_row( void *pDst, const void *pSrc )
+{
+	uint32_t nPixel;
+
+	__asm__ __volatile__ ( "call *%3" : "+D" ( pDst ), "+S" ( pSrc ), "=&a" ( nPixel ) : "r" ( g_pCopyRowCode ) : "memory" );
+}
+
+static inline void end_copy_row()
+{
+	g_cCopyRowLock.Unlock();
+}
 
 static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect )
 {
@@ -1382,36 +1453,16 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 2;
 										
-					if( g_bUseMMX )				
-						g_cCopyRowLock.Lock();
-					if( g_bUseMMX )
-					{
-						/* Create assembler code */
-						uint8_t* pCode = g_nCopyRow;
-						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
-						{
-							nCurrentX += nStepX;
-							
-							while( nCurrentX >= 0x10000 ) {
-								*pCode++ = 0x66; // 16bit
-								*pCode++ = 0xAD; // Load
-								nCurrentX -= 0x10000;
-							}
-							*pCode++ = 0x66; // 16bit
-							*pCode++ = 0xAB; // Store
-						}
-						*pCode++ = 0xC3; // Return
-					}
+					bool bRowCode = g_bUseMMX && begin_copy_row( 2, cSrcRect.Width() + 1, cDstRect.Width() + 1, nStepX );
 					
 					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 					{
 						nCurrentX = 0;
 						uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
 						uint16_t nDst = *pSrc;
-						if( g_bUseMMX )
+						if( bRowCode )
 						{
-							int nTemp1, nTemp2;
-							__asm__ __volatile__ ( "call g_pCopyRowCode"	: "=&D" ( nTemp1 ), "=&S" ( nTemp2 ) : "0" ( (uint8_t*)pDst ), "1" ( (uint8_t*)pSrc ) : "memory" );
+							copy_row( pDst, pSrc );
 							pDst += cDstRect.Width() + 1;
 						}
 						else
@@ -1434,8 +1485,8 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 							nCurrentY -= 0x10000;
 						}
 					}
-					if( g_bUseMMX )				
-						g_cCopyRowLock.Unlock();
+					if( bRowCode )
+						end_copy_row();
 					break;
 				}
 			case CS_RGB32:
@@ -1513,34 +1564,16 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 4;
 										
-					if( g_bUseMMX )				
-						g_cCopyRowLock.Lock();
-					if( g_bUseMMX )
-					{
-						/* Create assembler code */
-						uint8_t* pCode = g_nCopyRow;
-						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
-						{
-							nCurrentX += nStepX;
-							
-							while( nCurrentX >= 0x10000 ) {
-								*pCode++ = 0xAD; // Load
-								nCurrentX -= 0x10000;
-							}
-							*pCode++ = 0xAB; // Store
-						}
-						*pCode++ = 0xC3; // Return
-					}
+					bool bRowCode = g_bUseMMX && begin_copy_row( 4, cSrcRect.Width() + 1, cDstRect.Width() + 1, nStepX );
 					
 					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 					{
 						nCurrentX = 0;
 						uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
 						uint32_t nDst = *pSrc;
-						if( g_bUseMMX )
+						if( bRowCode )
 						{
-							int nTemp1, nTemp2;
-							__asm__ __volatile__ ( "call g_pCopyRowCode"	: "=&D" ( nTemp1 ), "=&S" ( nTemp2 ) : "0" ( (uint8_t*)pDst ), "1" ( (uint8_t*)pSrc ) : "memory" );
+							copy_row( pDst, pSrc );
 							pDst += cDstRect.Width() + 1;
 						}
 						else
@@ -1563,8 +1596,8 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 							nCurrentY -= 0x10000;
 						}
 					}
-					if( g_bUseMMX )				
-						g_cCopyRowLock.Unlock();
+					if( bRowCode )
+						end_copy_row();
 					break;
 				}
 			}
