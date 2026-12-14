@@ -314,6 +314,40 @@ static void calibrate_apic_timer( int nProcessor )
 
 static void ap_start( void ) __attribute__(( noinline, noreturn ));
 
+/* Waits up to 5 s for an application processor to answer. Interrupts are
+   off, so the clock does not run: the ACPI PM timer measures the time when
+   there is one, as the delay loop's calibration can be far off on a busy
+   host (30 times too fast on CI, where the boot processor gave up on the
+   last one) */
+static void wait_for_processor( int nProcessor )
+{
+	int nTimeout;
+
+	if( pm_timer_present() )
+	{
+		uint32 nLast = pm_timer_read();
+		uint32 nTicks = 0;
+
+		/* pm_timer_since() is modulo the timer's width: nLast may grow */
+		while( !g_asProcessorDescs[nProcessor].pi_bIsRunning && nTicks < 5 * PM_TIMER_FREQ )
+		{
+			uint32 nSince;
+
+			udelay( 10 );
+			nSince = pm_timer_since( nLast );
+			nTicks += nSince;
+			nLast += nSince;
+		}
+		return;
+	}
+	for( nTimeout = 0; nTimeout < 50000; nTimeout++ )
+	{
+		if( g_asProcessorDescs[nProcessor].pi_bIsRunning )
+			break;		/* It's alive */
+		udelay( 100 );	/* Wait 5s total for a response */
+	}
+}
+
 /* Entry point into the kernel from the 16bit trampoline for aux. processors.
  * Paging is off: no stack variables may be checked here (KASAN). */
 static void __no_kasan ap_entry_proc( void )
@@ -542,12 +576,7 @@ static void startup_ap_processors( int nCPU )
 		if( nAcceptStatus )
 			kerndbg( KERN_DEBUG, "APIC IPI delivery error (%x)\n", nAcceptStatus );
 
-		for( nTimeout = 0; nTimeout < 50000; nTimeout++ )
-		{
-			if( g_asProcessorDescs[i].pi_bIsRunning )
-				break;		/* It's alive */
-			udelay( 100 );	/* Wait 5s total for a response */
-		}
+		wait_for_processor( i );
 
 		if( g_asProcessorDescs[i].pi_bIsRunning )
 		{
