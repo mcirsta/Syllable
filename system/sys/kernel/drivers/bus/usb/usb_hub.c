@@ -277,7 +277,7 @@ void usb_hub_irq( USB_packet_s* psPacket )
 	
 	/* We need attention */
 	psHub->bNeedsAttention = true;
-	wakeup_sem( g_hHubWait, false );
+	UNLOCK( g_hHubWait );
 	
 	spinunlock_restore( &g_hHubLock, nFlags );
 }
@@ -479,7 +479,7 @@ int usb_hub_configure( USB_hub* psHub, USB_desc_endpoint_s* psEndpoint )
 		return( -1 );
 	}
 	
-	wakeup_sem( g_hHubWait, false );
+	UNLOCK( g_hHubWait );
 	
 	usb_hub_power_on( psHub );
 
@@ -1050,7 +1050,10 @@ int usb_hub_thread( void* pData )
 	kerndbg( KERN_DEBUG,  "USB hub thread running\n" );
 	while( 1 ) {
 		usb_hub_thread_worker();
-		sleep_on_sem( g_hHubWait, INFINITE_TIMEOUT );
+		/* A counting semaphore, not a wait queue: a hub that asks for
+		   attention after the worker looked and before this sleep is not
+		   missed, as its count is kept */
+		LOCK( g_hHubWait );
 		kerndbg( KERN_DEBUG,  "usb_hub_thread() waking up\n" );
 	}
 	return( 0 );
