@@ -2753,6 +2753,11 @@ int uhci_interrupt(int irq, void *dev_id, SysCallRegs_s *regs )
 	if (!status)		/* shared interrupt, not mine */
 		return( 0 );
 
+	/* Cleared before the work, not after: a transfer that ends while the
+	   list below is walked, after its turn, interrupts again, where a late
+	   clear would take that away and leave it until another interrupt */
+	outw (status, io_addr + USBSTS);
+
 	dbg("interrupt\n");
 
 	if (status & ~(USBSTS_USBINT | USBSTS_ERROR | USBSTS_RD)) {
@@ -2817,8 +2822,6 @@ restart:
 	uhci_switch_timer_int(s);
 							
 	spinunlock (&s->urb_list_lock);
-	
-	outw (status, io_addr + USBSTS);
 
 	dbg("uhci_interrupt: done\n");
 	
