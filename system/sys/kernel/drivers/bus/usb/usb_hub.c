@@ -180,6 +180,8 @@ struct USB_hub_t
 	struct USB_hub_t* psNext;
 	sem_id hLock;
 	bool bNeedsAttention;
+	int nUsers;	/* the hub thread and usb_hub_drop(), under g_hHubLock */
+	bool bRemoved;	/* out of the list: freed by its last user */
 	USB_device_s* psDevice;
 	USB_desc_hub* psDesc;
 	char nBuffer[(16 + 1 + 7) / 8]; /* add 1 bit for hub status change */
@@ -280,6 +282,60 @@ void usb_hub_irq( USB_packet_s* psPacket )
 	spinunlock_restore( &g_hHubLock, nFlags );
 }
 
+
+/* Frees a hub that is out of the list and has no users */
+static void usb_hub_free( USB_hub* psHub )
+{
+	if( psHub->psPacket ) {
+		usb_cancel_packet( psHub->psPacket );
+		usb_free_packet( psHub->psPacket );
+		psHub->psPacket = NULL;
+	}
+	if( psHub->psDesc ) {
+		kfree( psHub->psDesc );
+		psHub->psDesc = NULL;
+	}
+	delete_semaphore( psHub->hLock );
+	kfree( psHub );
+}
+
+/* Ends a use of the hub begun with its hLock taken: the last user of a
+   removed hub frees it */
+static void usb_hub_put( USB_hub* psHub )
+{
+	uint32 nFlags;
+	bool bFree;
+
+	UNLOCK( psHub->hLock );
+	nFlags = spinlock_disable( &g_hHubLock );
+	bFree = --psHub->nUsers == 0 && psHub->bRemoved;
+	spinunlock_enable( &g_hHubLock, nFlags );
+	if( bFree )
+		usb_hub_free( psHub );
+}
+
+/* Takes the hub out of the list and waits for the hub thread to end its
+   work on it (which may be in this thread: hLock is recursive). Nothing
+   that sleeps is done with g_hHubLock, a spinlock, held. */
+static void usb_hub_drop( USB_hub* psHub )
+{
+	USB_hub** ppsHub;
+	uint32 nFlags;
+
+	nFlags = spinlock_disable( &g_hHubLock );
+	for( ppsHub = &g_psFirstHub; *ppsHub != NULL; ppsHub = &( *ppsHub )->psNext ) {
+		if( *ppsHub == psHub ) {
+			*ppsHub = psHub->psNext;
+			break;
+		}
+	}
+	psHub->bRemoved = true;
+	psHub->nUsers++;
+	spinunlock_enable( &g_hHubLock, nFlags );
+
+	LOCK( psHub->hLock );
+	usb_hub_put( psHub );
+}
 
 void usb_hub_power_on( USB_hub* psHub )
 {
@@ -521,8 +577,8 @@ bool usb_hub_add( USB_device_s* psDevice, unsigned int nIF,
 		
 	kerndbg( KERN_WARNING, "USB: Hub configuration failed for device #%d", psDevice->nDeviceNum );
 
-	
-	kfree( psHub );
+	/* It is in the list already, and the hub thread may have it */
+	usb_hub_drop( psHub );
 
 	return( false );
 }
@@ -530,45 +586,9 @@ bool usb_hub_add( USB_device_s* psDevice, unsigned int nIF,
 void usb_hub_remove( USB_device_s* psDevice, void* pPrivate )
 {
 	USB_hub* psHub = ( USB_hub* )pPrivate;
-	
-	/* Delete hub */
-	USB_hub* psPrevHub = NULL;
-	USB_hub* psNextHub = g_psFirstHub;
-	uint32 nFlags = spinlock_disable( &g_hHubLock );
-	
+
 	release_device( psDevice->nHandle );
-	
-	LOCK( psHub->hLock );
-	UNLOCK( psHub->hLock );
-	
-	while( psNextHub != NULL )
-	{
-		if( psNextHub == psHub )
-		{
-			/* Remove it */
-			if( psPrevHub )
-				psPrevHub->psNext = psNextHub->psNext;
-			else
-				g_psFirstHub = psNextHub->psNext;
-				
-			if( psHub->psPacket ) {
-				usb_cancel_packet( psHub->psPacket );
-				usb_free_packet( psHub->psPacket );
-				psHub->psPacket = NULL;
-			}
-			if( psHub->psDesc ) {
-				kfree( psHub->psDesc );
-				psHub->psDesc = NULL;
-			}
-			delete_semaphore( psHub->hLock );
-			kfree( psHub );
-			spinunlock_enable( &g_hHubLock, nFlags );
-			return;
-		}
-		psPrevHub = psNextHub;
-		psNextHub = psNextHub->psNext;
-	}
-	spinunlock_enable( &g_hHubLock, nFlags );
+	usb_hub_drop( psHub );
 }
 
 inline char *portspeed (int portstatus)
@@ -922,9 +942,16 @@ void usb_hub_thread_worker()
 		
 		psHub->bNeedsAttention = false;
 		psDevice = psHub->psDevice;
-		
-		LOCK( psHub->hLock );
+		psHub->nUsers++;
 		spinunlock_restore( &g_hHubLock, nFlags );
+
+		/* hLock, a semaphore, without the spinlock held; a hub that was
+		   removed in between is only let go */
+		LOCK( psHub->hLock );
+		if( psHub->bRemoved ) {
+			usb_hub_put( psHub );
+			continue;
+		}
 	
 		kerndbg( KERN_DEBUG, "Working... (HUB %x DEVICE %x DESC %x)\n", psHub,
 		( psHub != NULL ) ? psHub->psDevice : NULL, ( psHub != NULL ) ? psHub->psDesc : NULL );
@@ -936,7 +963,7 @@ void usb_hub_thread_worker()
 			
 			if( usb_hub_reset( psHub ) ) {
 				kerndbg( KERN_WARNING, "USB: Hub reset failed!\n" );
-				UNLOCK( psHub->hLock );
+				usb_hub_put( psHub );
 				continue;
 			}
 		}
@@ -1013,7 +1040,7 @@ void usb_hub_thread_worker()
 			}
 		}
 		kerndbg( KERN_DEBUG, "Finished...\n" );
-		UNLOCK( psHub->hLock );
+		usb_hub_put( psHub );
 	}
 	spinunlock_restore( &g_hHubLock, nFlags );
 }

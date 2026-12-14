@@ -55,14 +55,15 @@ int g_nDeviceID;
 bool g_bUSBBusMap[64]; /* bitmap of all buses */
 USB_bus_driver_s* g_psUSBBus[64];
 USB_driver_s* g_psFirstUSBDriver; /* Head of the list of all registered drivers */
-SpinLock_s g_hUSBLock;
+sem_id g_hUSBLock;
 /* Held while the list of drivers is changed, and while the drivers in it are
    asked about a device: a driver is not removed, and its module not unloaded,
    while one of its functions runs. */
 sem_id g_hUSBDriverList;
 
-#define USB_LOCK spinlock( &g_hUSBLock )
-#define USB_UNLOCK spinunlock( &g_hUSBLock );
+/* Held across driver probes, which sleep: a mutex, not a spinlock */
+#define USB_LOCK LOCK( g_hUSBLock )
+#define USB_UNLOCK UNLOCK( g_hUSBLock );
 
 #define mb() 	__asm__ __volatile__ ("lock; addl $0,0(%%esp)": : :"memory")
 #define wmb()	__asm__ __volatile__ ("": : :"memory")
@@ -1964,7 +1965,7 @@ status_t device_init( int nDeviceID )
 	}
 	g_psFirstUSBDriver = NULL;
 	
-	spinlock_init( &g_hUSBLock, "usb_lock" );
+	g_hUSBLock = create_semaphore( "usb_lock", 1, SEM_RECURSIVE );
 	g_hUSBDriverList = create_semaphore( "usb_driver_list", 1, 0 );
 	
 	kerndbg( KERN_INFO, "USB: Busmanager initialized\n" );
