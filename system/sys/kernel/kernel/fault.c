@@ -233,6 +233,9 @@ void kernel_fault( SysCallRegs_s * psRegs, const char *pzFault )
 		panic( "%s in the kernel, with interrupts off\n", pzFault );
 	}
 	printk( "%s in the kernel: the thread %d (%s) is ended\n", pzFault, psThread->tr_hThreadID, psThread->tr_zName );
+	/* The faulting code had interrupts on (above), and do_exit() waits
+	   for locks: the exception's gate turned them off */
+	sti();
 	do_exit( SIGSEGV );
 }
 
