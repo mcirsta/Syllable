@@ -59,7 +59,7 @@ enum
 enum
 {
     CURRENT_DESKTOP = 0,
-    ALL_DESKTOPS	  = ~0
+    ALL_DESKTOPS	  = ~0U
 };
 
 /** 

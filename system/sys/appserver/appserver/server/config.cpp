@@ -319,7 +319,7 @@ float AppserverConfig::GetMouseAcceleration() const
 
 void AppserverConfig::SetMouseSwapButtons( bool bSwap )
 {
-	if( bSwap != m_bMouseSwapButtons );
+	if( bSwap != m_bMouseSwapButtons )
 	{
 		m_bMouseSwapButtons = bSwap;
 		m_bDirty = true;

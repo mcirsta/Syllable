@@ -1687,8 +1687,10 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 					}
 					if( nAlpha == 0xff && ( pcDst->m_nFlags & Bitmap::NO_ALPHA_CHANNEL ) )
 						*pDst++ = 0xff000000 | ( nSrc & 0x00ffffff );
-					else if( nAlpha == 0xff )
-						*pDst++ = ( ( *pDst ) & 0xff000000 ) | ( nSrc & 0x00ffffff );
+					else if( nAlpha == 0xff ) {
+						*pDst = ( *pDst & 0xff000000 ) | ( nSrc & 0x00ffffff );
+						pDst++;
+					}
 					else if( nAlpha != 0x00 )
 					{
 						uint32_t nDstColor = *pDst;

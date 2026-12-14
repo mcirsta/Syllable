@@ -321,10 +321,10 @@ void SrvSprite::Draw()
 	{
 		IRect cFrame = m_cBounds + m_cPosition - m_cHotSpot;
 
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s(), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
 	}
 }
 
@@ -360,10 +360,10 @@ void SrvSprite::Erase()
 	{
 		IRect cFrame = m_cBounds + m_cPosition - m_cHotSpot;
 
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s(), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( m_pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
 	}
 	m_bVisible = false;
 }
@@ -398,10 +398,10 @@ void SrvSprite::Draw( SrvBitmap * pcTarget, const IPoint & cPos )
 	{
 		IRect cFrame = m_cBounds + cPos;
 
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s(), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
 	}
 }
 
@@ -459,10 +459,10 @@ void SrvSprite::Erase( SrvBitmap * pcTarget, const IPoint & cPos )
 	{
 		IRect cFrame = m_cBounds + cPos;
 
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s(), DM_INVERT );
-		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s(), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.top ), IPoint( cFrame.right, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.top ), IPoint( cFrame.right, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.right, cFrame.bottom ), IPoint( cFrame.left, cFrame.bottom ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
+		pcDriver->DrawLine( pcTarget, cBitmapRect, IPoint( cFrame.left, cFrame.bottom ), IPoint( cFrame.left, cFrame.top ), Color32_s( 0, 0, 0, 0 ), DM_INVERT );
 	}
 }
 

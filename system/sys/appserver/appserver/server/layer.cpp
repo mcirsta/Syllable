@@ -94,8 +94,9 @@ void Layer::Init()
 	m_pcVisibleDamageReg = NULL;
 	m_bForceRedraw = false;
 
-	memset( m_asFontPallette, 255, sizeof( m_asFontPallette ) );
-	memset( m_anFontPalletteConverted, NUM_FONT_GRAYS, sizeof( uint32_t ) );
+	for( int i = 0; i < NUM_FONT_GRAYS; ++i )
+		m_asFontPallette[i] = Color32_s( 255, 255, 255, 255 );
+	memset( m_anFontPalletteConverted, 0, sizeof( m_anFontPalletteConverted ) );
 }
 
 //----------------------------------------------------------------------------
@@ -1294,7 +1295,7 @@ void Layer::RebuildRegion( bool bForce )
 		__assertw( m_pcPrevBitmapFullReg == NULL );
 		
 		if( m_pcPrevBitmapFullReg != NULL )
-			fprintf( stderr, "%x %x\n", this, g_pcTopView );
+			fprintf( stderr, "%p %p\n", this, g_pcTopView );
 
 		m_pcPrevBitmapReg = m_pcBitmapReg;
 		m_pcPrevBitmapFullReg = m_pcBitmapFullReg;
