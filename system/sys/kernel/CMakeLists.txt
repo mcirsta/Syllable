@@ -934,6 +934,20 @@ if(SYLLABLE_USERLAND)
         VERBATIM)
     add_custom_target(libsyllable_program ALL DEPENDS ${libsyllable_test}/libsyllable)
     add_musl_program_test(libsyllable ${libsyllable_test}/libsyllable)
+
+    # The application server (../appserver/appserver), with its own CMake
+    # as libsyllable is, into appserver_root: bin/appserver, and its
+    # plugins under lib/appserver. Built each time, as libsyllable is. The
+    # image has it in /usr.
+    set(appserver_source ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver)
+    set(appserver_build ${libs_build}/appserver)
+    set(appserver_root ${CMAKE_CURRENT_BINARY_DIR}/appserver-root)
+    add_custom_target(appserver ALL
+        COMMAND sh -c "( test -f ${appserver_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${appserver_source} -B ${appserver_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${appserver_root} ) > ${libs_build}/appserver.log 2>&1 && ${CMAKE_COMMAND} --build ${appserver_build} >> ${libs_build}/appserver.log 2>&1 && ${CMAKE_COMMAND} --install ${appserver_build} >> ${libs_build}/appserver.log 2>&1 || { cat ${libs_build}/appserver.log; exit 1; }"
+        BYPRODUCTS ${appserver_root}/bin/appserver
+        COMMENT "Building the application server (log: ${libs_build}/appserver.log)"
+        VERBATIM)
+    add_dependencies(appserver libsyllable freetype)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
@@ -1004,8 +1018,9 @@ if(SYLLABLE_USERLAND)
     # An image of our own: a CD with init, the dynamically linked bash,
     # toybox, libc.so, which is also the loader, hello as a first program,
     # in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
-    # of our GCC that it needs, zlib, libpng and FreeType, and the time
-    # zones in /usr/share/zoneinfo.
+    # of our GCC that it needs, zlib, libpng and FreeType, the time
+    # zones in /usr/share/zoneinfo, and the application server,
+    # /usr/bin/appserver, which nothing starts yet.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
     # must behave as a terminal. The tests above boot a copy with their
@@ -1029,7 +1044,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
-                ${image_dir}/root/var/log ${image_dir}/root/usr/lib
+                ${image_dir}/root/var/log ${image_dir}/root/usr/lib ${image_dir}/root/usr/bin
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
@@ -1050,6 +1065,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libz.so.1 ${zlib_so}
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libpng16.so.16 ${libpng_so}
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libfreetype.so.6 ${freetype_so}
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/bin/appserver ${appserver_root}/bin/appserver
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
         # the name servers are written while the system runs: init makes /run
@@ -1067,6 +1083,7 @@ if(SYLLABLE_USERLAND)
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
+                ${appserver_root}/bin/appserver
                 ${SYLLABLE_GCC}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
