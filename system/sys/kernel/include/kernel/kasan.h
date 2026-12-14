@@ -97,6 +97,8 @@ void kasan_unpoison_stack_above( const void *pBottom );
 
 uint32 kasan_save_stack( int nSkip );
 void kasan_print_stack( uintptr_t nIP, uint32 *pFrame );
+struct _Thread;
+void kasan_print_thread_stack( struct _Thread *psThread );
 size_t kasan_kmalloc_redzone( size_t nSize );
 void kasan_report_bad_free( const void *pAddress, KasanBlock_s *psBlock );
 void kasan_poison_free_pages( void );

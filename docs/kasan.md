@@ -254,6 +254,14 @@ USB bus, the USB hub driver, ACPI's embedded controller and the serial and
 console drivers waited, or unlocked twice, under a spinlock. The fixes are
 in both builds.
 
+A test that stops going on, in Debug, also gets the kernel call stack of
+every thread that is not running: `run_qemu.sh` types the kernel
+debugger's `trace_threads` after `ps` and `ls_sem`. The stacks are followed
+from the registers `Schedule()` saved, by frame pointers, which only the
+Debug kernel keeps, so the command is in the Debug kernel only. Addresses
+in the kernel are named with `addr2line -f -e kernel/kernel.so`; a
+driver's are printed as `driver+offset`, as in KASAN's reports.
+
 ## Cost
 
 Debug builds only, and not a concern there (owner). Memory: the shadow,

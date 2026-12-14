@@ -573,12 +573,10 @@ static void current_stack( uintptr_t *pnLow, uintptr_t *pnHigh )
  * address in it, in any context; tools/decode-fault.sh names the function
  * for both.
  *****************************************************************************/
-static void print_stack( uintptr_t nIP, uint32 *pFrame )
+static void print_stack_in( uintptr_t nIP, uint32 *pFrame, uintptr_t nLow, uintptr_t nHigh )
 {
-	uintptr_t nLow, nHigh;
 	int i;
 
-	current_stack( &nLow, &nHigh );
 	for ( i = 0; i < 64; ++i )
 	{
 		print_address( i, nIP );
@@ -600,11 +598,42 @@ static void print_stack( uintptr_t nIP, uint32 *pFrame )
 }
 
 
+static void print_stack( uintptr_t nIP, uint32 *pFrame )
+{
+	uintptr_t nLow, nHigh;
+
+	current_stack( &nLow, &nHigh );
+	print_stack_in( nIP, pFrame, nLow, nHigh );
+}
+
+
 /* For other checks (kernel/debugcheck.c): print_stack(), which takes no
    lock, so it may be used with interrupts off or in an NMI */
 void kasan_print_stack( uintptr_t nIP, uint32 *pFrame )
 {
 	print_stack( nIP, pFrame );
+}
+
+
+/* The call stack of a thread that is not running, from the registers
+   Schedule() saved on its kernel stack: for the kernel debugger's
+   trace_threads (kernel/threads.c). Takes no lock. */
+void kasan_print_thread_stack( Thread_s *psThread )
+{
+	SysCallRegs_s *psRegs = ( SysCallRegs_s * )psThread->tr_pESP;
+	uintptr_t nHigh, nLow;
+
+	if ( psThread->tc_plKStack == NULL || psRegs == NULL )
+	{
+		return;
+	}
+	nHigh = ( uintptr_t )( psThread->tc_plKStack + 1 );
+	nLow = nHigh - psThread->tc_lKStackSize;
+	if ( ( uintptr_t )psRegs < nLow || ( uintptr_t )( psRegs + 1 ) > nHigh )
+	{
+		return;
+	}
+	print_stack_in( psRegs->eip, ( uint32 * )psRegs->ebp, nLow, nHigh );
 }
 
 

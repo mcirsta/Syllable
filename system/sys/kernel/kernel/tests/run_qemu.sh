@@ -9,7 +9,8 @@
 # The kernel log goes to LOG: the command gets one more serial port, after
 # those it names, on a pair of pipes beside LOG. When PATTERN did not show in
 # time, the kernel debugger is asked through that port what every thread
-# waits for and who owns each semaphore; the answers end up in LOG.
+# waits for, who owns each semaphore and, in a Debug kernel, the call stack
+# of each thread that waits; the answers end up in LOG.
 # SYLLABLE_TEST_TIME_SCALE in the environment multiplies SECONDS (Debug).
 file=$1
 pattern=$2
@@ -60,8 +61,9 @@ do
 done
 if [ $found -eq 0 ] && kill -0 $pid 2> /dev/null
 then
-	# the first, empty line is for what may be left in the debugger's buffer
-	for command in "" ps ls_sem
+	# the first, empty line is for what may be left in the debugger's buffer;
+	# trace_threads, the stacks of the waiting threads, is in Debug kernels only
+	for command in "" ps ls_sem trace_threads
 	do
 		printf '%s\r' "$command" >&3
 		sleep 3

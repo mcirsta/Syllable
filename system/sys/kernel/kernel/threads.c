@@ -25,6 +25,7 @@
 #include <kernel/schedule.h>
 #include <kernel/malloc.h>
 #include <atheos/syscall.h>
+#include <atheos/time.h>
 #include <posix/errno.h>
 #include <macros.h>
 
@@ -1356,6 +1357,29 @@ static void db_kill( int argc, char **argv )
  * SEE ALSO:
  ****************************************************************************/
 
+#ifdef SYLLABLE_KASAN
+/* Debug kernel: the kernel call stack of every thread that is not running,
+   which run_qemu.sh asks for with ps and ls_sem when a test stops going on.
+   Frame pointers are kept only in Debug (-O0). */
+static void db_trace_threads( int argc, char **argv )
+{
+	thread_id hThread;
+	Thread_s *psThread;
+
+	dbprintf( DBP_DEBUGGER, "%d ms since the boot\n", ( int )( get_system_time() / 1000 ) );
+	FOR_EACH_THREAD( hThread, psThread )
+	{
+		if ( psThread->tr_nState == TS_RUN || psThread->tr_nState == TS_ZOMBIE )
+		{
+			continue;
+		}
+		dbprintf( DBP_DEBUGGER, "Thread %d %s (%d ms on a processor):\n", hThread, psThread->tr_zName,
+			( int )( psThread->tr_nCPUTime / 1000 ) );
+		kasan_print_thread_stack( psThread );
+	}
+}
+#endif
+
 void db_list_threads( int argc, char **argv )
 {
 	thread_id hThread;
@@ -1425,6 +1449,9 @@ void init_threads( void )
 	MArray_Init( &g_sThreadTable );
 	register_debug_cmd( "ps", "list all threads.", db_list_threads );
 	register_debug_cmd( "dump_thread", "print information about a specified thread.", db_dump_thread );
+#ifdef SYLLABLE_KASAN
+	register_debug_cmd( "trace_threads", "print the kernel call stack of each thread that is not running.", db_trace_threads );
+#endif
 	register_debug_cmd( "nice", "set a threads scheduler priority.", db_nice );
 	register_debug_cmd( "kill", "send a signal to a thread.", db_kill );
 }
