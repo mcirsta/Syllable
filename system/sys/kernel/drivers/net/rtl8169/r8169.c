@@ -962,7 +962,7 @@ static void rtl8169_phy_timer(unsigned long __opaque)
 	if (!(tp->phy_1000_ctrl_reg & PHY_Cap_1000_Full))
 		return;
 
-	spinlock(&tp->lock);
+	spinlock_saveflags( &tp->lock );
 
 	if (tp->phy_reset_pending(ioaddr)) {
 		/* 
@@ -986,7 +986,7 @@ out_mod_timer:
 	tp->timer = create_timer();
 	start_timer(tp->timer, (timer_callback *) &rtl8169_phy_timer, dev, (jiffies + timeout)*100, true );
 out_unlock:
-	spinunlock(&tp->lock);
+	spinunlock_restoreflags( &tp->lock );
 }
 
 static inline void rtl8169_delete_timer(struct net_device *dev)
@@ -1909,14 +1909,14 @@ static void rtl8169_down(struct net_device *dev)
 	netif_stop_queue(dev);
 
 core_down:
-	spinlock(&tp->lock);
+	spinlock_saveflags( &tp->lock );
 
 	rtl8169_asic_down(ioaddr);
 
 	/* Update the error counts. */
 	RTL_W32(RxMissed, 0);
 
-	spinunlock(&tp->lock);
+	spinunlock_restoreflags( &tp->lock );
 
 	if (!poll_locked) {
 		poll_locked++;

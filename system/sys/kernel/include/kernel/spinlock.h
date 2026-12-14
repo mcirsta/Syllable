@@ -36,6 +36,7 @@ typedef struct
   volatile uint_fast32_t sl_nProc;
   atomic_t 		sl_nNest;
   const char*		sl_pzName;
+  uint32_t		sl_nFlags;	/* of spinlock_saveflags()' outermost holder */
 } SpinLock_s;
 
 #define SPIN_LOCK( var, name ) SpinLock_s var = { ATOMIC_INIT(0), -1, ATOMIC_INIT(0), name }
@@ -47,6 +48,7 @@ static inline void spinlock_init( SpinLock_s* psLock, const char* pzName )
   psLock->sl_nProc   = -1;
   atomic_set(&psLock->sl_nNest, 0);
   psLock->sl_pzName  = pzName;
+  psLock->sl_nFlags  = 0;
 }
 
 static inline int spinlock( SpinLock_s* psLock )
@@ -137,6 +139,31 @@ static inline void spinunlock_enable( SpinLock_s* psLock, uint32_t nFlg )
 {
   spinunlock( psLock );
   put_cpu_flags( nFlg );
+}
+
+/*
+ * For code with no flags variable, as Linux's spin_lock() and
+ * spin_lock_irq(): interrupts go off, as they must while a spinlock is held
+ * (the holder must not be moved to another processor), and the outermost
+ * holder's flags are kept in the lock for spinunlock_restoreflags().
+ */
+static inline void spinlock_saveflags( SpinLock_s* psLock )
+{
+  uint32_t nFlg = cli();
+  spinlock( psLock );
+  if ( atomic_read( &psLock->sl_nNest ) == 1 )
+    psLock->sl_nFlags = nFlg;
+}
+
+static inline void spinunlock_restoreflags( SpinLock_s* psLock )
+{
+  /* read before the lock goes: the next holder writes them */
+  uint32_t nFlg = psLock->sl_nFlags;
+  bool bOutermost = atomic_read( &psLock->sl_nNest ) == 1;
+
+  spinunlock( psLock );
+  if ( bOutermost )
+    put_cpu_flags( nFlg );
 }
 
 status_t  spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s* psLock, uint32_t nCPUFlags, bigtime_t nTimeout );

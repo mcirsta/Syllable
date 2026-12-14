@@ -176,16 +176,19 @@ static inline void release_region(unsigned long start, unsigned long len)
 	/* EMPTY */
 }
 
-/* Semaphores & IPC */
+/* Semaphores & IPC. A Syllable spinlock is held with interrupts off, so
+   that its holder stays on its processor: spin_lock() turns them off too,
+   and spin_unlock_irq() puts back what was there rather than turning them
+   on. */
 #define spin_lock(x) \
-	spinlock(x)
+	spinlock_saveflags(x)
 #define spin_unlock(x) \
-	spinunlock(x)
+	spinunlock_restoreflags(x)
 
 #define spin_lock_irq(x) \
-	spinlock(x)
+	spinlock_saveflags(x)
 #define spin_unlock_irq(x) \
-	spinunlock(x)
+	spinunlock_restoreflags(x)
 
 #define spin_lock_irqsave(x, y) \
 	spinlock_cli(x, y)

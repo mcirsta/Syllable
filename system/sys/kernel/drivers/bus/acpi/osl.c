@@ -642,9 +642,9 @@ acpi_os_delete_lock (
 acpi_cpu_flags
 acpi_os_acquire_lock( acpi_spinlock lockp )
 {
-	unsigned long flags;
-	flags = spinlock( lockp );
-	return( flags );
+	/* Interrupts off, as Linux's spin_lock_irqsave(): the flags it returns
+	   are those acpi_os_release_lock() puts back */
+	return( spinlock_disable( lockp ) );
 }
 
 

@@ -1400,9 +1400,9 @@ clean_3:
 	INIT_LIST_HEAD (&hcd->dev_list);
 	INIT_LIST_HEAD (&hcd->hcd_list);
 
-	spinlock(&hcd_list_lock);
+	spinlock_saveflags( &hcd_list_lock );
 	list_add (&hcd->hcd_list, &hcd_list);
-	spinunlock(&hcd_list_lock);
+	spinunlock_restoreflags( &hcd_list_lock );
 
 	g_psBus->add_bus( bus );
 
@@ -1446,12 +1446,12 @@ void usb_hcd_pci_remove (PCI_Info_s dev, void* __hcd)
 	// usb_disconnect (&hcd->bus->root_hub);
 
 	/* the root hub timer calls into this driver */
-	spinlock(&hcd_data_lock);
+	spinlock_saveflags( &hcd_data_lock );
 	if (hcd->rh_timer) {
 		delete_timer(hcd->rh_timer);
 		hcd->rh_timer = NULL;
 	}
-	spinunlock(&hcd_data_lock);
+	spinunlock_restoreflags( &hcd_data_lock );
 
 	hcd->driver->stop (hcd);
 	hcd->state = USB_STATE_HALT;
@@ -1466,9 +1466,9 @@ void usb_hcd_pci_remove (PCI_Info_s dev, void* __hcd)
 			//pci_resource_len (dev, hcd->region));
 	}
 
-	spinlock(&hcd_list_lock);
+	spinlock_saveflags( &hcd_list_lock );
 	list_del (&hcd->hcd_list);
-	spinunlock(&hcd_list_lock);
+	spinunlock_restoreflags( &hcd_list_lock );
 
 	g_psBus->remove_bus(hcd->bus);
 	g_psBus->free_bus(hcd->bus);

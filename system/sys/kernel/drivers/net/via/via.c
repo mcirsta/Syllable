@@ -1176,7 +1176,7 @@ static int32 via_rhine_timer( void* data )
 			   dev->name, readw(ioaddr + IntrStatus));
 		}*/
 
-		spinlock(&np->lock);
+		spinlock_saveflags( &np->lock );
 
 		via_rhine_check_duplex(dev);
 
@@ -1190,7 +1190,7 @@ static int32 via_rhine_timer( void* data )
 		}
 		np->mii_status = mii_status;
 		
-		spinunlock(&np->lock);
+		spinunlock_restoreflags( &np->lock );
 
 		snooze( next_tick );
 	}
@@ -1658,7 +1658,7 @@ static int via_rhine_close(struct device *dev)
 	dev->start = 0;
 	dev->tbusy = 1;
 
-	spinlock(&np->lock);
+	spinlock_saveflags( &np->lock );
 
 	//netif_stop_queue(dev);
 
@@ -1675,7 +1675,7 @@ static int via_rhine_close(struct device *dev)
 	/* Stop the chip's Tx and Rx processes. */
 	writew(CmdStop, ioaddr + ChipCmd);
 
-	spinunlock(&np->lock);
+	spinunlock_restoreflags( &np->lock );
 
 	release_irq(dev->irq, dev->irq_handle);
 	free_rbufs(dev);

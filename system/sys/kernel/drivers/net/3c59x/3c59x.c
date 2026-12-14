@@ -2912,7 +2912,7 @@ static int mdio_read(struct device *dev, int phy_id, int location)
     unsigned int retval = 0;
     long mdio_addr = ioaddr + Wn4_PhysicalMgmt;
 
-    spinlock(&vp->mdio_lock);
+    spinlock_saveflags( &vp->mdio_lock );
 
     if (mii_preamble_required)
         mdio_sync(ioaddr, 32);
@@ -2936,7 +2936,7 @@ static int mdio_read(struct device *dev, int phy_id, int location)
         mdio_delay();
     }
 
-    spinunlock(&vp->mdio_lock);
+    spinunlock_restoreflags( &vp->mdio_lock );
     return retval & 0x20000 ? 0xffff : retval>>1 & 0xffff;
 }
 
@@ -2948,7 +2948,7 @@ static void mdio_write(struct device *dev, int phy_id, int location, int value)
     long mdio_addr = ioaddr + Wn4_PhysicalMgmt;
     int i;
 
-    spinlock(&vp->mdio_lock);
+    spinlock_saveflags( &vp->mdio_lock );
 
     if (mii_preamble_required)
         mdio_sync(ioaddr, 32);
@@ -2971,7 +2971,7 @@ static void mdio_write(struct device *dev, int phy_id, int location, int value)
         mdio_delay();
     }
     
-    spinunlock(&vp->mdio_lock);
+    spinunlock_restoreflags( &vp->mdio_lock );
     return;
 }
 

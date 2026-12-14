@@ -47,7 +47,7 @@ static void acpi_device_register(struct acpi_device * device, struct acpi_device
 	INIT_LIST_HEAD(&device->g_list);
 	INIT_LIST_HEAD(&device->wakeup_list);
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	if (device->parent) {
 		list_add_tail(&device->node, &device->parent->children);
 		list_add_tail(&device->g_list,&device->parent->g_list);
@@ -55,7 +55,7 @@ static void acpi_device_register(struct acpi_device * device, struct acpi_device
 		list_add_tail(&device->g_list,&acpi_device_list);
 	if (device->wakeup.flags.valid)
 		list_add_tail(&device->wakeup_list,&acpi_wakeup_device_list);
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 }
 
 static int
@@ -63,7 +63,7 @@ acpi_device_unregister (
 	struct acpi_device	*device, 
 	int			type)
 {
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	if (device->parent) {
 		list_del(&device->node);
 		list_del(&device->g_list);
@@ -72,7 +72,7 @@ acpi_device_unregister (
 
 	list_del(&device->wakeup_list);
 
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 
 	acpi_detach_data(device->handle, acpi_bus_data_handler);
 	return 0;
@@ -368,13 +368,13 @@ static int acpi_driver_attach(struct acpi_driver * drv)
 
 	ACPI_FUNCTION_TRACE("acpi_driver_attach");
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_for_each_safe(node, next, &acpi_device_list) {
 		struct acpi_device * dev = container_of(node, struct acpi_device, g_list);
 
 		if (dev->driver || !dev->status.present)
 			continue;
-		spinunlock(&acpi_device_lock);
+		spinunlock_restoreflags( &acpi_device_lock );
 
 		if (!acpi_bus_match(dev, drv)) {
 			if (!acpi_bus_driver_init(dev, drv)) {
@@ -384,9 +384,9 @@ static int acpi_driver_attach(struct acpi_driver * drv)
 						  drv->name, dev->pnp.bus_id));
 			}
 		}
-		spinlock(&acpi_device_lock);
+		spinlock_saveflags( &acpi_device_lock );
 	}
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 	return_VALUE(count);
 }
 
@@ -396,21 +396,21 @@ static int acpi_driver_detach(struct acpi_driver * drv)
 
 	ACPI_FUNCTION_TRACE("acpi_driver_detach");
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_for_each_safe(node,next,&acpi_device_list) {
 		struct acpi_device * dev = container_of(node,struct acpi_device,g_list);
 
 		if (dev->driver == drv) {
-			spinunlock(&acpi_device_lock);
+			spinunlock_restoreflags( &acpi_device_lock );
 			if (drv->ops.remove)
 				drv->ops.remove(dev,ACPI_BUS_REMOVAL_NORMAL);
-			spinlock(&acpi_device_lock);
+			spinlock_saveflags( &acpi_device_lock );
 			dev->driver = NULL;
 			dev->driver_data = NULL;
 			atomic_dec(&drv->references);
 		}
 	}
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 	return_VALUE(0);
 }
 
@@ -436,9 +436,9 @@ acpi_bus_register_driver (
 	if (!driver)
 		return_VALUE(-EINVAL);
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_add_tail(&driver->node, &acpi_bus_drivers);
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 	count = acpi_driver_attach(driver);
 
 	return_VALUE(count);
@@ -464,9 +464,9 @@ acpi_bus_unregister_driver (
 		acpi_driver_detach(driver);
 
 		if (!atomic_read(&driver->references)) {
-			spinlock(&acpi_device_lock);
+			spinlock_saveflags( &acpi_device_lock );
 			list_del_init(&driver->node);
-			spinunlock(&acpi_device_lock);
+			spinunlock_restoreflags( &acpi_device_lock );
 		} 
 	} else 
 		error = -EINVAL;
@@ -489,12 +489,12 @@ acpi_bus_find_driver (
 
 	ACPI_FUNCTION_TRACE("acpi_bus_find_driver");
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_for_each_safe(node,next,&acpi_bus_drivers) {
 		struct acpi_driver * driver = container_of(node,struct acpi_driver,node);
 
 		atomic_inc(&driver->references);
-		spinunlock(&acpi_device_lock);
+		spinunlock_restoreflags( &acpi_device_lock );
 		if (!acpi_bus_match(device, driver)) {
 			result = acpi_bus_driver_init(device, driver);
 			if (!result) {
@@ -503,9 +503,9 @@ acpi_bus_find_driver (
 			}
 		}
 		atomic_dec(&driver->references);
-		spinlock(&acpi_device_lock);
+		spinlock_saveflags( &acpi_device_lock );
 	}
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 
  Done:
 	return_VALUE(result);

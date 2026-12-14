@@ -234,12 +234,12 @@ static void ymfpci_codec_write(struct ac97_codec *codec, uint8 reg, uint16 val)
 	struct YMFDevice *device = codec->private_data;
 	uint32 cmd;
 
-	spinlock(&device->ac97_lock);
+	spinlock_saveflags( &device->ac97_lock );
 	/* XXX Do make use of dev->id */
 	ymfpci_codec_ready(device, 0);
 	cmd = ((YDSXG_AC97WRITECMD | reg) << 16) | val;
 	ymfpci_writel(device, YDSXGR_AC97CMDDATA, cmd);
-	spinunlock(&device->ac97_lock);
+	spinunlock_restoreflags( &device->ac97_lock );
 }
 
 static uint16 _ymfpci_codec_read(struct YMFDevice *device, uint8 reg)
@@ -263,9 +263,9 @@ static uint16 ymfpci_codec_read(struct ac97_codec *codec, uint8 reg)
 	struct YMFDevice *device = codec->private_data;
 	uint16 ret;
 	
-	spinlock(&device->ac97_lock);
+	spinlock_saveflags( &device->ac97_lock );
 	ret = _ymfpci_codec_read(device, reg);
-	spinunlock(&device->ac97_lock);
+	spinunlock_restoreflags( &device->ac97_lock );
 	
 	return ret;
 }

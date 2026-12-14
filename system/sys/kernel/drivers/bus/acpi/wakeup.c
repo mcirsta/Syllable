@@ -36,7 +36,7 @@ acpi_enable_wakeup_device_prep(
 
 	ACPI_FUNCTION_TRACE("acpi_enable_wakeup_device_prep");
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_for_each_safe(node, next, &acpi_wakeup_device_list) {
 		struct acpi_device * dev = container_of(node, 
 			struct acpi_device, wakeup_list);
@@ -46,11 +46,11 @@ acpi_enable_wakeup_device_prep(
 			(sleep_state > (u32) dev->wakeup.sleep_state))
 			continue;
 
-		spinunlock(&acpi_device_lock);
+		spinunlock_restoreflags( &acpi_device_lock );
 		acpi_enable_wakeup_device_power(dev);
-		spinlock(&acpi_device_lock);
+		spinlock_saveflags( &acpi_device_lock );
 	}
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 }
 
 /**
@@ -69,7 +69,7 @@ acpi_enable_wakeup_device(
 	 * Refer ACPI2.0: P212
 	 */
 	ACPI_FUNCTION_TRACE("acpi_enable_wakeup_device");
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_for_each_safe(node, next, &acpi_wakeup_device_list) {
 		struct acpi_device * dev = container_of(node, 
 			struct acpi_device, wakeup_list);
@@ -78,13 +78,13 @@ acpi_enable_wakeup_device(
 		 * we only disable it for wake and leave it for runtime
 		 */
 		if (dev->wakeup.flags.run_wake && !dev->wakeup.state.enabled) {
-			spinunlock(&acpi_device_lock);
+			spinunlock_restoreflags( &acpi_device_lock );
 			acpi_set_gpe_type(dev->wakeup.gpe_device, 
 				dev->wakeup.gpe_number, ACPI_GPE_TYPE_RUNTIME);
 			/* Re-enable it, since set_gpe_type will disable it */
 			acpi_enable_gpe(dev->wakeup.gpe_device, 
 				dev->wakeup.gpe_number, ACPI_ISR);
-			spinlock(&acpi_device_lock);
+			spinlock_saveflags( &acpi_device_lock );
 			continue;
 		}
 
@@ -93,15 +93,15 @@ acpi_enable_wakeup_device(
 			(sleep_state > (u32) dev->wakeup.sleep_state))
 			continue;
 			
-		spinunlock(&acpi_device_lock);
+		spinunlock_restoreflags( &acpi_device_lock );
 		/* run-wake GPE has been enabled */
 		if (!dev->wakeup.flags.run_wake)
 			acpi_enable_gpe(dev->wakeup.gpe_device, 
 				dev->wakeup.gpe_number, ACPI_ISR);
 		dev->wakeup.state.active = 1;
-		spinlock(&acpi_device_lock);
+		spinlock_saveflags( &acpi_device_lock );
 	}
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 }
 
 /**
@@ -117,19 +117,19 @@ acpi_disable_wakeup_device (
 
 	ACPI_FUNCTION_TRACE("acpi_disable_wakeup_device");
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_for_each_safe(node, next, &acpi_wakeup_device_list) {
 		struct acpi_device * dev = container_of(node, 
 			struct acpi_device, wakeup_list);
 
 		if (dev->wakeup.flags.run_wake && !dev->wakeup.state.enabled) {
-			spinunlock(&acpi_device_lock);
+			spinunlock_restoreflags( &acpi_device_lock );
 			acpi_set_gpe_type(dev->wakeup.gpe_device, 
 				dev->wakeup.gpe_number, ACPI_GPE_TYPE_WAKE_RUN);
 			/* Re-enable it, since set_gpe_type will disable it */
 			acpi_enable_gpe(dev->wakeup.gpe_device, 
 				dev->wakeup.gpe_number, ACPI_NOT_ISR);
-			spinlock(&acpi_device_lock);
+			spinlock_saveflags( &acpi_device_lock );
 			continue;
 		}
 
@@ -138,7 +138,7 @@ acpi_disable_wakeup_device (
 			(sleep_state > (u32) dev->wakeup.sleep_state))
 			continue;
 
-		spinunlock(&acpi_device_lock);
+		spinunlock_restoreflags( &acpi_device_lock );
 		acpi_disable_wakeup_device_power(dev);
 		/* Never disable run-wake GPE */
 		if (!dev->wakeup.flags.run_wake) {
@@ -148,9 +148,9 @@ acpi_disable_wakeup_device (
 				dev->wakeup.gpe_number, ACPI_NOT_ISR);
 		}
 		dev->wakeup.state.active = 0;
-		spinlock(&acpi_device_lock);
+		spinlock_saveflags( &acpi_device_lock );
 	}
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 }
 
 int acpi_wakeup_device_init(void)
@@ -160,27 +160,27 @@ int acpi_wakeup_device_init(void)
 	char zBuffer[255];
 	memset( zBuffer, 0, 255 );
 
-	spinlock(&acpi_device_lock);
+	spinlock_saveflags( &acpi_device_lock );
 	list_for_each_safe(node, next, &acpi_wakeup_device_list) {
 		struct acpi_device * dev = container_of(node, 
 			struct acpi_device, wakeup_list);
 		
 		/* In case user doesn't load button driver */
 		if (dev->wakeup.flags.run_wake && !dev->wakeup.state.enabled) {
-			spinunlock(&acpi_device_lock);
+			spinunlock_restoreflags( &acpi_device_lock );
 			acpi_set_gpe_type(dev->wakeup.gpe_device, 
 				dev->wakeup.gpe_number, ACPI_GPE_TYPE_WAKE_RUN);
 			acpi_enable_gpe(dev->wakeup.gpe_device, 
 				dev->wakeup.gpe_number, ACPI_NOT_ISR);
 			dev->wakeup.state.enabled = 1;
-			spinlock(&acpi_device_lock);
+			spinlock_saveflags( &acpi_device_lock );
 		}
 		
 		char zTemp[20];
 		sprintf( zTemp, "%s ", dev->pnp.bus_id);
 		strcat( zBuffer, zTemp );
 	}
-	spinunlock(&acpi_device_lock);
+	spinunlock_restoreflags( &acpi_device_lock );
 	
 	kerndbg( KERN_INFO, "ACPI: Wakeup devices %s\n", zBuffer );
 

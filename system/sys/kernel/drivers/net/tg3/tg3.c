@@ -3259,12 +3259,12 @@ static inline void tg3_full_lock(struct tg3 *tp, int irq_sync)
 {
 	if (irq_sync)
 		tg3_irq_quiesce(tp);
-	spinlock(&tp->lock);
+	spinlock_saveflags( &tp->lock );
 }
 
 static inline void tg3_full_unlock(struct tg3 *tp)
 {
-	spinunlock(&tp->lock);
+	spinunlock_restoreflags( &tp->lock );
 }
 
 /* One-shot MSI handler - Chip automatically disables interrupt
@@ -3487,8 +3487,9 @@ static void tg3_reset_task(struct tg3 *tp)
 
 	if (restart_timer)
 	{
-		delete_timer( tp->timer );
-		tp->timer = create_timer();
+		/* start_timer() moves the timer, as Linux's mod_timer() does;
+		   delete_timer() here, with tp->lock held, would wait for a
+		   tg3_timer() that waits for the lock on another processor */
 		start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, jiffies + 1, true );
 	}
 
