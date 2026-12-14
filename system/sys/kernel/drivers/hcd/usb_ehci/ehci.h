@@ -149,10 +149,11 @@ timer_action (struct ehci_hcd *ehci, enum ehci_timer_action action)
 				&& ehci->watchdog_pending == true )
 			return;
 		
-		delete_timer( ehci->watchdog );
 		ehci->watchdog_expires = get_system_time() + t;
 		ehci->watchdog_pending = true;
-		ehci->watchdog = create_timer();
+		/* start_timer() moves the timer, as Linux's mod_timer() does;
+		   delete_timer() here, with ehci->lock held, would wait for an
+		   ehci_watchdog() that waits for the lock on another processor */
 		start_timer( ehci->watchdog, ehci_watchdog, ehci, t * 1000, true );
 		//mod_timer (&ehci->watchdog, t);
 	}

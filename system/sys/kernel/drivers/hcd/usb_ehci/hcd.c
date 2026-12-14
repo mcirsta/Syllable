@@ -582,11 +582,15 @@ static int rh_urb_enqueue (struct usb_hcd *hcd, USB_packet_s *urb)
 static void rh_status_dequeue (struct usb_hcd *hcd, USB_packet_s *urb)
 {
 	unsigned long	flags;
+	ktimer_t	hTimer;
 
 	spin_lock_irqsave (&hcd_data_lock, flags);
-	delete_timer(hcd->rh_timer);
+	hTimer = hcd->rh_timer;
 	hcd->rh_timer = NULL;
 	spin_unlock_irqrestore (&hcd_data_lock, flags);
+	/* with hcd_data_lock let go: delete_timer() waits for an
+	   rh_report_status() on another processor, which takes it */
+	delete_timer(hTimer);
 
 	/* we rely on RH callback code not unlinking its URB! */
 	usb_hcd_giveback_urb (hcd, urb, 0);
@@ -1431,6 +1435,7 @@ void usb_hcd_pci_remove (PCI_Info_s dev, void* __hcd)
 {
 	struct usb_hcd		*hcd;
 	USB_device_s	*hub;
+	ktimer_t		hTimer;
 
 	hcd = __hcd;
 	if (!hcd)
@@ -1445,13 +1450,13 @@ void usb_hcd_pci_remove (PCI_Info_s dev, void* __hcd)
 	g_psBus->disconnect(&hub);
 	// usb_disconnect (&hcd->bus->root_hub);
 
-	/* the root hub timer calls into this driver */
+	/* the root hub timer calls into this driver; it is deleted with
+	   hcd_data_lock let go, which its callback takes */
 	spinlock_saveflags( &hcd_data_lock );
-	if (hcd->rh_timer) {
-		delete_timer(hcd->rh_timer);
-		hcd->rh_timer = NULL;
-	}
+	hTimer = hcd->rh_timer;
+	hcd->rh_timer = NULL;
 	spinunlock_restoreflags( &hcd_data_lock );
+	delete_timer(hTimer);
 
 	hcd->driver->stop (hcd);
 	hcd->state = USB_STATE_HALT;
