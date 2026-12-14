@@ -419,8 +419,17 @@ int sys_DebugPrint( const char *fmt, char **pzArgs )
 void panic( const char *pzFmt, ... )
 {
 	static char zBuf[2048];
-	int nOldFlags = cli();
+	static atomic_t nPanics = ATOMIC_INIT( 0 );
 	va_list args;
+
+	cli();
+	if ( atomic_inc_and_read( &nPanics ) > 0 )
+	{
+		/* Another panic, on this processor or another: the first stops
+		   everything, this processor too */
+		for ( ;; )
+			__asm__ volatile ( "hlt" );
+	}
 
 	va_start(args, pzFmt);
 	vsprintf( zBuf, pzFmt, args );
@@ -433,14 +442,14 @@ void panic( const char *pzFmt, ... )
     printk( "%p\n", __builtin_return_address(2) );
     printk( "%p\n", __builtin_return_address(3) );
     printk( "%p\n", __builtin_return_address(4) );*/
-	put_cpu_flags( nOldFlags );
 
 	trace_stack( 0, NULL );
 
-	for ( ;; )
-	{
-		snooze( 1000000 );
-	}
+	/* Nothing goes on after a panic, as on Linux: the other processors
+	   stop, and this one runs only the kernel debugger, by polling the
+	   serial port with interrupts off */
+	smp_stop_others();
+	debug_panic_loop();
 }
 
 /*****************************************************************************

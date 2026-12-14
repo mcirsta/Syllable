@@ -1071,6 +1071,61 @@ static void dbg_reset( int argc, char **argv )
 	hard_reset();
 }
 
+/** The kernel debugger after a panic: with the other processors stopped
+ *  and interrupts off, no thread runs, so this reads the serial port
+ *  itself and runs each line's command. A command may wait for a lock that
+ *  a stopped processor holds. Only the plain-text protocol is read; without
+ *  it, or without a debug port, the processor halts.
+ *****************************************************************************/
+void debug_panic_loop( void )
+{
+	static char zLine[256];
+	int nLen = 0;
+
+	/* a stopped processor may have held it */
+	spinlock_init( &g_sDebugSpinLock, "dbg_slock" );
+	if ( g_nDebugPort == 0 || !g_bPlainTextDebug )
+	{
+		for ( ;; )
+			__asm__ volatile ( "hlt" );
+	}
+	dbprintf( DBP_DEBUGGER, "dbg>" );
+	for ( ;; )
+	{
+		char nChar;
+
+		if ( read_serial( &nChar, 1 ) != 1 )
+		{
+			__asm__ volatile ( "pause" );
+			continue;
+		}
+		/* telnet's <CR><NUL> */
+		if ( nChar == '\0' )
+			nChar = '\n';
+		if ( nChar == 0x08 )
+		{
+			if ( nLen > 0 )
+				nLen--;
+			continue;
+		}
+		write_serial( &nChar, 1, false );
+		if ( nChar == '\r' || nChar == '\n' )
+		{
+			if ( nLen > 0 )
+			{
+				zLine[nLen] = '\0';
+				parse_command( zLine );
+				nLen = 0;
+			}
+			dbprintf( DBP_DEBUGGER, "dbg>" );
+		}
+		else if ( nLen < ( int )sizeof( zLine ) - 1 )
+		{
+			zLine[nLen++] = nChar;
+		}
+	}
+}
+
 static int debugger_thread( void *pData )
 {
 	static char pzBuffer[4096];

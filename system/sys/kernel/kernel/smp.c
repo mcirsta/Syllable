@@ -611,6 +611,37 @@ void shutdown_ap_processors( void )
  * \ingroup CPU.
  * \author Arno Klenke (arno_klenke@yahoo.de)
  */
+/* Set by smp_stop_others(): an NMI then stops the processor it reaches */
+volatile bool g_bPanicStop = false;
+static atomic_t g_nStoppedByPanic = ATOMIC_INIT( 0 );
+
+/** Stops the other processors for a panic, by an NMI, which reaches a
+ *  processor with interrupts off too (ExceptionHand() calls
+ *  smp_stopped_by_panic()). Waits up to 1 s for them, as Linux does.
+ * \par Note: called with interrupts off
+ *****************************************************************************/
+void smp_stop_others( void )
+{
+	int i;
+
+	g_bPanicStop = true;
+	if ( !g_bAPICPresent || g_nActiveCPUCount < 2 )
+		return;
+	apic_send_ipi( APIC_DEST_ALLBUT, APIC_DM_NMI, 0 );
+	for ( i = 0; i < 1000 && atomic_read( &g_nStoppedByPanic ) < g_nActiveCPUCount - 1; ++i )
+		udelay( 1000 );
+	printk( "Stopped %d of %d other processors\n", atomic_read( &g_nStoppedByPanic ), g_nActiveCPUCount - 1 );
+}
+
+/** Where an NMI of smp_stop_others() ends: the processor halts for ever */
+void smp_stopped_by_panic( void )
+{
+	cli();
+	atomic_inc( &g_nStoppedByPanic );
+	for ( ;; )
+		__asm__ volatile ( "hlt" );
+}
+
 void shutdown_processor( void )
 {
 	kassertw( !( get_cpu_flags() & EFLG_IF ) );

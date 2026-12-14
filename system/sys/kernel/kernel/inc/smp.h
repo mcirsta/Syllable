@@ -98,6 +98,9 @@ void init_smp( bool bInitSMP, bool bScanACPI );
 void boot_ap_processors( void );
 void shutdown_ap_processors( void );
 void shutdown_processor( void );
+extern volatile bool g_bPanicStop;
+void smp_stop_others( void );
+void smp_stopped_by_panic( void );
 bigtime_t get_cpu_time( int );
 
 #endif	/* __F_SMP_H__ */

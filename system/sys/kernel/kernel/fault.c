@@ -546,6 +546,8 @@ void TrackStack( uint32 *esp )
 
 void ExceptionHand( SysCallRegs_s * psRegs, int nException, int nErrorCode )
 {
+	if ( nException == 0x02 && g_bPanicStop )
+		smp_stopped_by_panic();
 	printk( "Error: Exception %x (%08x,%04x:%08lx)\n", nException, nErrorCode, psRegs->cs, psRegs->eip );
 	print_registers( psRegs );
 	printk( "\n" );

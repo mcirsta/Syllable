@@ -51,6 +51,7 @@ void dbcon_write( const char* pData, int nSize );
 void dbcon_clear( void );
 void dbcon_set_color( int nColor, int nR, int nG, int nB );
 void dbcon_panic( void );
+void debug_panic_loop( void ) __attribute__(( noreturn ));
 
 /* What the kernel's log is given to when a driver has the screen: the text,
    and whether the kernel has stopped with a panic. It is called with a

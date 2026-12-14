@@ -270,7 +270,11 @@ static void init_interrupt_table( void )
 {
 	set_trap_gate( 0x00, exc0 );
 	set_trap_gate( 0x01, exc1 );
-	set_trap_gate( 0x02, exc2 );
+	/* The NMI turns interrupts off, as on Linux: with a trap gate an
+	   interrupt could come in before its handler did, and that handler,
+	   with NMIs blocked until the NMI returns, could wait for ever on a
+	   lock the panicking processor held (smp_stop_others()) */
+	set_interrupt_gate( 0x02, exc2 );
 	set_trap_gate( 0x03, exc3 );
 	set_trap_gate( 0x04, exc4 );
 	set_trap_gate( 0x05, exc5 );
