@@ -99,7 +99,7 @@ static struct acpi_ec {
 	unsigned long command_addr;
 	unsigned long data_addr;
 	unsigned long global_lock;
-	SpinLock_s lock;
+	sem_id lock;	/* a mutex: the transaction waits for the EC */
 	atomic_t query_pending;
 	atomic_t event_count;
 	atomic_t leaving_burst;	/* 0 : No, 1 : Yes, 2: abort */
@@ -291,11 +291,11 @@ static int acpi_ec_transaction(struct acpi_ec *ec, u8 command,
 	if (rdata)
 		memset(rdata, 0, rdata_len);
 
-	spinlock(&ec->lock);
+	LOCK(ec->lock);
 	if (ec->global_lock) {
 		status = acpi_acquire_global_lock(ACPI_EC_UDELAY_GLK, &glk);
 		if (ACPI_FAILURE(status)) {
-			spinlock(&ec->lock);
+			UNLOCK(ec->lock);
 			return -ENODEV;
 		}
 	}
@@ -318,7 +318,7 @@ static int acpi_ec_transaction(struct acpi_ec *ec, u8 command,
 
 	if (ec->global_lock)
 		acpi_release_global_lock(glk);
-	spinlock(&ec->lock);
+	UNLOCK(ec->lock);
 
 	return status;
 }
@@ -575,7 +575,7 @@ static int acpi_ec_add(struct acpi_device *device)
 
 	ec->handle = device->handle;
 	ec->uid = -1;
-	spinlock_init(&ec->lock, "acpi_ec_lock");
+	ec->lock = create_semaphore("acpi_ec_lock", 1, 0);
 	atomic_set(&ec->query_pending, 0);
 	atomic_set(&ec->event_count, 1);
 	if (acpi_ec_mode == EC_INTR) {
@@ -599,6 +599,7 @@ static int acpi_ec_add(struct acpi_device *device)
 		acpi_remove_gpe_handler(NULL, ec_ecdt->gpe,
 					&acpi_ec_gpe_handler);
 
+		delete_semaphore(ec_ecdt->lock);
 		kfree(ec_ecdt);
 	}
 
@@ -621,8 +622,10 @@ static int acpi_ec_add(struct acpi_device *device)
 		first_ec = device;
 
       end:
-	if (result)
+	if (result) {
+		delete_semaphore(ec->lock);
 		kfree(ec);
+	}
 
 	return result;
 }
@@ -637,6 +640,7 @@ static int acpi_ec_remove(struct acpi_device *device, int type)
 	ec = acpi_driver_data(device);
 
 
+	delete_semaphore(ec->lock);
 	kfree(ec);
 
 	return 0;
@@ -830,7 +834,7 @@ static int acpi_ec_get_real_ecdt(void)
 	if (!ec_ecdt)
 		return -ENOMEM;
 
-	spinlock_init(&ec_ecdt->lock, "acpi_ec_lock");
+	ec_ecdt->lock = create_semaphore("acpi_ec_lock", 1, 0);
 	atomic_set(&ec_ecdt->event_count, 1);
 	if (acpi_ec_mode == EC_INTR) {
 		ec_ecdt->wait = create_semaphore( "ec_wait", 0, 0 );
@@ -850,6 +854,7 @@ static int acpi_ec_get_real_ecdt(void)
 	return 0;
       error:
 	ACPI_EXCEPTION((AE_INFO, status, "Could not use ECDT"));
+	delete_semaphore(ec_ecdt->lock);
 	kfree(ec_ecdt);
 	ec_ecdt = NULL;
 
@@ -900,6 +905,7 @@ int acpi_ec_ecdt_probe(void)
 
       error:
 	ACPI_EXCEPTION((AE_INFO, status, "Could not use ECDT"));
+	delete_semaphore(ec_ecdt->lock);
 	kfree(ec_ecdt);
 	ec_ecdt = NULL;
 
