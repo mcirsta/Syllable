@@ -389,11 +389,11 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/panic_test.cmake)
 endif()
 
-# dma_test, deferred_test, suspend_test, irq_test: each is a driver that
+# dma_test, deferred_test, suspend_test, irq_test, rwlock_test: each is a driver that
 # tries a part of the kernel when it is started (kernel/tests/NAME.c) and
 # writes "NAME: passed" to the log. The kernel has no disk and stops after
 # it.
-foreach(name dma_test deferred_test suspend_test irq_test)
+foreach(name dma_test deferred_test suspend_test irq_test rwlock_test)
     add_kernel_module(${name} kernel/tests/${name}.c)
     add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so

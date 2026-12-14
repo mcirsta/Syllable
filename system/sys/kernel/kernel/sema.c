@@ -3059,6 +3059,40 @@ static status_t rwlock_remove_wait_node( RWLock_s * psRWLock, RWWaiter_s * psWai
 
 /**
  * \par Description:
+ * Whether a writer waits for the lock ahead of the wait node psOurs, or at
+ * all when psOurs is NULL. A reader waits behind it; a reader that was queued
+ * before it, or behind only readers, does not, its own node included.
+ */
+static bool rwlock_writer_waits_before( RWLock_s * psRWLock, RWWaiter_s * psOurs )
+{
+	RWWaiter_s *psWaiter;
+
+	for ( psWaiter = psRWLock->rw_psWaiters; psWaiter != NULL && psWaiter != psOurs; psWaiter = psWaiter->rww_psNext )
+	{
+		if ( psWaiter->rww_nReading < 0 )
+			return ( true );
+	}
+	return ( false );
+}
+
+/**
+ * \par Description:
+ * Whether a thread holds the lock for writing.
+ */
+static bool rwlock_is_written( RWLock_s * psRWLock )
+{
+	RWHolder_s *psHolder;
+
+	for ( psHolder = psRWLock->rw_psHolders; psHolder != NULL; psHolder = psHolder->rwh_psNext )
+	{
+		if ( psHolder->rwh_nWriteCount > 0 )
+			return ( true );
+	}
+	return ( false );
+}
+
+/**
+ * \par Description:
  * Finds an appropriate wait node in the lock's wait node list, creating a
  * new node if necessary.
  *
@@ -3477,29 +3511,30 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 				}
 				else	// bOtherWriters == false
 				{
-					/* See if there are others waiting -- can't add readers while writers are waiting */
-					if ( psRWLock->rw_psWaiters == NULL )
+					/* Readers wait behind a writer that waits; not behind other
+					 * readers, nor behind their own wait node, which a woken reader
+					 * still has (it slept again for ever when it counted its own). */
+					if ( rwlock_writer_waits_before( psRWLock, psWaiter ) == false )
 					{
 						/* We can acquire a shared lock now */
 						nError = rwlock_add_thread_hold( psRWLock, hMyThread, true );
+						break;
 					}
-					else
+
+					/* We have to wait -- is this the first time? It went on
+					 * here, as if it had the lock, without waiting. */
+					if ( psWaiter == NULL )
 					{
-						/* We have to wait -- is this the first time? */
+						psWaiter = rwlock_find_wait_node( psRWLock, true );
 						if ( psWaiter == NULL )
 						{
-							psWaiter = rwlock_find_wait_node( psRWLock, true );
-							if ( psWaiter == NULL )
-							{
-								nError = -ENOMEM;
-								break;
-							}
-
-							ppsWaitQueue = &psWaiter->rww_psWaitQueue;
+							nError = -ENOMEM;
+							break;
 						}
-						/* else { We will wait on the same queue again. } */
+
+						ppsWaitQueue = &psWaiter->rww_psWaitQueue;
 					}
-					break;
+					/* else { We will wait on the same queue again. } */
 				}
 			}
 			else	// bWantShared == false
@@ -3899,8 +3934,13 @@ static status_t do_rwlock_unlock( bool bIgnored, sem_id hSema, bool bShared )
 	}
 	else
 	{
-		/* Upgrade not in progress -- if there are no holders, wake next */
-		if ( psRWLock->rw_psHolders == NULL && psRWLock->rw_psWaiters != NULL )
+		/* Upgrade not in progress: wake the first waiters when they can have
+		 * the lock now -- anyone when no one holds it, readers when no one
+		 * writes. A writer that keeps a read lock, or one reader of several
+		 * that lets go, left waiting readers asleep until every reader had
+		 * let go: a reader that waited for one of them waited for ever. */
+		if ( psRWLock->rw_psWaiters != NULL && ( psRWLock->rw_psHolders == NULL ||
+			( psRWLock->rw_psWaiters->rww_nReading > 0 && rwlock_is_written( psRWLock ) == false ) ) )
 		{
 			psWaitQueue = psRWLock->rw_psWaiters->rww_psWaitQueue;
 		}
