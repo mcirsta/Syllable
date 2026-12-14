@@ -513,9 +513,7 @@ again:
 	    nError = spinunlock_and_suspend( g_hStartQueue, &g_sSPinLock, nFlg, INFINITE_TIMEOUT );
 	}
 	if ( nError < 0 ) {
-	    if ( nError != -EINTR ) {
-		spinunlock_enable( &g_sSPinLock, nFlg );
-	    }
+	    /* spinunlock_and_suspend() let go of the lock on every path */
 	    return( nError );
 	}
 	goto again;
@@ -571,7 +569,7 @@ static int ser_input_thread( void* pData )
 	if ( psPort == NULL ) {
 	    int nError = spinunlock_and_suspend( g_hRecvWaitQueue, &g_sSPinLock, nFlg, INFINITE_TIMEOUT );
 	    if ( nError < 0 && nError != -EINTR ) {
-		spinunlock_enable( &g_sSPinLock, nFlg );
+		/* spinunlock_and_suspend() let go of the lock on every path */
 		break;
 	    }
 	    continue;

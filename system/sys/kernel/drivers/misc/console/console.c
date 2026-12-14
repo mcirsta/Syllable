@@ -457,10 +457,7 @@ static int con_tty_write( void *pData, const char *pzBuf, size_t nLen, int nFlag
 		nError = spinunlock_and_suspend( g_hStartQueue, &g_sStartLock, nFlg, INFINITE_TIMEOUT );
 		if ( nError < 0 )
 		{
-			if ( nError != -EINTR )
-			{
-				spinunlock_enable( &g_sStartLock, nFlg );
-			}
+			/* spinunlock_and_suspend() let go of the lock on every path */
 			return ( nError );
 		}
 	}
