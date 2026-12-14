@@ -48,7 +48,13 @@ struct _dirent_info_ {
 	uint32 cluster;
 	uint32 size;
 	uint32 time;
+	char sname[40];	// the short name, in UTF-8: 8.3 characters of up to 3 bytes
 };
+
+/* A long name of up to 255 UTF-16 units in UTF-8, with its 0: up to 3 bytes
+   a unit (a pair of units, 4 bytes) */
+#define FAT_NAME_BUF	768
+#define FAT_SNAME_LEN	40
 
 // scans dir for the next entry, using the state stored in a struct diri.
 static status_t _next_dirent_(struct diri *iter, struct _dirent_info_ *oinfo,
@@ -61,6 +67,7 @@ static status_t _next_dirent_(struct diri *iter, struct _dirent_info_ *oinfo,
 	// lfn state
 	uint32		start_index = 0xffff, filename_len = 0 /* quiet warning */,
 				lfn_count = 0 /* quiet warning */;
+	bool		short_name = true;
 
 	if (check_diri_magic(iter, "_next_dirent_")) return -EINVAL;
 
@@ -160,27 +167,27 @@ static status_t _next_dirent_(struct diri *iter, struct _dirent_info_ *oinfo,
 		if (lfn_count != 1) {
 			printk("dosfs: unfinished lfn in directory\n"); 
 			start_index = 0xffff;
-		} else {
-			if (unicode_to_utf8(uni, filename_len, (uint8*)filename, len)) {
-				// rewind to beginning of call
-				printk("dosfs: error: long file name too long\n");
-				diri_init(iter->csi.vol, iter->starting_cluster, start_index, iter);
-				return -ENAMETOOLONG;
-			} else if (hash_msdos_name((const char *)buffer) != hash) {
-				printk("dosfs: error: long file name (%s) hash and short file name don't match\n", filename);
-				start_index = 0xffff;
-			}
+		} else if (hash_msdos_name((const char *)buffer) != hash) {
+			printk("dosfs: error: long file name hash and short file name don't match\n");
+			start_index = 0xffff;
+		} else if (unicode_to_utf8(uni, filename_len, (uint8*)filename, len) == 0) {
+			short_name = false;
 		}
+		// else longer than len in UTF-8, as a name of up to 255 UTF-16
+		// units can be for readdir()'s 255 bytes: the entry goes by its
+		// short name, which findfile() matches too, as Windows and Linux do
 	}
 
 	// process short name
-	if (start_index == 0xffff) {
+	if (start_index == 0xffff)
         start_index = iter->current_index;
+	if (short_name) {
 		// buffer[0xc] contains lowercase flags for base and extension
 		msdos_to_utf8(buffer, (uchar *)filename, len, buffer[0xc]);
 	}
 
 	if (oinfo) {
+		msdos_to_utf8(buffer, (uchar *)oinfo->sname, sizeof(oinfo->sname), buffer[0xc]);
 		oinfo->sindex = start_index;
 		oinfo->eindex = iter->current_index;
 		oinfo->mode = buffer[0xb];
@@ -196,8 +203,9 @@ static status_t _next_dirent_(struct diri *iter, struct _dirent_info_ *oinfo,
 	return B_NO_ERROR;
 }
 
+/* sname, if not NULL, gets the entry's short name: FAT_SNAME_LEN bytes */
 static status_t get_next_dirent(nspace *vol, vnode *dir, struct diri *iter,
-				ino_t *vnid, char *filename, int len)
+				ino_t *vnid, char *filename, int len, char *sname)
 {
 	struct _dirent_info_ info;
 	status_t result;
@@ -249,6 +257,9 @@ static status_t get_next_dirent(nspace *vol, vnode *dir, struct diri *iter,
 		}
 	}
 
+	if (sname)
+		strcpy(sname, info.sname);
+
 	DPRINTF(2, ("get_next_dirent: found %s (vnid %Lx)\n", filename, *vnid));
 
 	return B_NO_ERROR;
@@ -271,8 +282,8 @@ status_t check_dir_empty(nspace *vol, vnode *dir)
 	i = (dir->vnid == vol->root_vnode.vnid) ? 2 : 0;
 
 	for (;i<3;i++) {
-		char filename[512];
-		result = _next_dirent_(&iter, NULL, filename, 512);
+		char filename[FAT_NAME_BUF];
+		result = _next_dirent_(&iter, NULL, filename, sizeof(filename));
 
 		if (result < 0) {
 			if ((i == 2) && (result == -ENOENT)) result = B_OK;
@@ -313,7 +324,8 @@ status_t findfile(nspace *vol, vnode *dir, const char *file,
 	} else if ((strcmp(file, "..") == 0) && (dir->vnid == vol->root_vnode.vnid)) {
 		_vnid = dir->dir_vnid;
 	} else {
-		char filename[512];
+		char filename[FAT_NAME_BUF];
+		char sname[FAT_SNAME_LEN];
 		struct diri diri;
 
 		// XXX: do it in a smarter way
@@ -321,14 +333,14 @@ status_t findfile(nspace *vol, vnode *dir, const char *file,
 
 		while (1)
 		{
-			result = get_next_dirent(vol, dir, &diri, &_vnid, filename, 512);
+			result = get_next_dirent(vol, dir, &diri, &_vnid, filename, sizeof(filename), sname);
 
 			if (result != B_NO_ERROR) {
 				result = -ENOENT;
 				break;
 			}
 			
-			if (!strcmp(filename, file)) {
+			if (!strcmp(filename, file) || !strcmp(sname, file)) {
 				result = B_OK;
 				break;
 			}
@@ -346,7 +358,7 @@ status_t erase_dir_entry(nspace *vol, vnode *node)
 {
 	status_t result;
 	uint32 i;
-	char filename[512];
+	char filename[FAT_NAME_BUF];
 	uint8 *buffer;
 	struct _dirent_info_ info;
 	struct diri diri;
@@ -360,7 +372,7 @@ status_t erase_dir_entry(nspace *vol, vnode *node)
 		return -ENOENT;
 	}
 
-	result = _next_dirent_(&diri, &info, filename, 512);
+	result = _next_dirent_(&diri, &info, filename, sizeof(filename));
 	diri_free(&diri);
 
 	if (result < 0) return result;
@@ -401,7 +413,7 @@ status_t compact_directory(nspace *vol, vnode *dir)
 
 	diri_init(vol, dir->cluster, 0, &diri);
 	while (diri.current_block) {
-		char filename[512];
+		char filename[FAT_NAME_BUF];
 		struct _dirent_info_ info;
 
 		if ( loops++ > 1000 ) {
@@ -409,7 +421,7 @@ status_t compact_directory(nspace *vol, vnode *dir)
 		    break;
 		}
 		
-		error = _next_dirent_(&diri, &info, filename, 512);
+		error = _next_dirent_(&diri, &info, filename, sizeof(filename));
 
 		if (error == B_OK) {
 			// don't compact away volume labels in the root dir
@@ -520,14 +532,14 @@ static status_t _create_dir_entry_(nspace *vol, vnode *dir, struct _entry_info_ 
 	last_entry = true;
 	diri_init(vol, dir->cluster, 0, &diri);
 	while (diri.current_block) {
-		char filename[512];
+		char filename[FAT_NAME_BUF];
 		struct _dirent_info_ info;
 
 		if ( loops++ > 1000 ) {
 		    printk( "dosfs: Infinite loop in _create_dir_entry_()\n" );
 		    break;
 		}
-		error = _next_dirent_(&diri, &info, filename, 512);
+		error = _next_dirent_(&diri, &info, filename, sizeof(filename));
 		if (error == B_OK) {
 			if (info.sindex - *ns >= required_entries) {
 				last_entry = false;
@@ -739,7 +751,7 @@ int dosfs_read_vnode(void *_vol, ino_t vnid/*, char reenter*/, void **_node)
     vnode *entry;
     struct _dirent_info_ info;
     struct diri iter;
-    char filename[512]; /* need this for setting mime type */
+    char filename[FAT_NAME_BUF]; /* need this for setting mime type */
 
     if (!reenter) { LOCK_VOL(vol); }
 
@@ -783,7 +795,7 @@ int dosfs_read_vnode(void *_vol, ino_t vnid/*, char reenter*/, void **_node)
     }
 	
     while (1) {
-	result = _next_dirent_(&iter, &info, filename, 512);
+	result = _next_dirent_(&iter, &info, filename, sizeof(filename));
 		
 	if (result < 0) {
 	    printk("dosfs_read_vnode: error finding vnid %Lx (loc %Lx) (%s)\n", vnid, loc, strerror(result));
@@ -1031,7 +1043,7 @@ int dosfs_readdir( void *_vol, void *_dir, void *_cookie, int nPos, struct kerne
     }
 
     diri_init(vol, dir->cluster, cookie->current_index, &diri);
-    result = get_next_dirent(vol, dir, &diri, &(entry->d_ino), entry->d_name, sizeof(entry->d_name));
+    result = get_next_dirent(vol, dir, &diri, &(entry->d_ino), entry->d_name, sizeof(entry->d_name), NULL);
     cookie->current_index = diri.current_index;
     diri_free(&diri);
 

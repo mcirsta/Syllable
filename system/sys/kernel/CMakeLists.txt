@@ -740,6 +740,19 @@ if(SYLLABLE_USERLAND)
         file=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so,media=cdrom,if=ide,index=3)
     add_musl_test(cdrom_eject)
     unset(MUSL_TEST_HARDWARE)
+    # fat_names_test: a FAT disk with long names longer in UTF-8 than
+    # readdir()'s 255 bytes (kernel/tests/make_fat_names.sh): each file is
+    # listed, by its short name when the long one does not fit, opened and
+    # removed (fs/fatfs/dir.c _next_dirent_()).
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fat_names.img
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/make_fat_names.sh
+            ${CMAKE_CURRENT_BINARY_DIR}/fat_names.img
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/make_fat_names.sh)
+    add_custom_target(fat_names_image ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/fat_names.img)
+    set(MUSL_TEST_HARDWARE -drive
+        file=${CMAKE_CURRENT_BINARY_DIR}/fat_names.img,format=raw,if=ide,index=3,snapshot=on)
+    add_musl_program_test(fat_names ${SYLLABLE_IMAGE_ROOT}/bin/ls)
+    unset(MUSL_TEST_HARDWARE)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"

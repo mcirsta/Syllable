@@ -1,0 +1,10 @@
+TEST BEGIN
+mount: 0
+4
+A B C D 
+A by its long name
+2
+rm: 0
+0
+0
+TEST END
