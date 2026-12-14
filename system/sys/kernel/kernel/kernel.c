@@ -382,26 +382,31 @@ int sys_DebugPrint( const char *fmt, char **pzArgs )
 		char String[512];
 		char zBuffer[1024];
 		uint32 nFlg;
+		int nProcessor;
 
+		/* Interrupts are off only to read the processor number: the
+		   format and its arguments are the caller's memory, and a page
+		   fault on them may read a file, which sleeps */
 		nFlg = cli();
+		nProcessor = get_processor_id();
+		put_cpu_flags( nFlg );
 		if ( NULL != psThread )
 		{
 			Process_s *psProc;
 
 			if ( ( psProc = CURRENT_PROC ) )
 			{
-				sprintf( String, "%d:%s::%s : %s", get_processor_id(), psProc->tc_zName, psThread->tr_zName, fmt );
+				sprintf( String, "%d:%s::%s : %s", nProcessor, psProc->tc_zName, psThread->tr_zName, fmt );
 			}
 			else
 			{
-				sprintf( String, "%d:%s : %s", get_processor_id(), psThread->tr_zName, fmt );
+				sprintf( String, "%d:%s : %s", nProcessor, psThread->tr_zName, fmt );
 			}
 		}
 		else
 		{
-			sprintf( String, "%d : %s", get_processor_id(), fmt );
+			sprintf( String, "%d : %s", nProcessor, fmt );
 		}
-		put_cpu_flags( nFlg );
 		sprintf( zBuffer, String, pzArgs[0], pzArgs[1], pzArgs[2], pzArgs[3], pzArgs[4], pzArgs[5], pzArgs[6], pzArgs[7], pzArgs[8], pzArgs[9], pzArgs[10], pzArgs[11], pzArgs[12] );
 
 		debug_write( zBuffer, strlen( zBuffer ) );
