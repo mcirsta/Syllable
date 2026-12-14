@@ -33,6 +33,7 @@
 #include <inc/smp.h>
 #include <inc/ptrace.h>
 #include <kernel/kasan.h>
+#include <kernel/debugcheck.h>
 
 
 /*****************************************************************************
@@ -90,7 +91,7 @@ static void format_eflags( uint32 nFlags, char *pzBuffer )
  * SEE ALSO:
  ****************************************************************************/
 
-void print_symbol( int nIndex, uint32 nAddress )
+static void do_print_symbol( int nIndex, uint32 nAddress )
 {
 	int nModule;
 	char zSymName[256];
@@ -129,18 +130,35 @@ void print_symbol( int nIndex, uint32 nAddress )
 	printk( "   %s + %08x -> %s + %08x\n", zModuleName, nAddress - nTxtAddr, zSymName, nAddress - ( uint32 )pSymAddr );
 }
 
-/* Reads the frames it follows whatever they are: not checked (KASAN). */
+/* A line of a report: the module list it reads takes locks, with
+   interrupts off in a fault (debug_report_begin()) */
+void print_symbol( int nIndex, uint32 nAddress )
+{
+	debug_report_begin();
+	do_print_symbol( nIndex, nAddress );
+	debug_report_end();
+}
+
+/* Reads the frames it follows whatever they are: not checked (KASAN).
+   Names come from the module list, which takes the area table's lock: when
+   this thread holds it (as an assertion in get_area_info() reports), the
+   addresses are printed alone. */
 void __no_kasan trace_stack( uint32 nEIP, uint32 *pStack )
 {
+	bool bNames = g_hAreaTableSema < 0 || !is_semaphore_locked( g_hAreaTableSema );
 	int i;
 
 	if ( pStack == NULL )
 	{
 	      __asm__( "movl %%ebp,%0":"=r"( pStack ) );
 	}
-	else
+	else if ( bNames )
 	{
 		print_symbol( 0, nEIP );
+	}
+	else
+	{
+		printk( "%d -> %08x\n", 0, nEIP );
 	}
 	for ( i = 0; i < 100; ++i )
 	{
@@ -159,7 +177,10 @@ void __no_kasan trace_stack( uint32 nEIP, uint32 *pStack )
 				return;
 			}
 		}
-		print_symbol( i + 1, pStack[1] );
+		if ( bNames )
+			print_symbol( i + 1, pStack[1] );
+		else
+			printk( "%d -> %08x\n", i + 1, pStack[1] );
 		pStack = ( uint32 * )pStack[0];
 		if ( psArea != NULL )
 		{
@@ -176,7 +197,8 @@ void __no_kasan trace_stack( uint32 nEIP, uint32 *pStack )
  * SEE ALSO:
  ****************************************************************************/
 
-void print_registers( SysCallRegs_s * psRegs )
+/* The registers alone: this takes no lock, so an NMI may call it */
+void print_register_values( SysCallRegs_s * psRegs )
 {
 	char zBuffer[128];
 	int nFlg = cli();
@@ -200,7 +222,14 @@ void print_registers( SysCallRegs_s * psRegs )
 	printk( "EFLAGS = %08lx (%s)\n", psRegs->eflags, zBuffer );
 	/* no thread yet early in the boot */
 	printk( "CPU ID = %d : kernel stack = %08x\n", get_processor_id(), CURRENT_THREAD != NULL ? ( uint32 )CURRENT_THREAD->tc_plKStack : 0 );
+	put_cpu_flags( nFlg );
+}
 
+void print_registers( SysCallRegs_s * psRegs )
+{
+	int nFlg = cli();
+
+	print_register_values( psRegs );
 	trace_stack( psRegs->eip, ( uint32 * )psRegs->ebp );
 
 	put_cpu_flags( nFlg );
@@ -547,10 +576,18 @@ void TrackStack( uint32 *esp )
  * SEE ALSO:
  ****************************************************************************/
 
+#ifdef SYLLABLE_DEBUG_CHECKS
+bool debug_watchdog_nmi( SysCallRegs_s * psRegs );
+#endif
+
 void ExceptionHand( SysCallRegs_s * psRegs, int nException, int nErrorCode )
 {
 	if ( nException == 0x02 && g_bPanicStop )
 		smp_stopped_by_panic();
+#ifdef SYLLABLE_DEBUG_CHECKS
+	if ( nException == 0x02 && debug_watchdog_nmi( psRegs ) )
+		return;
+#endif
 	printk( "Error: Exception %x (%08x,%04x:%08lx)\n", nException, nErrorCode, psRegs->cs, psRegs->eip );
 	print_registers( psRegs );
 	printk( "\n" );

@@ -20,6 +20,7 @@
  */
 
 #include <kernel/tty.h>
+#include <kernel/debugcheck.h>
 #include <kernel/threads.h>
 #include <kernel/smp.h>
 #include <kernel/image.h>
@@ -118,6 +119,11 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( sys_GetTime ),
 	KSYMBOL( sys_SetTime ),
 	KSYMBOL( set_idle_loop_handler ),
+#ifdef SYLLABLE_DEBUG_CHECKS
+	KSYMBOL( debug_delay_point ),
+	KSYMBOL( debug_might_sleep ),
+	KSYMBOL( debug_delays_done ),
+#endif
 	KSYMBOL( get_system_info ),
 	
 	// Process functions:

@@ -41,6 +41,10 @@ commits between the KASAN steps.
 - **A free page on each side of a kernel area**, so that a use past either
   end of one faults instead of reaching the next.
 - **UBSan** in trap mode, as before ([milestone-1.md](milestone-1.md)).
+- **Timing and context checks** (`kernel/debugcheck.c`, 2026-12-14,
+  owner): a watchdog for processors that run with interrupts off and for
+  threads that wait long for a lock, sleep checks, the spinlocks'
+  assertions, and delays that make races show; see below.
 
 ## Reading a report
 
@@ -200,6 +204,55 @@ On the way:
 deleting a remapped area left its page table entries, so its addresses
 still reached the physical memory it had mapped; that is fixed for both
 builds.
+
+## Timing and context checks
+
+As Linux's lockup detectors, hung task detector, `might_sleep()` and
+`CONFIG_DEBUG_SPINLOCK`, with a delay injection of our own
+(`kernel/debugcheck.c`, `SYLLABLE_DEBUG_CHECKS` and `DEBUG_SPINLOCKS`,
+Debug only). The boot log says which are on, with a line that begins
+`Debug checks:`.
+
+- **The watchdog.** Each processor counts its timer interrupts and watches
+  the next one's count. A processor whose count has not moved for
+  `debug_lockup=` seconds (10) has run that long with interrupts off: it is
+  reported (`Watchdog: processor N took no timer interrupt`), and an NMI
+  makes it print its registers and its call stack. A thread `watchdog`
+  looks every 3 s for threads that have waited `debug_hung_wait=` seconds
+  (60) for a lock another thread holds, and names the waiter, the lock and
+  the holder, with what the holder waits for in turn.
+- **Sleep checks.** A wait on a semaphore, or a sleep, with interrupts off
+  or in an interrupt handler is reported once for each place it is called
+  from (`Sleep check:`), with its call stack, whether or not it had to wait.
+  Such a wait may switch threads while a spinlock is held, or wait for ever
+  for an interrupt that cannot come. They are off once the system shuts
+  down, as Linux's are, since ACPI powers off with interrupts off, and
+  while a fault report names the frames of a call stack (`print_symbol()`,
+  which takes the area table's and the images' locks), as Linux has none
+  in its oops (owner).
+- **Spinlocks.** A spinlock must be taken with interrupts off: its holder
+  may otherwise be preempted, and as spinlocks nest per processor, another
+  thread on the same processor then takes it too. The assertions of
+  `include/kernel/spinlock.h` say so, and that a lock is let go of by the
+  processor that holds it (`Assertion failure`).
+- **Delays.** At one place in `debug_delays=` (256) of those where another
+  processor's code may run next (a lock let go of, a thread woken, an
+  interrupt that comes in), the processor waits 1 to 50 microseconds, so
+  that races show in ordinary runs. `debug_delays=0` turns them off.
+
+Each kind of report fails the test that has it. `debug_checks_test` makes
+each happen once on purpose and checks that it is reported. The checks make
+the Debug tests about 15% slower (`processes_test` alone: 52 s without
+them, 60 s with them, measured 2026-12-14); the Debug tree's tests that boot
+a system wait twice as long as Release's (`SYLLABLE_TEST_TIME_SCALE`, read
+by `run_qemu.sh` and `image_talk.sh`), as with four processors some ran out
+of time.
+
+On the way: about twenty drivers took spinlocks with interrupts on,
+`linux_compat.h`'s `spin_lock()` and `spin_lock_irq()` among them, and the
+USB bus, the USB hub driver, ACPI's embedded controller and the serial and
+console drivers waited, or unlocked twice, under a spinlock. The fixes are
+in both builds.
 
 ## Cost
 

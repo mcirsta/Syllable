@@ -620,6 +620,10 @@ static void run_self_tests( void )
 }
 #endif
 
+#ifdef SYLLABLE_DEBUG_CHECKS
+void init_debug_checks( void );
+#endif
+
 static int kernel_init( void )
 {
 	g_sSysBase.ex_hInitProc = sys_get_thread_id( NULL );
@@ -644,6 +648,9 @@ static int kernel_init( void )
 	unprotect_dos_mem();
 
 	init_debugger( g_nDebugBaudRate, g_nDebugSerialPort );
+#ifdef SYLLABLE_DEBUG_CHECKS
+	init_debug_checks();
+#endif
 	init_vfs_module();
 	init_deferred_work();
 	init_devices_boot();	/* Initialize devices manager */
@@ -934,6 +941,10 @@ bool get_bool_arg( bool *pbValue, const char *pzName, const char *pzArg, int nAr
  * \ingroup Init
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
+#ifdef SYLLABLE_DEBUG_CHECKS
+extern uint32 g_nDebugDelays, g_nDebugLockup, g_nDebugHungWait;
+#endif
+
 static void parse_kernel_params( char *pzParams )
 {
 	const char *pzArg = pzParams;
@@ -992,6 +1003,14 @@ static void parse_kernel_params( char *pzParams )
 			printk( "  Swapping is %s\n", ( ( g_bSwapEnabled ) ? "enabled" : "disabled" ) );
 		if( get_bool_arg( &g_bDisableGFXDrivers, "disable_gfx_drivers=", pzArg, nLen ) )
 			printk( "  Graphics drivers are %s\n", ( ( g_bDisableGFXDrivers ) ? "disabled" : "enabled" ) );
+#ifdef SYLLABLE_DEBUG_CHECKS
+		if( get_num_arg( &g_nDebugDelays, "debug_delays=", pzArg, nLen ) )
+			printk( "  Debug delays:     one place in %d\n", g_nDebugDelays );
+		if( get_num_arg( &g_nDebugLockup, "debug_lockup=", pzArg, nLen ) )
+			printk( "  Debug lockups:    %d s\n", g_nDebugLockup );
+		if( get_num_arg( &g_nDebugHungWait, "debug_hung_wait=", pzArg, nLen ) )
+			printk( "  Debug lock waits: %d s\n", g_nDebugHungWait );
+#endif
 #ifdef SYLLABLE_KASAN
 		if( get_bool_arg( &g_bKasanTest, "kasan_test=", pzArg, nLen ) )
 			printk( "  KASAN self-test:  %s\n", ( g_bKasanTest ) ? "yes" : "no" );

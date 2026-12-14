@@ -48,6 +48,9 @@ struct _Semaphore
 #ifdef __LOCK_ORDER_CHECK__
 	int ss_nLockClass;	/* For lockorder.c, 0: not checked */
 #endif
+#ifdef SYLLABLE_DEBUG_CHECKS
+	bool ss_bIsLock;	/* A kernel lock, for the watchdog (debugcheck.c) */
+#endif
 //  int32               ss_anLockers[16];
 //  int         ss_nLockBufPos;
 };

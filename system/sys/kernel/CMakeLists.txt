@@ -107,6 +107,9 @@ endif()
 add_library(kernel_kasan INTERFACE)
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_definitions(kernel_kasan INTERFACE SYLLABLE_KASAN)
+    # The checks of timing and context (kernel/debugcheck.c), and the
+    # spinlocks' own assertions (include/kernel/spinlock.h)
+    target_compile_definitions(kernel_kasan INTERFACE SYLLABLE_DEBUG_CHECKS DEBUG_SPINLOCKS)
     # And the stack protector, in every function, against the one word
     # __stack_chk_guard (kernel/kasan.c). These come after kernel_cflags'
     # -fno-stack-protector. A stack frame of more than a page is touched a
@@ -416,6 +419,19 @@ foreach(name kernel_fault_test kernel_fault_irq_test)
         -DLOG=${CMAKE_CURRENT_BINARY_DIR}/${name}.log
         -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/kernel_fault_test.cmake)
 endforeach()
+
+# debug_checks_test, Debug only: a driver that does what each check of
+# kernel/debugcheck.c is for (a wait with interrupts off and in an interrupt
+# handler, a long wait for a lock, a processor with interrupts off), and the
+# log must have each report.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_kernel_module(debug_checks_test kernel/tests/debug_checks_test.c)
+    add_test(NAME debug_checks_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=$<TARGET_FILE:debug_checks_test> /system/drivers/dev/debug_checks_test"
+        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/debug_checks_test.log
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/debug_checks_test.cmake)
+endif()
 
 # clock_test: a driver that keeps interrupts off for 200 ms and checks that
 # the clock went on meanwhile (kernel/timer.c, the ACPI PM timer); on one
@@ -1255,4 +1271,13 @@ if(SYLLABLE_USERLAND)
         -DAFSCP=${host_dir}/afscp -DFSCK=${host_dir}/fsck.afs
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/disk_install_test
         -P ${tests}/disk_install_test.cmake)
+endif()
+
+# The Debug kernel is the slower one (KASAN, -O0 and the checks of
+# kernel/debugcheck.c), above all with four processors: its tests that boot
+# a system wait twice as long (kernel/tests/run_qemu.sh, image_talk.sh). Its
+# cost is not a concern (docs/kasan.md).
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    get_property(all_tests DIRECTORY PROPERTY TESTS)
+    set_tests_properties(${all_tests} PROPERTIES ENVIRONMENT SYLLABLE_TEST_TIME_SCALE=2)
 endif()

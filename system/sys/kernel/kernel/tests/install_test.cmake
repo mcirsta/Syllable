@@ -10,7 +10,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 # a call that got a kernel address: dd loads the BIOS disk driver, whose
 # realint() is the kernel's own system call made in a Linux-shaped program
-set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call|got kernel address")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Sleep check:|Watchdog:|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call|got kernel address")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/install ${WORK}/installed)
 execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/install/disk.img RESULT_VARIABLE result)

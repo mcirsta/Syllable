@@ -600,6 +600,14 @@ static void print_stack( uintptr_t nIP, uint32 *pFrame )
 }
 
 
+/* For other checks (kernel/debugcheck.c): print_stack(), which takes no
+   lock, so it may be used with interrupts off or in an NMI */
+void kasan_print_stack( uintptr_t nIP, uint32 *pFrame )
+{
+	print_stack( nIP, pFrame );
+}
+
+
 static void print_address( int nIndex, uintptr_t nAddress )
 {
 	char zDriver[64];

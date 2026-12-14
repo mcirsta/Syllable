@@ -9,7 +9,7 @@
 # Limine at times fails to read the stick before the kernel is started.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
-set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
+set(failure "[Pp]anic|Lock order:|KASAN: end of report|Sleep check:|Watchdog:|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 foreach(hc ehci xhci)
     if(hc STREQUAL "ehci")

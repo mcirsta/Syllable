@@ -40,11 +40,12 @@ fi
 seen=0		# bytes of the output that expect() has dealt with
 failed=""
 
-# expect TEXT [SECONDS]: waits until TEXT comes, after what was seen before
+# expect TEXT [SECONDS]: waits until TEXT comes, after what was seen before;
+# SYLLABLE_TEST_TIME_SCALE in the environment multiplies SECONDS (Debug)
 expect()
 {
 	[ -n "$failed" ] && return 1
-	tries=$(( ${2:-20} * 5 ))
+	tries=$(( ${2:-20} * 5 * ${SYLLABLE_TEST_TIME_SCALE:-1} ))
 	while [ $tries -gt 0 ]
 	do
 		at=$(tail -c +$((seen + 1)) "$out" | grep -a -b -o -F -- "$1" | head -n 1 | cut -d: -f1)
@@ -128,7 +129,7 @@ expect "# " 150
 # the system turns itself off, and QEMU ends with it; a talk that stopped
 # QEMU itself, as a power cut, sets cut
 [ -z "$cut" ] && say 'poweroff -f\n'
-tries=150
+tries=$(( 150 * ${SYLLABLE_TEST_TIME_SCALE:-1} ))
 while [ -z "$failed" ] && kill -0 $qemu 2> /dev/null
 do
 	tries=$((tries - 1))

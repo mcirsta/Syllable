@@ -25,6 +25,7 @@
 #include <kernel/stdlib.h>
 #include <kernel/schedule.h>
 #include <kernel/malloc.h>
+#include <kernel/debugcheck.h>
 #include <posix/errno.h>
 #include <macros.h>
 
@@ -507,6 +508,9 @@ static sem_id do_create_semaphore( bool bKernel, const char *pzName, int nCount,
 	psSema->ss_zName[OS_NAME_LENGTH - 1] = '\0';
 	psSema->ss_nFlags = nFlags;
 	psSema->ss_hOwner = ( bKernel ) ? -1 : CURRENT_PROC->tc_hProcID;
+#ifdef SYLLABLE_DEBUG_CHECKS
+	psSema->ss_bIsLock = bKernel && ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1;
+#endif
 #ifdef __LOCK_ORDER_CHECK__
 	if ( bKernel && ( ( ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1 ) || ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK ) )
 	{
@@ -1247,6 +1251,8 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 //      trace_stack( 0, NULL );
 		return ( -EINVAL );
 	}
+	if ( nTimeOut != 0 )
+		debug_might_sleep( "lock_semaphore()", false );
 #ifdef __LOCK_ORDER_CHECK__
 	if ( nTimeOut != 0 )
 	{
@@ -1327,6 +1333,10 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 			sched_lock();
 			sWaitNode.wq_hThread = hMyThread;
 			psMyThread->tr_hBlockSema = hSema;
+#ifdef SYLLABLE_DEBUG_CHECKS
+			psMyThread->tr_nBlockStart = get_system_time();
+			psMyThread->tr_bHungReported = false;
+#endif
 
 			if ( INFINITE_TIMEOUT == nTimeOut )
 			{
@@ -1505,6 +1515,8 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 	int nFlg;
 	int nError = 0;
 
+	debug_might_sleep( "lock_mutex()", false );
+
 	if ( 0 == hSema )
 	{
 		printk( "Error : lock_mutex() attempt to lock semaphore 0\n" );
@@ -1533,6 +1545,10 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 		sWaitNode.wq_hThread = hMyThread;
 		sched_lock();
 		psMyThread->tr_hBlockSema = hSema;
+#ifdef SYLLABLE_DEBUG_CHECKS
+		psMyThread->tr_nBlockStart = get_system_time();
+		psMyThread->tr_bHungReported = false;
+#endif
 		psMyThread->tr_nState = TS_WAIT;
 
 		add_to_waitlist( false, &psSema->ss_psWaitQueue, &sWaitNode );
@@ -1746,6 +1762,8 @@ static status_t do_unlock_semaphore_ex( bool bKernel, sem_id hSema, int nCount )
 	Semaphore_s *psSema;
 	int nFlg;
 
+	debug_delay_point();
+
 	if ( 0 == hSema )
 	{
 		printk( "Error : attempt to unlock semaphore 0\n" );
@@ -1925,6 +1943,8 @@ static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 n
 	int nError;
 	int nFlg;
 
+	debug_might_sleep( "unlock_and_suspend()", false );
+
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
 	sWaitNode.wq_bWoken = false;
 
@@ -1977,6 +1997,10 @@ static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 n
 		add_to_sleeplist( false, &sSleepNode );
 	}
 	psThread->tr_hBlockSema = hWaitQueue;
+#ifdef SYLLABLE_DEBUG_CHECKS
+	psThread->tr_nBlockStart = get_system_time();
+	psThread->tr_bHungReported = false;
+#endif
 
 	add_to_waitlist( false, &psWaitQueue->ss_psWaitQueue, &sWaitNode );
 	sched_unlock();
@@ -2132,6 +2156,8 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	bool bTimedOut;
 	int nError;
 
+	debug_might_sleep( "spinunlock_and_suspend()", true );
+
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
 	sSleepNode.wq_hThread = psThread->tr_hThreadID;
 
@@ -2157,6 +2183,10 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	}
 	sched_lock();
 	psThread->tr_hBlockSema = hWaitQueue;
+#ifdef SYLLABLE_DEBUG_CHECKS
+	psThread->tr_nBlockStart = get_system_time();
+	psThread->tr_bHungReported = false;
+#endif
 
 	if ( nTimeOut == INFINITE_TIMEOUT )
 	{
@@ -2338,6 +2368,9 @@ status_t sleep_on_sem( sem_id hSema, bigtime_t nTimeOut )
 	int nFlg;
 	int nError = 0;
 
+	if ( nTimeOut != 0 )
+		debug_might_sleep( "sleep_on_sem()", false );
+
 	if ( 0 == hSema )
 	{
 		printk( "Error : attempt to sleep on semaphore 0\n" );
@@ -2377,6 +2410,10 @@ status_t sleep_on_sem( sem_id hSema, bigtime_t nTimeOut )
 	sched_lock();
 	sWaitNode.wq_hThread = hMyThread;
 	psMyThread->tr_hBlockSema = hSema;
+#ifdef SYLLABLE_DEBUG_CHECKS
+	psMyThread->tr_nBlockStart = get_system_time();
+	psMyThread->tr_bHungReported = false;
+#endif
 
 	if ( INFINITE_TIMEOUT == nTimeOut )
 	{
@@ -2471,6 +2508,8 @@ status_t wakeup_sem( sem_id hSema, bool bAll )
 	bool bNeetSchedule = false;
 	int nFlg;
 	int nError = 0;
+
+	debug_delay_point();
 
 	if ( 0 == hSema )
 	{
@@ -3526,6 +3565,10 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 		/* If we get here, we are waiting this time. */
 		sWaitNode.wq_hThread = hMyThread;
 		psMyThread->tr_hBlockSema = hSema;
+#ifdef SYLLABLE_DEBUG_CHECKS
+		psMyThread->tr_nBlockStart = get_system_time();
+		psMyThread->tr_bHungReported = false;
+#endif
 
 		add_to_waitlist( false, ppsWaitQueue, &sWaitNode );
 		sched_unlock();
@@ -4252,3 +4295,71 @@ void init_semaphores( void )
 	register_debug_cmd( "unlock", "unlock a semaphore.", db_unlock_sema );
 	register_debug_cmd( "sem_count", "show semaphore count", db_count_sema );
 }
+
+#ifdef SYLLABLE_DEBUG_CHECKS
+/* The watchdog thread (debugcheck.c): reports the threads that have waited
+   nLimit us for a kernel lock, a semaphore made with a count of one, that
+   another thread holds, once for each wait, with what that thread does */
+void debug_find_hung_waits( bigtime_t nLimit )
+{
+	struct
+	{
+		thread_id hWaiter, hHolder;
+		sem_id hSema, hHolderWaits;
+		int nSeconds, nHolderState;
+		char zWaiter[OS_NAME_LENGTH], zHolder[OS_NAME_LENGTH], zSema[OS_NAME_LENGTH];
+	} asFound[4];
+	int nFound = 0, i;
+	bigtime_t nNow = get_system_time();
+	thread_id hThread;
+	Thread_s *psThread;
+	int nFlg;
+
+	nFlg = spinlock_disable( &g_sSemListSpinLock );
+	sched_lock();
+	FOR_EACH_THREAD( hThread, psThread )
+	{
+		Semaphore_s *psSema;
+		Thread_s *psHolder;
+
+		if ( nFound == 4 )
+			break;
+		if ( psThread->tr_hBlockSema < 0 || psThread->tr_bHungReported || nNow - psThread->tr_nBlockStart < nLimit )
+			continue;
+		psSema = get_semaphore_by_handle( -1, psThread->tr_hBlockSema );
+		if ( psSema == NULL || !psSema->ss_bIsLock || psSema->ss_lNestCount > 0 || psSema->ss_hHolder < 0 || psSema->ss_hHolder == hThread )
+			continue;
+		psHolder = get_thread_by_handle( psSema->ss_hHolder );
+		psThread->tr_bHungReported = true;
+		asFound[nFound].hWaiter = hThread;
+		asFound[nFound].hHolder = psSema->ss_hHolder;
+		asFound[nFound].hSema = psThread->tr_hBlockSema;
+		asFound[nFound].nSeconds = ( nNow - psThread->tr_nBlockStart ) / 1000000;
+		strcpy( asFound[nFound].zWaiter, psThread->tr_zName );
+		strcpy( asFound[nFound].zSema, psSema->ss_zName );
+		if ( psHolder != NULL )
+		{
+			strcpy( asFound[nFound].zHolder, psHolder->tr_zName );
+			asFound[nFound].nHolderState = psHolder->tr_nState;
+			asFound[nFound].hHolderWaits = psHolder->tr_hBlockSema;
+		}
+		else
+		{
+			strcpy( asFound[nFound].zHolder, "gone" );
+			asFound[nFound].nHolderState = -1;
+			asFound[nFound].hHolderWaits = -1;
+		}
+		nFound++;
+	}
+	sched_unlock();
+	spinunlock_enable( &g_sSemListSpinLock, nFlg );
+
+	for ( i = 0; i < nFound; ++i )
+	{
+		printk( "Watchdog: thread %d (%s) has waited %d s for the lock %s (%d), held by thread %d (%s), which %s %d\n",
+			asFound[i].hWaiter, asFound[i].zWaiter, asFound[i].nSeconds, asFound[i].zSema, asFound[i].hSema,
+			asFound[i].hHolder, asFound[i].zHolder,
+			asFound[i].hHolderWaits >= 0 ? "waits for semaphore" : "is in state", asFound[i].hHolderWaits >= 0 ? asFound[i].hHolderWaits : asFound[i].nHolderState );
+	}
+}
+#endif

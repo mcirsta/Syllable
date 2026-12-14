@@ -19,6 +19,7 @@
  */
 
 #include <kernel/random.h>
+#include <kernel/debugcheck.h>
 #include <kernel/types.h>
 #include <kernel/irq.h>
 #include <kernel/isa_io.h>
@@ -435,6 +436,10 @@ static void mask_and_ack_irq( int nIrqNum )
  * SEE ALSO:
  ****************************************************************************/
 
+#ifdef SYLLABLE_DEBUG_CHECKS
+extern atomic_t g_nDebugBottomHandlers;	/* debugcheck.c */
+#endif
+
 void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 {
 	IrqAction_s *psAction;
@@ -450,6 +455,7 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 	{
 		psThread->tr_nIrqDepth++;
 	}
+	debug_delay_point();
 	add_interrupt_randomness( nIrqNum );
 	
 	
@@ -527,9 +533,15 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 				psAction->nFlags |= IRQF_BH_ACTIVE;
 				spinunlock( &g_sIrqLock );
 
+#ifdef SYLLABLE_DEBUG_CHECKS
+				atomic_inc( &g_nDebugBottomHandlers );
+#endif
 				sti();
 				psAction->pBottomHandler( psAction->nIrqNum, psAction->pData );
 				cli();
+#ifdef SYLLABLE_DEBUG_CHECKS
+				atomic_dec( &g_nDebugBottomHandlers );
+#endif
 
 				spinlock( &g_sIrqLock );
 				psAction->nFlags &= ~IRQF_BH_ACTIVE;

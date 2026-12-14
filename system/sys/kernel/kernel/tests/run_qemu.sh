@@ -10,9 +10,10 @@
 # those it names, on a pair of pipes beside LOG. When PATTERN did not show in
 # time, the kernel debugger is asked through that port what every thread
 # waits for and who owns each semaphore; the answers end up in LOG.
+# SYLLABLE_TEST_TIME_SCALE in the environment multiplies SECONDS (Debug).
 file=$1
 pattern=$2
-seconds=$3
+seconds=$(( $3 * ${SYLLABLE_TEST_TIME_SCALE:-1} ))
 log=$4
 shift 4
 

@@ -39,14 +39,14 @@ if(NAME STREQUAL "kernel_fault_irq_test")
         math(EXPR others "${CPUS} - 1")
         list(APPEND expect "Stopped ${others} of ${others} other processors")
     endif()
-    set(failure "Lock order:|KASAN: end of report|Assertion failure|came back|Could not find symbol|Unknown relocation")
+    set(failure "Lock order:|KASAN: end of report|Sleep check:|Watchdog:|Assertion failure|came back|Could not find symbol|Unknown relocation")
 else()
     set(expect "general protection fault" "Divide error" "Illegal instruction"
         "General protection fault in the kernel: the thread [0-9]+ \\(kernel_fault_test\\) is ended"
         "Divide error in the kernel: the thread [0-9]+ \\(kernel_fault_test\\) is ended"
         "Illegal instruction in the kernel: the thread [0-9]+ \\(kernel_fault_test\\) is ended"
         "kernel_fault_test: passed")
-    set(failure "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|Could not find symbol|Unknown relocation")
+    set(failure "[Pp]anic|Lock order:|KASAN: end of report|Sleep check:|Watchdog:|Assertion failure|Could not find symbol|Unknown relocation")
 endif()
 foreach(text ${expect})
     if(NOT log MATCHES "${text}")

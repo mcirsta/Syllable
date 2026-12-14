@@ -197,6 +197,11 @@ struct _Thread
 	   calls the bottom handlers with interrupts on (kernel/fault.c
 	   kernel_fault()) */
 	int tr_nIrqDepth;
+#ifdef SYLLABLE_DEBUG_CHECKS
+	bigtime_t tr_nBlockStart;	/* When the wait for tr_hBlockSema began */
+	bool tr_bHungReported;	/* The watchdog reported this wait */
+	int tr_nReportDepth;	/* In a fault report: no sleep checks */
+#endif
 };
 
 static const flags_t TF_FPU_USED = 0x0002;	///< thread has used FPU

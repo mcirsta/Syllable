@@ -24,6 +24,7 @@
 #include <kernel/schedule.h>
 #include <kernel/malloc.h>
 #include <kernel/kdebug.h>
+#include <kernel/debugcheck.h>
 #include <posix/errno.h>
 #include <posix/wait.h>
 #include <macros.h>
@@ -883,6 +884,7 @@ status_t snooze( bigtime_t nTimeout )
 	psThread = CURRENT_THREAD;
 
 	kassertw( psThread != NULL );
+	debug_might_sleep( "snooze()", false );
 
 
 	sWaitNode.wq_nResumeTime = get_resume_time( nTimeout );

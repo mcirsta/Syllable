@@ -819,9 +819,16 @@ void do_smp_spurious_irq( void )
 	kerndbg( KERN_WARNING, "APIC %d got spurious interrupt\n", get_processor_id() );
 }
 
+#ifdef SYLLABLE_DEBUG_CHECKS
+void debug_watchdog_tick( void );
+#endif
+
 void do_smp_preempt( SysCallRegs_s * psRegs )
 {
 	apic_eoi();
+#ifdef SYLLABLE_DEBUG_CHECKS
+	debug_watchdog_tick();
+#endif
 	if( get_processor_id() == g_nBootCPU )
 		apic_timer_tick();
 	DoSchedule( psRegs );

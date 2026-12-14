@@ -25,6 +25,12 @@
 #include <kernel/irq.h>
 #include <kernel/smp.h>
 #include <macros.h>
+#include <kernel/debugcheck.h>
+#ifdef DEBUG_SPINLOCKS
+#include <kernel/kdebug.h>	/* printk() and trace_stack() of kassertw() */
+/* EFLG_IF of the kernel's inc/intel.h, which drivers do not see */
+#define SPINLOCK_EFLG_IF 0x00000200
+#endif
 
 #ifdef __BUILD_KERNEL__
 #include <inc/smp.h>		/* pick up inline get_processor_id() function */
@@ -56,7 +62,7 @@ static inline int spinlock( SpinLock_s* psLock )
     uint_fast32_t nProcID = get_processor_id();
 
 #ifdef DEBUG_SPINLOCKS  
-    kassertw( (get_cpu_flags() & EFLG_IF) == 0 );
+    kassertw( (get_cpu_flags() & SPINLOCK_EFLG_IF) == 0 );
 #endif
   
     while( atomic_swap( &psLock->sl_nLocked, 1 ) == 1 ) {
@@ -89,13 +95,14 @@ static inline void spinunlock( SpinLock_s* psLock )
   kassertw( atomic_read( &psLock->sl_nLocked ) >= 1 );
   kassertw( psLock->sl_nProc == get_processor_id() );
   kassertw( atomic_read( &psLock->sl_nNest ) > 0 );
-  kassertw( (get_cpu_flags() & EFLG_IF) == 0 );
+  kassertw( (get_cpu_flags() & SPINLOCK_EFLG_IF) == 0 );
 #endif /* DEBUG_SPINLOCKS */
   
   atomic_dec( &psLock->sl_nNest );
   if ( atomic_read( &psLock->sl_nNest ) == 0 ) {
     psLock->sl_nProc = -1;
     atomic_set( &psLock->sl_nLocked, 0 );
+    debug_delay_point();
   }
 }
 
@@ -108,7 +115,7 @@ static inline int spin_trylock( SpinLock_s* psLock )
 	uint_fast32_t nProcID = get_processor_id();
 
 #ifdef DEBUG_SPINLOCKS
-	kassertw( ( get_cpu_flags() & EFLG_IF ) == 0 );
+	kassertw( ( get_cpu_flags() & SPINLOCK_EFLG_IF ) == 0 );
 #endif
 
 	if ( atomic_swap( &psLock->sl_nLocked, 1 ) == 1 )

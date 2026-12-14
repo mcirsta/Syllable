@@ -605,6 +605,7 @@ static void shut_down_system( void )
 	int nKeep;
 	int i;
 
+	debug_sleep_checks_off();
 	write_kernel_config();
 
 	// Since we (hopefully) wont be killed by the signal we must close our files manually.
