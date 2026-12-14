@@ -1645,7 +1645,7 @@ rio_close (struct net_device *dev)
 	/* Stop Tx and Rx logics */
 	writel (TxDisable | RxDisable | StatsDisable, ioaddr + MACCtrl);
 	release_irq (dev->irq, dev->irq_handle);
-	delete_timer (&np->timer);
+	delete_timer (np->timer);
 
 	/* Free all the skbuffs in the queue. */
 	for (i = 0; i < RX_RING_SIZE; i++) {
