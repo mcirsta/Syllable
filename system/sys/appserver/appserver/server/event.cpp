@@ -20,7 +20,6 @@
  
 #include <stdio.h>
 #include <util/messenger.h>
-#include <atheos/kernel.h>
 #include <appserver/protocol.h>
 #include "event.h"
 

@@ -25,14 +25,13 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <dlfcn.h>
+#include <sys/reboot.h>
+#include <sys/resource.h>
 #include <stdexcept>
 
-#include <atheos/types.h>
-#include <atheos/threads.h>
-#include <atheos/kernel.h>
-#include <atheos/time.h>
-#include <atheos/image.h>
-#include <atheos/msgport.h>
+#include <syllable/types.h>
+#include <syllable/msgport.h>
 
 
 #include <gui/guidefines.h>
@@ -41,9 +40,10 @@
 #include <util/locker.h>
 #include <util/messenger.h>
 #include <appserver/protocol.h>
-#include <atheos/filesystem.h>
+#include <syllable/filesystem.h>
 #include <util/shortcutkey.h>
 
+#include "monotonic_time.h"
 #include "ddriver.h"
 #include "server.h"
 #include "swindow.h"
@@ -61,6 +61,7 @@
 #include "defaultdecorator.h"
 #include "wndborder.h"
 #include "event.h"
+#include "thread.h"
 
 using namespace os;
 
@@ -87,28 +88,26 @@ SrvEvents* 				g_pcEvents = NULL;
  * \param	ppfCreate		- The decorator pointer 
  * \author Kurt Skauen
  *****************************************************************************/
-int AppServer::LoadDecorator( const std::string & cPath, op_create_decorator **ppfCreate, op_unload_decorator** ppfUnload )
+void *AppServer::LoadDecorator( const std::string & cPath, op_create_decorator **ppfCreate, op_unload_decorator** ppfUnload )
 {
-	int nPlugin;
+	void *pPlugin;
 	op_create_decorator *pfCreate = NULL;
 	op_unload_decorator *pfUnload = NULL;
-	
-	nPlugin = load_library( cPath.c_str(), 0 );
-	if( nPlugin < 0 )
+
+	pPlugin = dlopen( cPath.c_str(), RTLD_NOW );
+	if( pPlugin == NULL )
 	{
-		fprintf( stderr, "Error: Failed to load window decorator %s\n", cPath.c_str() );
-		return ( -1 );
+		fprintf( stderr, "Error: Failed to load window decorator %s: %s\n", cPath.c_str(), dlerror() );
+		return ( NULL );
 	}
 	op_get_decorator_version *pfGetVersion;
 
-	int nError;
-
-	nError = get_symbol_address( nPlugin, "get_api_version", -1, ( void ** )&pfGetVersion );
-	if( nError < 0 )
+	pfGetVersion = ( op_get_decorator_version * )dlsym( pPlugin, "get_api_version" );
+	if( pfGetVersion == NULL )
 	{
 		fprintf( stderr, "Error: window decorator '%s' does not export get_api_version()\n", cPath.c_str() );
-		unload_library( nPlugin );
-		return ( -1 );
+		dlclose( pPlugin );
+		return ( NULL );
 	}
 	int nVersion = pfGetVersion();
 
@@ -122,25 +121,22 @@ int AppServer::LoadDecorator( const std::string & cPath, op_create_decorator **p
 		{
 			fprintf( stderr, "Error: window decorator '%s' too new. VER=%d, CUR VER=%d\n", cPath.c_str(), nVersion, WNDDECORATOR_APIVERSION );
 		}
-		unload_library( nPlugin );
-		return ( -1 );
+		dlclose( pPlugin );
+		return ( NULL );
 	}
 
-	nError = get_symbol_address( nPlugin, "create_decorator", -1, ( void ** )&pfCreate );
-	if( nError < 0 )
+	pfCreate = ( op_create_decorator * )dlsym( pPlugin, "create_decorator" );
+	if( pfCreate == NULL )
 	{
 		fprintf( stderr, "Error: window decorator '%s' does not export create_decorator()\n", cPath.c_str() );
-		unload_library( nPlugin );
-		return ( -1 );
+		dlclose( pPlugin );
+		return ( NULL );
 	}
 	*ppfCreate = pfCreate;
-	
-	nError = get_symbol_address( nPlugin, "unload_decorator", -1, ( void** )&pfUnload );
-	if( nError < 0 ) {
-		pfUnload = NULL;
-	}
+
+	pfUnload = ( op_unload_decorator * )dlsym( pPlugin, "unload_decorator" );
 	*ppfUnload = pfUnload;
-	return ( nPlugin );
+	return ( pPlugin );
 }
 
 /** Loads window decorator based on path
@@ -154,18 +150,18 @@ int AppServer::LoadWindowDecorator( const std::string & cPath )
 {
 	op_create_decorator *pfCreate = NULL;
 	op_unload_decorator *pfUnload = NULL;
-	int nLib;
+	void *pLib;
 
-	nLib = LoadDecorator( cPath, &pfCreate, &pfUnload );
-	if( nLib >= 0 )
+	pLib = LoadDecorator( cPath, &pfCreate, &pfUnload );
+	if( pLib != NULL )
 	{
 		m_pfDecoratorCreator = pfCreate;
-		int nOldPlugin = m_hCurrentDecorator;
+		void *pOldPlugin = m_hCurrentDecorator;
 
-		m_hCurrentDecorator = nLib;
+		m_hCurrentDecorator = pLib;
 		SrvApplication::ReplaceDecorators();
 		if( m_pfDecoratorUnload != NULL ) m_pfDecoratorUnload();
-		unload_library( nOldPlugin );
+		if( pOldPlugin != NULL ) dlclose( pOldPlugin );
 		m_pfDecoratorUnload = pfUnload;
 		return ( 0 );
 	}
@@ -244,7 +240,7 @@ AppServer *AppServer::GetInstance()
  *****************************************************************************/
 void AppServer::ResetEventTime()
 {
-	m_nLastEvenTime = get_system_time();
+	m_nLastEvenTime = monotonic_time();
 }
 
 /**
@@ -314,7 +310,7 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual )
 	{
 		if( ( nQual & QUAL_ALT ) && ( nQual & QUAL_CTRL ) )
 		{
-			reboot();
+			reboot( RB_AUTOBOOT );
 			return;
 		}
 	}
@@ -707,9 +703,7 @@ void AppServer::DispatchMessage( Message * pcReq )
 			int* pnAction = new int;
 			*pnAction = 0;
 			pcReq->FindInt( "action", pnAction );
-			thread_id hCloseThread = spawn_thread( "close_thread", (void*)AppServer::CloseWindows, 0, 0, pnAction );
-
-			resume_thread( hCloseThread );
+			start_thread( "close_thread", NORMAL_PRIORITY, AppServer::CloseWindows, pnAction );
 			g_cLayerGate.Open();
 			break;
 		}
@@ -854,7 +848,7 @@ void AppServer::Run( void )
 	{ e_MessageSize = 1024 * 64 };
 	uint8_t *pBuffer = new uint8_t[e_MessageSize];
 
-	set_thread_priority( get_thread_id( NULL ), DISPLAY_PRIORITY );
+	setpriority( PRIO_PROCESS, 0, -DISPLAY_PRIORITY / 5 );
 
 	m_hRequestPort = create_port( "gui_server_cmd", DEFAULT_PORT_SIZE );
 
@@ -865,7 +859,7 @@ void AppServer::Run( void )
 
 	set_app_server_port( m_hRequestPort );
 
-	int nFile = open( "/system/fonts/", O_RDONLY | O_NOTRAVERSE );
+	int nFile = open( "/system/fonts/", O_RDONLY | O_DIRECTORY );
 
 	if( nFile > -1 )
 	{
@@ -877,12 +871,12 @@ void AppServer::Run( void )
 	{
 		uint32_t nCode;
 
-		if( get_msg_x( m_hRequestPort, &nCode, pBuffer, e_MessageSize, 1000000 ) >= 0 )
+		if( get_msg( m_hRequestPort, &nCode, pBuffer, e_MessageSize ) >= 0 )
 		{
 			if( AppserverConfig::GetInstance()->IsDirty(  ) )
 			{
 				static bigtime_t nLastSaved = 0;
-				bigtime_t nCurTime = get_system_time();
+				bigtime_t nCurTime = monotonic_time();
 
 				if( nCurTime > nLastSaved + 1000000 )
 				{
@@ -892,7 +886,7 @@ void AppServer::Run( void )
 			}
 			switch ( nCode )
 			{
-			case -1:
+			case ( uint32_t )-1:	/* the kernel: a process has ended */
 				R_ClientDied( ( ( DR_ThreadDied_s * ) pBuffer )->hThread );
 				break;
 			case DR_CREATE_APP:
@@ -1029,7 +1023,7 @@ void AppServer::Run( void )
  *		will close all windows. It will run in its own thread.
  * \author Arno Klenke
  *****************************************************************************/
-int32_t AppServer::CloseWindows( void *pData )
+void AppServer::CloseWindows( void *pData )
 {
 	int* pnAction = (int*)pData;
 	
@@ -1055,7 +1049,7 @@ int32_t AppServer::CloseWindows( void *pData )
 				pcApp->PostUsrMessage( &cMsg );
 			}
 			SrvApplication::UnlockAppList();
-			snooze( 100000 );
+			usleep( 100000 );
 			goto restart;
 		}
 		pcApp = pcApp->GetNextApp();
@@ -1078,11 +1072,9 @@ int32_t AppServer::CloseWindows( void *pData )
 	SrvApplication::UnlockAppList();
 
 	g_pcDispDrv->LockBitmap( g_pcScreenBitmap, NULL, IRect(), IRect() );
-	if( *pnAction == 1 ) { apm_poweroff(); for(;;) { snooze( 10000 ); } } 
-	else if( *pnAction == 2 ) { reboot(); for(;;) { snooze( 10000 );} }
+	if( *pnAction == 1 ) { reboot( RB_POWER_OFF ); for(;;) { pause(); } }
+	else if( *pnAction == 2 ) { reboot( RB_AUTOBOOT ); for(;;) { pause(); } }
 	g_pcDispDrv->UnlockBitmap( g_pcScreenBitmap, NULL, IRect(), IRect() );
-
-	return ( 0 );
 }
 
 /** Changes the desktop
@@ -1137,7 +1129,7 @@ void AppServer::SwitchDesktop( int nDesktop, bool bBringWindow )
  *****************************************************************************/
 int main( int argc, char **argv )
 {
-	fprintf( stderr, "Appserver Alive %d\n", get_thread_id( NULL ) );
+	fprintf( stderr, "Appserver Alive %d\n", gettid() );
 
 	signal( SIGINT, SIG_IGN );
 	signal( SIGQUIT, SIG_IGN );

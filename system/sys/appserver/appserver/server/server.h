@@ -20,9 +20,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#include <atheos/types.h>
-#include <atheos/time.h>
-#include <atheos/mouse.h>
+#include <syllable/types.h>
 
 #include <gui/region.h>
 #include <gui/gfxtypes.h>
@@ -30,6 +28,7 @@
 #include <util/array.h>
 #include <util/messagequeue.h>
 
+#include "monotonic_time.h"
 #include "ddriver.h"
 #include "windowdecorator.h"
 #include "toplayer.h"
@@ -73,7 +72,7 @@ public:
     os::WindowDecorator*	CreateWindowDecorator( Layer* pcView, uint32_t nFlags );
   
     void					Run( void );
-    static int32_t 			CloseWindows( void* pData );
+    static void 			CloseWindows( void* pData );
     DisplayDriver*			GetDisplayDriver( int nIndex )	{ return( m_pcDispDriver ); }
 
     void					SendKeyCode( int nKeyCode, int nQualifiers );
@@ -85,7 +84,7 @@ public:
     void					R_ClientDied( thread_id hThread );
 
     void					ResetEventTime();
-    bigtime_t				GetIdleTime() const { return( get_system_time() - m_nLastEvenTime ); }
+    bigtime_t				GetIdleTime() const { return( monotonic_time() - m_nLastEvenTime ); }
     
     
     int						LoadWindowDecorator( const std::string& cPath );
@@ -98,7 +97,7 @@ private:
 	void					RescanFonts(void);
 	void					SwitchDesktop(int nDesktop, bool bBringWindow = true );
 	
-    int						LoadDecorator( const std::string& cPath, os::op_create_decorator** ppfCreate, os::op_unload_decorator** ppfUnload );
+    void*					LoadDecorator( const std::string& cPath, os::op_create_decorator** ppfCreate, os::op_unload_decorator** ppfUnload );
 	void					DispatchMessage( os::Message* pcReq );
     
 private:
@@ -111,7 +110,7 @@ private:
 	FontNode*					m_pcWindowTitleFont;
 	FontNode*					m_pcToolWindowTitleFont;
     
-	int							m_hCurrentDecorator;
+	void*						m_hCurrentDecorator;	// dlopen()'s handle
 	int 						nWatchNode;
 	bigtime_t					m_nLastEvenTime;
 	port_id		 				m_hRequestPort;

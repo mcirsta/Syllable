@@ -24,7 +24,6 @@
 #include <malloc.h>
 #include <string.h>
 
-#include <atheos/kernel.h>
 
 #include <appserver/keymap.h>
 

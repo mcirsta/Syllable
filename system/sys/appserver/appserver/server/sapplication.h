@@ -70,7 +70,7 @@ private:
     static SrvApplication* s_pcFirstApp;
     static os::Locker	   s_cAppListLock;
   
-    static uint32_t	Entry( void* pData );
+    static void	Entry( void* pData );
     void	DispatchMessage( os::Message* pcReq );
     bool	DispatchMessage( const void* pMsg, int nCode );
     void	Loop();

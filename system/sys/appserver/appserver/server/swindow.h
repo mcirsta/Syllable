@@ -21,6 +21,7 @@
  */
 
 #include "layer.h"
+#include <atomic>
 #include <util/array.h>
 #include <util/locker.h>
 #include <util/message.h>
@@ -79,7 +80,7 @@ public:
     uint32_t	GetDesktopMask() const;
     void	SetDesktopMask( uint32_t nMask );
   
-    thread_id	Run();
+    void	Run();
     status_t	Lock();
     status_t	Unlock();
     bool	IsLocked( void );
@@ -90,8 +91,8 @@ public:
     bool	DispatchMessage( os::Message* pcReq );
     bool	DispatchMessage( const void* psMsg, int nCode );
     bool	IsOffScreen() const	{ return( m_bOffscreen ); }
-    int		GetPaintCounter() const { return( atomic_read( &m_nPendingPaintCounter ) ); }
-	void	IncPaintCounter() { atomic_inc( &m_nPendingPaintCounter ); }
+    int		GetPaintCounter() const { return( m_nPendingPaintCounter ); }
+	void	IncPaintCounter() { m_nPendingPaintCounter++; }
 	
     bool	HasPendingSizeEvents( Layer* pcLayer );
     
@@ -126,7 +127,7 @@ private:
     
  
     void		Loop( void );
-    static uint32_t	Entry( void* pData );
+    static void	Entry( void* pData );
 
     static SrvWindow*	s_pcLastMouseWindow;
     static SrvWindow*	s_pcDragWindow;
@@ -145,8 +146,8 @@ private:
 	SrvEvent_s*		m_pcEvent;
     bigtime_t		m_nLastHitTime;	// Time of last mouse click
     bool			m_bOffscreen;	// True for bitmap windows
-	atomic_t		m_nPendingPaintCounter;
-    thread_id		m_hThread;
+	std::atomic<int>		m_nPendingPaintCounter;
+    
     port_id			m_hMsgPort;	// Requests from application
     port_id			m_hEventPort;	// Events to application
     os::Locker		m_cMutex;

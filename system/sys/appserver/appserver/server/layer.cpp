@@ -20,11 +20,10 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <atheos/types.h>
-#include <atheos/time.h>
+#include <syllable/types.h>
 
-#include <macros.h>
 
+#include "assertw.h"
 #include "ddriver.h"
 #include "server.h"
 #include "layer.h"
@@ -41,7 +40,7 @@
 
 using namespace os;
 
-LayerGate g_cLayerGate( "layer_gate" );
+os::Gate g_cLayerGate( "layer_gate" );
 
 
 //----------------------------------------------------------------------------

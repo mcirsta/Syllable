@@ -22,8 +22,7 @@
 #define	__F_EVENT_H__
 
 #include <stdio.h>
-#include <atheos/types.h>
-#include <atheos/semaphore.h>
+#include <syllable/types.h>
 #include <util/string.h>
 #include <util/message.h>
 #include <vector>

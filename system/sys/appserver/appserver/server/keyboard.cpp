@@ -26,19 +26,17 @@
 #include <unistd.h>
 #include <signal.h>
 
-#include <atheos/types.h>
-#include <atheos/kernel.h>
+#include <syllable/types.h>
 
-#include <posix/ioctl.h>
 
 #include <sys/ioctl.h>
 
 #include <appserver/keymap.h>
 
-#include <macros.h>
 
 #include <gui/guidefines.h>
 
+#include "monotonic_time.h"
 #include "ddriver.h"
 #include "server.h"
 #include "swindow.h"
@@ -338,7 +336,7 @@ void HandleKeyboard( bool bKeyEvent, int nKeyCode )
 			}
 			else
 			{
-				nKeyDownTime = get_system_time() + ( AppserverConfig::GetInstance(  )->GetKeyDelay(  ) * 1000 );
+				nKeyDownTime = monotonic_time() + ( AppserverConfig::GetInstance(  )->GetKeyDelay(  ) * 1000 );
 				nLastKey = nKeyCode;
 			}
 			AppServer::GetInstance()->SendKeyCode( nKeyCode, g_nQual );
@@ -348,7 +346,7 @@ void HandleKeyboard( bool bKeyEvent, int nKeyCode )
 
 	if( 0 != nKeyDownTime )
 	{
-		bigtime_t nTime = get_system_time();
+		bigtime_t nTime = monotonic_time();
 
 		if( nTime > nKeyDownTime )
 		{
@@ -401,10 +399,5 @@ bool SetKeymap( const std::string & cKeymapPath )
 
 void InitKeyboard( void )
 {
-	thread_id hKbdThread;
-
 	SetKeymap( AppserverConfig::GetInstance()->GetKeymapPath(  ) );
-
-	hKbdThread = spawn_thread( "keyb_thread", (void*)HandleKeyboard, 120, 0, NULL );
-	resume_thread( hKbdThread );
 }

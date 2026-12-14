@@ -21,6 +21,7 @@
  */
 
 #include <vector>
+#include <atomic>
 #include <gui/region.h>
 #include <util/locker.h>
 
@@ -54,7 +55,7 @@ public:
   
 private:
     static std::vector<SrvSprite*> s_cInstances;
-    static atomic_t	   	   s_nHideCount;
+    static std::atomic<int>	   	   s_nHideCount;
     static os::Locker	   s_cLock;
 
     os::IPoint m_cPosition;

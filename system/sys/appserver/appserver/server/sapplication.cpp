@@ -21,14 +21,14 @@
 #include <stdio.h>
 #include <errno.h>
 
-#include <atheos/threads.h>
-#include <atheos/kernel.h>
-#include <atheos/msgport.h>
+#include <syllable/msgport.h>
+#include <syllable/areas.h>
 #include <appserver/protocol.h>
 #include <util/messenger.h>
 #include <signal.h>
 #include <gui/desktop.h>
 
+#include "assertw.h"
 #include "sapplication.h"
 #include "swindow.h"
 #include "server.h"
@@ -38,8 +38,8 @@
 #include "keyboard.h"
 #include "config.h"
 #include "event.h"
+#include "thread.h"
 
-#include <macros.h>
 #include <algorithm>
 
 using namespace os;
@@ -76,12 +76,7 @@ SrvApplication::SrvApplication( const char *pzName, proc_id hOwner, port_id hEve
 
 	m_hReqPort = create_port( "srvapp", DEFAULT_PORT_SIZE );
 
-	thread_id hThread = spawn_thread( "app_thread", (void*)Entry, DISPLAY_PRIORITY, 0, this );
-
-	if( hThread != -1 )
-	{
-		resume_thread( hThread );
-	}
+	start_thread( "app_thread", DISPLAY_PRIORITY, Entry, this );
 }
 
 //----------------------------------------------------------------------------
@@ -354,7 +349,7 @@ void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, colo
 	void *pRaster = NULL;
 	int nSize = nWidth * nHeight * BitsPerPixel( eColorSpc ) / 8;
 
-	nSize = ( nSize + PAGE_SIZE - 1 ) & PAGE_MASK;
+	nSize = ( nSize + PAGE_SIZE - 1 ) & ~( PAGE_SIZE - 1 );
 
 	area_id hArea = -1;
 
@@ -987,7 +982,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 				cReply.AddInt32( "bytes_per_line", sMode.m_nBytesPerLine );
 				cReply.AddInt32( "color_space", sMode.m_eColorSpace );
 				cReply.AddFloat( "refresh_rate", sMode.m_vRefreshRate );
-				cReply.AddInt32( "error", EOK );
+				cReply.AddInt32( "error", 0 );
 			}
 			else
 			{
@@ -1710,7 +1705,7 @@ void SrvApplication::Loop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32_t SrvApplication::Entry( void *pData )
+void SrvApplication::Entry( void *pData )
 {
 	SrvApplication *pcApp = ( SrvApplication * ) pData;
 
@@ -1720,9 +1715,6 @@ uint32_t SrvApplication::Entry( void *pData )
 
 	pcApp->Loop();
 	delete pcApp;
-
-	exit_thread( 0 );
-	return ( 0 );
 }
 
 SrvApplication *get_active_app()

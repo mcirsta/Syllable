@@ -23,8 +23,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-#include <atheos/types.h>
-#include <atheos/kernel.h>
+#include <syllable/types.h>
+#include <syllable/sysinfo.h>
 
 #include "server.h"
 #include "ddriver.h"

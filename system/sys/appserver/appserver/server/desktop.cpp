@@ -19,12 +19,12 @@
  */
 
 #include <stdio.h>
+#include <dlfcn.h>
 #include <dirent.h>
 #include <assert.h>
 
-#include <atheos/areas.h>
-#include <atheos/image.h>
-#include <atheos/device.h>
+#include <syllable/areas.h>
+#include <syllable/framebuffer.h>
 
 #include <gui/desktop.h>
 #include <gui/window.h>
@@ -36,6 +36,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#include "assertw.h"
 #include "swindow.h"
 #include "sapplication.h"
 #include "wndborder.h"
@@ -46,9 +47,8 @@
 #include "bitmap.h"
 #include "sprite.h"
 #include "inputnode.h"
-#include "vesadrv.h"
 
-#include <macros.h>
+
 
 #include <set>
 #include <algorithm>
@@ -810,7 +810,9 @@ bool init_desktops()
 
 			memset( zDriverPath, 0, PATH_MAX );
 
-			if( ioctl( nFd, IOCTL_GET_APPSERVER_DRIVER, &zDriverPath[0] ) != 0 )
+			/* every graphics device answers it; <syllable/framebuffer.h>
+			 * names it for the frame buffer */
+			if( ioctl( nFd, FB_IOCTL_GET_APPSERVER_DRIVER, &zDriverPath[0] ) != 0 )
 			{
 				fprintf( stderr, "Error: Failed to get the AppServer driver for %s\n", zDevPath );
 			}
@@ -820,25 +822,23 @@ bool init_desktops()
 			fprintf( stderr, "Using AppServer driver %s\n", zDriverPath );
 
 			/* Open the appserver driver */
-			int nLib = -1;
+			void *pLib = dlopen( zAppserverDriverPath, RTLD_NOW );
 
-			nLib = load_library( zAppserverDriverPath, 0 );
-
-			if( nLib < 0 )
+			if( pLib == NULL )
 			{
-				fprintf( stderr, "Error: Failed to load graphics driver %s\n", zAppserverDriverPath );
+				fprintf( stderr, "Error: Failed to load graphics driver %s: %s\n", zAppserverDriverPath, dlerror() );
 				close( nFd );
 				continue;
 			}
 			gfxdrv_init_func *pInitFunc;
 
 			/* Get graphics driver init symbol */
-			int nError = get_symbol_address( nLib, "init_gfx_driver", -1, ( void ** )&pInitFunc );
+			pInitFunc = ( gfxdrv_init_func * )dlsym( pLib, "init_gfx_driver" );
 
-			if( nError < 0 )
+			if( pInitFunc == NULL )
 			{
 				fprintf( stderr, "Error: Graphics driver %s does not export entry point init_gfx_driver()\n", zDriverPath );
-				unload_library( nLib );
+				dlclose( pLib );
 				close( nFd );
 				continue;
 			}
@@ -860,20 +860,17 @@ bool init_desktops()
 			catch( ... )
 			{
 			}
-			unload_library( nLib );
+			dlclose( pLib );
 		}
+		closedir( pKernelDriverDir );
 	}
-	closedir( pKernelDriverDir );
 
+	/* The VESA driver, which set modes through the BIOS in real mode,
+	 * is gone with the real-mode calls: a screen needs a driver. */
 	if( g_pcDispDrv == NULL )
 	{
-		fprintf( stderr, "Falling back to VESA 2.0 driver\n" );
-		g_pcDispDrv = new VesaDriver;
-		g_nFrameBufferArea = g_pcDispDrv->Open();
-		if( g_nFrameBufferArea < 0 )
-		{
-			fprintf( stderr, "Failed to initialise VESA 2.0 driver.\n" );
-		}
+		fprintf( stderr, "Error: no graphics driver for any device in /dev/graphics\n" );
+		exit( 1 );
 	}
 
 	AreaInfo_s sFBAreaInfo;

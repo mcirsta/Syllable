@@ -19,8 +19,8 @@
  */
 
 #include <malloc.h>
+#include <syllable/areas.h>
 
-#include <atheos/kernel.h>
 
 #include <gui/bitmap.h>
 

@@ -20,7 +20,7 @@
 #ifndef __F_APPSERVER_INPUTNODE_H__
 #define __F_APPSERVER_INPUTNODE_H__
 
-#include <atheos/mouse.h>
+#include <atomic>
 #include <gui/region.h>
 #include <util/messagequeue.h>
 
@@ -52,12 +52,12 @@ protected:
 private:
 	static void _CalculateMouseMovement( os::Point& cDeltaMove );
     friend void InitInputSystem();
-    static int32_t EventLoopEntry( void* pData );
+    static void EventLoopEntry( void* pData );
     static void EventLoop();
     static int32_t Loop( void* pData );
   
     static os::MessageQueue s_cEventQueue;
-    static atomic_t	      s_nMouseMoveEventCount;
+    static std::atomic<int>	      s_nMouseMoveEventCount;
     static os::Point	  s_cMousePos;
     static uint32_t	      s_nMouseButtons;
 };

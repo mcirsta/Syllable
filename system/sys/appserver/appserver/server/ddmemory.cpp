@@ -22,10 +22,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-#include <atheos/types.h>
-#include <atheos/kernel.h>
-#include <macros.h>
+#include <syllable/types.h>
+#include <syllable/areas.h>
 
+#include "assertw.h"
 #include "server.h"
 #include "ddriver.h"
 #include "sfont.h"

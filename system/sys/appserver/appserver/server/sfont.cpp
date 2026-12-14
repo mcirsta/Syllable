@@ -30,10 +30,10 @@
 #include <util/locker.h>
 #include <appserver/protocol.h>
 
+#include "assertw.h"
 #include "server.h"
 #include "sfont.h"
 
-#include <macros.h>
 
 using namespace os;
 

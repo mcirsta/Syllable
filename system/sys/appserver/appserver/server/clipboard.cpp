@@ -19,9 +19,9 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include "clipboard.h"
 
-#include <atheos/kdebug.h>
 
 #include <util/message.h>
 

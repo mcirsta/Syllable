@@ -20,6 +20,7 @@
 
 #include <stdio.h>
 
+#include "assertw.h"
 #include "ddriver.h"
 #include "server.h"
 #include "layer.h"
@@ -28,7 +29,6 @@
 #include "sprite.h"
 #include "swindow.h"
 
-#include <macros.h>
 
 #include <gui/rect.h>
 

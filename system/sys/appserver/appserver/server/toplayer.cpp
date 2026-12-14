@@ -19,8 +19,8 @@
  */
  
 #include <stdio.h>
-#include <macros.h>
 #include <gui/window.h>
+#include "assertw.h"
 #include "toplayer.h"
 #include "ddriver.h"
 #include "bitmap.h"

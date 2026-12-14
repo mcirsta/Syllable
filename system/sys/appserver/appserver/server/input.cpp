@@ -19,14 +19,14 @@
  */
 
 #include <stdio.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <dirent.h>
 
-#include <atheos/time.h>
-#include <atheos/kernel.h>
-#include <atheos/image.h>
 
+#include "monotonic_time.h"
+#include "thread.h"
 #include "inputnode.h"
 #include "server.h"
 #include "layer.h"
@@ -42,9 +42,7 @@ using namespace os;
 MessageQueue InputNode::s_cEventQueue;
 Point InputNode::s_cMousePos( 0, 0 );
 uint32_t InputNode::s_nMouseButtons = 0;
-atomic_t InputNode::s_nMouseMoveEventCount = ATOMIC_INIT(0);
-
-static thread_id g_hEventThread = -1;
+std::atomic<int> InputNode::s_nMouseMoveEventCount( 0 );
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -134,7 +132,7 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 	s_cEventQueue.Lock();
 
 	pcEvent->AddInt32( "_qualifiers", GetQualifiers() );
-	pcEvent->AddInt64( "_timestamp", get_system_time() );
+	pcEvent->AddInt64( "_timestamp", monotonic_time() );
 
 	switch ( pcEvent->GetCode() )
 	{
@@ -179,7 +177,7 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 			}
 			pcEvent->AddInt32( "_button", s_nMouseButtons );	// To be removed
 			pcEvent->AddInt32( "_buttons", s_nMouseButtons );
-			atomic_inc( &s_nMouseMoveEventCount );
+			s_nMouseMoveEventCount++;
 			break;
 		}
     }
@@ -223,7 +221,7 @@ void InputNode::EventLoop()
 			s_cEventQueue.Unlock();
 			if( pcEvent != NULL && pcEvent->GetCode() == M_MOUSE_MOVED )
 			{
-				if( !atomic_dec_and_test( &s_nMouseMoveEventCount ) )
+				if( --s_nMouseMoveEventCount != 0 )
 				{
 					delete pcEvent;
 
@@ -251,7 +249,7 @@ void InputNode::EventLoop()
 		else
 		{
 			HandleKeyboard( false, nKeyCode );
-			snooze( 10000 );
+			usleep( 10000 );
 		}
 	}
 }
@@ -263,10 +261,9 @@ void InputNode::EventLoop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32_t InputNode::EventLoopEntry( void *pData )
+void InputNode::EventLoopEntry( void *pData )
 {
 	EventLoop();
-	return ( 0 );
 }
 
 //----------------------------------------------------------------------------
@@ -293,48 +290,46 @@ void InitInputSystem()
 			{
 				continue;
 			}
-			int nError;
-
 			fprintf( stderr, "Probe input node %s\n", psEntry->d_name );
 			zInputDrvPath[nPathLen] = '\0';
 			strcat( zInputDrvPath, psEntry->d_name );
-			int nLib = load_library( zInputDrvPath, 0 );
+			void *pLib = dlopen( zInputDrvPath, RTLD_NOW );
 
-			if( nLib < 0 )
+			if( pLib == NULL )
 			{
-				fprintf( stderr, "failed to load input node %s\n", zInputDrvPath );
+				fprintf( stderr, "failed to load input node %s: %s\n", zInputDrvPath, dlerror() );
 				continue;
 			}
 			in_init *pInitFunc;
 			in_get_node_count *pGetNodeCount;
 			in_get_input_node *pGetInputNode;
 
-			nError = get_symbol_address( nLib, "init_input_node", -1, ( void ** )&pInitFunc );
-			if( nError < 0 )
+			pInitFunc = ( in_init * )dlsym( pLib, "init_input_node" );
+			if( pInitFunc == NULL )
 			{
 				fprintf( stderr, "Input node %s does not export entry point init_input_node()\n", psEntry->d_name );
-				unload_library( nLib );
+				dlclose( pLib );
 				continue;
 			}
-			nError = get_symbol_address( nLib, "get_node_count", -1, ( void ** )&pGetNodeCount );
-			if( nError < 0 )
+			pGetNodeCount = ( in_get_node_count * )dlsym( pLib, "get_node_count" );
+			if( pGetNodeCount == NULL )
 			{
 				fprintf( stderr, "Input node %s does not export entry point get_node_count()\n", psEntry->d_name );
-				unload_library( nLib );
+				dlclose( pLib );
 				continue;
 			}
-			nError = get_symbol_address( nLib, "get_input_node", -1, ( void ** )&pGetInputNode );
-			if( nError < 0 )
+			pGetInputNode = ( in_get_input_node * )dlsym( pLib, "get_input_node" );
+			if( pGetInputNode == NULL )
 			{
 				fprintf( stderr, "Input node %s does not export entry point get_input_node()\n", psEntry->d_name );
-				unload_library( nLib );
+				dlclose( pLib );
 				continue;
 			}
 
 			if( pInitFunc() == false )
 			{
 				fprintf( stderr, "Input node %s failed to initialize\n", psEntry->d_name );
-				unload_library( nLib );
+				dlclose( pLib );
 				continue;
 			}
 			int nCount = pGetNodeCount();
@@ -366,6 +361,5 @@ void InitInputSystem()
 		fprintf( stderr, "No mouse input node found!\n" );
 	}
 
-	g_hEventThread = spawn_thread( "input_thread", (void*)InputNode::EventLoopEntry, DISPLAY_PRIORITY, 0, NULL );
-	resume_thread( g_hEventThread );
+	start_thread( "input_thread", DISPLAY_PRIORITY, InputNode::EventLoopEntry, NULL );
 }

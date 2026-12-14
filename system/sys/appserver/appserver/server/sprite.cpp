@@ -33,7 +33,7 @@ using namespace os;
 Locker SrvSprite::s_cLock( "sprite_lock" );
 
 std::vector < SrvSprite * >SrvSprite::s_cInstances;
-atomic_t SrvSprite::s_nHideCount = ATOMIC_INIT(0);
+std::atomic<int> SrvSprite::s_nHideCount( 0 );
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -138,7 +138,7 @@ void SrvSprite::Hide( const IRect & cFrame )
 	bool bDoHide = false;
 
 	s_cLock.Lock();
-	atomic_inc( &s_nHideCount );
+	s_nHideCount++;
 
 	for( int i = s_cInstances.size() - 1; i >= 0 ; --i )
 	{
@@ -170,7 +170,7 @@ void SrvSprite::Hide( const IRect & cFrame )
 void SrvSprite::Hide()
 {
 	s_cLock.Lock();
-	atomic_inc( &s_nHideCount );
+	s_nHideCount++;
 
 	for( int i = s_cInstances.size() - 1; i >= 0 ; --i )
 	{
@@ -216,7 +216,7 @@ void SrvSprite::HideForCopy( const IRect & cFrame )
 		s_cLock.Unlock();		
 		return;
 	}
-	atomic_inc( &s_nHideCount );	
+	s_nHideCount++;	
 		
 	for( int i = s_cInstances.size() - 1; i >= 0; --i )
 	{
@@ -235,7 +235,7 @@ void SrvSprite::HideForCopy( const IRect & cFrame )
 void SrvSprite::Unhide()
 {
 	s_cLock.Lock();
-	if( !atomic_dec_and_test( &s_nHideCount ) )
+	if( --s_nHideCount != 0 )
 	{
 		s_cLock.Unlock();
 		return;
@@ -482,7 +482,7 @@ void SrvSprite::MoveBy( const IPoint & cDelta )
 	}
 	#endif
 	s_cLock.Lock();
-	if( atomic_read( &s_nHideCount ) > 0 )
+	if( s_nHideCount > 0 )
 	{
 		for( uint i = s_cInstances.size() - 1; i >= 0; --i )
 		{

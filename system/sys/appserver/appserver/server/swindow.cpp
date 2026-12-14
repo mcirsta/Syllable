@@ -20,10 +20,12 @@
 #include <stdio.h>
 #include <limits.h>
 #include <signal.h>
-#include <atheos/types.h>
-#include <atheos/time.h>
+#include <syllable/types.h>
 #include <float.h>
 
+#include "assertw.h"
+#include "thread.h"
+#include "monotonic_time.h"
 #include "ddriver.h"
 #include "server.h"
 #include "swindow.h"
@@ -41,7 +43,6 @@
 #include "clipboard.h"
 #include "event.h"
 
-#include <atheos/kernel.h>
 
 #include <gui/window.h>
 #include <gui/guidefines.h>
@@ -50,7 +51,6 @@
 #include <util/string.h>
 #include <appserver/protocol.h>
 
-#include <macros.h>
 #include <algorithm>
 
 using namespace os;
@@ -80,7 +80,7 @@ SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32_t nFlags, uint
 
 	m_nFlags = nFlags;
 	m_bOffscreen = false;
-	atomic_set( &m_nPendingPaintCounter, 0 );
+	m_nPendingPaintCounter = 0;
 	Rect cBorderFrame = cRect;
 
 	m_pcWndBorder = new WndBorder( this, NULL, "wnd_border", ( nFlags & WND_BACKMOST ) );
@@ -124,7 +124,7 @@ SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32_t nFlags, uint
 	} else
 		m_pcEvent = NULL;
 	
-	m_hThread = Run();
+	Run();
 }
 
 /** Build an events id string.
@@ -226,7 +226,7 @@ SrvWindow::SrvWindow( SrvApplication * pcApp, SrvBitmap * pcBitmap ):m_cMutex( "
 	m_pcAppTarget = NULL;
 	m_nFlags = WND_NO_BORDER;
 	m_bOffscreen = true;
-	atomic_set( &m_nPendingPaintCounter, 0 );
+	m_nPendingPaintCounter = 0;
 	m_nDesktopMask = ~0;
 
 	m_pcIcon = NULL;
@@ -238,7 +238,6 @@ SrvWindow::SrvWindow( SrvApplication * pcApp, SrvBitmap * pcBitmap ):m_cMutex( "
 	m_pcDecorator = NULL;
 
 	SetBitmap( pcBitmap );
-	m_hThread = -1;
 	m_pcEvent = NULL;
 }
 
@@ -1030,7 +1029,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 	{
 		g_cLayerGate.Close();
 		
-		if( atomic_read( &m_nPendingPaintCounter ) == 0 )
+		if( m_nPendingPaintCounter == 0 )
 		{
 			g_pcTopView->UpdateIfNeeded();
 			if( g_pcWinSelector != NULL )
@@ -1257,7 +1256,7 @@ void SrvWindow::HandleMouseDown( const Point & cMousePos, int nButton, Message *
 		if( pcEvent->FindInt64( "_timestamp", &nCurTime ) != 0 )
 		{
 			fprintf( stderr, "Error: SrvWindow::HandleInputEvent() M_MOUSE_DOWN message has no _timestamp field\n" );
-			nCurTime = get_system_time();
+			nCurTime = monotonic_time();
 		}
 		pcMouseWnd->MakeFocus( true );
 
@@ -1551,7 +1550,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 				m_pcDecorator->SetTitle( m_cTitle.c_str() );
 				g_pcTopView->RedrawLayer( m_pcWndBorder, m_pcWndBorder, false );
 			}
-			rename_thread( -1, String ().Format( "W:%.62s", pzTitle ).c_str(  ) );
+			name_thread( String ().Format( "W:%.62s", pzTitle ).c_str(  ) );
 
 			g_cLayerGate.Open();
 			
@@ -1887,13 +1886,13 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 			our window if the pending paint counter goes 0 */
 			
 			
-			atomic_dec( &m_nPendingPaintCounter );
-			if( atomic_read( &m_nPendingPaintCounter ) < 0 )
+			m_nPendingPaintCounter--;
+			if( m_nPendingPaintCounter < 0 )
 			{
 				fprintf( stderr, "Error: SrvWindow::DispatchMessage() invalid paint counter\n" );
-				atomic_set( &m_nPendingPaintCounter, 0 );
+				m_nPendingPaintCounter = 0;
 			}
-			if( atomic_read( &m_nPendingPaintCounter ) == 0 )
+			if( m_nPendingPaintCounter == 0 )
 			{
 				g_cLayerGate.Close();
 				g_pcTopView->UpdateIfNeeded();
@@ -1929,30 +1928,16 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 		}
 	case WR_LOCK_FB:
 		{
+			/* The media server's screen output drew on the screen itself,
+			 * holding the gate of the layers, whose semaphore it was given
+			 * and let go of itself. The gate is a lock of this process
+			 * now, which another cannot let go of: the request is
+			 * refused, and the output draws through the server. */
 			const WR_LockFb_s *psReq = static_cast < const WR_LockFb_s * >( psMsg );
 			WR_LockFbReply_s sReply;
-			
-			g_cLayerGate.Lock();
-			
+
 			sReply.m_bSuccess = false;
-			
-			/* Check that the window is completely visible on the screen */
-			if( !IsMinimized() && m_pcWndBorder != NULL && 
-				m_pcWndBorder->m_nHideCount == 0 && g_pcTopView->m_pcTopChild == m_pcWndBorder && m_pcWndBorder->m_pcBitmap != NULL )
-			{
-				sReply.m_cFrame = GetFrame();
-				if( g_pcTopView->GetBounds().Includes( sReply.m_cFrame ) )
-				{
-					sReply.m_eColorSpc = g_pcTopView->m_pcBitmap->m_eColorSpc;
-					sReply.m_nBytesPerLine =  g_pcTopView->m_pcBitmap->m_nBytesPerLine;
-					sReply.m_bSuccess = true;
-					sReply.m_hSem = g_cLayerGate.GetSem();
-				}
-			}
-			if( !sReply.m_bSuccess )
-				g_cLayerGate.Unlock();
-	
-			send_msg( psReq->m_hReply, 0, &sReply, sizeof( sReply ) );			
+			send_msg( psReq->m_hReply, 0, &sReply, sizeof( sReply ) );
 			break;
 		}
 	case M_QUIT:
@@ -2009,7 +1994,7 @@ void SrvWindow::Loop( void )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32_t SrvWindow::Entry( void *pData )
+void SrvWindow::Entry( void *pData )
 {
 	SrvWindow *pcWindow = ( SrvWindow * ) pData;
 
@@ -2028,8 +2013,6 @@ uint32_t SrvWindow::Entry( void *pData )
 	sReq.pcWindow = pcWindow;
 
 	send_msg( pcApp->GetReqPort(), AR_DELETE_WINDOW, &sReq, sizeof( sReq ) );
-	exit_thread( 0 );
-	return ( 0 );
 }
 
 //----------------------------------------------------------------------------
@@ -2039,15 +2022,9 @@ uint32_t SrvWindow::Entry( void *pData )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-thread_id SrvWindow::Run()
+void SrvWindow::Run()
 {
-	thread_id hThread = spawn_thread( String ().Format( "W:%.62s", m_cTitle.c_str(  ) ).c_str(  ), (void*)Entry, DISPLAY_PRIORITY, 0, this );
-
-	if( hThread != -1 )
-	{
-		resume_thread( hThread );
-	}
-	return ( hThread );
+	start_thread( String ().Format( "W:%.62s", m_cTitle.c_str(  ) ).c_str(  ), DISPLAY_PRIORITY, Entry, this );
 }
 
 

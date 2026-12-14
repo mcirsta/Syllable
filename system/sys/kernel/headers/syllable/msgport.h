@@ -21,6 +21,12 @@ extern "C" {
 #define DEFAULT_PORT_SIZE	15	/* messages a port holds */
 #define MSG_PORT_PUBLIC		(1 << 1)
 
+/* When the last thread of a process has ended, the kernel sends this to
+ * the application server's port, with the code -1. */
+typedef struct {
+	thread_id hThread;	/* the process */
+} DR_ThreadDied_s;
+
 typedef struct {
 	port_id pi_port_id;
 	uint32_t pi_flags;
