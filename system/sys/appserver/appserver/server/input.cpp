@@ -41,7 +41,7 @@ using namespace os;
 
 MessageQueue InputNode::s_cEventQueue;
 Point InputNode::s_cMousePos( 0, 0 );
-uint32 InputNode::s_nMouseButtons = 0;
+uint32_t InputNode::s_nMouseButtons = 0;
 atomic_t InputNode::s_nMouseMoveEventCount = ATOMIC_INIT(0);
 
 static thread_id g_hEventThread = -1;
@@ -115,7 +115,7 @@ Point InputNode::GetMousePos()
 	return ( s_cMousePos );
 }
 
-uint32 InputNode::GetMouseButtons()
+uint32_t InputNode::GetMouseButtons()
 {
 	return ( s_nMouseButtons );
 }
@@ -129,7 +129,7 @@ uint32 InputNode::GetMouseButtons()
 
 void InputNode::EnqueueEvent( Message * pcEvent )
 {
-	int32 nButton = 0;
+	int32_t nButton = 0;
 
 	s_cEventQueue.Lock();
 
@@ -175,7 +175,7 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 			}
 			else
 			{
-				dbprintf( "InputNode::EnqueueEvent() M_MOUSE_MOVED event missing delta_move entry\n" );
+				fprintf( stderr, "InputNode::EnqueueEvent() M_MOUSE_MOVED event missing delta_move entry\n" );
 			}
 			pcEvent->AddInt32( "_button", s_nMouseButtons );	// To be removed
 			pcEvent->AddInt32( "_buttons", s_nMouseButtons );
@@ -263,7 +263,7 @@ void InputNode::EventLoop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32 InputNode::EventLoopEntry( void *pData )
+int32_t InputNode::EventLoopEntry( void *pData )
 {
 	EventLoop();
 	return ( 0 );
@@ -295,14 +295,14 @@ void InitInputSystem()
 			}
 			int nError;
 
-			dbprintf( "Probe input node %s\n", psEntry->d_name );
+			fprintf( stderr, "Probe input node %s\n", psEntry->d_name );
 			zInputDrvPath[nPathLen] = '\0';
 			strcat( zInputDrvPath, psEntry->d_name );
 			int nLib = load_library( zInputDrvPath, 0 );
 
 			if( nLib < 0 )
 			{
-				dbprintf( "failed to load input node %s\n", zInputDrvPath );
+				fprintf( stderr, "failed to load input node %s\n", zInputDrvPath );
 				continue;
 			}
 			in_init *pInitFunc;
@@ -312,28 +312,28 @@ void InitInputSystem()
 			nError = get_symbol_address( nLib, "init_input_node", -1, ( void ** )&pInitFunc );
 			if( nError < 0 )
 			{
-				dbprintf( "Input node %s does not export entry point init_input_node()\n", psEntry->d_name );
+				fprintf( stderr, "Input node %s does not export entry point init_input_node()\n", psEntry->d_name );
 				unload_library( nLib );
 				continue;
 			}
 			nError = get_symbol_address( nLib, "get_node_count", -1, ( void ** )&pGetNodeCount );
 			if( nError < 0 )
 			{
-				dbprintf( "Input node %s does not export entry point get_node_count()\n", psEntry->d_name );
+				fprintf( stderr, "Input node %s does not export entry point get_node_count()\n", psEntry->d_name );
 				unload_library( nLib );
 				continue;
 			}
 			nError = get_symbol_address( nLib, "get_input_node", -1, ( void ** )&pGetInputNode );
 			if( nError < 0 )
 			{
-				dbprintf( "Input node %s does not export entry point get_input_node()\n", psEntry->d_name );
+				fprintf( stderr, "Input node %s does not export entry point get_input_node()\n", psEntry->d_name );
 				unload_library( nLib );
 				continue;
 			}
 
 			if( pInitFunc() == false )
 			{
-				dbprintf( "Input node %s failed to initialize\n", psEntry->d_name );
+				fprintf( stderr, "Input node %s failed to initialize\n", psEntry->d_name );
 				unload_library( nLib );
 				continue;
 			}
@@ -358,12 +358,12 @@ void InitInputSystem()
 	}
 	else
 	{
-		dbprintf( "Error: failed to open input driver directory\n" );
+		fprintf( stderr, "Error: failed to open input driver directory\n" );
 	}
 
 	if( bMouseFound == false )
 	{
-		dbprintf( "No mouse input node found!\n" );
+		fprintf( stderr, "No mouse input node found!\n" );
 	}
 
 	g_hEventThread = spawn_thread( "input_thread", (void*)InputNode::EventLoopEntry, DISPLAY_PRIORITY, 0, NULL );

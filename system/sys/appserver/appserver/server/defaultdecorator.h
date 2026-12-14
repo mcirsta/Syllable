@@ -28,30 +28,30 @@
 class DefaultDecorator : public os::WindowDecorator
 {
 public:
-    DefaultDecorator( Layer* pcLayer, uint32 nWndFlags );
+    DefaultDecorator( Layer* pcLayer, uint32_t nWndFlags );
     virtual ~DefaultDecorator();
   
     virtual hit_item HitTest( const os::Point& cPosition );
     virtual void FrameSized( const os::Rect& cNewFrame );
     virtual os::Rect GetBorderSize();
     virtual os::Point GetMinimumSize();
-    virtual void SetFlags( uint32 nFlags );
+    virtual void SetFlags( uint32_t nFlags );
     virtual void FontChanged();
     virtual void SetTitle( const char* pzTitle );
-    virtual void SetWindowFlags( uint32 nFlags );
+    virtual void SetWindowFlags( uint32_t nFlags );
     virtual void SetFocusState( bool bHasFocus );
-    virtual void SetButtonState( uint32 nButton, bool bPushed );
+    virtual void SetButtonState( uint32_t nButton, bool bPushed );
     virtual void Render( const os::Rect& cUpdateRect );
 private:
     void CalculateBorderSizes();
     void Layout();
-	void DrawButton( uint32 nButton, const os::Color32_s& sFillColor );
-	uint32 CheckIndex( uint32 nButton );
+	void DrawButton( uint32_t nButton, const os::Color32_s& sFillColor );
+	uint32_t CheckIndex( uint32_t nButton );
   
     os::font_height	m_sFontHeight;
     os::Rect	m_cBounds;
     std::string	m_cTitle;
-    uint32		m_nFlags;
+    uint32_t		m_nFlags;
 
 	os::Rect	m_cObjectFrame[ HIT_DRAG+1 ];
   

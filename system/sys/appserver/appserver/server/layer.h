@@ -152,7 +152,7 @@ public:
     void		SetEraseColor( int nRed, int nGreen, int nBlue, int nAlpha );
     void					SetEraseColor( os::Color32_s sColor );
     void		SetDrawingMode( int nMode ) { m_nDrawingMode = nMode; }
-    void		DrawFrame( const os::Rect& a_cRect, uint32 nStyle );
+    void		DrawFrame( const os::Rect& a_cRect, uint32_t nStyle );
     void		MovePenTo( float x, float y )		{ m_cPenPos.x = x; m_cPenPos.y = y;  }
     void		MovePenTo( const os::Point& cPos )	{ m_cPenPos = cPos;  }
     void		MovePenBy( const os::Point& cPos )	{ m_cPenPos += cPos; }
@@ -161,7 +161,7 @@ public:
     void		DrawLine( const os::Point& cToPnt );
 
     void		DrawString( const char* pzString, int nLength );
-	void		DrawText( const os::Rect& cPos, const char *pzString, int nLength, uint32 nFlags, const os::IPoint& cSel1 = os::IPoint(), const os::IPoint& cSel2 = os::IPoint(), uint32 nMode = 0 );
+	void		DrawText( const os::Rect& cPos, const char *pzString, int nLength, uint32_t nFlags, const os::IPoint& cSel1 = os::IPoint(), const os::IPoint& cSel2 = os::IPoint(), uint32_t nMode = 0 );
 
 	void		GetSelection( os::String &cSelection );
 
@@ -241,7 +241,7 @@ public:
     os::Region*	m_pcDamageReg;		// Containes areas made visible since the last M_PAINT message sendt
     os::Region*	m_pcActiveDamageReg;
     
-    uint32	m_nFlags;
+    uint32_t	m_nFlags;
     bool	m_bHasInvalidRegs; // True if something made our bitmap region
     bool	m_bIsUpdating;		// True while we paint areas from the damage list
     bool	m_bBackdrop;
@@ -263,7 +263,7 @@ public:
     os::Color32_s	m_sBgColor;
     os::Color32_s	m_sEraseColor;
     os::Color32_s	m_asFontPallette[NUM_FONT_GRAYS];
-	uint32 			m_anFontPalletteConverted[NUM_FONT_GRAYS];
+	uint32_t 			m_anFontPalletteConverted[NUM_FONT_GRAYS];
     int				m_nDrawingMode;
     FontNode*		m_pcFont;
     bool			m_bFontPalletteValid;

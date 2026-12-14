@@ -54,7 +54,7 @@ extern int g_nFrameBufferArea;
  * \sa AllocateMemory(), FreeMemory()
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-void DisplayDriver::InitMemory( uint32 nOffset, uint32 nSize, uint32 nMemObjAlign, uint32 nRowAlign )
+void DisplayDriver::InitMemory( uint32_t nOffset, uint32_t nSize, uint32_t nMemObjAlign, uint32_t nRowAlign )
 {
 	/* Initialize one free object */
 	m_nMemObjAlign = nMemObjAlign;
@@ -76,10 +76,10 @@ void dump_blocks( DisplayMemObj* pcObj )
 {
 	while( pcObj != NULL )
 	{
-		dbprintf( "%i %i %i %i\n", (int)pcObj->bFree, (int)pcObj->nOffset, (int)pcObj->nObjStart, (int)pcObj->nSize );
+		fprintf( stderr, "%i %i %i %i\n", (int)pcObj->bFree, (int)pcObj->nOffset, (int)pcObj->nObjStart, (int)pcObj->nSize );
 		pcObj = pcObj->pcNext;
 	}
-	dbprintf( "Dump finished!\n" );
+	fprintf( stderr, "Dump finished!\n" );
 }
 
 
@@ -93,7 +93,7 @@ void dump_blocks( DisplayMemObj* pcObj )
  * \sa FreeMemory(), AllocateBitmap()
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-status_t DisplayDriver::AllocateMemory( uint32 nSize, uint32* pnOffset )
+status_t DisplayDriver::AllocateMemory( uint32_t nSize, uint32_t* pnOffset )
 {
 	/* Search for a free object */
 	DisplayMemObj* pcObj = m_psFirstMemObj;
@@ -102,17 +102,17 @@ status_t DisplayDriver::AllocateMemory( uint32 nSize, uint32* pnOffset )
 		if( pcObj->bFree )
 		{
 			/* Check size */
-			uint32 nObjStart = ( ( pcObj->nOffset + m_nMemObjAlign ) & ~m_nMemObjAlign );
-			uint32 nObjEnd = ( ( nObjStart + nSize + m_nMemObjAlign ) & ~m_nMemObjAlign ) - 1;
+			uint32_t nObjStart = ( ( pcObj->nOffset + m_nMemObjAlign ) & ~m_nMemObjAlign );
+			uint32_t nObjEnd = ( ( nObjStart + nSize + m_nMemObjAlign ) & ~m_nMemObjAlign ) - 1;
 			if( nObjEnd < pcObj->nOffset + pcObj->nSize )
 			{
 				pcObj->bFree = false;
 				pcObj->nObjStart = nObjStart;
-				//dbprintf( "Allocate block %i %i %i %i\n", (int)pcObj->nOffset, (int)pcObj->nSize, (int)nObjStart, (int)nObjEnd );
+				//fprintf( stderr, "Allocate block %i %i %i %i\n", (int)pcObj->nOffset, (int)pcObj->nSize, (int)nObjStart, (int)nObjEnd );
 				if( nObjEnd == pcObj->nOffset + pcObj->nSize - 1 ) {
-					//dbprintf( "Full block!!!\n" );
+					//fprintf( stderr, "Full block!!!\n" );
 				} else {
-					uint32 nLeftSize = pcObj->nSize + pcObj->nOffset - nObjEnd - 1;
+					uint32_t nLeftSize = pcObj->nSize + pcObj->nOffset - nObjEnd - 1;
 					pcObj->nSize = nObjEnd - pcObj->nOffset + 1;
 					DisplayMemObj* pcNewObj = new DisplayMemObj;
 					pcNewObj->pcPrev = pcObj;
@@ -125,7 +125,7 @@ status_t DisplayDriver::AllocateMemory( uint32 nSize, uint32* pnOffset )
 					if( pcNewObj->pcNext != NULL )
 						pcNewObj->pcNext->pcPrev = pcNewObj;
 					
-					//dbprintf( "Free block %i %i\n", (int)pcNewObj->nOffset, (int)pcNewObj->nSize );
+					//fprintf( stderr, "Free block %i %i\n", (int)pcNewObj->nOffset, (int)pcNewObj->nSize );
 				}
 				//dump_blocks( m_psFirstMemObj );
 				*pnOffset = pcObj->nObjStart;
@@ -134,7 +134,7 @@ status_t DisplayDriver::AllocateMemory( uint32 nSize, uint32* pnOffset )
 		}
 		pcObj = pcObj->pcNext;
 	} 
-	//dbprintf( "Could not find free memory!\n" );
+	//fprintf( stderr, "Could not find free memory!\n" );
 	return( -1 );
 }
 
@@ -152,8 +152,8 @@ status_t DisplayDriver::AllocateMemory( uint32 nSize, uint32* pnOffset )
  *****************************************************************************/
 SrvBitmap* DisplayDriver::AllocateBitmap( int nWidth, int nHeight, os::color_space eColorSpc )
 {
-	uint32 nBytesPerLine = ( ( nWidth * BitsPerPixel( eColorSpc ) ) / 8 + m_nRowAlign ) & ~m_nRowAlign;
-	uint32 nOffset;
+	uint32_t nBytesPerLine = ( ( nWidth * BitsPerPixel( eColorSpc ) ) / 8 + m_nRowAlign ) & ~m_nRowAlign;
+	uint32_t nOffset;
 	
 	/* Allocate memory */
 	if( AllocateMemory( nBytesPerLine * nHeight, &nOffset ) != 0 )
@@ -164,11 +164,11 @@ SrvBitmap* DisplayDriver::AllocateBitmap( int nWidth, int nHeight, os::color_spa
 	{
 		AreaInfo_s sFBAreaInfo;
 		get_area_info( g_nFrameBufferArea, &sFBAreaInfo );
-		m_pVideoMem = (uint8*)sFBAreaInfo.pAddress;
+		m_pVideoMem = (uint8_t*)sFBAreaInfo.pAddress;
 	}
 	
 	/* Create bitmap */
-	uint8* pRaster = m_pVideoMem + nOffset;
+	uint8_t* pRaster = m_pVideoMem + nOffset;
 	SrvBitmap* pcBitmap = new SrvBitmap( nWidth, nHeight, eColorSpc, pRaster, nBytesPerLine );
 	pcBitmap->m_bVideoMem = true;
 	pcBitmap->m_bFreeRaster = true;
@@ -187,7 +187,7 @@ SrvBitmap* DisplayDriver::AllocateBitmap( int nWidth, int nHeight, os::color_spa
  * \sa AllocateMemory(), AllocateBitmap()
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-void DisplayDriver::FreeMemory( uint32 nOffset )
+void DisplayDriver::FreeMemory( uint32_t nOffset )
 {
 	/* Search for a free object */
 	DisplayMemObj* pcObj = m_psFirstMemObj;
@@ -222,7 +222,7 @@ void DisplayDriver::FreeMemory( uint32 nOffset )
 		}
 		pcObj = pcObj->pcNext;
 	}
-	//dbprintf( "Could not find object to free!\n" );
+	//fprintf( stderr, "Could not find object to free!\n" );
 }
 
 

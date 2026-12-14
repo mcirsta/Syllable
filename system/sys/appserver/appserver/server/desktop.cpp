@@ -59,7 +59,7 @@ using namespace os;
 #define POINTER_HEIGHT 18
 
 
-uint8 g_anMouseImg[] = {
+uint8_t g_anMouseImg[] = {
 "\377\377\377\377\377\377\377\377\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
   "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\377\377\377\377\246\246\246\377\377\377"
   "\377\377\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
@@ -249,8 +249,8 @@ static bool setup_screenmode( int nDesktop, bool bForce )
 		}
 		if( cModes.size() == 0 )
 		{
-			dbprintf( "Error: Display driver does not list any screen modes. Please check that your video adapter supports VESA 2.0\n" );
-			dbprintf( "Terminating application server...\n" );
+			fprintf( stderr, "Error: Display driver does not list any screen modes. Please check that your video adapter supports VESA 2.0\n" );
+			fprintf( stderr, "Terminating application server...\n" );
 			exit( 1 );
 		}
 		std::sort( cModes.begin(), cModes.end(  ), ModeCmp(  ) );
@@ -263,7 +263,7 @@ static bool setup_screenmode( int nDesktop, bool bForce )
 				{
 					i--;
 				}
-				dbprintf( "Error: Failed to set screen mode %dx%d %dbpp on desktop %d. Reverting to %dx%d %dbpp\n", g_asDesktops[nDesktop].m_sScreenMode.m_nWidth, g_asDesktops[nDesktop].m_sScreenMode.m_nHeight, BitsPerPixel( g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace ), nDesktop, cModes[i].m_nWidth, cModes[i].m_nHeight, BitsPerPixel( cModes[i].m_eColorSpace ) );
+				fprintf( stderr, "Error: Failed to set screen mode %dx%d %dbpp on desktop %d. Reverting to %dx%d %dbpp\n", g_asDesktops[nDesktop].m_sScreenMode.m_nWidth, g_asDesktops[nDesktop].m_sScreenMode.m_nHeight, BitsPerPixel( g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace ), nDesktop, cModes[i].m_nWidth, cModes[i].m_nHeight, BitsPerPixel( cModes[i].m_eColorSpace ) );
 
 				g_asDesktops[nDesktop].m_sScreenMode.m_nWidth = cModes[i].m_nWidth;
 				g_asDesktops[nDesktop].m_sScreenMode.m_nHeight = cModes[i].m_nHeight;
@@ -282,7 +282,7 @@ static bool setup_screenmode( int nDesktop, bool bForce )
 				}
 				for( i = 0; i < cModes.size(); ++i )
 				{
-					dbprintf( "Error: Failed to set screen mode %dx%d %dbpp on desktop %d. Reverting to %dx%d %dbpp\n", g_asDesktops[nDesktop].m_sScreenMode.m_nWidth, g_asDesktops[nDesktop].m_sScreenMode.m_nHeight, BitsPerPixel( g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace ), nDesktop, cModes[i].m_nWidth, cModes[i].m_nHeight, BitsPerPixel( cModes[i].m_eColorSpace ) );
+					fprintf( stderr, "Error: Failed to set screen mode %dx%d %dbpp on desktop %d. Reverting to %dx%d %dbpp\n", g_asDesktops[nDesktop].m_sScreenMode.m_nWidth, g_asDesktops[nDesktop].m_sScreenMode.m_nHeight, BitsPerPixel( g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace ), nDesktop, cModes[i].m_nWidth, cModes[i].m_nHeight, BitsPerPixel( cModes[i].m_eColorSpace ) );
 
 					g_asDesktops[nDesktop].m_sScreenMode.m_nWidth = cModes[i].m_nWidth;
 					g_asDesktops[nDesktop].m_sScreenMode.m_nHeight = cModes[i].m_nHeight;
@@ -305,8 +305,8 @@ static bool setup_screenmode( int nDesktop, bool bForce )
 	}
 	if( bModeSet == false )
 	{
-		dbprintf( "Error: All screen modes failed. Game over!\n" );
-		dbprintf( "Terminating application server...\n" );
+		fprintf( stderr, "Error: All screen modes failed. Game over!\n" );
+		fprintf( stderr, "Terminating application server...\n" );
 		exit( 1 );
 	}
 	
@@ -316,7 +316,7 @@ static bool setup_screenmode( int nDesktop, bool bForce )
 	g_pcScreenBitmap->m_nHeight = g_pcDispDrv->GetCurrentScreenMode().m_nHeight;
 	g_pcScreenBitmap->m_nBytesPerLine = g_pcDispDrv->GetCurrentScreenMode().m_nBytesPerLine;
 	g_pcScreenBitmap->m_eColorSpc = g_pcDispDrv->GetCurrentScreenMode().m_eColorSpace;
-	g_pcScreenBitmap->m_pRaster = ( ( uint8 * )sFBAreaInfo.pAddress ) + g_pcDispDrv->GetFramebufferOffset();
+	g_pcScreenBitmap->m_pRaster = ( ( uint8_t * )sFBAreaInfo.pAddress ) + g_pcDispDrv->GetFramebufferOffset();
 	g_pcScreenBitmap->m_nVideoMemOffset = g_pcDispDrv->GetFramebufferOffset();
 	// update screenmode with correct nBytesPerLine
 	g_asDesktops[nDesktop].m_sScreenMode.m_nBytesPerLine = g_pcScreenBitmap->m_nBytesPerLine;
@@ -401,7 +401,7 @@ void set_desktop_screenmode( int nDesktop, const screen_mode & sMode )
 						cMsg.AddRect( "_new_frame", cNewFrame );
 						if( pcTarget->SendMessage( &cMsg ) < 0 )
 						{
-							dbprintf( "Error: set_desktop_screenmode() failed to send M_WINDOW_FRAME_CHANGED to %s\n", pcWindow->GetTitle() );
+							fprintf( stderr, "Error: set_desktop_screenmode() failed to send M_WINDOW_FRAME_CHANGED to %s\n", pcWindow->GetTitle() );
 						}
 					}
 				}
@@ -426,7 +426,7 @@ void set_desktop_screenmode( int nDesktop, const screen_mode & sMode )
 
 void add_window_to_desktop( SrvWindow * pcWindow )
 {
-	uint32 nMask = pcWindow->GetDesktopMask();
+	uint32_t nMask = pcWindow->GetDesktopMask();
 
 	for( int i = 0; i < 32; ++i )
 	{
@@ -460,7 +460,7 @@ void add_window_to_desktop( SrvWindow * pcWindow )
 
 void remove_window_from_desktop( SrvWindow * pcWindow )
 {
-	uint32 nMask = pcWindow->GetDesktopMask();
+	uint32_t nMask = pcWindow->GetDesktopMask();
 
 	for( int i = 0; i < 32; ++i )
 	{
@@ -524,10 +524,10 @@ void remove_window_from_desktop( SrvWindow * pcWindow )
 	
 	if( pcWindow == get_active_window( true ) )
 	{
-		dbprintf( "Deleted window still active %i %i\n", g_nActiveDesktop, (int)nMask );
+		fprintf( stderr, "Deleted window still active %i %i\n", g_nActiveDesktop, (int)nMask );
 		for( int j = 0; j < FOCUS_STACK_SIZE; ++j )
 		{
-			dbprintf( "%x\n", (uint)g_asDesktops[g_nActiveDesktop].m_apcFocusStack[j] );
+			fprintf( stderr, "%x\n", (uint)g_asDesktops[g_nActiveDesktop].m_apcFocusStack[j] );
 		}
 	}
 
@@ -543,7 +543,7 @@ void remove_window_from_desktop( SrvWindow * pcWindow )
 
 void remove_from_focusstack( SrvWindow * pcWindow )
 {
-	uint32 nMask = pcWindow->GetDesktopMask();
+	uint32_t nMask = pcWindow->GetDesktopMask();
 
 	for( int i = 0; i < 32; ++i )
 	{
@@ -703,7 +703,7 @@ void set_desktop( int nDesktop, bool bNotifyActiveWnd )
 				cMsg.AddRect( "_new_frame", pcWindow->m_asDTState[nDesktop].m_cFrame );
 				if( pcTarget->SendMessage( &cMsg ) < 0 )
 				{
-					dbprintf( "Error: set_desktop() failed to send M_WINDOW_FRAME_CHANGED to %s\n", pcWindow->GetTitle() );
+					fprintf( stderr, "Error: set_desktop() failed to send M_WINDOW_FRAME_CHANGED to %s\n", pcWindow->GetTitle() );
 				}
 			}
 		}
@@ -772,7 +772,7 @@ bool init_desktops()
 	g_pcScreenBitmap->m_bVideoMem = true;
 	g_pcScreenBitmap->m_nFlags = Bitmap::NO_ALPHA_CHANNEL;
 
-	dbprintf( "Initialise graphics driver...\n" );
+	fprintf( stderr, "Initialise graphics driver...\n" );
 
 	/* Iterate through the graphics driver nodes in /dev/graphics */
 	DIR *pKernelDriverDir = NULL;
@@ -800,7 +800,7 @@ bool init_desktops()
 
 			if( nFd < 0 )
 			{
-				dbprintf( "Error: Failed to open graphics driver node %s\n", zDevPath );
+				fprintf( stderr, "Error: Failed to open graphics driver node %s\n", zDevPath );
 				continue;
 			}
 
@@ -812,12 +812,12 @@ bool init_desktops()
 
 			if( ioctl( nFd, IOCTL_GET_APPSERVER_DRIVER, &zDriverPath[0] ) != 0 )
 			{
-				dbprintf( "Error: Failed to get the AppServer driver for %s\n", zDevPath );
+				fprintf( stderr, "Error: Failed to get the AppServer driver for %s\n", zDevPath );
 			}
 			strcat( zAppserverDriverPath, zDriverPath );
 
 
-			dbprintf( "Using AppServer driver %s\n", zDriverPath );
+			fprintf( stderr, "Using AppServer driver %s\n", zDriverPath );
 
 			/* Open the appserver driver */
 			int nLib = -1;
@@ -826,7 +826,7 @@ bool init_desktops()
 
 			if( nLib < 0 )
 			{
-				dbprintf( "Error: Failed to load graphics driver %s\n", zAppserverDriverPath );
+				fprintf( stderr, "Error: Failed to load graphics driver %s\n", zAppserverDriverPath );
 				close( nFd );
 				continue;
 			}
@@ -837,7 +837,7 @@ bool init_desktops()
 
 			if( nError < 0 )
 			{
-				dbprintf( "Error: Graphics driver %s does not export entry point init_gfx_driver()\n", zDriverPath );
+				fprintf( stderr, "Error: Graphics driver %s does not export entry point init_gfx_driver()\n", zDriverPath );
 				unload_library( nLib );
 				close( nFd );
 				continue;
@@ -852,7 +852,7 @@ bool init_desktops()
 					g_nFrameBufferArea = g_pcDispDrv->Open();
 					if( g_nFrameBufferArea >= 0 )
 					{
-						dbprintf( "Using graphics driver %s\n", zDriverPath );
+						fprintf( stderr, "Using graphics driver %s\n", zDriverPath );
 						break;
 					}
 				}
@@ -867,12 +867,12 @@ bool init_desktops()
 
 	if( g_pcDispDrv == NULL )
 	{
-		dbprintf( "Falling back to VESA 2.0 driver\n" );
+		fprintf( stderr, "Falling back to VESA 2.0 driver\n" );
 		g_pcDispDrv = new VesaDriver;
 		g_nFrameBufferArea = g_pcDispDrv->Open();
 		if( g_nFrameBufferArea < 0 )
 		{
-			dbprintf( "Failed to initialise VESA 2.0 driver.\n" );
+			fprintf( stderr, "Failed to initialise VESA 2.0 driver.\n" );
 		}
 	}
 
@@ -881,7 +881,7 @@ bool init_desktops()
 
 	g_pcScreenBitmap->m_pcDriver = g_pcDispDrv;
 	g_pcScreenBitmap->m_hArea = g_nFrameBufferArea;
-	g_pcScreenBitmap->m_pRaster = ( uint8 * )sFBAreaInfo.pAddress;
+	g_pcScreenBitmap->m_pRaster = ( uint8_t * )sFBAreaInfo.pAddress;
 
 	setup_screenmode( 0, false );
 

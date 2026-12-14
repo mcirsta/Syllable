@@ -220,7 +220,7 @@ void SFontInstance::CalculateHeight()
 
 		if( nError != 0 )
 		{
-			dbprintf( "Unable to load glyph %d (%d) -> %02x\n", i, ( m_cInstanceProperties.m_nPointSize * 96 / 72 ) / 64, nError );
+			fprintf( stderr, "Unable to load glyph %d (%d) -> %02x\n", i, ( m_cInstanceProperties.m_nPointSize * 96 / 72 ) / 64, nError );
 			continue;
 		}
 		FT_GlyphSlot glyph = psSize->face->glyph;
@@ -299,14 +299,14 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 		transform.yy = ( FT_Fixed )( 0x10000L );
 
 		FT_Set_Transform( psSize->face, &transform, NULL );
-	//	dbprintf( "Oblique\n" );
+	//	fprintf( stderr, "Oblique\n" );
 	}
 
 	nError = FT_Load_Glyph( psSize->face, nIndex, FT_LOAD_DEFAULT );
 
 	if( nError != 0 )
 	{
-		dbprintf( "Unable to load glyph %d (%d) -> %02x\n", nIndex, ( m_cInstanceProperties.m_nPointSize * 96 / 72 ) / 64, nError );
+		fprintf( stderr, "Unable to load glyph %d (%d) -> %02x\n", nIndex, ( m_cInstanceProperties.m_nPointSize * 96 / 72 ) / 64, nError );
 		if( nIndex != 0 )
 		{
 			return ( GetGlyph( 0 ) );
@@ -321,7 +321,7 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 	if( m_cInstanceProperties.m_nFlags & FPF_BOLD )
 	{
 		FT_GlyphSlot_Embolden( glyph );
-		dbprintf( "Embolden\n" );
+		fprintf( stderr, "Embolden\n" );
 	}
 
 
@@ -352,7 +352,7 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 
 		if( nError != 0 )
 		{
-			dbprintf( "Failed to render glyph, err = %x\n", nError );
+			fprintf( stderr, "Failed to render glyph, err = %x\n", nError );
 			if( nIndex != 0 )
 			{
 				return ( GetGlyph( 0 ) );
@@ -365,7 +365,7 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 	}
 	if( glyph->bitmap.width < 0 || glyph->bitmap.rows < 0 || glyph->bitmap.pitch < 0 )
 	{
-		dbprintf( "Error: Glyph got invalid size %dx%d (%d)\n", glyph->bitmap.width, glyph->bitmap.rows, glyph->bitmap.pitch );
+		fprintf( stderr, "Error: Glyph got invalid size %dx%d (%d)\n", glyph->bitmap.width, glyph->bitmap.rows, glyph->bitmap.pitch );
 		if( nIndex != 0 )
 		{
 			return ( GetGlyph( 0 ) );
@@ -389,7 +389,7 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 	}
 	else
 	{
-		dbprintf( "SFontInstance::GetGlyph() unknown pixel mode : %d\n", glyph->bitmap.pixel_mode );
+		fprintf( stderr, "SFontInstance::GetGlyph() unknown pixel mode : %d\n", glyph->bitmap.pixel_mode );
 		if( nIndex != 0 )
 		{
 			return ( GetGlyph( 0 ) );
@@ -409,7 +409,7 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 	}
 	Glyph *pcGlyph = m_ppcGlyphTable[nIndex];
 
-	pcGlyph->m_pRaster = ( uint8 * )( pcGlyph + 1 );
+	pcGlyph->m_pRaster = ( uint8_t * )( pcGlyph + 1 );
 	pcGlyph->m_cBounds = cBounds;
 
 	if( m_pcFont->IsScalable() )
@@ -456,7 +456,7 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 	return ( m_ppcGlyphTable[nIndex] );
 }
 
-bool SFontInstance::GetFirstSupportedChar( uint32* pnChar )
+bool SFontInstance::GetFirstSupportedChar( uint32_t* pnChar )
 {
 	FT_ULong	nCharCode;
 	FT_UInt		nGIndex;
@@ -464,14 +464,14 @@ bool SFontInstance::GetFirstSupportedChar( uint32* pnChar )
 
 	nCharCode = FT_Get_First_Char( psFace, &nGIndex );
 	if( nGIndex ) {
-		dbprintf("s: %u\n", ( unsigned int )nCharCode);
+		fprintf( stderr, "s: %u\n", ( unsigned int )nCharCode);
 		*pnChar = nCharCode;
 		return true;
 	}
 	return false;
 }
 
-bool SFontInstance::GetNextSupportedChar( uint32* pnLastChar )
+bool SFontInstance::GetNextSupportedChar( uint32_t* pnLastChar )
 {
 	FT_ULong	nCharCode;
 	FT_UInt		nGIndex;
@@ -511,7 +511,7 @@ int SFontInstance::GetStringWidth( const char *pzString, int nLength )
 		nLength -= nCharLen;
 		if( pcGlyph == NULL )
 		{
-			dbprintf( "Error: GetStringWidth() failed to load glyph\n" );
+			fprintf( stderr, "Error: GetStringWidth() failed to load glyph\n" );
 			continue;
 		}
 		nWidth += pcGlyph->m_nAdvance.x;
@@ -520,7 +520,7 @@ int SFontInstance::GetStringWidth( const char *pzString, int nLength )
 	return ( nWidth );
 }
 
-IPoint SFontInstance::GetTextExtent( const char *pzString, int nLength, uint32 nFlags, int nTargetWidth )
+IPoint SFontInstance::GetTextExtent( const char *pzString, int nLength, uint32_t nFlags, int nTargetWidth )
 {
 	IPoint cExt( 0, m_nAscender - m_nDescender );
 
@@ -671,7 +671,7 @@ IPoint SFontInstance::GetTextExtent( const char *pzString, int nLength, uint32 n
 
 			if( pcGlyph == NULL )
 			{
-				dbprintf( "Error: GetTextExtent() failed to load glyph\n" );
+				fprintf( stderr, "Error: GetTextExtent() failed to load glyph\n" );
 				continue;
 			}
 			nLineExtent += pcGlyph->m_nAdvance.x;
@@ -714,7 +714,7 @@ int SFontInstance::GetStringLength( const char *pzString, int nLength, int nWidt
 
 		if( pcGlyph == NULL )
 		{
-			dbprintf( "Error: GetStringLength() failed to load glyph\n" );
+			fprintf( stderr, "Error: GetStringLength() failed to load glyph\n" );
 			break;
 		}
 		if( nWidth < pcGlyph->m_nAdvance.x )
@@ -834,11 +834,11 @@ void SFont::RemoveInstance( SFontInstance * pcInstance )
 	}
 	else
 	{
-		dbprintf( "Error: SFont::RemoveInstance could not find instance\n" );
+		fprintf( stderr, "Error: SFont::RemoveInstance could not find instance\n" );
 	}
 	if( m_bDeleted && m_cInstances.empty() )
 	{
-		dbprintf( "Last instance of deleted font %s, %s removed. Deleting font\n", m_pcFamily->GetName().c_str(  ), m_cStyle.c_str(  ) );
+		fprintf( stderr, "Last instance of deleted font %s, %s removed. Deleting font\n", m_pcFamily->GetName().c_str(  ), m_cStyle.c_str(  ) );
 		delete this;
 	}
 	g_cFontLock.Unlock();
@@ -859,7 +859,7 @@ SFontInstance *SFont::OpenInstance( const FontProperty & cFP )
 	{
 		pcInstance = new SFontInstance( this, cFP );
 
-/*	dbprintf("Creating new instance for: Size: %d Shear: %d Rot: %d Flg: %x\n",
+/*	fprintf( stderr, "Creating new instance for: Size: %d Shear: %d Rot: %d Flg: %x\n",
 		(int)cFP.m_nPointSize, (int)cFP.m_nShear, (int)cFP.m_nRotation, (int)cFP.m_nFlags);*/
 
 		std::map <FontProperty, SFontInstance * >::iterator i;
@@ -867,7 +867,7 @@ SFontInstance *SFont::OpenInstance( const FontProperty & cFP )
 		for( i = m_cInstances.begin(); i != m_cInstances.end(  ); i++ )
 		{
 
-/*		dbprintf("Size: %d Shear: %d Rot: %d Flg: %x\n",
+/*		fprintf( stderr, "Size: %d Shear: %d Rot: %d Flg: %x\n",
 			(int)(*i).first.m_nPointSize,
 			(int)(*i).first.m_nShear,
 			(int)(*i).first.m_nRotation,
@@ -878,7 +878,7 @@ SFontInstance *SFont::OpenInstance( const FontProperty & cFP )
 	else
 	{
 
-/*	dbprintf("OpenInstance: %d %d %d %x == %d %d %d %x\n",
+/*	fprintf( stderr, "OpenInstance: %d %d %d %x == %d %d %d %x\n",
 		(int)cFP.m_nPointSize, (int)cFP.m_nShear, (int)cFP.m_nRotation, (int)cFP.m_nFlags,
 		(int)pcInstance->m_cInstanceProperties.m_nPointSize,
 		(int)pcInstance->m_cInstanceProperties.m_nShear,
@@ -962,13 +962,13 @@ void FontFamily::RemoveFont( SFont * pcFont )
 	i = m_cFonts.find( pcFont->GetStyle() );
 	if( i == m_cFonts.end() )
 	{
-		dbprintf( "Error: FontFamily::RemoveFont() could not find style '%s' in family '%s'\n", pcFont->GetStyle().c_str(  ), m_cName.c_str(  ) );
+		fprintf( stderr, "Error: FontFamily::RemoveFont() could not find style '%s' in family '%s'\n", pcFont->GetStyle().c_str(  ), m_cName.c_str(  ) );
 		return;
 	}
 	m_cFonts.erase( i );
 	if( m_cFonts.empty() )
 	{
-		dbprintf( "Font family '%s' is empty. Removing.\n", m_cName.c_str() );
+		fprintf( stderr, "Font family '%s' is empty. Removing.\n", m_cName.c_str() );
 		delete this;
 	}
 }
@@ -1014,7 +1014,7 @@ FontServer::FontServer()
 	nError = FT_Init_FreeType( &m_hFTLib );
 	if( nError != 0 )
 	{
-		dbprintf( "ERROR: While initializing font renderer, code = %d\n", nError );
+		fprintf( stderr, "ERROR: While initializing font renderer, code = %d\n", nError );
 	}
 
 	ScanDirectory( "/system/fonts/" );
@@ -1080,7 +1080,7 @@ int FontServer::GetFamilyCount() const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int FontServer::GetFamily( int nIndex, char *pzFamily, uint32 *pnFlags )
+int FontServer::GetFamily( int nIndex, char *pzFamily, uint32_t *pnFlags )
 {
 	int nError = EINVAL;
 
@@ -1130,7 +1130,7 @@ int FontServer::GetStyleCount( const std::string & cFamily ) const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int FontServer::GetStyle( const std::string & cFamily, int nIndex, char *pzStyle, uint32 *pnFlags ) const
+int FontServer::GetStyle( const std::string & cFamily, int nIndex, char *pzStyle, uint32_t *pnFlags ) const
 {
 	int nError = 0;
 
@@ -1212,7 +1212,7 @@ void FontServer::RemoveFamily( FontFamily * pcFamily )
 
 	if( i == m_cFamilies.end() )
 	{
-		dbprintf( "Error: FontServer::RemoveFamily() could not find family '%s'\n", pcFamily->GetName().c_str(  ) );
+		fprintf( stderr, "Error: FontServer::RemoveFamily() could not find family '%s'\n", pcFamily->GetName().c_str(  ) );
 		return;
 	}
 	m_cFamilies.erase( i );
@@ -1309,11 +1309,11 @@ void FontServer::ScanDirectory( const char *pzPath )
 			for( i = 0; i < psFace->num_charmaps; i++ )
 			{
 				psCharMap = psFace->charmaps[i];
-				dbprintf( "platform=%d, encoding=%d\n", psCharMap->platform_id, psCharMap->encoding_id );
+				fprintf( stderr, "platform=%d, encoding=%d\n", psCharMap->platform_id, psCharMap->encoding_id );
 			}
 
 			FT_Done_Face( psFace );
-			dbprintf( "Error: failed to find character map\n" );
+			fprintf( stderr, "Error: failed to find character map\n" );
 			continue;
 		      found:
 			psFace->charmap = psCharMap;
@@ -1355,18 +1355,18 @@ void FontServer::ScanDirectory( const char *pzPath )
 			__assertw( NULL != pcFont );
 
 #if 0
-			dbprintf( "Font : '%s'-'%s' (%d) added\n", psFace->family_name, psFace->style_name, psFace->num_fixed_sizes );
+			fprintf( stderr, "Font : '%s'-'%s' (%d) added\n", psFace->family_name, psFace->style_name, psFace->num_fixed_sizes );
 			if( psFace->num_fixed_sizes > 0 )
 			{
 				for( int j = 0; j < psFace->num_fixed_sizes; ++j )
 				{
-					dbprintf( "  Size %d : %dx%d\n", j, psFace->available_sizes[j].width, psFace->available_sizes[j].height );
+					fprintf( stderr, "  Size %d : %dx%d\n", j, psFace->available_sizes[j].width, psFace->available_sizes[j].height );
 				}
 			}
 #endif
 			nCount++;
 		}
-		dbprintf( "Directory '%s' scanned %d fonts found\n", pzPath, nCount );
+		fprintf( stderr, "Directory '%s' scanned %d fonts found\n", pzPath, nCount );
 		closedir( hDir );
 	}
       restart:
@@ -1380,7 +1380,7 @@ void FontServer::ScanDirectory( const char *pzPath )
 
 			if( pcStyle->IsDeleted() && pcStyle->GetInstanceCount(  ) == 0 )
 			{
-				dbprintf( "Deleting font %s:%s\n", pcStyle->GetFamily()->GetName(  ).c_str(  ), pcStyle->GetStyle(  ).c_str(  ) );
+				fprintf( stderr, "Deleting font %s:%s\n", pcStyle->GetFamily()->GetName(  ).c_str(  ), pcStyle->GetStyle(  ).c_str(  ) );
 				delete pcStyle;
 
 				goto restart;

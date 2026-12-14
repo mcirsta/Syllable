@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
  
+#include <stdio.h>
 #include <util/messenger.h>
 #include <atheos/kernel.h>
 #include <appserver/protocol.h>
@@ -70,7 +71,7 @@ SrvEventNode_s* SrvEvents::CheckNode( SrvEventNode_s* psParent, const os::String
 	
 	psParent->m_cChildren.push_back( psEventNode );
 	psParent->AddRef();
-	//dbprintf( "Created node %s as child of %s (refcount %i) %x\n", cName.c_str(), psParent->m_zID.c_str(), psParent->m_nRefCount, (uint)psEventNode );
+	//fprintf( stderr, "Created node %s as child of %s (refcount %i) %x\n", cName.c_str(), psParent->m_zID.c_str(), psParent->m_nRefCount, (uint)psEventNode );
 	return( psEventNode );
 }
 
@@ -91,10 +92,10 @@ SrvEventNode_s* SrvEvents::GetParentNode( const os::String& zID, os::String& zNa
 		if( nLeft == 0 )
 		{
 			zName = os::String( pzPrevID, nCurrentLength );
-			//dbprintf( "Name %s\n", zName.c_str() );			
+			//fprintf( stderr, "Name %s\n", zName.c_str() );			
 			return( psParent );
 		}
-		//dbprintf( "Parent %s\n", os::String( pzPrevID, nCurrentLength ).c_str() );
+		//fprintf( stderr, "Parent %s\n", os::String( pzPrevID, nCurrentLength ).c_str() );
 		if( nCurrentLength == 0 )
 			continue;
 		if( bCreateDirs )
@@ -116,8 +117,8 @@ SrvEventNode_s* SrvEvents::GetParentNode( const os::String& zID, os::String& zNa
 }	
 
 /* Register an event */
-SrvEvent_s* SrvEvents::RegisterEvent( os::String zID, int64 nProcess, os::String zDescription, 
-								int64 nTargetPort, int64 nToken, int64 nMessageCode )
+SrvEvent_s* SrvEvents::RegisterEvent( os::String zID, int64_t nProcess, os::String zDescription, 
+								int64_t nTargetPort, int64_t nToken, int64_t nMessageCode )
 {
 	m_cLock.Lock();
 
@@ -143,7 +144,7 @@ SrvEvent_s* SrvEvents::RegisterEvent( os::String zID, int64 nProcess, os::String
 	
 	psNode->m_cEvents.push_back( psCall );
 	
-	//dbprintf( "Event %s registered by %i:%i:%i (node refcount %i)\n", zID.c_str(), (int)nProcess, (int)nTargetPort, (int)nToken, psNode->m_nRefCount );
+	//fprintf( stderr, "Event %s registered by %i:%i:%i (node refcount %i)\n", zID.c_str(), (int)nProcess, (int)nTargetPort, (int)nToken, psNode->m_nRefCount );
 	
 	
 	
@@ -167,7 +168,7 @@ SrvEvent_s* SrvEvents::RegisterEvent( os::String zID, int64 nProcess, os::String
 					
 			cLink.SendMessage( &cReply );
 						
-			//dbprintf( "Notification %s about registration sent to %i\n", zID.c_str(), (int)(*i)->m_nTargetPort );
+			//fprintf( stderr, "Notification %s about registration sent to %i\n", zID.c_str(), (int)(*i)->m_nTargetPort );
 		}
 		psParent = psParent->m_psParent;	
 	}
@@ -176,7 +177,7 @@ SrvEvent_s* SrvEvents::RegisterEvent( os::String zID, int64 nProcess, os::String
 }
 
 /* Unregister an event */
-void SrvEvents::UnregisterEvent( os::String zID, int64 nProcess, int64 nTargetPort )
+void SrvEvents::UnregisterEvent( os::String zID, int64_t nProcess, int64_t nTargetPort )
 {
 	/* Find parent node */
 	m_cLock.Lock();
@@ -187,7 +188,7 @@ void SrvEvents::UnregisterEvent( os::String zID, int64 nProcess, int64 nTargetPo
 	psParent = GetParentNode( zID, zEventName );
 	if( psParent == NULL )
 	{
-		dbprintf( "SrvEvents::UnregisterCall(): Call %s by %i not present\n", zID.c_str(), (int)nProcess );	
+		fprintf( stderr, "SrvEvents::UnregisterCall(): Call %s by %i not present\n", zID.c_str(), (int)nProcess );	
 		m_cLock.Unlock();
 		return;
 	}
@@ -196,7 +197,7 @@ void SrvEvents::UnregisterEvent( os::String zID, int64 nProcess, int64 nTargetPo
 	SrvEventNode_s* psNode = GetNode( psParent, zEventName );
 	if( psNode == NULL )
 	{
-		dbprintf( "SrvEvents::UnregisterCall(): Call %s by %i not present\n", zID.c_str(), (int)nProcess );	
+		fprintf( stderr, "SrvEvents::UnregisterCall(): Call %s by %i not present\n", zID.c_str(), (int)nProcess );	
 		m_cLock.Unlock();
 		return;
 	}
@@ -230,7 +231,7 @@ void SrvEvents::UnregisterEvent( os::String zID, int64 nProcess, int64 nTargetPo
 					
 					cLink.SendMessage( &cReply );
 					
-					//dbprintf( "Notification %s about unregistration sent to %i\n", zID.c_str(), (int)(*j)->m_nTargetPort );
+					//fprintf( stderr, "Notification %s about unregistration sent to %i\n", zID.c_str(), (int)(*j)->m_nTargetPort );
 				}
 				psParent = psParent->m_psParent;	
 			}
@@ -238,7 +239,7 @@ void SrvEvents::UnregisterEvent( os::String zID, int64 nProcess, int64 nTargetPo
 			i = psNode->m_cEvents.erase( i );
 			delete( psEvent );
 			psNode->Release();			
-			//dbprintf( "Event %s unregistered by %i\n", zID.c_str(), (int)nProcess );
+			//fprintf( stderr, "Event %s unregistered by %i\n", zID.c_str(), (int)nProcess );
 		} else
 			i++;
 	}
@@ -247,7 +248,7 @@ void SrvEvents::UnregisterEvent( os::String zID, int64 nProcess, int64 nTargetPo
 			
 	m_cLock.Unlock();
 	
-	//dbprintf( "SrvEvents::UnregisterCall(): Call %s by %i unregistered\n", zID.c_str(), (int)nProcess );	
+	//fprintf( stderr, "SrvEvents::UnregisterCall(): Call %s by %i unregistered\n", zID.c_str(), (int)nProcess );	
 }
 
 /* Locks an event */
@@ -255,17 +256,17 @@ void SrvEvents::GetEventInfo( os::Message* pcMessage )
 {
 	os::String zID;
 	os::String zName;
-	int64 nIndex;
+	int64_t nIndex;
 	Message cReply( 0 );
 
 	
 	/* Unpack message */
 	if( pcMessage->FindString( "id", &zID ) != 0 ) {
-		dbprintf( "SrvEvents::GetEventInfo() called without id\n" );
+		fprintf( stderr, "SrvEvents::GetEventInfo() called without id\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "index", &nIndex ) != 0 ) {
-		dbprintf( "SrvEvents::GetEventInfo() called without index\n" );
+		fprintf( stderr, "SrvEvents::GetEventInfo() called without index\n" );
 		return;
 	}
 	
@@ -277,7 +278,7 @@ void SrvEvents::GetEventInfo( os::Message* pcMessage )
 	psParent = GetParentNode( zID, zEventName );
 	if( psParent == NULL )
 	{
-		//dbprintf( "SrvEvents::GetEventInfo(): Event %s with index %i not present\n", zID.c_str(), (int)nIndex );
+		//fprintf( stderr, "SrvEvents::GetEventInfo(): Event %s with index %i not present\n", zID.c_str(), (int)nIndex );
 		m_cLock.Unlock();
 		pcMessage->SendReply( -ENOENT );
 		return;
@@ -287,7 +288,7 @@ void SrvEvents::GetEventInfo( os::Message* pcMessage )
 	SrvEventNode_s* psNode = GetNode( psParent, zEventName );
 	if( psNode == NULL )
 	{
-		//dbprintf( "SrvEvents::GetEventInfo(): Event %s with index %i not present\n", zID.c_str(), (int)nIndex );
+		//fprintf( stderr, "SrvEvents::GetEventInfo(): Event %s with index %i not present\n", zID.c_str(), (int)nIndex );
 		m_cLock.Unlock();
 		pcMessage->SendReply( -ENOENT );
 		return;
@@ -296,7 +297,7 @@ void SrvEvents::GetEventInfo( os::Message* pcMessage )
 	/* Send event info if the index is valid */
 	if( nIndex >= psNode->m_cEvents.size() )
 	{
-		//dbprintf( "SrvEvents::GetEventInfo(): Event %s with index %i not present\n", zID.c_str(), (int)nIndex );
+		//fprintf( stderr, "SrvEvents::GetEventInfo(): Event %s with index %i not present\n", zID.c_str(), (int)nIndex );
 		m_cLock.Unlock();
 		pcMessage->SendReply( -ENOENT );
 		return;
@@ -343,31 +344,31 @@ void SrvEvents::SendEventList( const os::Messenger& cLink, const int nMessageCod
 void SrvEvents::AddMonitor( os::Message* pcMessage )
 {
 	os::String zID;
-	int64 nTargetPort;
-	int64 nMessageCode;
-	int64 nProcess;
-	int64 nToken;
+	int64_t nTargetPort;
+	int64_t nMessageCode;
+	int64_t nProcess;
+	int64_t nToken;
 	SrvEventMonitor_s* psMon;
 	
 	/* Unpack message */
 	if( pcMessage->FindString( "id", &zID ) != 0 ) {
-		dbprintf( "SrvEvents::AddMonitor() called without id\n" );
+		fprintf( stderr, "SrvEvents::AddMonitor() called without id\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "process", &nProcess ) != 0 ) {
-		dbprintf( "SrvEvents::AddMonitorn() called without process\n" );
+		fprintf( stderr, "SrvEvents::AddMonitorn() called without process\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "token", &nToken ) != 0 ) {
-		dbprintf( "SrvEvents::AddMonitorn() called without handler token\n" );
+		fprintf( stderr, "SrvEvents::AddMonitorn() called without handler token\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "target", &nTargetPort ) != 0 ) {
-		dbprintf( "SrvEvents::AddMonitorn() called without targer port\n" );
+		fprintf( stderr, "SrvEvents::AddMonitorn() called without targer port\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "message_code", &nMessageCode ) != 0 ) {
-		dbprintf( "SrvEvents::AddMonitorn() called without message code\n" );
+		fprintf( stderr, "SrvEvents::AddMonitorn() called without message code\n" );
 		return;
 	}
 	
@@ -393,7 +394,7 @@ void SrvEvents::AddMonitor( os::Message* pcMessage )
 	
 	psNode->m_cMonitors.push_back( psMon );
 	
-	//dbprintf( "Monitor %s registered by %i:%i (refcount %i)\n", zID.c_str(), (int)nProcess, (int)nTargetPort, psNode->m_nRefCount );
+	//fprintf( stderr, "Monitor %s registered by %i:%i (refcount %i)\n", zID.c_str(), (int)nProcess, (int)nTargetPort, psNode->m_nRefCount );
 	
 	os::Messenger cLink( nTargetPort, nToken, -1 );
 					
@@ -406,20 +407,20 @@ void SrvEvents::AddMonitor( os::Message* pcMessage )
 void SrvEvents::RemoveMonitor( os::Message* pcMessage )
 {
 	os::String zID;
-	int64 nProcess;
-	int64 nTargetPort;
+	int64_t nProcess;
+	int64_t nTargetPort;
 	
 	/* Unpack message */
 	if( pcMessage->FindString( "id", &zID ) != 0 ) {
-		dbprintf( "SrvEvents::RemoveMonitor() called without id\n" );
+		fprintf( stderr, "SrvEvents::RemoveMonitor() called without id\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "process", &nProcess ) != 0 ) {
-		dbprintf( "SrvEvents::RemoveMonitor() called without process\n" );
+		fprintf( stderr, "SrvEvents::RemoveMonitor() called without process\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "target", &nTargetPort ) != 0 ) {
-		dbprintf( "SrvEvents::RemoveMonitor() called without target port\n" );
+		fprintf( stderr, "SrvEvents::RemoveMonitor() called without target port\n" );
 		return;
 	}
 	
@@ -431,7 +432,7 @@ void SrvEvents::RemoveMonitor( os::Message* pcMessage )
 	psParent = GetParentNode( zID, zEventName );
 	if( psParent == NULL )
 	{
-		dbprintf( "SrvEvents::RemoveMonitor(): Monitor %s by %i not present\n", zID.c_str(), (int)nProcess );
+		fprintf( stderr, "SrvEvents::RemoveMonitor(): Monitor %s by %i not present\n", zID.c_str(), (int)nProcess );
 		m_cLock.Unlock();
 		return;
 	}
@@ -440,7 +441,7 @@ void SrvEvents::RemoveMonitor( os::Message* pcMessage )
 	SrvEventNode_s* psNode = GetNode( psParent, zEventName );
 	if( psNode == NULL )
 	{
-		dbprintf( "SrvEvents::RemoveMonitor(): Monitor %s by %i not present\n", zID.c_str(), (int)nProcess );
+		fprintf( stderr, "SrvEvents::RemoveMonitor(): Monitor %s by %i not present\n", zID.c_str(), (int)nProcess );
 		m_cLock.Unlock();
 		return;
 	}
@@ -463,7 +464,7 @@ void SrvEvents::RemoveMonitor( os::Message* pcMessage )
 	/* Release the node. */
 	psNode->Release();
 	m_cLock.Unlock();			
-	//dbprintf( "SrvEvents::RemoveMonitor(): Monitor %s by %i removed\n", zID.c_str(), (int)nProcess );
+	//fprintf( stderr, "SrvEvents::RemoveMonitor(): Monitor %s by %i removed\n", zID.c_str(), (int)nProcess );
 }
 
 /* Send a notification */
@@ -486,7 +487,7 @@ void SrvEvents::PostEvent( SrvEvent_s* psEvent, os::Message* pcData )
 			os::Messenger cLink( (*i)->m_nTargetPort, (*i)->m_nHandlerToken, -1 );
 			cLink.SendMessage( pcData );
 				
-			//dbprintf( "Notification %s sent to %i\n", psParent->m_zID.c_str(), (int)(*i)->m_nTargetPort );
+			//fprintf( stderr, "Notification %s sent to %i\n", psParent->m_zID.c_str(), (int)(*i)->m_nTargetPort );
 		}
 		psParent = psParent->m_psParent;
 	}
@@ -497,25 +498,25 @@ void SrvEvents::PostEvent( SrvEvent_s* psEvent, os::Message* pcData )
 void SrvEvents::PostEvent( os::Message* pcMessage )
 {
 	os::String zID;
-	int64 nProcess;
-	int64 nTargetPort;
+	int64_t nProcess;
+	int64_t nTargetPort;
 	os::Message cData;
 	
 	/* Unpack message */
 	if( pcMessage->FindString( "id", &zID ) != 0 ) {
-		dbprintf( "SrvEvents::PostEvent() called without id\n" );
+		fprintf( stderr, "SrvEvents::PostEvent() called without id\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "process", &nProcess ) != 0 ) {
-		dbprintf( "SrvEvents::PostEvent() called without process\n" );
+		fprintf( stderr, "SrvEvents::PostEvent() called without process\n" );
 		return;
 	}
 	if( pcMessage->FindMessage( "data", &cData ) != 0 ) {
-		dbprintf( "SrvEvents::PostEvent() called without data\n" );
+		fprintf( stderr, "SrvEvents::PostEvent() called without data\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "target", &nTargetPort ) != 0 ) {
-		dbprintf( "SrvEvents::PostEvent() called without target port\n" );
+		fprintf( stderr, "SrvEvents::PostEvent() called without target port\n" );
 		return;
 	}
 	
@@ -530,7 +531,7 @@ void SrvEvents::PostEvent( os::Message* pcMessage )
 	psParent = GetParentNode( zID, zEventName );
 	if( psParent == NULL )
 	{
-		dbprintf( "SrvEvents::PostEvent(): Event %s by %i not present\n", zID.c_str(), (int)nProcess );
+		fprintf( stderr, "SrvEvents::PostEvent(): Event %s by %i not present\n", zID.c_str(), (int)nProcess );
 		m_cLock.Unlock();
 		return;
 	}
@@ -539,7 +540,7 @@ void SrvEvents::PostEvent( os::Message* pcMessage )
 	SrvEventNode_s* psNode = GetNode( psParent, zEventName );
 	if( psNode == NULL )
 	{
-		dbprintf( "SrvEvents::PostEvent(): Event %s by %i not present\n", zID.c_str(), (int)nProcess );
+		fprintf( stderr, "SrvEvents::PostEvent(): Event %s by %i not present\n", zID.c_str(), (int)nProcess );
 		m_cLock.Unlock();
 		return;
 	}
@@ -557,7 +558,7 @@ void SrvEvents::PostEvent( os::Message* pcMessage )
 		}
 	}
 	m_cLock.Unlock();
-	dbprintf( "SrvEvents::PostEvent(): Event %s by %i not present\n", zID.c_str(), (int)nProcess );
+	fprintf( stderr, "SrvEvents::PostEvent(): Event %s by %i not present\n", zID.c_str(), (int)nProcess );
 }
 
 /* Delete all objects (events, monitors) for one process */
@@ -581,7 +582,7 @@ void SrvEvents::DeleteObjectsForProcess( proc_id hProc, SrvEventNode_s* psNode )
 	{
 		if( (*j)->m_nProcess == hProc )
 		{
-			dbprintf( "Process %i forgot to delete monitor %s\n", (int)hProc, psNode->m_zID.c_str() );
+			fprintf( stderr, "Process %i forgot to delete monitor %s\n", (int)hProc, psNode->m_zID.c_str() );
 			SrvEventMonitor_s* psMonitor = (*j);
 			j = psNode->m_cMonitors.erase( j );
 			delete( psMonitor );
@@ -615,7 +616,7 @@ void SrvEvents::DeleteObjectsForProcess( proc_id hProc, SrvEventNode_s* psNode )
 					{
 						cData.SetCode( (*m)->m_nMessageCode );
 						os::Messenger cLink( (*m)->m_nTargetPort, (*m)->m_nHandlerToken, -1 );
-						dbprintf( "Notification %s about unregistration sent to %i\n", psNode->m_zID.c_str(), (int)(*m)->m_nTargetPort );	
+						fprintf( stderr, "Notification %s about unregistration sent to %i\n", psNode->m_zID.c_str(), (int)(*m)->m_nTargetPort );	
 						cLink.SendMessage( &cData );
 					}
 				}
@@ -623,7 +624,7 @@ void SrvEvents::DeleteObjectsForProcess( proc_id hProc, SrvEventNode_s* psNode )
 			}
 			
 			
-			dbprintf( "Process %i forgot to delete event %s\n", (int)hProc, psNode->m_zID.c_str() );			
+			fprintf( stderr, "Process %i forgot to delete event %s\n", (int)hProc, psNode->m_zID.c_str() );			
 			SrvEvent_s* psEvent = (*i);
 			i = psNode->m_cEvents.erase( i );
 			delete( psEvent );
@@ -649,21 +650,21 @@ void SrvEvents::ProcessKilled( proc_id hProc )
 void SrvEvents::GetLastEventMessage( os::Message* pcMessage )
 {
 	os::String zID;
-	int64 nProcess;
-	int64 nTargetPort;
+	int64_t nProcess;
+	int64_t nTargetPort;
 	Message cReply( 0 );
 	
 	/* Unpack message */
 	if( pcMessage->FindString( "id", &zID ) != 0 ) {
-		dbprintf( "SrvEvents::GetEventInfo() called without id\n" );
+		fprintf( stderr, "SrvEvents::GetEventInfo() called without id\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "process", &nProcess ) != 0 ) {
-		dbprintf( "SrvEvents::AddMonitorn() called without process\n" );
+		fprintf( stderr, "SrvEvents::AddMonitorn() called without process\n" );
 		return;
 	}
 	if( pcMessage->FindInt64( "target", &nTargetPort ) != 0 ) {
-		dbprintf( "SrvEvents::PostEvent() called without target port\n" );
+		fprintf( stderr, "SrvEvents::PostEvent() called without target port\n" );
 		return;
 	}
 	
@@ -676,7 +677,7 @@ void SrvEvents::GetLastEventMessage( os::Message* pcMessage )
 	psParent = GetParentNode( zID, zEventName );
 	if( psParent == NULL )
 	{
-		dbprintf( "SrvEvents::GetLastEventMessage(): Event %s not present\n", zID.c_str() );
+		fprintf( stderr, "SrvEvents::GetLastEventMessage(): Event %s not present\n", zID.c_str() );
 		m_cLock.Unlock();
 		pcMessage->SendReply( -ENOENT );
 		return;
@@ -686,7 +687,7 @@ void SrvEvents::GetLastEventMessage( os::Message* pcMessage )
 	SrvEventNode_s* psNode = GetNode( psParent, zEventName );
 	if( psNode == NULL )
 	{
-		dbprintf( "SrvEvents::GetLastEventMessage(): Event %s not present\n", zID.c_str() );
+		fprintf( stderr, "SrvEvents::GetLastEventMessage(): Event %s not present\n", zID.c_str() );
 		m_cLock.Unlock();
 		pcMessage->SendReply( -ENOENT );
 		return;
@@ -718,7 +719,7 @@ void SrvEvents::GetLastEventMessage( os::Message* pcMessage )
 	
 	m_cLock.Unlock();
 	pcMessage->SendReply( -ENOENT );
-	dbprintf( "SrvEvents::GetLastEventMessage(): Event %s not present\n", zID.c_str() );
+	fprintf( stderr, "SrvEvents::GetLastEventMessage(): Event %s not present\n", zID.c_str() );
 }
 
 /* Returns a list of children of one event node */
@@ -729,7 +730,7 @@ void SrvEvents::GetChildren( os::Message* pcMessage )
 	
 	/* Unpack message */
 	if( pcMessage->FindString( "id", &zID ) != 0 ) {
-		dbprintf( "SrvEvents::GetEventInfo() called without id\n" );
+		fprintf( stderr, "SrvEvents::GetEventInfo() called without id\n" );
 		return;
 	}
 	
@@ -751,7 +752,7 @@ void SrvEvents::GetChildren( os::Message* pcMessage )
 		psParent = GetParentNode( zID, zEventName );
 		if( psParent == NULL )
 		{
-			dbprintf( "SrvEvents::GetChildren(): Event %s not present\n", zID.c_str() );
+			fprintf( stderr, "SrvEvents::GetChildren(): Event %s not present\n", zID.c_str() );
 			m_cLock.Unlock();
 			pcMessage->SendReply( -ENOENT );
 			return;
@@ -761,7 +762,7 @@ void SrvEvents::GetChildren( os::Message* pcMessage )
 		psNode = GetNode( psParent, zEventName );
 		if( psNode == NULL )
 		{
-			dbprintf( "SrvEvents::GetChildren(): Event %s not present\n", zID.c_str() );
+			fprintf( stderr, "SrvEvents::GetChildren(): Event %s not present\n", zID.c_str() );
 			m_cLock.Unlock();
 			pcMessage->SendReply( -ENOENT );
 			return;
@@ -791,10 +792,10 @@ void SrvEvents::DispatchMessage( Message * pcMessage )
 {
 	os::String zID;
 	os::String zDescription;
-	int64 nTargetPort;
-	int64 nMessageCode;
-	int64 nProcess;
-	int64 nToken;
+	int64_t nTargetPort;
+	int64_t nMessageCode;
+	int64_t nProcess;
+	int64_t nToken;
 	
 	
 	switch( pcMessage->GetCode() )
@@ -804,26 +805,26 @@ void SrvEvents::DispatchMessage( Message * pcMessage )
 			
 			/* Unpack message */
 			if( pcMessage->FindString( "id", &zID ) != 0 ) {
-				dbprintf( "SrvEvents::RegisterEvent() called without id\n" );
+				fprintf( stderr, "SrvEvents::RegisterEvent() called without id\n" );
 				return;
 			}
 			if( pcMessage->FindInt64( "process", &nProcess ) != 0 ) {
-				dbprintf( "SrvEvents::RegisterEvent() called without process\n" );
+				fprintf( stderr, "SrvEvents::RegisterEvent() called without process\n" );
 				return;
 			}
 			if( pcMessage->FindString( "description", &zDescription ) != 0 ) {
-				dbprintf( "SrvEvents::RegisterEvent() called without description\n" );
+				fprintf( stderr, "SrvEvents::RegisterEvent() called without description\n" );
 				return;
 			}
 			if( pcMessage->FindInt64( "target", &nTargetPort ) != 0 ) {
-				dbprintf( "SrvEvents::RegisterEvent() called without targer port\n" );
+				fprintf( stderr, "SrvEvents::RegisterEvent() called without targer port\n" );
 				return;
 			}
 			if( pcMessage->FindInt64( "token", &nToken ) != 0 ) {
 				nToken = -1;
 			}
 			if( pcMessage->FindInt64( "message_code", &nMessageCode ) != 0 ) {
-				dbprintf( "SrvEvents::RegisterEvent() called without message code\n" );
+				fprintf( stderr, "SrvEvents::RegisterEvent() called without message code\n" );
 				return;
 			}
 	
@@ -835,11 +836,11 @@ void SrvEvents::DispatchMessage( Message * pcMessage )
 		{
 			/* Unpack message */
 			if( pcMessage->FindString( "id", &zID ) != 0 ) {
-				dbprintf( "SrvEvents::UnregisterEvent() called without id\n" );
+				fprintf( stderr, "SrvEvents::UnregisterEvent() called without id\n" );
 				return;
 			}
 			if( pcMessage->FindInt64( "process", &nProcess ) != 0 ) {
-				dbprintf( "SrvEvents::RegisterEvent() called without process\n" );
+				fprintf( stderr, "SrvEvents::RegisterEvent() called without process\n" );
 				return;
 			}
 			if( pcMessage->FindInt64( "target", &nTargetPort ) != 0 ) {
@@ -870,7 +871,7 @@ void SrvEvents::DispatchMessage( Message * pcMessage )
 			GetChildren( pcMessage );
 		break;
 		default:
-			dbprintf( "Error: Unknown event message received\n" );
+			fprintf( stderr, "Error: Unknown event message received\n" );
 		break;
 	}
 }

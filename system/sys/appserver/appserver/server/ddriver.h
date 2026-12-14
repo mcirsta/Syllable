@@ -41,9 +41,9 @@ struct DisplayMemObj
 	struct DisplayMemObj* pcPrev;
 	struct DisplayMemObj* pcNext;
 	bool bFree;
-	uint32 nOffset;
-	uint32 nObjStart;
-	uint32 nSize;
+	uint32_t nOffset;
+	uint32_t nObjStart;
+	uint32_t nSize;
 };
 
 class DisplayDriver
@@ -79,7 +79,7 @@ public:
     virtual bool	RecreateVideoOverlay( const os::IPoint& cSize, const os::IRect& cDst, os::color_space eFormat, area_id *phArea );
     virtual void	DeleteVideoOverlay( area_id *phArea );
 
-	virtual status_t Control( int nCommand, void* pData, uint32 nDataSize );
+	virtual status_t Control( int nCommand, void* pData, uint32_t nDataSize );
 	
 	// --------------------------------------------------------------------------------
 
@@ -89,10 +89,10 @@ public:
 	static bool	ClipLine( const os::IRect& cRect, int* x1, int* y1, int* x2, int* y2 );
 	
 	/* Memory management */
-	void		InitMemory( uint32 nOffset, uint32 nSize, uint32 nMemObjAlign, uint32 nRowAlign );
-	status_t	AllocateMemory( uint32 nSize, uint32* pnOffset );
+	void		InitMemory( uint32_t nOffset, uint32_t nSize, uint32_t nMemObjAlign, uint32_t nRowAlign );
+	status_t	AllocateMemory( uint32_t nSize, uint32_t* pnOffset );
 	SrvBitmap*	AllocateBitmap( int nWidth, int nHeight, os::color_space eColorSpc );
-	void		FreeMemory( uint32 nOffset );
+	void		FreeMemory( uint32_t nOffset );
 	
 	/* Cursor management */
 	void		SetCursorBitmap( os::mouse_ptr_mode eMode, const os::IPoint& cHotSpot, const void* pRaster, int nWidth, int nHeight );
@@ -106,14 +106,14 @@ public:
 	void		RenderGlyphBlend( SrvBitmap *pcBitmap, Glyph* pcGlyph,
 				 const os::IPoint& cPos, const os::IRect& cClipRect, const os::Color32_s& sFgColor );      
 	void		RenderGlyph( SrvBitmap *pcBitmap, Glyph* pcGlyph,
-				 const os::IPoint& cPos, const os::IRect& cClipRect, const uint32* anPallette );
+				 const os::IPoint& cPos, const os::IRect& cClipRect, const uint32_t* anPallette );
 private:
-	void		FillBlit16( uint16 *pDst, int nMod, int W, int H, uint16 nColor );
-	void		FillBlit32( uint32 *pDst, int nMod, int W, int H, uint32 nColor );
-	void		FillAlpha16( uint16 *pDst, int nMod, int W, int H, uint32 nColor );
-	void		FillAlpha32( uint32 *pDst, int nMod, int W, int H, uint32 nColor, uint32 nFlags );
-	void		DrawLine16( SrvBitmap * pcBitmap, const os::IRect & cClip, int x1, int y1, int x2, int y2, uint16 nColor, uint32 nColor32, int nMode );
-	void 		DrawLine32( SrvBitmap * pcBitmap, const os::IRect & cClip, int x1, int y1, int x2, int y2, uint32 nColor, int nMode );
+	void		FillBlit16( uint16_t *pDst, int nMod, int W, int H, uint16_t nColor );
+	void		FillBlit32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor );
+	void		FillAlpha16( uint16_t *pDst, int nMod, int W, int H, uint32_t nColor );
+	void		FillAlpha32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor, uint32_t nFlags );
+	void		DrawLine16( SrvBitmap * pcBitmap, const os::IRect & cClip, int x1, int y1, int x2, int y2, uint16_t nColor, uint32_t nColor32, int nMode );
+	void 		DrawLine32( SrvBitmap * pcBitmap, const os::IRect & cClip, int x1, int y1, int x2, int y2, uint32_t nColor, int nMode );
 private:
 	virtual void	__VW_reserved1__();
     virtual void	__VW_reserved2__();
@@ -130,10 +130,10 @@ private:
     os::IPoint		m_cMousePos;
     os::IPoint		m_cCursorHotSpot;
     
-    uint8*			m_pVideoMem;
+    uint8_t*			m_pVideoMem;
     DisplayMemObj*	m_psFirstMemObj;
-    uint32			m_nMemObjAlign;
-    uint32			m_nRowAlign;
+    uint32_t			m_nMemObjAlign;
+    uint32_t			m_nRowAlign;
 };
 
 typedef DisplayDriver* gfxdrv_init_func( int nFd );

@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <stdio.h>
 #include "clipboard.h"
 
 #include <atheos/kdebug.h>
@@ -29,11 +30,11 @@ using namespace os;
 SrvClipboard::ClipboardMap SrvClipboard::s_cClipboardMap;
 
 
-void SrvClipboard::SetData( const char *pzName, uint8 *pData, int nOffset, int nFragmentSize, int nTotalSize )
+void SrvClipboard::SetData( const char *pzName, uint8_t *pData, int nOffset, int nFragmentSize, int nTotalSize )
 {
 	if( nOffset + nFragmentSize > nTotalSize || nOffset < 0 || nFragmentSize < 0 || nTotalSize < 0 )
 	{
-		dbprintf( "Error: invalid parameters in clipboard SetData request!\n" );
+		fprintf( stderr, "Error: invalid parameters in clipboard SetData request!\n" );
 		return;
 	}
 	
@@ -53,7 +54,7 @@ void SrvClipboard::SetData( const char *pzName, uint8 *pData, int nOffset, int n
 	if( pcClipboard->m_nSize != nTotalSize || pcClipboard->m_pData == NULL )
 	{
 		delete[]pcClipboard->m_pData;
-		pcClipboard->m_pData = new uint8[nTotalSize];
+		pcClipboard->m_pData = new uint8_t[nTotalSize];
 
 		pcClipboard->m_nSize = nTotalSize;
 	}
@@ -61,7 +62,7 @@ void SrvClipboard::SetData( const char *pzName, uint8 *pData, int nOffset, int n
 	memcpy( pcClipboard->m_pData + nOffset, pData, nFragmentSize );
 }
 
-uint8 *SrvClipboard::GetData( const char *pzName, int *pnSize )
+uint8_t *SrvClipboard::GetData( const char *pzName, int *pnSize )
 {
 	ClipboardMap::iterator i = s_cClipboardMap.find( pzName );
 

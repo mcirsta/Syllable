@@ -21,6 +21,7 @@
 #ifndef	__F_EVENT_H__
 #define	__F_EVENT_H__
 
+#include <stdio.h>
 #include <atheos/types.h>
 #include <atheos/semaphore.h>
 #include <util/string.h>
@@ -29,10 +30,10 @@
 
 struct SrvEventMonitor_s
 {
-	int64 m_nProcess;
+	int64_t m_nProcess;
 	os::String m_zID;
 	int m_nTargetPort;
-	uint32 m_nHandlerToken;
+	uint32_t m_nHandlerToken;
 	int m_nMessageCode;
 };
 
@@ -41,9 +42,9 @@ struct SrvEventNode_s;
 struct SrvEvent_s
 {
 	SrvEventNode_s* m_psNode;
-	int64 m_nProcess;
+	int64_t m_nProcess;
 	int m_nTargetPort;
-	uint32 m_nHandlerToken;
+	uint32_t m_nHandlerToken;
 	int m_nMessageCode;
 	os::String m_zDescription;
 	os::Message m_cLastMessage;
@@ -72,18 +73,18 @@ public:
 				return;
 			}
 		
-		dbprintf( "Error: Event %s not found in the child list of the parent\n", m_zID.c_str() );
+		fprintf( stderr, "Error: Event %s not found in the child list of the parent\n", m_zID.c_str() );
 	}
 	
 	void AddRef()
 	{
 		m_nRefCount++;
-		//dbprintf("++Ref count of %s now %i\n", m_zID.c_str(), m_nRefCount );
+		//fprintf( stderr, "++Ref count of %s now %i\n", m_zID.c_str(), m_nRefCount );
 	}
 	void Release()
 	{
 		m_nRefCount--;
-		//dbprintf("--Ref count of %s now %i\n", m_zID.c_str(), m_nRefCount );		
+		//fprintf( stderr, "--Ref count of %s now %i\n", m_zID.c_str(), m_nRefCount );		
 		if( m_nRefCount <= 0 )
 			delete( this );
 	}
@@ -100,9 +101,9 @@ class SrvEvents
 {
 public:
 	SrvEvents();
-	SrvEvent_s* RegisterEvent( os::String zID, int64 nProcess, os::String zDescription, 
-						int64 nTargetPort, int64 nToken, int64 nMessageCode );
-	void UnregisterEvent( os::String zID, int64 nProcess, int64 nTargetPort );
+	SrvEvent_s* RegisterEvent( os::String zID, int64_t nProcess, os::String zDescription, 
+						int64_t nTargetPort, int64_t nToken, int64_t nMessageCode );
+	void UnregisterEvent( os::String zID, int64_t nProcess, int64_t nTargetPort );
 	void GetEventInfo( os::Message* pcMessage );
 	void AddMonitor( os::Message* pcMessage );
 	void RemoveMonitor( os::Message* pcMessage );

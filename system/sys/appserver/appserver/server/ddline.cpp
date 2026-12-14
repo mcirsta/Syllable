@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <stdio.h>
 #include "ddriver.h"
 #include "bitmap.h"
 
@@ -296,13 +297,13 @@ bool DisplayDriver::ClipLine( const IRect & cRect, int *x1, int *y1, int *x2, in
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x1, int y1, int x2, int y2, uint16 nColor, uint32 nColor32, int nMode )
+void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x1, int y1, int x2, int y2, uint16_t nColor, uint32_t nColor32, int nMode )
 {
 	int nODeltaX = abs( x2 - x1 );
 	int nODeltaY = abs( y2 - y1 );
 	int ox1 = x1;
 	int oy1 = y1;
-	uint16 *pRaster;
+	uint16_t *pRaster;
 	int nModulo = pcBitmap->m_nBytesPerLine;
 
 	if( DisplayDriver::ClipLine( cClip, &x1, &y1, &x2, &y2 ) == false )
@@ -348,11 +349,11 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 		if( x1 > x2 )
 		{
 			nYStep = -nYStep;
-			pRaster = ( uint16 * )( pcBitmap->m_pRaster + x2 * 2 + nModulo * y2 );
+			pRaster = ( uint16_t * )( pcBitmap->m_pRaster + x2 * 2 + nModulo * y2 );
 		}
 		else
 		{
-			pRaster = ( uint16 * )( pcBitmap->m_pRaster + x1 * 2 + nModulo * y1 );
+			pRaster = ( uint16_t * )( pcBitmap->m_pRaster + x1 * 2 + nModulo * y1 );
 		}
 
 		for( int i = 0; i <= nDeltaX; ++i )
@@ -372,14 +373,14 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			}
 			else if( nMode == DM_BLEND )
 			{
-				uint32 nSrcColor = nColor32;
+				uint32_t nSrcColor = nColor32;
 				unsigned nAlpha = nSrcColor >> 27;
 					
 				if( nAlpha == ( 0xff >> 3 ) ) {
 					*pRaster = ( nSrcColor >> 8 & 0xf800 ) + ( nSrcColor >> 5 & 0x7e0 ) 
 						+ ( nSrcColor >> 3  & 0x1f );
 				} else if( nAlpha != 0x00 ) {
-					uint32 nDstColor = *pRaster;
+					uint32_t nDstColor = *pRaster;
 					nSrcColor = ( ( nSrcColor & 0xfc00 ) << 11 ) + ( nSrcColor >> 8 & 0xf800 )
 						      + ( nSrcColor >> 3 & 0x1f );
 					nDstColor = ( nDstColor | nDstColor << 16 ) & 0x07e0f81f;
@@ -395,7 +396,7 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			else
 			{
 				d += dinc2;
-				pRaster = ( uint16 * )( ( ( uint8 * )pRaster ) + nYStep );
+				pRaster = ( uint16_t * )( ( ( uint8_t * )pRaster ) + nYStep );
 			}
 			pRaster++;
 		}
@@ -418,20 +419,20 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 
 		if( x1 > x2 )
 		{
-			nXStep = -sizeof( uint16 );
+			nXStep = -sizeof( uint16_t );
 		}
 		else
 		{
-			nXStep = sizeof( uint16 );
+			nXStep = sizeof( uint16_t );
 		}
 		if( y1 > y2 )
 		{
 			nXStep = -nXStep;
-			pRaster = ( uint16 * )( pcBitmap->m_pRaster + x2 * 2 + nModulo * y2 );
+			pRaster = ( uint16_t * )( pcBitmap->m_pRaster + x2 * 2 + nModulo * y2 );
 		}
 		else
 		{
-			pRaster = ( uint16 * )( pcBitmap->m_pRaster + x1 * 2 + nModulo * y1 );
+			pRaster = ( uint16_t * )( pcBitmap->m_pRaster + x1 * 2 + nModulo * y1 );
 		}
 
 		for( int i = 0; i <= nDeltaY; ++i )
@@ -451,14 +452,14 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			}
 			else if( nMode == DM_BLEND )
 			{
-				uint32 nSrcColor = nColor32;
+				uint32_t nSrcColor = nColor32;
 				unsigned nAlpha = nSrcColor >> 27;
 					
 				if( nAlpha == ( 0xff >> 3 ) ) {
 					*pRaster = ( nSrcColor >> 8 & 0xf800 ) + ( nSrcColor >> 5 & 0x7e0 ) 
 						+ ( nSrcColor >> 3  & 0x1f );
 				} else if( nAlpha != 0x00 ) {
-					uint32 nDstColor = *pRaster;
+					uint32_t nDstColor = *pRaster;
 					nSrcColor = ( ( nSrcColor & 0xfc00 ) << 11 ) + ( nSrcColor >> 8 & 0xf800 )
 						      + ( nSrcColor >> 3 & 0x1f );
 					nDstColor = ( nDstColor | nDstColor << 16 ) & 0x07e0f81f;
@@ -474,21 +475,21 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			else
 			{
 				d += dinc2;
-				pRaster = ( uint16 * )( ( ( uint8 * )pRaster ) + nXStep );
+				pRaster = ( uint16_t * )( ( ( uint8_t * )pRaster ) + nXStep );
 			}
-			pRaster = ( uint16 * )( ( ( uint8 * )pRaster ) + nModulo );
+			pRaster = ( uint16_t * )( ( ( uint8_t * )pRaster ) + nModulo );
 		}
 	}
 	UnlockBitmap( pcBitmap, NULL, IRect(), cClip );
 }
 
-void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x1, int y1, int x2, int y2, uint32 nColor, int nMode )
+void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x1, int y1, int x2, int y2, uint32_t nColor, int nMode )
 {
 	int nODeltaX = abs( x2 - x1 );
 	int nODeltaY = abs( y2 - y1 );
 	int ox1 = x1;
 	int oy1 = y1;
-	uint32 *pRaster;
+	uint32_t *pRaster;
 	int nModulo = pcBitmap->m_nBytesPerLine;
 
 	if( DisplayDriver::ClipLine( cClip, &x1, &y1, &x2, &y2 ) == false )
@@ -535,11 +536,11 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 		if( x1 > x2 )
 		{
 			nYStep = -nYStep;
-			pRaster = ( uint32 * )( pcBitmap->m_pRaster + x2 * 4 + nModulo * y2 );
+			pRaster = ( uint32_t * )( pcBitmap->m_pRaster + x2 * 4 + nModulo * y2 );
 		}
 		else
 		{
-			pRaster = ( uint32 * )( pcBitmap->m_pRaster + x1 * 4 + nModulo * y1 );
+			pRaster = ( uint32_t * )( pcBitmap->m_pRaster + x1 * 4 + nModulo * y1 );
 		}
 
 		for( int i = 0; i <= nDeltaX; ++i )
@@ -559,8 +560,8 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			} 
 			else if( nMode == DM_BLEND )
 			{
-				uint32 nSrcColor = nColor;
-				uint32 nAlpha = nSrcColor >> 24;
+				uint32_t nSrcColor = nColor;
+				uint32_t nAlpha = nSrcColor >> 24;
 			
 				if( nAlpha == 0xff )
 				{
@@ -568,10 +569,10 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 				} 
 				else if( nAlpha != 0x00 )
 				{
-					uint32 nDstColor = *pRaster;
-					uint32 nSrc1;
-					uint32 nDst1;
-					uint32 nDstAlpha = nDstColor & 0xff000000;
+					uint32_t nDstColor = *pRaster;
+					uint32_t nSrc1;
+					uint32_t nDst1;
+					uint32_t nDstAlpha = nDstColor & 0xff000000;
 
 					nSrc1 = nSrcColor & 0xff00ff;
 					nDst1 = nDstColor & 0xff00ff;
@@ -589,7 +590,7 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			else
 			{
 				d += dinc2;
-				pRaster = ( uint32 * )( ( ( uint8 * )pRaster ) + nYStep );
+				pRaster = ( uint32_t * )( ( ( uint8_t * )pRaster ) + nYStep );
 			}
 			pRaster++;
 		}
@@ -612,20 +613,20 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 
 		if( x1 > x2 )
 		{
-			nXStep = -sizeof( uint32 );
+			nXStep = -sizeof( uint32_t );
 		}
 		else
 		{
-			nXStep = sizeof( uint32 );
+			nXStep = sizeof( uint32_t );
 		}
 		if( y1 > y2 )
 		{
 			nXStep = -nXStep;
-			pRaster = ( uint32 * )( pcBitmap->m_pRaster + x2 * 4 + nModulo * y2 );
+			pRaster = ( uint32_t * )( pcBitmap->m_pRaster + x2 * 4 + nModulo * y2 );
 		}
 		else
 		{
-			pRaster = ( uint32 * )( pcBitmap->m_pRaster + x1 * 4 + nModulo * y1 );
+			pRaster = ( uint32_t * )( pcBitmap->m_pRaster + x1 * 4 + nModulo * y1 );
 		}
 
 		for( int i = 0; i <= nDeltaY; ++i )
@@ -645,8 +646,8 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			} 
 			else if( nMode == DM_BLEND )
 			{
-				uint32 nSrcColor = nColor;
-				uint32 nAlpha = nSrcColor >> 24;
+				uint32_t nSrcColor = nColor;
+				uint32_t nAlpha = nSrcColor >> 24;
 			
 				if( nAlpha == 0xff )
 				{
@@ -654,10 +655,10 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 				} 
 				else if( nAlpha != 0x00 )
 				{
-					uint32 nDstColor = *pRaster;
-					uint32 nSrc1;
-					uint32 nDst1;
-					uint32 nDstAlpha = nDstColor & 0xff000000;
+					uint32_t nDstColor = *pRaster;
+					uint32_t nSrc1;
+					uint32_t nDst1;
+					uint32_t nDstAlpha = nDstColor & 0xff000000;
 
 					nSrc1 = nSrcColor & 0xff00ff;
 					nDst1 = nDstColor & 0xff00ff;
@@ -675,9 +676,9 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			else
 			{
 				d += dinc2;
-				pRaster = ( uint32 * )( ( ( uint8 * )pRaster ) + nXStep );
+				pRaster = ( uint32_t * )( ( ( uint8_t * )pRaster ) + nXStep );
 			}
-			pRaster = ( uint32 * )( ( ( uint8 * )pRaster ) + nModulo );
+			pRaster = ( uint32_t * )( ( ( uint8_t * )pRaster ) + nModulo );
 		}
 	}
 	UnlockBitmap( pcBitmap, NULL, IRect(), cClip );
@@ -708,7 +709,7 @@ bool DisplayDriver::DrawLine( SrvBitmap * psBitmap, const IRect & cClipRect, con
 			DrawLine32( psBitmap, cClipRect, cPnt1.x, cPnt1.y, cPnt2.x, cPnt2.y, COL_TO_RGB32( sColor ), DM_COPY );
 			break;
 		default:
-			dbprintf( "DisplayDriver::DrawLine() unknown colour space %d\n", psBitmap->m_eColorSpc );
+			fprintf( stderr, "DisplayDriver::DrawLine() unknown colour space %d\n", psBitmap->m_eColorSpc );
 		}
 		break;
 	case DM_INVERT:
@@ -722,7 +723,7 @@ bool DisplayDriver::DrawLine( SrvBitmap * psBitmap, const IRect & cClipRect, con
 			DrawLine32( psBitmap, cClipRect, cPnt1.x, cPnt1.y, cPnt2.x, cPnt2.y, COL_TO_RGB32( sColor ), DM_INVERT );
 			break;
 		default:
-			dbprintf( "DisplayDriver::DrawLine() unknown colour space %d: can't invert\n", psBitmap->m_eColorSpc );
+			fprintf( stderr, "DisplayDriver::DrawLine() unknown colour space %d: can't invert\n", psBitmap->m_eColorSpc );
 		}
 		break;
 	case DM_BLEND:
@@ -736,7 +737,7 @@ bool DisplayDriver::DrawLine( SrvBitmap * psBitmap, const IRect & cClipRect, con
 			DrawLine32( psBitmap, cClipRect, cPnt1.x, cPnt1.y, cPnt2.x, cPnt2.y, COL_TO_RGB32( sColor ), DM_BLEND );
 			break;
 		default:
-			dbprintf( "DisplayDriver::DrawLine() unknown colour space %d: can't blend\n", psBitmap->m_eColorSpc );
+			fprintf( stderr, "DisplayDriver::DrawLine() unknown colour space %d: can't blend\n", psBitmap->m_eColorSpc );
 		}
 		break;
 	}

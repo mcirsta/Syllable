@@ -47,7 +47,7 @@ using namespace os;
 #define POINTER_WIDTH 11
 #define POINTER_HEIGHT 18
 
-extern uint8 g_anMouseImg[];
+extern uint8_t g_anMouseImg[];
 
 SrvApplication *SrvApplication::s_pcFirstApp = NULL;
 Locker SrvApplication::s_cAppListLock( "app_list" );
@@ -99,15 +99,15 @@ SrvApplication::~SrvApplication()
 
 	if( m_cFonts.size() > 0 )
 	{
-		dbprintf( "Application %s forgot to delete %d fonts!\n", m_cName.c_str(), m_cFonts.size(  ) );
+		fprintf( stderr, "Application %s forgot to delete %d fonts!\n", m_cName.c_str(), m_cFonts.size(  ) );
 	}
 	if( m_cBitmaps.size() > 0 )
 	{
-		dbprintf( "Application %s forgot to delete %d bitmaps!\n", m_cName.c_str(), m_cBitmaps.size(  ) );
+		fprintf( stderr, "Application %s forgot to delete %d bitmaps!\n", m_cName.c_str(), m_cBitmaps.size(  ) );
 	}
 	if( m_cSprites.size() > 0 )
 	{
-		dbprintf( "Application %s forgot to delete %d sprites!\n", m_cName.c_str(), m_cBitmaps.size(  ) );
+		fprintf( stderr, "Application %s forgot to delete %d sprites!\n", m_cName.c_str(), m_cBitmaps.size(  ) );
 	}
 	while( m_cFonts.empty() == false )
 	{
@@ -284,7 +284,7 @@ void SrvApplication::NotifyColorCfgChanged()
 			}
 			if( pcApp->m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 			{
-				dbprintf( "Error: SrvApplication::NotifyColorCfgChanged() failed to send message to app: %s\n", pcApp->m_cName.c_str() );
+				fprintf( stderr, "Error: SrvApplication::NotifyColorCfgChanged() failed to send message to app: %s\n", pcApp->m_cName.c_str() );
 			}
 		}
 	}
@@ -321,7 +321,7 @@ SrvApplication *SrvApplication::FindApp( proc_id hProc )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-FontNode *SrvApplication::GetFont( uint32 nID )
+FontNode *SrvApplication::GetFont( uint32_t nID )
 {
 	FontNode *pcInst = NULL;
 
@@ -335,7 +335,7 @@ FontNode *SrvApplication::GetFont( uint32 nID )
 		}
 		else
 		{
-			dbprintf( "Error : SrvApplication::GetFont() called on invalid font ID %x\n", nID );
+			fprintf( stderr, "Error : SrvApplication::GetFont() called on invalid font ID %x\n", nID );
 		}
 		m_cFontLock.Unlock();
 	}
@@ -349,7 +349,7 @@ FontNode *SrvApplication::GetFont( uint32 nID )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, color_space eColorSpc, uint32 nFlags )
+void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags )
 {
 	void *pRaster = NULL;
 	int nSize = nWidth * nHeight * BitsPerPixel( eColorSpc ) / 8;
@@ -369,7 +369,7 @@ void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, colo
 			return;
 		}
 	}
-	SrvBitmap *pcBitmap = new SrvBitmap( nWidth, nHeight, eColorSpc, ( uint8 * )pRaster );
+	SrvBitmap *pcBitmap = new SrvBitmap( nWidth, nHeight, eColorSpc, ( uint8_t * )pRaster );
 
 	pcBitmap->m_hArea = hArea;
 	pcBitmap->m_nFlags = nFlags;
@@ -417,7 +417,7 @@ void SrvApplication::CloneBitmap( port_id hReply, int hHandle )
 	
 	__assertw( g_pcBitmaps->GetObj( hHandle ) );
 	
-	//dbprintf( "Bitmap %i cloned\n", pcBitmap->GetToken() );
+	//fprintf( stderr, "Bitmap %i cloned\n", pcBitmap->GetToken() );
 }
 
 //----------------------------------------------------------------------------
@@ -433,7 +433,7 @@ void SrvApplication::DeleteBitmap( int hHandle )
 
 	if( pcBitmap == NULL )
 	{
-		dbprintf( "Error: Attempt to delete invalid bitmap %d\n", hHandle );
+		fprintf( stderr, "Error: Attempt to delete invalid bitmap %d\n", hHandle );
 		return;
 	}
 	m_cBitmaps.erase( pcBitmap );
@@ -448,8 +448,8 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		{
 			const char *pzTitle;
 			port_id hEventPort = -1;
-			uint32 nFlags = 0;
-			uint32 nDesktopMask = 0;
+			uint32_t nFlags = 0;
+			uint32_t nDesktopMask = 0;
 			void *pUserObj;
 			Rect cFrame;
 
@@ -471,7 +471,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			} catch( ... )
 			{
 				g_cLayerGate.Open();
-				dbprintf( "Error: Failed to create window\n" );
+				fprintf( stderr, "Error: Failed to create window\n" );
 				cReply.AddInt32( "top_view", -1 );
 				cReply.AddInt32( "cmd_port", -1 );
 				pcReq->SendReply( &cReply );
@@ -499,7 +499,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( pcBitmap == NULL )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() invalid bitmap-handle %d, cant create window\n", hBitmapHandle );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() invalid bitmap-handle %d, cant create window\n", hBitmapHandle );
 				Message cReply;
 
 				cReply.AddInt32( "cmd_port", -1 );
@@ -529,7 +529,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( pcReq->FindInt( "top_view", &hTopView ) < 0 )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() AR_CLOSE_WINDOW has no 'top_view' field\n" );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() AR_CLOSE_WINDOW has no 'top_view' field\n" );
 				break;
 			}
 
@@ -539,7 +539,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( pcTopLayer == NULL )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() attempt to close invalid window %d\n", hTopView );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() attempt to close invalid window %d\n", hTopView );
 				g_cLayerGate.Open();
 				break;
 			}
@@ -547,7 +547,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( pcWindow == NULL )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() top-view has no window! Can't close\n" );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() top-view has no window! Can't close\n" );
 				g_cLayerGate.Open();
 				break;
 			}
@@ -580,7 +580,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		{
 			int nIndex = -1;
 			char zFamily[FONT_FAMILY_LENGTH + 1];
-			uint32 nFlags;
+			uint32_t nFlags;
 
 			pcReq->FindInt( "index", &nIndex );
 
@@ -616,7 +616,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			const char *pzFamily = "";
 			int nIndex = -1;
 			char zStyle[FONT_STYLE_LENGTH + 1];
-			uint32 nFlags;
+			uint32_t nFlags;
 
 			pcReq->FindString( "family", &pzFamily );
 			pcReq->FindInt( "index", &nIndex );
@@ -663,18 +663,18 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 	case AR_GET_FONT_CHARACTERS:
 		{
 			int hFont = -1;
-			uint32 nLastChar = 0;
-			uint32 nMaxChars = 1000;
+			uint32_t nLastChar = 0;
+			uint32_t nMaxChars = 1000;
 
 			pcReq->FindInt( "handle", &hFont );
-			pcReq->FindInt32( "lastchar", (int32*)&nLastChar );
-			pcReq->FindInt32( "maxchars", (int32*)&nMaxChars );
+			pcReq->FindInt32( "lastchar", (int32_t*)&nLastChar );
+			pcReq->FindInt32( "maxchars", (int32_t*)&nMaxChars );
 
 			Message cReply;
 
 			if( m_cFontLock.Lock() != 0 )
 			{
-				dbprintf( "Error: Failed to lock m_cFontLock while handling AR_GET_FONT_CHARACTERS request\n" );
+				fprintf( stderr, "Error: Failed to lock m_cFontLock while handling AR_GET_FONT_CHARACTERS request\n" );
 				cReply.AddInt32( "error", -EINVAL );
 				pcReq->SendReply( &cReply );
 				break;
@@ -683,7 +683,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( i == m_cFonts.end() )
 			{
-				dbprintf( "Error : GetFontCharacters() called on invalid font ID %08x\n", hFont );
+				fprintf( stderr, "Error : GetFontCharacters() called on invalid font ID %08x\n", hFont );
 				cReply.AddInt32( "error", -EINVAL );
 				pcReq->SendReply( &cReply );
 				m_cFontLock.Unlock();
@@ -695,7 +695,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( pcInstance == NULL )
 			{
-				dbprintf( "Error : GetFontCharacters() could not get instance for font ID %08x\n", hFont );
+				fprintf( stderr, "Error : GetFontCharacters() could not get instance for font ID %08x\n", hFont );
 
 				cReply.AddInt32( "error", -ENOMEM );
 				pcReq->SendReply( &cReply );
@@ -705,8 +705,8 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			cReply.AddInt32( "error", 0 );
 
-			uint32 nCharCode;
-			uint32 nNumChars=0;
+			uint32_t nCharCode;
+			uint32_t nNumChars=0;
 
 			if( nLastChar ) {
 				nCharCode = nLastChar;
@@ -747,7 +747,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			}
 			catch( ... )
 			{
-				dbprintf( "SrvApplication::DispatchMessage() Failed to create font node\n" );
+				fprintf( stderr, "SrvApplication::DispatchMessage() Failed to create font node\n" );
 				Message cReply;
 
 				cReply.AddInt32( "handle", -ENOMEM );
@@ -755,7 +755,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 				break;
 			}
 
-			int hFontToken = int32 ( pcNode );
+			int hFontToken = int32_t ( pcNode );
 
 			if( m_cFontLock.Lock() == 0 )
 			{	// FIXME: Report the error
@@ -780,7 +780,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 				if( i == m_cFonts.end() )
 				{
-					dbprintf( "Error: Attempt to delete invalid font %d\n", hFont );
+					fprintf( stderr, "Error: Attempt to delete invalid font %d\n", hFont );
 					m_cFontLock.Unlock();
 					break;
 				}
@@ -806,7 +806,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( m_cFontLock.Lock() != 0 )
 			{
-				dbprintf( "Error: Failed to lock m_cFontLock while handling AR_SET_FONT_FAMILY_AND_STYLE request\n" );
+				fprintf( stderr, "Error: Failed to lock m_cFontLock while handling AR_SET_FONT_FAMILY_AND_STYLE request\n" );
 				cReply.AddInt32( "error", -EINVAL );
 				pcReq->SendReply( &cReply );
 				break;
@@ -815,7 +815,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( i == m_cFonts.end() )
 			{
-				dbprintf( "Error : SetFontFamilyAndStyle() called on invalid font ID %08x\n", hFont );
+				fprintf( stderr, "Error : SetFontFamilyAndStyle() called on invalid font ID %08x\n", hFont );
 				cReply.AddInt32( "error", -EINVAL );
 				pcReq->SendReply( &cReply );
 				m_cFontLock.Unlock();
@@ -836,7 +836,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( NULL == pcInstance )
 			{
-				dbprintf( "Error : SetFamilyAndStyle() FontNode::GetInstance() returned NULL\n" );
+				fprintf( stderr, "Error : SetFamilyAndStyle() FontNode::GetInstance() returned NULL\n" );
 				cReply.AddInt32( "error", -ENOMEM );
 				pcReq->SendReply( &cReply );
 				m_cFontLock.Unlock();
@@ -860,19 +860,19 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			float vSize = 8.0f;
 			float vShear = 0.0f;
 			float vRotation = 0.0f;
-			uint32 nFlags = FPF_SMOOTHED;
+			uint32_t nFlags = FPF_SMOOTHED;
 
 			pcReq->FindInt( "handle", &hFont );
 			pcReq->FindFloat( "size", &vSize );
 			pcReq->FindFloat( "rotation", &vRotation );
 			pcReq->FindFloat( "shear", &vShear );
-			pcReq->FindInt32( "flags", ( int32 * )&nFlags );
+			pcReq->FindInt32( "flags", ( int32_t * )&nFlags );
 
 			Message cReply;
 
 			if( m_cFontLock.Lock() != 0 )
 			{
-				dbprintf( "Error: Failed to lock m_cFontLock while handling AR_SET_FONT_PROPERTIES request\n" );
+				fprintf( stderr, "Error: Failed to lock m_cFontLock while handling AR_SET_FONT_PROPERTIES request\n" );
 				cReply.AddInt32( "error", -EINVAL );
 				pcReq->SendReply( &cReply );
 				break;
@@ -881,7 +881,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			if( i == m_cFonts.end() )
 			{
-				dbprintf( "Error : SetFontProperties() called on invalid font ID %08x\n", hFont );
+				fprintf( stderr, "Error : SetFontProperties() called on invalid font ID %08x\n", hFont );
 				cReply.AddInt32( "error", -EINVAL );
 				pcReq->SendReply( &cReply );
 				m_cFontLock.Unlock();
@@ -956,7 +956,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			}
 			else
 			{  /* out-of-range desktop number */
-			    dbprintf( "AR_LOCK_DESKTOP: Invalid desktop number %i\n", nDesktop );
+			    fprintf( stderr, "AR_LOCK_DESKTOP: Invalid desktop number %i\n", nDesktop );
 				cReply.AddInt32( "error", EINVAL );
 			}
 			pcReq->SendReply( &cReply );
@@ -974,7 +974,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		}
 	case AR_GET_SCREENMODE_INFO:
 		{
-			int32 nIndex = 0;
+			int32_t nIndex = 0;
 
 			Message cReply;
 
@@ -991,7 +991,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			}
 			else
 			{
-				dbprintf( "AR_GET_SCREENMODE_INFO: Invalid index %d\n", nIndex );
+				fprintf( stderr, "AR_GET_SCREENMODE_INFO: Invalid index %d\n", nIndex );
 				cReply.AddInt32( "error", EINVAL );
 			}
 			pcReq->SendReply( &cReply );
@@ -999,7 +999,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		}
 	case AR_SET_SCREEN_MODE:
 		{
-			int32 nDesktop;
+			int32_t nDesktop;
 
 			Message cReply;
 
@@ -1012,7 +1012,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			screen_mode sMode;
 			IPoint cScrRes( 640, 480 );
-			int32 nColorSpace;
+			int32_t nColorSpace;
 
 			pcReq->FindIPoint( "resolution", &cScrRes );
 			pcReq->FindInt32( "color_space", &nColorSpace );
@@ -1033,7 +1033,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			}
 			else
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() invalid desktop %d in AR_SET_SCREEN_MODE request\n", nDesktop );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() invalid desktop %d in AR_SET_SCREEN_MODE request\n", nDesktop );
 				cReply.AddInt32( "error", EINVAL );
 			}
 			pcReq->SendReply( &cReply );
@@ -1045,7 +1045,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			IPoint cHotSpot( 0, 0 );
 			const void *pImage;
 			size_t nImageSize;
-			int32 nMode;
+			int32_t nMode;
 
 			if( pcReq->FindIPoint( "size", &cSize ) != 0 )
 			{
@@ -1123,7 +1123,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		{
 			IPoint cSize;
 			IRect cDst;
-			int32 nFormat;
+			int32_t nFormat;
 			color_space eFormat;
 			Message cReply;
 			Color32_s sColorKey;
@@ -1176,7 +1176,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		{
 			IPoint cSize;
 			IRect cDst;
-			int32 nFormat;
+			int32_t nFormat;
 			color_space eFormat;
 			Message cReply;
 			area_id hArea;
@@ -1199,7 +1199,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 				pcReq->SendReply( &cReply );
 				break;
 			}
-			if( pcReq->FindInt32( "area", ( int32 * )&hArea ) != 0 )
+			if( pcReq->FindInt32( "area", ( int32_t * )&hArea ) != 0 )
 			{
 				cReply.AddInt32( "error", EINVAL );
 				pcReq->SendReply( &cReply );
@@ -1232,7 +1232,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		{
 			area_id hArea;
 
-			if( pcReq->FindInt32( "area", ( int32 * )&hArea ) != 0 )
+			if( pcReq->FindInt32( "area", ( int32_t * )&hArea ) != 0 )
 			{
 				break;
 			}
@@ -1290,7 +1290,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			}
 			catch( ... )
 			{
-				dbprintf( "Catched exception while handling request %d\n", nCode );
+				fprintf( stderr, "Catched exception while handling request %d\n", nCode );
 			}
 			return ( true );
 		}
@@ -1311,7 +1311,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			AR_GetTextExtentsReply_s *psReply = ( AR_GetTextExtentsReply_s * ) pMsg;
 			int nStrCount = psReq->nStringCount;
 			port_id hReplyPort = psReq->hReply;
-			uint32 nFlags = psReq->nFlags;
+			uint32_t nFlags = psReq->nFlags;
 			int nTargetWidth = psReq->nTargetWidth;
 
 			if( m_cFontLock.Lock() == 0 )
@@ -1321,7 +1321,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 				if( i == m_cFonts.end() )
 				{
 					psReply->nError = -ENOENT;
-					dbprintf( "Error : GetTextExtent() called on invalid font ID %x\n", psReq->hFontToken );
+					fprintf( stderr, "Error : GetTextExtent() called on invalid font ID %x\n", psReq->hFontToken );
 					send_msg( hReplyPort, 0, psReply, sizeof( AR_GetTextExtentsReply_s ) );
 					m_cFontLock.Unlock();
 					return ( true );
@@ -1331,7 +1331,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 				if( NULL == pcFont )
 				{
-					dbprintf( "Error : GetTextExtent() FontNode::GetInstance() returned NULL\n" );
+					fprintf( stderr, "Error : GetTextExtent() FontNode::GetInstance() returned NULL\n" );
 
 					psReply->nError = -ENOMEM;
 					send_msg( hReplyPort, 0, psReply, sizeof( AR_GetTextExtentsReply_s ) );
@@ -1354,7 +1354,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 					int nHdrSize = psHdr->nLength + sizeof( int );
 
-					psHdr = ( StringHeader_s * ) ( ( ( int8 * )psHdr ) + nHdrSize );
+					psHdr = ( StringHeader_s * ) ( ( ( int8_t * )psHdr ) + nHdrSize );
 				}
 
 				psReply->nError = 0;
@@ -1380,7 +1380,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 				if( i == m_cFonts.end() )
 				{
 					psReply->nError = -ENOENT;
-					dbprintf( "Error : GetStringWidths() called on invalid font ID %x\n", psReq->hFontToken );
+					fprintf( stderr, "Error : GetStringWidths() called on invalid font ID %x\n", psReq->hFontToken );
 					send_msg( hReplyPort, 0, psReply, sizeof( AR_GetStringWidthsReply_s ) );
 					m_cFontLock.Unlock();
 					return ( true );
@@ -1390,7 +1390,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 				if( NULL == pcFont )
 				{
-					dbprintf( "Error : GetStringWidths() FontNode::GetInstance() returned NULL\n" );
+					fprintf( stderr, "Error : GetStringWidths() FontNode::GetInstance() returned NULL\n" );
 
 					psReply->nError = -ENOMEM;
 					send_msg( hReplyPort, 0, psReply, sizeof( AR_GetStringWidthsReply_s ) );
@@ -1412,7 +1412,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 					int nHdrSize = psHdr->nLength + sizeof( int );
 
-					psHdr = ( StringHeader_s * ) ( ( ( int8 * )psHdr ) + nHdrSize );
+					psHdr = ( StringHeader_s * ) ( ( ( int8_t * )psHdr ) + nHdrSize );
 				}
 				psReply->nError = 0;
 				send_msg( hReplyPort, 0, psReply, sizeof( AR_GetStringWidthsReply_s ) + ( nStrCount - 1 ) * sizeof( int ) );
@@ -1436,7 +1436,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 				if( i == m_cFonts.end() )
 				{
 					psReply->nError = -ENOENT;
-					dbprintf( "Error : GetStringLengths() called on invalid font ID %x\n", psReq->hFontToken );
+					fprintf( stderr, "Error : GetStringLengths() called on invalid font ID %x\n", psReq->hFontToken );
 					send_msg( hReplyPort, 0, psReply, sizeof( AR_GetStringLengthsReply_s ) );
 					m_cFontLock.Unlock();
 					return ( true );
@@ -1445,7 +1445,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 				if( NULL == pcFont )
 				{
-					dbprintf( "Error : GetStringLengths() FontNode::GetInstance() returned NULL\n" );
+					fprintf( stderr, "Error : GetStringLengths() FontNode::GetInstance() returned NULL\n" );
 
 					psReply->nError = -ENOMEM;
 					send_msg( hReplyPort, 0, psReply, sizeof( AR_GetStringLengthsReply_s ) );
@@ -1460,7 +1460,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 					if( psHdr->zString + psHdr->nLength >= reinterpret_cast < const char *>( pMsg ) + 8192 )
 					{
 						psReply->nError = -EINVAL;
-						dbprintf( "Error: GetStringLengths() invalid size %d\n", psHdr->nLength );
+						fprintf( stderr, "Error: GetStringLengths() invalid size %d\n", psHdr->nLength );
 						break;
 					}
 
@@ -1468,7 +1468,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 					int nHdrSize = psHdr->nLength + sizeof( int );
 
-					psHdr = ( StringHeader_s * ) ( ( ( int8 * )psHdr ) + nHdrSize );
+					psHdr = ( StringHeader_s * ) ( ( ( int8_t * )psHdr ) + nHdrSize );
 				}
 				psReply->nError = 0;
 				send_msg( hReplyPort, 0, psReply, sizeof( AR_GetStringLengthsReply_s ) + ( nStrCount - 1 ) * sizeof( int ) );
@@ -1516,7 +1516,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			AR_CreateSprite_s *psReq = ( AR_CreateSprite_s * ) pMsg;
 			SrvBitmap *pcBitmap = NULL;
 			int nError;
-			uint32 nHandle;
+			uint32_t nHandle;
 
 
 
@@ -1526,7 +1526,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 				if( pcBitmap == NULL )
 				{
-					dbprintf( "Error: Attempt to create sprite with invalid bitmap %d\n", psReq->m_nBitmap );
+					fprintf( stderr, "Error: Attempt to create sprite with invalid bitmap %d\n", psReq->m_nBitmap );
 				}
 			}
 			g_cLayerGate.Close();
@@ -1537,7 +1537,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			g_cLayerGate.Open();
 
 			m_cSprites.insert( pcSprite );
-			nHandle = ( uint32 )pcSprite;
+			nHandle = ( uint32_t )pcSprite;
 			nError = 0;
 
 
@@ -1566,7 +1566,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			}
 			else
 			{
-				dbprintf( "Error: Attempt to delete invalid sprite %d\n", psReq->m_nSprite );
+				fprintf( stderr, "Error: Attempt to delete invalid sprite %d\n", psReq->m_nSprite );
 			}
 			return ( true );
 		}
@@ -1614,7 +1614,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 			if( pcTopLayer == NULL )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() message to invalid window %d\n", hTopView );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() message to invalid window %d\n", hTopView );
 				g_cLayerGate.Unlock();
 				return ( true );
 			}
@@ -1622,7 +1622,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 			if( pcWindow == NULL )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() top-view has no window! Can't forward message\n" );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() top-view has no window! Can't forward message\n" );
 				g_cLayerGate.Unlock();
 				return ( true );
 			}
@@ -1643,7 +1643,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 			if( pcTopLayer == NULL )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() message to invalid window %d\n", psReq->m_hTopView );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() message to invalid window %d\n", psReq->m_hTopView );
 				g_cLayerGate.Unlock();
 				return ( true );
 			}
@@ -1651,7 +1651,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 			if( pcWindow == NULL )
 			{
-				dbprintf( "Error: SrvApplication::DispatchMessage() top-view has no window! Can't forward message\n" );
+				fprintf( stderr, "Error: SrvApplication::DispatchMessage() top-view has no window! Can't forward message\n" );
 				g_cLayerGate.Unlock();
 				return ( true );
 			}
@@ -1660,7 +1660,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			return ( true );
 		}
 	default:
-		dbprintf( "Error: SrvApplication::DispatchMessage() unknown message %d\n", nCode );
+		fprintf( stderr, "Error: SrvApplication::DispatchMessage() unknown message %d\n", nCode );
 		return ( true );
 	}
 }
@@ -1680,7 +1680,7 @@ void SrvApplication::Loop()
 
 	while( bDoLoop || m_cWindows.empty() == false )
 	{
-		uint32 nCode;
+		uint32_t nCode;
 
 		nSize = std::max( (int)get_msg_size( m_hReqPort ), 8192 );
 		if( nSize != nOldSize )
@@ -1710,7 +1710,7 @@ void SrvApplication::Loop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32 SrvApplication::Entry( void *pData )
+uint32_t SrvApplication::Entry( void *pData )
 {
 	SrvApplication *pcApp = ( SrvApplication * ) pData;
 

@@ -44,7 +44,7 @@ public:
 
     void									SetDecorator( os::WindowDecorator* pcDecorator );
     os::WindowDecorator* 					GetDecorator() const;
-    void		 							SetFlags( uint32 nFlags );
+    void		 							SetFlags( uint32_t nFlags );
     Layer*	       	 						GetClient() const { return( m_pcClient ); }
     void	     	 						SetSizeLimits( const os::Point& cMinSize, const os::Point& cMaxSize );
     void	     	 						GetSizeLimits( os::Point* pcMinSize, os::Point* pcMaxSize );

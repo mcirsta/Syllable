@@ -24,15 +24,15 @@
 #include "mmx.h"
 
 
-static uint64 red_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x0000f8000000f800ULL;
-static uint64 green_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x000007e0000007e0ULL;
-static uint64 blue_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x0000001f0000001fULL;
-static uint64 red_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0xF800F800F800F800ULL;
-static uint64 green_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x07E007E007E007E0ULL;
-static uint64 blue_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x001F001F001F001FULL;
+static uint64_t red_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x0000f8000000f800ULL;
+static uint64_t green_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x000007e0000007e0ULL;
+static uint64_t blue_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x0000001f0000001fULL;
+static uint64_t red_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0xF800F800F800F800ULL;
+static uint64_t green_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x07E007E007E007E0ULL;
+static uint64_t blue_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x001F001F001F001FULL;
 
 
-static inline void mmx_memcpy( uint8 *pTo, uint8 *pFrom, int nLen )
+static inline void mmx_memcpy( uint8_t *pTo, uint8_t *pFrom, int nLen )
 {
 	int i;
 
@@ -48,7 +48,7 @@ static inline void mmx_memcpy( uint8 *pTo, uint8 *pFrom, int nLen )
 		memcpy( pTo, pFrom, nLen & 7 );
 }
 
-static inline void mmx_revcpy( uint8 *pTo, uint8 *pFrom, int nLen )
+static inline void mmx_revcpy( uint8_t *pTo, uint8_t *pFrom, int nLen )
 {
 	int i;
 
@@ -86,13 +86,13 @@ static inline void mmx_revcpy( uint8 *pTo, uint8 *pFrom, int nLen )
  * \author	Arno Klenke (arno_klenke@yahoo.de ) / MPlayer (www.mplayerhq.hu )
  *****************************************************************************/
 
-static inline void mmx_rgb32_to_rgb16( uint8 *pSrc, uint8 *pDst, unsigned nPixels )
+static inline void mmx_rgb32_to_rgb16( uint8_t *pSrc, uint8_t *pDst, unsigned nPixels )
 {
-	const uint8 *pS = pSrc;
-	const uint8 *pEnd;
-	const uint8 *pMMXend;
+	const uint8_t *pS = pSrc;
+	const uint8_t *pEnd;
+	const uint8_t *pMMXend;
 
-	uint16 *pD = ( uint16 * )pDst;
+	uint16_t *pD = ( uint16_t * )pDst;
 
 	pEnd = pS + nPixels * 4;
 	
@@ -158,18 +158,18 @@ static inline void mmx_rgb32_to_rgb16( uint8 *pSrc, uint8 *pDst, unsigned nPixel
  * \author	Arno Klenke (arno_klenke@yahoo.de ) / MPlayer (www.mplayerhq.hu )
  *****************************************************************************/
 
-static inline void mmx_rgb16_to_rgb32( uint8 *pSrc, uint8 *pDst, unsigned nPixels )
+static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nPixels )
 {
-	const uint16 *pS = ( uint16 * )pSrc;
-	const uint16 *pEnd;
-	const uint16 *pMMXend;
-	uint8 nMask[8];
+	const uint16_t *pS = ( uint16_t * )pSrc;
+	const uint16_t *pEnd;
+	const uint16_t *pMMXend;
+	uint8_t nMask[8];
 
-	uint8 *pD = ( uint8 * )pDst;
+	uint8_t *pD = ( uint8_t * )pDst;
 
 	pEnd = pS + nPixels;
 	pxor_r2r( mm7, mm7 );
-	*(uint64 *)nMask = 0xFF000000FF000000ULL;
+	*(uint64_t *)nMask = 0xFF000000FF000000ULL;
 	movq_m2r( *nMask, mm6 );
 	
 	pMMXend = pEnd - 3;
@@ -212,7 +212,7 @@ static inline void mmx_rgb16_to_rgb32( uint8 *pSrc, uint8 *pDst, unsigned nPixel
 
 	while ( pS < pEnd )
 	{
-		register uint16 nBGR = *pS++;
+		register uint16_t nBGR = *pS++;
 
 		*pD++ = ( nBGR & 0x1F ) << 3;
 		*pD++ = ( nBGR & 0x7E0 ) >> 3;
@@ -221,7 +221,7 @@ static inline void mmx_rgb16_to_rgb32( uint8 *pSrc, uint8 *pDst, unsigned nPixel
 	}
 }
 
-inline void mmx_fill32( uint32 *pDst, int nMod, int W, int H, uint32 nColor )
+inline void mmx_fill32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor )
 {
 	int X, Y;
 	int nAlignedWidth = W / 2;
@@ -250,15 +250,15 @@ inline void mmx_fill32( uint32 *pDst, int nMod, int W, int H, uint32 nColor )
 	}
 }
 
-inline void mmx_fill_alpha32( uint32 *pDst, int nMod, int W, int H, uint32 nColor, uint32 nFlags )
+inline void mmx_fill_alpha32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor, uint32_t nFlags )
 {
 	bool bNoAlphaChannel = nFlags & os::Bitmap::NO_ALPHA_CHANNEL;
 	/* Load constants */
-	uint32 nAlpha = nColor >> 24;	
-	uint8 nTemp[8] = { nAlpha, 0, nAlpha, 0,
+	uint32_t nAlpha = nColor >> 24;	
+	uint8_t nTemp[8] = { nAlpha, 0, nAlpha, 0,
 						nAlpha, 0, 0, 0 };
 	movq_m2r( *nTemp, mm4 ); /* mm4: 000A 0A0A */
-	*(uint64 *)nTemp = 0x0;
+	*(uint64_t *)nTemp = 0x0;
 	movq_m2r( *nTemp, mm0 ); /* mm0: 0000 0000 */
 	movd_m2r( nColor, mm5 ); /* mm5: 0000 ARGB (source) */
 	punpcklbw_r2r( mm0, mm5 ); /* mm5: 0A0R 0G0B (source) */
@@ -298,10 +298,10 @@ static inline void mmx_blit_alpha32( SrvBitmap *pcDst, SrvBitmap *pcSrc, const I
 {
 	int nWidth = cSrcRect.Width() + 1;
 	int nHeight = cSrcRect.Height() + 1;	
-	uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+	uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 	int nSrcModulo = ( pcSrc->m_nBytesPerLine - ( nWidth ) * 4 ) / 4;
 	bool bNoAlphaChannel = pcDst->m_nFlags & Bitmap::NO_ALPHA_CHANNEL;
-	uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+	uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 	int nDstModulo = ( pcDst->m_nBytesPerLine - ( nWidth ) * 4 ) / 4;
 
 	/* Load constants */
@@ -310,7 +310,7 @@ static inline void mmx_blit_alpha32( SrvBitmap *pcDst, SrvBitmap *pcSrc, const I
 	movq_m2r( nTemp, mm0 ); /* mm0: 0000 0000 */
 	nTemp.uq = 0x0000FFFFFFFFFFFFULL;
 	movq_m2r( nTemp, mm3 ); /* mm3: 00FF FFFF (dest alpha mask ) */
-	uint32 nSrcColor;
+	uint32_t nSrcColor;
 
 	/* Blit */	
 	for( int y = 0; y < nHeight; ++y )
@@ -318,7 +318,7 @@ static inline void mmx_blit_alpha32( SrvBitmap *pcDst, SrvBitmap *pcSrc, const I
 		for( int x = 0; x < nWidth; ++x )
 		{
 			nSrcColor = *pSrc++;
-			uint32 nAlpha = nSrcColor >> 24;
+			uint32_t nAlpha = nSrcColor >> 24;
 								
 			if( nAlpha == 0xff && bNoAlphaChannel )
 				*pDst = 0xff000000 | ( nSrcColor & 0x00ffffff );
@@ -352,8 +352,8 @@ static inline void mmx_blit_alpha32( SrvBitmap *pcDst, SrvBitmap *pcSrc, const I
 }
 
 
-static inline void mmx_render_glyph_over32( uint32* pDst, uint8* pSrc, const int nWidth, const int nHeight, 
-										const uint32 nFgColor, const int nDstModulo, const int nSrcModulo, const bool bNoAlphaChannel )
+static inline void mmx_render_glyph_over32( uint32_t* pDst, uint8_t* pSrc, const int nWidth, const int nHeight, 
+										const uint32_t nFgColor, const int nDstModulo, const int nSrcModulo, const bool bNoAlphaChannel )
 {
 	/* Load constants */
 	mmx_t nTemp;
@@ -369,7 +369,7 @@ static inline void mmx_render_glyph_over32( uint32* pDst, uint8* pSrc, const int
 	{
 		for( int x = 0; x < nWidth; ++x )
 		{
-			uint32 nAlpha = *pSrc++;
+			uint32_t nAlpha = *pSrc++;
 
 			if( nAlpha > 0 )
 			{
@@ -378,7 +378,7 @@ static inline void mmx_render_glyph_over32( uint32* pDst, uint8* pSrc, const int
 					if( bNoAlphaChannel )
 						*pDst = 0xff000000 | ( nFgColor & 0x00ffffff );
 					else {
-						uint32 nDstAlpha = *pDst & 0xff000000;
+						uint32_t nDstAlpha = *pDst & 0xff000000;
 						*pDst = nDstAlpha | ( nFgColor & 0x00ffffff );
 					}
 				}

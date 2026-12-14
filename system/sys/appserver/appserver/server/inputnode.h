@@ -43,7 +43,7 @@ public:
 
     static void   SetMousePos( const os::Point& cPos );
     static os::Point GetMousePos();
-    static uint32 GetMouseButtons();
+    static uint32_t GetMouseButtons();
   
     virtual bool Start() = 0;
     virtual int  GetType() = 0;
@@ -52,14 +52,14 @@ protected:
 private:
 	static void _CalculateMouseMovement( os::Point& cDeltaMove );
     friend void InitInputSystem();
-    static int32 EventLoopEntry( void* pData );
+    static int32_t EventLoopEntry( void* pData );
     static void EventLoop();
-    static int32 Loop( void* pData );
+    static int32_t Loop( void* pData );
   
     static os::MessageQueue s_cEventQueue;
     static atomic_t	      s_nMouseMoveEventCount;
     static os::Point	  s_cMousePos;
-    static uint32	      s_nMouseButtons;
+    static uint32_t	      s_nMouseButtons;
 };
 
 void InitInputSystem();

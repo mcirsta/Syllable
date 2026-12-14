@@ -27,8 +27,8 @@
 class SrvClipboard
 {
 public:
-    static void	SetData( const char* pzName, uint8* pzData, int nOffset, int nFragmentSize, int nTotalSize );
-    static uint8*	GetData( const char* pzName, int* pnSize );
+    static void	SetData( const char* pzName, uint8_t* pzData, int nOffset, int nFragmentSize, int nTotalSize );
+    static uint8_t*	GetData( const char* pzName, int* pnSize );
   
 private:
     SrvClipboard() { m_pData = NULL; m_nSize = 0; }
@@ -36,7 +36,7 @@ private:
     typedef std::map<std::string,SrvClipboard*> ClipboardMap;
   
     static ClipboardMap s_cClipboardMap;
-    uint8*	m_pData;
+    uint8_t*	m_pData;
     int		m_nSize;
 };
 

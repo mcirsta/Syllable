@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <stdio.h>
 #include <string.h>
 #include <atheos/types.h>
 #include <atheos/time.h>
@@ -95,7 +96,7 @@ void Layer::Init()
 	m_bForceRedraw = false;
 
 	memset( m_asFontPallette, 255, sizeof( m_asFontPallette ) );
-	memset( m_anFontPalletteConverted, NUM_FONT_GRAYS, sizeof( uint32 ) );
+	memset( m_anFontPalletteConverted, NUM_FONT_GRAYS, sizeof( uint32_t ) );
 }
 
 //----------------------------------------------------------------------------
@@ -187,7 +188,7 @@ void Layer::Show( bool bFlag )
 {
 	if( m_pcParent == NULL || m_pcWindow == NULL )
 	{
-		dbprintf( "Error: Layer::Show() attempt to hide root layer\n" );
+		fprintf( stderr, "Error: Layer::Show() attempt to hide root layer\n" );
 		return;
 	}
 	if( bFlag )
@@ -1294,7 +1295,7 @@ void Layer::RebuildRegion( bool bForce )
 		__assertw( m_pcPrevBitmapFullReg == NULL );
 		
 		if( m_pcPrevBitmapFullReg != NULL )
-			dbprintf( "%x %x\n", this, g_pcTopView );
+			fprintf( stderr, "%x %x\n", this, g_pcTopView );
 
 		m_pcPrevBitmapReg = m_pcBitmapReg;
 		m_pcPrevBitmapFullReg = m_pcBitmapFullReg;
@@ -1640,7 +1641,7 @@ void Layer::SetFont( FontNode * pcFont )
 	}
 	else
 	{
-		dbprintf( "ERROR : Layer::SetFont() called with NULL pointer\n" );
+		fprintf( stderr, "ERROR : Layer::SetFont() called with NULL pointer\n" );
 	}
 }
 
@@ -1783,7 +1784,7 @@ void Layer::Paint( const IRect & cUpdateRect, bool bUpdate )
 
 		if( pcTarget->SendMessage( &cMsg ) < 0 )
 		{
-			dbprintf( "Layer::Paint() failed to send M_PAINT message to %s\n", m_cName.c_str() );
+			fprintf( stderr, "Layer::Paint() failed to send M_PAINT message to %s\n", m_cName.c_str() );
 		} else {
 			m_pcWindow->IncPaintCounter();
 		}

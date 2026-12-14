@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <stdio.h>
 #include "fontnode.h"
 #include "sfont.h"
 #include "config.h"
@@ -83,7 +84,7 @@ status_t FontNode::SetFamilyAndStyle( const std::string & cFamily, const std::st
 	{
 		if( m_pcFont == NULL )
 		{
-			dbprintf( "Error: FontNode::SetFamilyAndStyle() FontNode have font-instance but no font\n" );
+			fprintf( stderr, "Error: FontNode::SetFamilyAndStyle() FontNode have font-instance but no font\n" );
 		}
 		m_pcInstance->Release();
 		m_pcInstance = NULL;
@@ -127,7 +128,7 @@ status_t FontNode::SetFamilyAndStyle( const std::string & cFamily, const std::st
 		g_cFontLock.Unlock();
 		return ( 0 );
 	}
-	dbprintf( "Error : FontNode::SetFamilyAndStyle() failed to open font\n" );
+	fprintf( stderr, "Error : FontNode::SetFamilyAndStyle() failed to open font\n" );
 	g_cFontLock.Unlock();
 	return ( -1 );
 }
@@ -174,7 +175,7 @@ status_t FontNode::_SetProperties( const FontProperty & cFP )
 	}
 	else
 	{
-		dbprintf( "ERROR : FontNode::SetProperties() called on node without an instance\n" );
+		fprintf( stderr, "ERROR : FontNode::SetProperties() called on node without an instance\n" );
 		g_cFontLock.Unlock();
 		return ( -1 );
 	}
@@ -193,7 +194,7 @@ status_t FontNode::SetProperties( const FontProperty & cFP )
 	return _SetProperties( cFP );
 }
 
-status_t FontNode::SetProperties( int nSize, int nShear, int nRotation, uint32 nFlags )
+status_t FontNode::SetProperties( int nSize, int nShear, int nRotation, uint32_t nFlags )
 {
 	g_cFontLock.Lock();
 
@@ -213,7 +214,7 @@ status_t FontNode::SetProperties( const os::font_properties & sProps )
 	{
 		if( m_pcFont == NULL )
 		{
-			dbprintf( "Error: FontNode::SetProperties() FontNode have font-instance but no font\n" );
+			fprintf( stderr, "Error: FontNode::SetProperties() FontNode have font-instance but no font\n" );
 		}
 		m_pcInstance->Release();
 		m_pcInstance = NULL;
@@ -240,7 +241,7 @@ status_t FontNode::SetProperties( const os::font_properties & sProps )
 		g_cFontLock.Unlock();
 		return ( 0 );
 	}
-	dbprintf( "Error : FontNode::SetProperties() failed to open font\n" );
+	fprintf( stderr, "Error : FontNode::SetProperties() failed to open font\n" );
 	g_cFontLock.Unlock();
 	return ( -1 );
 

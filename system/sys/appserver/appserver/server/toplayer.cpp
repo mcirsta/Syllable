@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
  
+#include <stdio.h>
 #include <macros.h>
 #include <gui/window.h>
 #include "toplayer.h"
@@ -71,7 +72,7 @@ void TopLayer::LayerFrameChanged( Layer* pcChild, IRect cFrame )
 		{
 			pcBackbuffer->m_pcDriver = m_pcBitmap->m_pcDriver;
 			__assertw( pcBackbuffer->m_pRaster != NULL );
-			//dbprintf( "Reallocated backbuffer %i %i\n", cFrame.Width() + 1, cFrame.Height() + 1 );			
+			//fprintf( stderr, "Reallocated backbuffer %i %i\n", cFrame.Width() + 1, cFrame.Height() + 1 );			
 		} 
 		// Enable this code if you want to test backbuffered rendering with system memory bitmaps
 		#if 0
@@ -82,7 +83,7 @@ void TopLayer::LayerFrameChanged( Layer* pcChild, IRect cFrame )
 			{
 				pcBackbuffer->m_pcDriver = m_pcBitmap->m_pcDriver;
 				__assertw( pcBackbuffer->m_pRaster != NULL );
-				//dbprintf( "Reallocated backbuffer %i %i\n", cFrame.Width() + 1, cFrame.Height() + 1 );
+				//fprintf( stderr, "Reallocated backbuffer %i %i\n", cFrame.Width() + 1, cFrame.Height() + 1 );
 			}
 		}
 		#endif
@@ -107,7 +108,7 @@ void TopLayer::LayerFrameChanged( Layer* pcChild, IRect cFrame )
 		} else {
 			if( cFrame.IsValid() )
 			{
-				dbprintf("Error: Failed to allocate new backbuffer -> falling back to single buffer!\n" );
+				fprintf( stderr, "Error: Failed to allocate new backbuffer -> falling back to single buffer!\n" );
 				/* Fall back to singlebuffer */
 				pcChild->Invalidate( true );
 				if( pcChild->GetWindow() != NULL )
@@ -115,7 +116,7 @@ void TopLayer::LayerFrameChanged( Layer* pcChild, IRect cFrame )
 			}
 		}
 		pcOldBuffer->Release();
-		//dbprintf( "Released old backbuffer\n" );
+		//fprintf( stderr, "Released old backbuffer\n" );
 	}
 	else if( pcBackbuffer != NULL )
 	{
@@ -512,7 +513,7 @@ void TopLayer::UpdateIfNeeded()
 void TopLayer::AddChild( Layer * pcChild, bool bTopmost )
 {
 	/* Allocate the backbuffer for the child if it is added */
-	//dbprintf( "Added %s\n", pcChild->GetName() );
+	//fprintf( stderr, "Added %s\n", pcChild->GetName() );
 	Layer::AddChild( pcChild, bTopmost );
 
 	LayerFrameChanged( pcChild, pcChild->GetIFrame() );
@@ -531,7 +532,7 @@ void TopLayer::AddChild( Layer * pcChild, bool bTopmost )
  *****************************************************************************/
 void TopLayer::RemoveChild( Layer * pcChild )
 {
-	//dbprintf( "Removed %s\n", pcChild->GetName() );
+	//fprintf( stderr, "Removed %s\n", pcChild->GetName() );
 	Layer::RemoveChild( pcChild );
 	/* Delete the visible areas of the child */
 	delete( pcChild->m_pcVisibleFullReg );

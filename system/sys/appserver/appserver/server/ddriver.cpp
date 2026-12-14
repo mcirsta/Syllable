@@ -38,9 +38,9 @@
 
 using namespace os;
 
-#define RAS_OFFSET8( ptr, x, y, bpl )  (((uint8*)(ptr)) + (x) + (y) * (bpl))
-#define RAS_OFFSET16( ptr, x, y, bpl ) ((uint16*)(((uint8*)(ptr)) + (x*2) + (y) * (bpl)))
-#define RAS_OFFSET32( ptr, x, y, bpl ) ((uint32*)(((uint8*)(ptr)) + (x*4) + (y) * (bpl)))
+#define RAS_OFFSET8( ptr, x, y, bpl )  (((uint8_t*)(ptr)) + (x) + (y) * (bpl))
+#define RAS_OFFSET16( ptr, x, y, bpl ) ((uint16_t*)(((uint8_t*)(ptr)) + (x*2) + (y) * (bpl)))
+#define RAS_OFFSET32( ptr, x, y, bpl ) ((uint32_t*)(((uint8_t*)(ptr)) + (x*4) + (y) * (bpl)))
 
 #include "ddriver_mmx.cpp"
 
@@ -384,12 +384,12 @@ void DisplayDriver::SetCursorBitmap( mouse_ptr_mode eMode, const IPoint & cHotSp
 	{
 		m_pcMouseImage = new SrvBitmap( nWidth, nHeight, CS_CMAP8 );
 
-		uint8 *pDstRaster = m_pcMouseImage->m_pRaster;
-		const uint8 *pSrcRaster = static_cast < const uint8 *>( pRaster );
+		uint8_t *pDstRaster = m_pcMouseImage->m_pRaster;
+		const uint8_t *pSrcRaster = static_cast < const uint8_t *>( pRaster );
 
 		for( int i = 0; i < nWidth * nHeight; ++i )
 		{
-			uint8 anPalette[] = { 255, 0, 0, 63 };
+			uint8_t anPalette[] = { 255, 0, 0, 63 };
 			if( pSrcRaster[i] < 4 )
 			{
 				pDstRaster[i] = anPalette[pSrcRaster[i]];
@@ -422,7 +422,7 @@ void DisplayDriver::MouseOn( void )
 	}
 	else
 	{
-		dbprintf( "Warning: DisplayDriver::MouseOn() called while mouse visible\n" );
+		fprintf( stderr, "Warning: DisplayDriver::MouseOn() called while mouse visible\n" );
 	}
 }
 
@@ -437,7 +437,7 @@ void DisplayDriver::MouseOff( void )
 {
 	if( m_pcMouseSprite == NULL )
 	{
-		dbprintf( "Warning: VDisplayDriver::MouseOff() called while mouse hidden\n" );
+		fprintf( stderr, "Warning: VDisplayDriver::MouseOff() called while mouse hidden\n" );
 	}
 	delete m_pcMouseSprite;
 
@@ -505,7 +505,7 @@ void DisplayDriver::UnlockBitmap( SrvBitmap* pcDstBitmap, SrvBitmap* pcSrcBitmap
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void DisplayDriver::FillBlit16( uint16 *pDst, int nMod, int W, int H, uint16 nColor )
+void DisplayDriver::FillBlit16( uint16_t *pDst, int nMod, int W, int H, uint16_t nColor )
 {
 	int X, Y;
 	
@@ -518,7 +518,7 @@ void DisplayDriver::FillBlit16( uint16 *pDst, int nMod, int W, int H, uint16 nCo
 	
 	for( Y = 0; Y < H; Y++ )
 	{
-		uint32* pDstConvert = (uint32*)pDst;
+		uint32_t* pDstConvert = (uint32_t*)pDst;
 		for( X = 0; X < W / 2; X++ )
 		{
 			
@@ -540,7 +540,7 @@ void DisplayDriver::FillBlit16( uint16 *pDst, int nMod, int W, int H, uint16 nCo
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void DisplayDriver::FillBlit32( uint32 *pDst, int nMod, int W, int H, uint32 nColor )
+void DisplayDriver::FillBlit32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor )
 {
 	if( g_bUseMMX )
 	{
@@ -560,7 +560,7 @@ void DisplayDriver::FillBlit32( uint32 *pDst, int nMod, int W, int H, uint32 nCo
 	}
 }
 
-void DisplayDriver::FillAlpha16( uint16 *pDst, int nMod, int W, int H, uint32 nColor )
+void DisplayDriver::FillAlpha16( uint16_t *pDst, int nMod, int W, int H, uint32_t nColor )
 {
 	unsigned nAlpha = nColor >> 27;
 	
@@ -568,12 +568,12 @@ void DisplayDriver::FillAlpha16( uint16 *pDst, int nMod, int W, int H, uint32 nC
 	{
 		for( int x = 0; x < W; ++x )
 		{
-			uint32 nSrcColor = nColor;	
+			uint32_t nSrcColor = nColor;	
 			if( nAlpha == ( 0xff >> 3 ) ) {
 				*pDst = ( nSrcColor >> 8 & 0xf800 ) + ( nSrcColor >> 5 & 0x7e0 ) 
 						+ ( nSrcColor >> 3  & 0x1f );
 			} else if( nAlpha != 0x00 ) {
-				uint32 nDstColor = *pDst;
+				uint32_t nDstColor = *pDst;
 				nSrcColor = ( ( nSrcColor & 0xfc00 ) << 11 ) + ( nSrcColor >> 8 & 0xf800 )
 					      + ( nSrcColor >> 3 & 0x1f );
 				nDstColor = ( nDstColor | nDstColor << 16 ) & 0x07e0f81f;
@@ -586,7 +586,7 @@ void DisplayDriver::FillAlpha16( uint16 *pDst, int nMod, int W, int H, uint32 nC
 		pDst += nMod;
 	}
 }
-void DisplayDriver::FillAlpha32( uint32 *pDst, int nMod, int W, int H, uint32 nColor, uint32 nFlags )
+void DisplayDriver::FillAlpha32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor, uint32_t nFlags )
 {
 	if( g_bUseMMX )
 	{
@@ -595,7 +595,7 @@ void DisplayDriver::FillAlpha32( uint32 *pDst, int nMod, int W, int H, uint32 nC
 		return;
 	}
 	
-	uint32 nAlpha = nColor >> 24;
+	uint32_t nAlpha = nColor >> 24;
 	bool bNoAlphaChannel = nFlags & Bitmap::NO_ALPHA_CHANNEL;
 	for( int y = 0; y < H; ++y )
 	{
@@ -610,11 +610,11 @@ void DisplayDriver::FillAlpha32( uint32 *pDst, int nMod, int W, int H, uint32 nC
 			}
 			else
 			{
-				uint32 nSrcColor = nColor;			
-				uint32 nDstColor = *pDst;
-				uint32 nSrc1;
-				uint32 nDst1;
-				uint32 nDstAlpha = nDstColor & 0xff000000;
+				uint32_t nSrcColor = nColor;			
+				uint32_t nDstColor = *pDst;
+				uint32_t nSrc1;
+				uint32_t nDst1;
+				uint32_t nDstAlpha = nDstColor & 0xff000000;
 
 				nSrc1 = nSrcColor & 0xff00ff;
 				nDst1 = nDstColor & 0xff00ff;
@@ -652,19 +652,19 @@ bool DisplayDriver::FillRect( SrvBitmap * pcBitmap, const IRect & cRect, const C
 	{
 	case CS_RGB16:
 		if( nMode == DM_BLEND )
-			FillAlpha16( ( uint16 * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 2], pcBitmap->m_nBytesPerLine / 2 - BltW, BltW, BltH, sColor );
+			FillAlpha16( ( uint16_t * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 2], pcBitmap->m_nBytesPerLine / 2 - BltW, BltW, BltH, sColor );
 		else
-			FillBlit16( ( uint16 * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 2], pcBitmap->m_nBytesPerLine / 2 - BltW, BltW, BltH, COL_TO_RGB16( sColor ) );
+			FillBlit16( ( uint16_t * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 2], pcBitmap->m_nBytesPerLine / 2 - BltW, BltW, BltH, COL_TO_RGB16( sColor ) );
 		break;
 	case CS_RGB32:
 	case CS_RGBA32:
 		if( nMode == DM_BLEND )
-			FillAlpha32( ( uint32 * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 4], pcBitmap->m_nBytesPerLine / 4 - BltW, BltW, BltH, sColor, pcBitmap->m_nFlags );
+			FillAlpha32( ( uint32_t * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 4], pcBitmap->m_nBytesPerLine / 4 - BltW, BltW, BltH, sColor, pcBitmap->m_nFlags );
 		else
-			FillBlit32( ( uint32 * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 4], pcBitmap->m_nBytesPerLine / 4 - BltW, BltW, BltH, COL_TO_RGB32( sColor ) );
+			FillBlit32( ( uint32_t * )&pcBitmap->m_pRaster[BltY * pcBitmap->m_nBytesPerLine + BltX * 4], pcBitmap->m_nBytesPerLine / 4 - BltW, BltW, BltH, COL_TO_RGB32( sColor ) );
 		break;
 	default:
-		dbprintf( "DisplayDriver::FillRect() unknown color space %d\n", pcBitmap->m_eColorSpc );
+		fprintf( stderr, "DisplayDriver::FillRect() unknown color space %d\n", pcBitmap->m_eColorSpc );
 	}
 	
 	UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
@@ -680,12 +680,12 @@ bool DisplayDriver::FillRect( SrvBitmap * pcBitmap, const IRect & cRect, const C
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-static inline void Blit( uint8 *Src, uint8 *Dst, int SMod, int DMod, int W, int H, bool Rev )
+static inline void Blit( uint8_t *Src, uint8_t *Dst, int SMod, int DMod, int W, int H, bool Rev )
 {
 	int i;
 	int X, Y;
-	uint32 *LSrc;
-	uint32 *LDst;
+	uint32_t *LSrc;
+	uint32_t *LDst;
 
 	if( Rev )
 	{
@@ -706,13 +706,13 @@ static inline void Blit( uint8 *Src, uint8 *Dst, int SMod, int DMod, int W, int 
 
 		for( Y = 0; Y < H; Y++ )
 		{
-			for( X = 0; ( X < W ) && ( ( uint32 ( Src - 7 ) )&7 ); X++ )
+			for( X = 0; ( X < W ) && ( ( uint32_t ( Src - 7 ) )&7 ); X++ )
 			{
 				*Dst-- = *Src--;
 			}
 
-			LSrc = ( uint32 * )( ( ( uint32 )Src ) - 7 );
-			LDst = ( uint32 * )( ( ( uint32 )Dst ) - 7 );
+			LSrc = ( uint32_t * )( ( ( uint32_t )Src ) - 7 );
+			LDst = ( uint32_t * )( ( ( uint32_t )Dst ) - 7 );
 
 			
 			i = ( W - X ) / 4;
@@ -722,16 +722,16 @@ static inline void Blit( uint8 *Src, uint8 *Dst, int SMod, int DMod, int W, int 
 				*LDst-- = *LSrc--;
 			}
 
-			Src = ( uint8 * )( ( ( uint32 )LSrc ) + 7 );
-			Dst = ( uint8 * )( ( ( uint32 )LDst ) + 7 );
+			Src = ( uint8_t * )( ( ( uint32_t )LSrc ) + 7 );
+			Dst = ( uint8_t * )( ( ( uint32_t )LDst ) + 7 );
 
 			for( ; X < W; X++ )
 			{
 				*Dst-- = *Src--;
 			}
 
-			Dst -= ( int32 )DMod;
-			Src -= ( int32 )SMod;
+			Dst -= ( int32_t )DMod;
+			Src -= ( int32_t )SMod;
 		}
 	}
 	else
@@ -751,13 +751,13 @@ static inline void Blit( uint8 *Src, uint8 *Dst, int SMod, int DMod, int W, int 
 		
 		for( Y = 0; Y < H; Y++ )
 		{
-			for( X = 0; ( X < W ) && ( ( ( uint32 )Src ) & 7 ); ++X )
+			for( X = 0; ( X < W ) && ( ( ( uint32_t )Src ) & 7 ); ++X )
 			{
 				*Dst++ = *Src++;
 			}
 
-			LSrc = ( uint32 * )Src;
-			LDst = ( uint32 * )Dst;
+			LSrc = ( uint32_t * )Src;
+			LDst = ( uint32_t * )Dst;
 			
 			i = ( W - X ) / 4;
 			X += i * 4;
@@ -767,8 +767,8 @@ static inline void Blit( uint8 *Src, uint8 *Dst, int SMod, int DMod, int W, int 
 				*LDst++ = *LSrc++;
 			}
 
-			Src = ( uint8 * )LSrc;
-			Dst = ( uint8 * )LDst;
+			Src = ( uint8_t * )LSrc;
+			Dst = ( uint8_t * )LDst;
 
 			for( ; X < W; X++ )
 			{
@@ -861,7 +861,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 	{
 	case CS_CMAP8:
 		{
-			uint8 *pSrc = RAS_OFFSET8( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+			uint8_t *pSrc = RAS_OFFSET8( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 
 			int nSrcModulo = pcSrc->m_nBytesPerLine - ( cSrcRect.Width() + 1 );
 
@@ -875,19 +875,19 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 						break;
 					}
 
-					uint8 *pDst = RAS_OFFSET8( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint8_t *pDst = RAS_OFFSET8( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 );
 
 					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
 					{
 						if( g_bUseMMX )
-							mmx_memcpy( ( uint8 * )pDst, ( uint8 * )pSrc, ( cSrcRect.right - cSrcRect.left + 1 ) );
+							mmx_memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, ( cSrcRect.right - cSrcRect.left + 1 ) );
 						else
-							memcpy( ( uint8 * )pDst, ( uint8 * )pSrc, ( cSrcRect.right - cSrcRect.left + 1 ) );
+							memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, ( cSrcRect.right - cSrcRect.left + 1 ) );
 						pSrc += ( cSrcRect.right - cSrcRect.left + 1 );
 						pDst += ( cSrcRect.right - cSrcRect.left + 1 );
-						pSrc = ( uint8 * )( ( ( uint8 * )pSrc ) + nSrcModulo );
-						pDst = ( uint8 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pSrc = ( uint8_t * )( ( ( uint8_t * )pSrc ) + nSrcModulo );
+						pDst = ( uint8_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					if( g_bUseMMX )
 						emms();
@@ -895,7 +895,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 				}
 			case CS_RGB16:
 				{
-					uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 2;
 
@@ -906,14 +906,14 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 							*pDst++ = COL_TO_RGB16( g_asDefaultPallette[*pSrc++] );
 						}
 						pSrc += nSrcModulo;
-						pDst = ( uint16 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					break;
 				}
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 
 					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
@@ -923,7 +923,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 							*pDst++ = COL_TO_RGB32( g_asDefaultPallette[*pSrc++] );
 						}
 						pSrc += nSrcModulo;
-						pDst = ( uint32 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					break;
 				}
@@ -932,7 +932,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 		}
 	case CS_RGB16:
 		{
-			uint16 *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+			uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 
 			switch ( ( int )pcDst->m_eColorSpc )
 			{
@@ -945,7 +945,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 						break;
 					}
 
-					uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 		
 					int nDstModulo = pcDst->m_nBytesPerLine / 2;
 					int nSrcModulo = pcSrc->m_nBytesPerLine / 2;			
@@ -955,7 +955,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 					{
 						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
 						{
-							mmx_memcpy( ( uint8 * )pDst, ( uint8 * )pSrc, nWidth );
+							mmx_memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );
 							pSrc += nSrcModulo;
 							pDst += nDstModulo;
 						
@@ -966,7 +966,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 					{
 						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
 						{
-							memcpy( ( uint8 * )pDst, ( uint8 * )pSrc, nWidth );
+							memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );
 							pSrc += nSrcModulo;
 							pDst += nDstModulo;
 						
@@ -977,7 +977,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = ( pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4 ) / 4;
 					int nSrcModulo = ( pcSrc->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 2 ) / 2;
 					int nWidth = ( cSrcRect.right - cSrcRect.left + 1 );
@@ -986,7 +986,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 					{
 						if( g_bUseMMX )
 						{
-							mmx_rgb16_to_rgb32( ( uint8 * )pSrc, ( uint8 * )pDst, cSrcRect.Width() + 1 );
+							mmx_rgb16_to_rgb32( ( uint8_t * )pSrc, ( uint8_t * )pDst, cSrcRect.Width() + 1 );
 							pSrc += nWidth;
 							pDst += nWidth;
 						}
@@ -1010,13 +1010,13 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 	case CS_RGB32:
 	case CS_RGBA32:
 		{
-			uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+			uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 
 			switch ( ( int )pcDst->m_eColorSpc )
 			{
 			case CS_RGB16:
 				{
-					uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = ( pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 2 ) / 2;
 					int nSrcModulo = ( pcSrc->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4 ) / 4;					
 					int nWidth = ( cSrcRect.right - cSrcRect.left + 1 );
@@ -1025,7 +1025,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 					{
 						if( g_bUseMMX )
 						{
-							mmx_rgb32_to_rgb16( ( uint8 * )pSrc, ( uint8 * )pDst, nWidth );
+							mmx_rgb32_to_rgb16( ( uint8_t * )pSrc, ( uint8_t * )pDst, nWidth );
 							pSrc += nWidth;
 							pDst += nWidth;
 						}
@@ -1051,7 +1051,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 						BitBlit( pcSrc, pcDst, cSrcRect.left, cSrcRect.top, cDstPos.x, cDstPos.y, cSrcRect.Width() + 1, cSrcRect.Height(  ) + 1 );
 						break;
 					}
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine / 4;
 					int nSrcModulo = pcSrc->m_nBytesPerLine / 4;					
 					int nWidth = 4 * ( cSrcRect.right - cSrcRect.left + 1 );
@@ -1059,7 +1059,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 					if( g_bUseMMX )
 					{
 						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y ) {
-							mmx_memcpy( ( uint8 * )pDst, ( uint8 * )pSrc, nWidth );							
+							mmx_memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );							
 							pSrc += nSrcModulo;
 							pDst += nDstModulo;
 						}
@@ -1068,7 +1068,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 					else
 					{
 						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y ) {
-							memcpy( ( uint8 * )pDst, ( uint8 * )pSrc, nWidth );
+							memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );
 							pSrc += nSrcModulo;
 							pDst += nDstModulo;
 						}					
@@ -1079,7 +1079,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			break;
 		}
 	default:
-		dbprintf( "blit_convert_copy() unknown src color space %d\n", pcSrc->m_eColorSpc );
+		fprintf( stderr, "blit_convert_copy() unknown src color space %d\n", pcSrc->m_eColorSpc );
 		break;
 	}
 }
@@ -1097,7 +1097,7 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 	{
 	case CS_CMAP8:
 		{
-			uint8 *pSrc = RAS_OFFSET8( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+			uint8_t *pSrc = RAS_OFFSET8( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 
 			int nSrcModulo = pcSrc->m_nBytesPerLine - ( cSrcRect.Width() + 1 );
 
@@ -1105,7 +1105,7 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			{
 			case CS_RGB16:
 				{
-					uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 2;
 
 					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
@@ -1121,14 +1121,14 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 							pDst++;
 						}
 						pSrc += nSrcModulo;
-						pDst = ( uint16 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					break;
 				}
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 
 					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
@@ -1144,19 +1144,19 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 							pDst++;
 						}
 						pSrc += nSrcModulo;
-						pDst = ( uint32 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					break;
 				}
 			default:
-				dbprintf( "blit_convert_over() unknown dst colorspace for 8 bit src %d\n", pcDst->m_eColorSpc );
+				fprintf( stderr, "blit_convert_over() unknown dst colorspace for 8 bit src %d\n", pcDst->m_eColorSpc );
 				break;
 			}
 			break;
 		}
 	case CS_RGB16:
 		{
-			uint16 *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+			uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 			int nSrcModulo = pcSrc->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 2;
 
 			switch ( ( int )pcDst->m_eColorSpc )
@@ -1164,7 +1164,7 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 
 					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
@@ -1173,8 +1173,8 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 						{
 							*pDst++ = COL_TO_RGB32( RGB16_TO_COL( *pSrc++ ) );
 						}
-						pSrc = ( uint16 * )( ( ( uint8 * )pSrc ) + nSrcModulo );
-						pDst = ( uint32 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pSrc = ( uint16_t * )( ( ( uint8_t * )pSrc ) + nSrcModulo );
+						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					break;
 				}
@@ -1184,21 +1184,21 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 	case CS_RGB32:
 	case CS_RGBA32:
 		{
-			uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+			uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 			int nSrcModulo = pcSrc->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 
 			switch ( ( int )pcDst->m_eColorSpc )
 			{
 			case CS_RGB16:
 				{
-					uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 2;
 
 					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
 					{
 						for( int x = cSrcRect.left; x <= cSrcRect.right; ++x )
 						{
-							uint32 nPix = *pSrc++;
+							uint32_t nPix = *pSrc++;
 
 							if( nPix != 0xffffffff )
 							{
@@ -1206,22 +1206,22 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 							}
 							pDst++;
 						}
-						pSrc = ( uint32 * )( ( ( uint8 * )pSrc ) + nSrcModulo );
-						pDst = ( uint16 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pSrc = ( uint32_t * )( ( ( uint8_t * )pSrc ) + nSrcModulo );
+						pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					break;
 				}
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 
 					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
 					{
 						for( int x = cSrcRect.left; x <= cSrcRect.right; ++x )
 						{
-							uint32 nPix = *pSrc++;
+							uint32_t nPix = *pSrc++;
 
 							if( nPix != 0xffffffff )
 							{
@@ -1229,8 +1229,8 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 							}
 							pDst++;
 						}
-						pSrc = ( uint32 * )( ( ( uint8 * )pSrc ) + nSrcModulo );
-						pDst = ( uint32 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pSrc = ( uint32_t * )( ( ( uint8_t * )pSrc ) + nSrcModulo );
+						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 					}
 					break;
 				}
@@ -1238,7 +1238,7 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			break;
 		}
 	default:
-		dbprintf( "blit_convert_over() unknown src color space %d\n", pcSrc->m_eColorSpc );
+		fprintf( stderr, "blit_convert_over() unknown src color space %d\n", pcSrc->m_eColorSpc );
 		break;
 	}
 }
@@ -1253,7 +1253,7 @@ static inline void blit_convert_over( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 
 static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IPoint & cDstPos )
 {
-	uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
+	uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
 	int nSrcModulo = pcSrc->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 	bool bNoAlphaChannel = pcDst->m_nFlags & Bitmap::NO_ALPHA_CHANNEL;
 
@@ -1261,7 +1261,7 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 	{
 	case CS_RGB16:
 		{
-			uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+			uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 			int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 2;
 
 			nSrcModulo >>= 2;
@@ -1272,14 +1272,14 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 				for( int x = cSrcRect.left; x <= cSrcRect.right; ++x )
 				{
 					
-					uint32 nSrcColor = *pSrc++;
+					uint32_t nSrcColor = *pSrc++;
 					unsigned nAlpha = nSrcColor >> 27;
 					
 					if( nAlpha == ( 0xff >> 3 ) ) {
 						*pDst = ( nSrcColor >> 8 & 0xf800 ) + ( nSrcColor >> 5 & 0x7e0 ) 
 								+ ( nSrcColor >> 3  & 0x1f );
 					} else if( nAlpha != 0x00 ) {
-						uint32 nDstColor = *pDst;
+						uint32_t nDstColor = *pDst;
 						nSrcColor = ( ( nSrcColor & 0xfc00 ) << 11 ) + ( nSrcColor >> 8 & 0xf800 )
 							      + ( nSrcColor >> 3 & 0x1f );
 						nDstColor = ( nDstColor | nDstColor << 16 ) & 0x07e0f81f;
@@ -1298,7 +1298,7 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 	case CS_RGB32:
 	case CS_RGBA32:
 		{
-			uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
+			uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 			int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 
 			if( g_bUseMMX )
@@ -1312,14 +1312,14 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 				nSrcModulo >>= 2;
 				nDstModulo >>= 2;
 
-				uint32 nSrcColor;
+				uint32_t nSrcColor;
 
 				for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
 				{
 					for( int x = cSrcRect.left; x <= cSrcRect.right; ++x )
 					{
 						nSrcColor = *pSrc++;
-						uint32 nAlpha = nSrcColor >> 24;
+						uint32_t nAlpha = nSrcColor >> 24;
 								
 						if( nAlpha == 0xff && bNoAlphaChannel )
 							*pDst = 0xff000000 | ( nSrcColor & 0x00ffffff );
@@ -1327,10 +1327,10 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 							*pDst = ( *pDst & 0xff000000 ) | ( nSrcColor & 0x00ffffff );
 						else if( nAlpha != 0x00 )
 						{
-							uint32 nDstColor = *pDst;
-							uint32 nSrc1;
-							uint32 nDst1;
-							uint32 nDstAlpha = nDstColor & 0xff000000;
+							uint32_t nDstColor = *pDst;
+							uint32_t nSrc1;
+							uint32_t nDst1;
+							uint32_t nDstAlpha = nDstColor & 0xff000000;
 
 							nSrc1 = nSrcColor & 0xff00ff;
 							nDst1 = nDstColor & 0xff00ff;
@@ -1359,17 +1359,17 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-extern uint8 g_pCopyRowCode[16384] __attribute__ ((alias ("g_nCopyRow")));
-static uint8 g_nCopyRow[16834];
+extern uint8_t g_pCopyRowCode[16384] __attribute__ ((alias ("g_nCopyRow")));
+static uint8_t g_nCopyRow[16834];
 Locker g_cCopyRowLock( "copy_row_lock" );
 
 static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect )
 {
-	uint32 nStepX = ( ( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
-	uint32 nStepY = ( ( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
-	uint32 nCurrentX = 0;
-	uint32 nCurrentY = 0;
-	uint32 nSrcY = cSrcRect.top;
+	uint32_t nStepX = ( ( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
+	uint32_t nStepY = ( ( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
+	uint32_t nCurrentX = 0;
+	uint32_t nCurrentY = 0;
+	uint32_t nSrcY = cSrcRect.top;
 			
 	switch ( ( int )pcSrc->m_eColorSpc )
 	{
@@ -1379,7 +1379,7 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			{
 			case CS_RGB16:
 				{
-					uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 2;
 										
 					if( g_bUseMMX )				
@@ -1387,7 +1387,7 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 					if( g_bUseMMX )
 					{
 						/* Create assembler code */
-						uint8* pCode = g_nCopyRow;
+						uint8_t* pCode = g_nCopyRow;
 						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 						{
 							nCurrentX += nStepX;
@@ -1406,12 +1406,12 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 					{
 						nCurrentX = 0;
-						uint16 *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
-						uint16 nDst = *pSrc;
+						uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						uint16_t nDst = *pSrc;
 						if( g_bUseMMX )
 						{
 							int nTemp1, nTemp2;
-							__asm__ __volatile__ ( "call g_pCopyRowCode"	: "=&D" ( nTemp1 ), "=&S" ( nTemp2 ) : "0" ( (uint8*)pDst ), "1" ( (uint8*)pSrc ) : "memory" );
+							__asm__ __volatile__ ( "call g_pCopyRowCode"	: "=&D" ( nTemp1 ), "=&S" ( nTemp2 ) : "0" ( (uint8_t*)pDst ), "1" ( (uint8_t*)pSrc ) : "memory" );
 							pDst += cDstRect.Width() + 1;
 						}
 						else
@@ -1428,7 +1428,7 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 								}
 							}
 						}
-						pDst = ( uint16 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 						nCurrentY += nStepY;	
 						while( nCurrentY >= 0x10000 ) {
 							nSrcY++;
@@ -1442,13 +1442,13 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 4;
 
 					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 					{
-						uint16 *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
-						uint32 nDst = COL_TO_RGB32( RGB16_TO_COL( *pSrc ) );
+						uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						uint32_t nDst = COL_TO_RGB32( RGB16_TO_COL( *pSrc ) );
 						nCurrentX = 0;
 						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 						{
@@ -1461,7 +1461,7 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 								nCurrentX -= 0x10000;
 							}
 						}
-						pDst = ( uint32 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 						nCurrentY += nStepY;	
 						while( nCurrentY >= 0x10000 ) {
 							nSrcY++;
@@ -1480,15 +1480,15 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			{
 			case CS_RGB16:
 				{
-					uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 2;
 
 					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 					{
 						nCurrentX = 0;
-						uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
-						uint32 nSrc = *pSrc;
-						uint16 nDst = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) + ( nSrc >> 3  & 0x1f );
+						uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						uint32_t nSrc = *pSrc;
+						uint16_t nDst = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) + ( nSrc >> 3  & 0x1f );
 						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 						{
 							*pDst++ = nDst;
@@ -1496,12 +1496,12 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 							
 							while( nCurrentX >= 0x10000 ) {
 								pSrc++;
-								uint32 nSrc = *pSrc; 
+								uint32_t nSrc = *pSrc; 
 								nDst = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) + ( nSrc >> 3  & 0x1f );
 								nCurrentX -= 0x10000;
 							}
 						}
-						pDst = ( uint16 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 						nCurrentY += nStepY;	
 						while( nCurrentY >= 0x10000 ) {
 							nSrcY++;
@@ -1513,7 +1513,7 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 4;
 										
 					if( g_bUseMMX )				
@@ -1521,7 +1521,7 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 					if( g_bUseMMX )
 					{
 						/* Create assembler code */
-						uint8* pCode = g_nCopyRow;
+						uint8_t* pCode = g_nCopyRow;
 						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 						{
 							nCurrentX += nStepX;
@@ -1538,12 +1538,12 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 					{
 						nCurrentX = 0;
-						uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
-						uint32 nDst = *pSrc;
+						uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						uint32_t nDst = *pSrc;
 						if( g_bUseMMX )
 						{
 							int nTemp1, nTemp2;
-							__asm__ __volatile__ ( "call g_pCopyRowCode"	: "=&D" ( nTemp1 ), "=&S" ( nTemp2 ) : "0" ( (uint8*)pDst ), "1" ( (uint8*)pSrc ) : "memory" );
+							__asm__ __volatile__ ( "call g_pCopyRowCode"	: "=&D" ( nTemp1 ), "=&S" ( nTemp2 ) : "0" ( (uint8_t*)pDst ), "1" ( (uint8_t*)pSrc ) : "memory" );
 							pDst += cDstRect.Width() + 1;
 						}
 						else
@@ -1560,7 +1560,7 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 								}
 							}
 						}
-						pDst = ( uint32 * )( ( ( uint8 * )pDst ) + nDstModulo );
+						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 						nCurrentY += nStepY;	
 						while( nCurrentY >= 0x10000 ) {
 							nSrcY++;
@@ -1575,31 +1575,31 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			break;
 		}
 	default:
-		dbprintf( "blit_convert_stretch_copy() unknown src color space %d\n", pcSrc->m_eColorSpc );
+		fprintf( stderr, "blit_convert_stretch_copy() unknown src color space %d\n", pcSrc->m_eColorSpc );
 		break;
 	}
 }
 
 static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect )
 {
-	uint32 nStepX = ( ( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
-	uint32 nStepY = ( ( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
-	uint32 nCurrentX = 0;
-	uint32 nCurrentY = 0;
-	uint32 nSrcY = cSrcRect.top;
+	uint32_t nStepX = ( ( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
+	uint32_t nStepY = ( ( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
+	uint32_t nCurrentX = 0;
+	uint32_t nCurrentY = 0;
+	uint32_t nSrcY = cSrcRect.top;
 			
 	switch ( ( int )pcDst->m_eColorSpc )
 	{
 		case CS_RGB16:
 		{
-			uint16 *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
+			uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 			int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 2;
 
 			for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 			{
 				nCurrentX = 0;
-				uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
-				uint32 nSrc = *pSrc;
+				uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+				uint32_t nSrc = *pSrc;
 				unsigned nAlpha = nSrc >> 27;
 	
 				for( int x = cDstRect.left; x <= cDstRect.right; ++x )
@@ -1608,8 +1608,8 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 						*pDst++ = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) 
 								+ ( nSrc >> 3  & 0x1f );
 					} else if( nAlpha != 0x00 ) {
-						uint32 nDstColor = *pDst;
-						uint32 nSrcColor = nSrc;
+						uint32_t nDstColor = *pDst;
+						uint32_t nSrcColor = nSrc;
 						nSrcColor = ( ( nSrcColor & 0xfc00 ) << 11 ) + ( nSrcColor >> 8 & 0xf800 )
 							      + ( nSrcColor >> 3 & 0x1f );
 						nDstColor = ( nDstColor | nDstColor << 16 ) & 0x07e0f81f;
@@ -1627,7 +1627,7 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 						nCurrentX -= 0x10000;
 					}
 				}
-				pDst = ( uint16 * )( ( ( uint8 * )pDst ) + nDstModulo );
+				pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 				nCurrentY += nStepY;	
 				while( nCurrentY >= 0x10000 ) {
 					nSrcY++;
@@ -1639,15 +1639,15 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 	case CS_RGB32:
 	case CS_RGBA32:
 		{
-			uint32 *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
+			uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
 			int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 4;
 									
 			for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
 			{
 				nCurrentX = 0;
-				uint32 *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
-				uint32 nSrc = *pSrc;
-				uint32 nAlpha = nSrc >> 24;
+				uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+				uint32_t nSrc = *pSrc;
+				uint32_t nAlpha = nSrc >> 24;
 				
 				for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 				{
@@ -1657,11 +1657,11 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 						*pDst++ = ( ( *pDst ) & 0xff000000 ) | ( nSrc & 0x00ffffff );
 					else if( nAlpha != 0x00 )
 					{
-						uint32 nDstColor = *pDst;
-						uint32 nSrc1;
-						uint32 nDst1;
-						uint32 nDstAlpha = nDstColor & 0xff000000;
-						uint32 nSrcColor = nSrc;
+						uint32_t nDstColor = *pDst;
+						uint32_t nSrc1;
+						uint32_t nDst1;
+						uint32_t nDstAlpha = nDstColor & 0xff000000;
+						uint32_t nSrcColor = nSrc;
 						nSrc1 = nSrcColor & 0xff00ff;
 						nDst1 = nDstColor & 0xff00ff;
 						nDst1 = ( nDst1 + ( ( nSrc1 - nDst1 ) * nAlpha >> 8 ) ) & 0xff00ff;
@@ -1681,7 +1681,7 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 						nCurrentX -= 0x10000;
 					}
 				}
-				pDst = ( uint32 * )( ( ( uint8 * )pDst ) + nDstModulo );
+				pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 				nCurrentY += nStepY;	
 				while( nCurrentY >= 0x10000 ) {
 					nSrcY++;
@@ -1767,7 +1767,7 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 	
 	LockBitmap( pcBitmap, NULL, IRect(), cRect );
 
-	uint8 *pSrc = pcGlyph->m_pRaster + sx + sy * pcGlyph->m_nBytesPerLine;
+	uint8_t *pSrc = pcGlyph->m_pRaster + sx + sy * pcGlyph->m_nBytesPerLine;
 
 	Color32_s sCurCol;
 	Color32_s sBgColor;
@@ -1775,9 +1775,9 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 	if( pcBitmap->m_eColorSpc == CS_RGB16 )
 	{
 		int nDstModulo = pcBitmap->m_nBytesPerLine / 2 - nWidth;
-		uint16 *pDst = ( uint16 * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 2;
+		uint16_t *pDst = ( uint16_t * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 2;
 
-		uint32 nFgColor = COL_TO_RGB16( sFgColor );
+		uint32_t nFgColor = COL_TO_RGB16( sFgColor );
 	
 		for( int y = 0; y < nHeight; ++y )
 		{
@@ -1795,8 +1795,8 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 					{
 						nAlpha >>= 3;
 						
-						uint32 nDstColor = *pDst;
-						uint32 nSrcColor = ( nFgColor | nFgColor << 16 ) & 0x07e0f81f;
+						uint32_t nDstColor = *pDst;
+						uint32_t nSrcColor = ( nFgColor | nFgColor << 16 ) & 0x07e0f81f;
 						nDstColor = ( nDstColor | nDstColor << 16 ) & 0x07e0f81f;
 						nDstColor += ( nSrcColor - nDstColor ) * nAlpha >> 5;
 						nDstColor &= 0x07e0f81f;
@@ -1812,9 +1812,9 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 	else if( pcBitmap->m_eColorSpc == CS_RGB32 || pcBitmap->m_eColorSpc == CS_RGBA32 )
 	{
 		int nDstModulo = pcBitmap->m_nBytesPerLine / 4 - nWidth;
-		uint32 *pDst = ( uint32 * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 4;
+		uint32_t *pDst = ( uint32_t * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 4;
 
-		uint32 nFgColor = COL_TO_RGB32( sFgColor );
+		uint32_t nFgColor = COL_TO_RGB32( sFgColor );
 		
 		if( g_bUseMMX )
 		{
@@ -1830,7 +1830,7 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 		{
 			for( int x = 0; x < nWidth; ++x )
 			{
-				uint32 nAlpha = *pSrc++;
+				uint32_t nAlpha = *pSrc++;
 
 				if( nAlpha > 0 )
 				{
@@ -1839,17 +1839,17 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 						if( bNoAlphaChannel )
 							*pDst = 0xff000000 | ( nFgColor & 0x00ffffff );
 						else {
-							uint32 nDstAlpha = *pDst & 0xff000000;
+							uint32_t nDstAlpha = *pDst & 0xff000000;
 							*pDst = nDstAlpha | ( nFgColor & 0x00ffffff );
 						}
 					}
 					else
 					{
-						uint32 nDstColor = *pDst;
-						uint32 nDstAlpha = nDstColor & 0xff000000;
-						uint32 nSrcColor = nFgColor;
-						uint32 nSrc1 = nSrcColor & 0xff00ff;
-						uint32 nDst1 = nDstColor & 0xff00ff;
+						uint32_t nDstColor = *pDst;
+						uint32_t nDstAlpha = nDstColor & 0xff000000;
+						uint32_t nSrcColor = nFgColor;
+						uint32_t nSrc1 = nSrcColor & 0xff00ff;
+						uint32_t nDst1 = nDstColor & 0xff00ff;
 						
 						nDst1 = ( nDst1 + ( ( nSrc1 - nDst1 ) * nAlpha >> 8 ) ) & 0xff00ff;
 						nSrcColor &= 0xff00;
@@ -1886,10 +1886,10 @@ void DisplayDriver::RenderGlyphBlend( SrvBitmap * pcBitmap, Glyph * pcGlyph, con
 	
 	LockBitmap( pcBitmap, NULL, IRect(), cRect );
 
-	uint8 *pSrc = pcGlyph->m_pRaster + sx + sy * pcGlyph->m_nBytesPerLine;
+	uint8_t *pSrc = pcGlyph->m_pRaster + sx + sy * pcGlyph->m_nBytesPerLine;
 
 	int nDstModulo = pcBitmap->m_nBytesPerLine / 4 - nWidth;
-	uint32 *pDst = ( uint32 * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 4;
+	uint32_t *pDst = ( uint32_t * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 4;
 
 	for( int y = 0; y < nHeight; ++y )
 	{
@@ -1904,7 +1904,7 @@ void DisplayDriver::RenderGlyphBlend( SrvBitmap * pcBitmap, Glyph * pcGlyph, con
 	UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
 }
 
-void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IPoint & cPos, const IRect & cClipRect, const uint32 *anPallette )
+void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IPoint & cPos, const IRect & cClipRect, const uint32_t *anPallette )
 {
 	IRect cBounds = pcGlyph->m_cBounds + cPos;
 	IRect cRect = cBounds & cClipRect;
@@ -1923,12 +1923,12 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 	
 	LockBitmap( pcBitmap, NULL, IRect(), cRect );
 
-	uint8 *pSrc = pcGlyph->m_pRaster + sx + sy * pcGlyph->m_nBytesPerLine;
+	uint8_t *pSrc = pcGlyph->m_pRaster + sx + sy * pcGlyph->m_nBytesPerLine;
 
 	if( pcBitmap->m_eColorSpc == CS_RGB16 )
 	{
 		int nDstModulo = pcBitmap->m_nBytesPerLine / 2 - nWidth;
-		uint16 *pDst = ( uint16 * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 2;
+		uint16_t *pDst = ( uint16_t * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 2;
 		bool bAddLast = false;
 		if( nWidth & 1 )
 		{
@@ -1946,7 +1946,7 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 				
 				if( nAlpha1 > 0 && nAlpha2 > 0 )
 				{
-					uint32* pDstConvert = (uint32*)pDst;
+					uint32_t* pDstConvert = (uint32_t*)pDst;
 					*pDstConvert = anPallette[nAlpha2] << 16 | anPallette[nAlpha1];
 					pDst += 2;
 				} else 
@@ -1974,7 +1974,7 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 	else if( pcBitmap->m_eColorSpc == CS_RGB32 || pcBitmap->m_eColorSpc == CS_RGBA32 )
 	{
 		int nDstModulo = pcBitmap->m_nBytesPerLine / 4 - nWidth;
-		uint32 *pDst = ( uint32 * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 4;
+		uint32_t *pDst = ( uint32_t * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 4;
 
 		for( int y = 0; y < nHeight; ++y )
 		{

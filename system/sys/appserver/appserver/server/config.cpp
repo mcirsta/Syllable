@@ -192,7 +192,7 @@ int AppserverConfig::SetKeymapPath( const std::string & cPath )
     
     g_psKeymap = load_keymap( hFile );
     if ( !g_psKeymap ) {
-	dbprintf( "Error: AppserverConfig::SetKeymapPath() failed to load keymap\n" );
+	fprintf( stderr, "Error: AppserverConfig::SetKeymapPath() failed to load keymap\n" );
 	g_psKeymap = g_sDefaultKeyMap;
     } else {
 	m_cKeymapPath = cPath;
@@ -535,14 +535,14 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 				}
 				else
 				{
-					dbprintf( "Invalid color-space at line %d in appserver config file\n", nLine );
+					fprintf( stderr, "Invalid color-space at line %d in appserver config file\n", nLine );
 					sMode.m_eColorSpace = CS_RGB16;
 				}
 				set_desktop_config( nDesktop, sMode, zBackDropPath );
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "DefaultFont:", zLineBuf ) )
@@ -550,7 +550,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			char zName[1024];
 			char zFamily[512];
 			char zStyle[512];
-			uint32 nFlags;
+			uint32_t nFlags;
 			float vSize;
 			float vShare;
 			float vRotation;
@@ -561,7 +561,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "WndDecorator", zLineBuf ) )
@@ -581,7 +581,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "Keymap", zLineBuf ) )
@@ -601,7 +601,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "PopupSelWin", zLineBuf ) )
@@ -614,7 +614,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 
@@ -628,7 +628,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "KeyDelay", zLineBuf ) )
@@ -641,7 +641,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "KeyRepeat", zLineBuf ) )
@@ -654,7 +654,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "MouseSpeed", zLineBuf ) )
@@ -667,7 +667,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "MouseAcceleration", zLineBuf ) )
@@ -680,7 +680,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 		if( match_name( "MouseSwapButtons", zLineBuf ) )
@@ -693,7 +693,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 
 		}
@@ -707,7 +707,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 			}
 			else
 			{
-				dbprintf( "Error: Syntax error in appserver config file at line %d\n", nLine );
+				fprintf( stderr, "Error: Syntax error in appserver config file at line %d\n", nLine );
 			}
 		}
 

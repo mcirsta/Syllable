@@ -69,7 +69,7 @@ extern WinSelect *g_pcWinSelector;
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32 nFlags, uint32 nDesktopMask, const Rect & cRect, SrvApplication * pcApp, port_id hEventPort ):m_cTitle( pzTitle ), m_cMutex( "swindow_lock" )
+SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32_t nFlags, uint32_t nDesktopMask, const Rect & cRect, SrvApplication * pcApp, port_id hEventPort ):m_cTitle( pzTitle ), m_cMutex( "swindow_lock" )
 {
 	m_pcApp = pcApp;
 	m_hEventPort = hEventPort;
@@ -321,7 +321,7 @@ void SrvWindow::DesktopActivated( int nNewDesktop, bool bActivated, const IPoint
 		cMsg.AddInt32( "_new_color_space", eColorSpace );
 		if( m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 		{
-			dbprintf( "Error: SrvWindow::DesktopActivated() failed to send message to target %s\n", m_cTitle.c_str() );
+			fprintf( stderr, "Error: SrvWindow::DesktopActivated() failed to send message to target %s\n", m_cTitle.c_str() );
 		}
 	}
 }
@@ -336,7 +336,7 @@ void SrvWindow::ScreenModeChanged( const IPoint cNewRes, color_space eColorSpace
 		cMsg.AddInt32( "_new_color_space", eColorSpace );
 		if( m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 		{
-			dbprintf( "Error: SrvWindow::ScreenModeChanged() failed to send message to target %s\n", m_cTitle.c_str() );
+			fprintf( stderr, "Error: SrvWindow::ScreenModeChanged() failed to send message to target %s\n", m_cTitle.c_str() );
 		}
 	}
 }
@@ -413,7 +413,7 @@ Layer *SrvWindow::GetTopView() const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32 SrvWindow::GetDesktopMask() const
+uint32_t SrvWindow::GetDesktopMask() const
 {
 	return ( m_nDesktopMask );
 }
@@ -426,7 +426,7 @@ uint32 SrvWindow::GetDesktopMask() const
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void SrvWindow::SetDesktopMask( uint32 nMask )
+void SrvWindow::SetDesktopMask( uint32_t nMask )
 {
 	remove_window_from_desktop( this );
 	m_nDesktopMask = nMask;
@@ -559,7 +559,7 @@ void SrvWindow::WindowActivated( bool bFocus )
 			cMsg.AddPoint( "_scr_pos", InputNode::GetMousePos() );
 			if( m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 			{
-				dbprintf( "Error: SrvWindow::WindowActivated() failed to send message to target %s\n", m_cTitle.c_str() );
+				fprintf( stderr, "Error: SrvWindow::WindowActivated() failed to send message to target %s\n", m_cTitle.c_str() );
 			}
 		}
 		if( m_pcWndBorder != NULL )
@@ -595,7 +595,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 		nBufPos += psHdr->nSize;
 		if( nBufPos > RENDER_BUFFER_SIZE )
 		{
-			dbprintf( "Error: SrvWindow::R_Render() invalid message size %d\n", psHdr->nSize );
+			fprintf( stderr, "Error: SrvWindow::R_Render() invalid message size %d\n", psHdr->nSize );
 			break;
 		}
 		
@@ -765,7 +765,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 				cClipData.AddString( "text/plain", cSelection.c_str() );
 
 				int nSize = cClipData.GetFlattenedSize();
-				uint8 *pBuffer = new uint8[nSize];
+				uint8_t *pBuffer = new uint8_t[nSize];
 				cClipData.Flatten( pBuffer, nSize );
 
 				SrvClipboard::SetData( psMsg->m_zName, pBuffer, 0, nSize, nSize );
@@ -795,7 +795,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 							{
 								m_asDTState[get_active_desktop()].m_cFrame = psMsg->cFrame;
 							}
-							else { dbprintf( "Attempt to SetFrame when g_nActiveDesktop == -1!?" ); }
+							else { fprintf( stderr, "Attempt to SetFrame when g_nActiveDesktop == -1!?" ); }
 						}
 						else
 						{	/* set for all desktops */
@@ -897,7 +897,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 					Layer* pcNonTransparent = pcView->GetNonTransparentParent( cRect );
 					if( pcNonTransparent == NULL )
 					{
-						dbprintf( "Error: Layer::GetNonTransparentParent() returned NULL\n" );
+						fprintf( stderr, "Error: Layer::GetNonTransparentParent() returned NULL\n" );
 						break;
 					}
 					pcNonTransparent->Invalidate( cRect, true );
@@ -927,7 +927,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 				Layer* pcNonTransparent = pcView->GetNonTransparentParent( cDummy );
 				if( pcNonTransparent == NULL )
 				{
-					dbprintf( "Error: Layer::GetNonTransparentParent() returned NULL\n" );
+					fprintf( stderr, "Error: Layer::GetNonTransparentParent() returned NULL\n" );
 					break;
 				}
 				pcNonTransparent->Invalidate( true );
@@ -1056,7 +1056,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
  * \param	pzRawString Like pzConvString, but no regard taken to qualifiers.
  * \author Kurt Skauen
  *****************************************************************************/
-void SrvWindow::SendKbdEvent( int nKeyCode, uint32 nQualifiers, const char *pzConvString, const char *pzRawString )
+void SrvWindow::SendKbdEvent( int nKeyCode, uint32_t nQualifiers, const char *pzConvString, const char *pzRawString )
 {
 	g_cLayerGate.Lock();
 	SrvWindow *pcWnd = get_active_window( false );
@@ -1113,7 +1113,7 @@ void SrvWindow::MouseMoved( Message * pcEvent, int nTransit )
 	{
 		if( m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 		{
-			dbprintf( "Error: SrvWindow::MouseMoved() failed to send message to %s\n", m_cTitle.c_str() );
+			fprintf( stderr, "Error: SrvWindow::MouseMoved() failed to send message to %s\n", m_cTitle.c_str() );
 		}
 	}
 }
@@ -1136,7 +1136,7 @@ void SrvWindow::MouseDown( Message * pcEvent )
 
 	if( m_pcTopView->GetFrame().DoIntersect( cPos - m_pcWndBorder->GetLeftTop(  ) ) == false && ( m_nFlags & WND_SYSTEM ) == 0 )
 	{
-		int32 nButton;
+		int32_t nButton;
 
 		pcEvent->FindInt32( "_button", &nButton );
 		if( m_pcWndBorder->MouseDown( m_pcAppTarget, cPos - m_pcWndBorder->GetLeftTop(), nButton ) )
@@ -1154,7 +1154,7 @@ void SrvWindow::MouseDown( Message * pcEvent )
 	{
 		if( m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 		{
-			dbprintf( "Error: SrvWindow::MouseDown() failed to send message to %s\n", m_cTitle.c_str() );
+			fprintf( stderr, "Error: SrvWindow::MouseDown() failed to send message to %s\n", m_cTitle.c_str() );
 		}
 	}
 }
@@ -1182,7 +1182,7 @@ void SrvWindow::MouseUp( Message * pcEvent, bool bSendDragMsg )
 	{
 		if( m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 		{
-			dbprintf( "Error: SrvWindow::MouseUp() failed to send message to %s\n", m_cTitle.c_str() );
+			fprintf( stderr, "Error: SrvWindow::MouseUp() failed to send message to %s\n", m_cTitle.c_str() );
 		}
 	}
 }
@@ -1256,16 +1256,16 @@ void SrvWindow::HandleMouseDown( const Point & cMousePos, int nButton, Message *
 
 		if( pcEvent->FindInt64( "_timestamp", &nCurTime ) != 0 )
 		{
-			dbprintf( "Error: SrvWindow::HandleInputEvent() M_MOUSE_DOWN message has no _timestamp field\n" );
+			fprintf( stderr, "Error: SrvWindow::HandleInputEvent() M_MOUSE_DOWN message has no _timestamp field\n" );
 			nCurTime = get_system_time();
 		}
 		pcMouseWnd->MakeFocus( true );
 
-		int32 nQualifiers;
+		int32_t nQualifiers;
 
 		if( pcEvent->FindInt32( "_qualifiers", &nQualifiers ) != 0 )
 		{
-			dbprintf( "Error: SrvWindow::HandleInputEvent() M_MOUSE_DOWN message has no _qualifiers field\n" );
+			fprintf( stderr, "Error: SrvWindow::HandleInputEvent() M_MOUSE_DOWN message has no _qualifiers field\n" );
 			nQualifiers = GetQualifiers();
 		}
 
@@ -1300,7 +1300,7 @@ void SrvWindow::HandleMouseUp( const Point & cMousePos, int nButton, Message * p
 	if( s_pcDragWindow != NULL )
 	{
 		Point cPos;
-		int32 nButton;
+		int32_t nButton;
 
 		pcEvent->FindPoint( "_scr_pos", &cPos );
 		pcEvent->FindInt32( "_button", &nButton );
@@ -1363,21 +1363,21 @@ void SrvWindow::HandleInputEvent( Message * pcEvent )
 	}
 	else if( pcEvent->GetCode() == M_MOUSE_DOWN )
 	{
-		int32 nButton;
+		int32_t nButton;
 
 		if( pcEvent->FindInt32( "_button", &nButton ) != 0 )
 		{
-			dbprintf( "Error: SrvWindow::HandleInputEvent() M_MOUSE_DOWN message has no _button field\n" );
+			fprintf( stderr, "Error: SrvWindow::HandleInputEvent() M_MOUSE_DOWN message has no _button field\n" );
 		}
 		HandleMouseDown( cMousePos, nButton, pcEvent );
 	}
 	else if( pcEvent->GetCode() == M_MOUSE_UP )
 	{
-		int32 nButton;
+		int32_t nButton;
 
 		if( pcEvent->FindInt32( "_button", &nButton ) != 0 )
 		{
-			dbprintf( "Error: SrvWindow::HandleInputEvent() M_MOUSE_UP message has no _button field\n" );
+			fprintf( stderr, "Error: SrvWindow::HandleInputEvent() M_MOUSE_UP message has no _button field\n" );
 		}
 		HandleMouseUp( cMousePos, nButton, pcEvent );
 	}
@@ -1390,7 +1390,7 @@ void SrvWindow::HandleInputEvent( Message * pcEvent )
 			cMsg.AddPointer( "_widget", s_pcLastMouseWindow->m_pcTopView->GetUserObject() );
 			if( s_pcLastMouseWindow->m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 			{
-				dbprintf( "Error: SrvWindow::HandleInputEvent() failed to send M_WHEEL_MOVED event to %s\n", s_pcLastMouseWindow->m_cTitle.c_str() );
+				fprintf( stderr, "Error: SrvWindow::HandleInputEvent() failed to send M_WHEEL_MOVED event to %s\n", s_pcLastMouseWindow->m_cTitle.c_str() );
 			}
 		}
 	}
@@ -1405,7 +1405,7 @@ void SrvWindow::HandleInputEvent( Message * pcEvent )
 			cMsg.AddPointer( "_widget", pcWnd->m_pcTopView->GetUserObject() );
 			if( pcWnd->m_pcAppTarget->SendMessage( &cMsg ) < 0 )
 			{
-				dbprintf( "Error: SrvWindow::HandleInputEvent() failed to send event %d to %s\n", pcEvent->GetCode(), pcWnd->m_cTitle.c_str(  ) );
+				fprintf( stderr, "Error: SrvWindow::HandleInputEvent() failed to send event %d to %s\n", pcEvent->GetCode(), pcWnd->m_cTitle.c_str(  ) );
 			}
 		}
 	}
@@ -1438,7 +1438,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 	case WR_CREATE_VIEW:
 		{
 			Layer *pcParent;
-			int32 hParentView = -1;
+			int32_t hParentView = -1;
 
 			pcReq->FindInt32( "parent_view", &hParentView );
 
@@ -1449,7 +1449,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 			{
 				const char *pzName;
 				Rect cFrame;
-				uint32 nFlags = 0;
+				uint32_t nFlags = 0;
 				void *pUserObject;
 				int nHideCount = 0;
 
@@ -1482,7 +1482,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 			}
 			else
 			{
-				dbprintf( "Error: Attempt to create view with invalid parent %d\n", hParentView );
+				fprintf( stderr, "Error: Attempt to create view with invalid parent %d\n", hParentView );
 				Message cReply;
 
 				cReply.AddInt32( "error", -EINVAL );
@@ -1506,7 +1506,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 				{
 					if( pcView->GetWindow() != this )
 					{
-						dbprintf( "Error : Attempt to delete widget not belonging to this window!\n" );
+						fprintf( stderr, "Error : Attempt to delete widget not belonging to this window!\n" );
 						g_cLayerGate.Open();
 						break;
 					}
@@ -1524,7 +1524,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 				}
 				else
 				{
-					dbprintf( "Error : Attempt to delete invalid view %d\n", hView );
+					fprintf( stderr, "Error : Attempt to delete invalid view %d\n", hView );
 				}
 			}
 			else
@@ -1541,7 +1541,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 
 			if( pcReq->FindString( "title", &pzTitle ) < 0 )
 			{
-				dbprintf( "Error: WR_SET_TITLE message have no 'title' field\n" );
+				fprintf( stderr, "Error: WR_SET_TITLE message have no 'title' field\n" );
 				break;
 			}
 			g_cLayerGate.Close();
@@ -1563,7 +1563,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 		{
 			if( m_pcWndBorder != NULL )
 			{
-				int32 nFlags = m_nFlags;
+				int32_t nFlags = m_nFlags;
 
 				pcReq->FindInt32( "flags", &nFlags );
 
@@ -1634,7 +1634,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 
 			if( pcReq->FindBool( "focus", &bFocus ) < 0 )
 			{
-				dbprintf( "Error: WR_MAKE_FOCUS message have no 'focus' field\n" );
+				fprintf( stderr, "Error: WR_MAKE_FOCUS message have no 'focus' field\n" );
 				break;
 			}
 			g_cLayerGate.Close();
@@ -1688,12 +1688,12 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 
 			if( pcReq->FindInt( "bitmap", &hBitmap ) < 0 )
 			{
-				dbprintf( "No 'bitmap' field in WR_BEGIN_DRAG message\n" );
+				fprintf( stderr, "No 'bitmap' field in WR_BEGIN_DRAG message\n" );
 				break;
 			}
 			if( pcReq->FindPoint( "hot_spot", &cHotSpot ) < 0 )
 			{
-				dbprintf( "No 'hot_spot' field in WR_BEGIN_DRAG message\n" );
+				fprintf( stderr, "No 'hot_spot' field in WR_BEGIN_DRAG message\n" );
 				break;
 			}
 
@@ -1702,7 +1702,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 				pcBitmap = g_pcBitmaps->GetObj( hBitmap );
 				if( pcBitmap == NULL )
 				{
-					dbprintf( "Error: Attempt to start drag operation with invalid bitmap %d\n", hBitmap );
+					fprintf( stderr, "Error: Attempt to start drag operation with invalid bitmap %d\n", hBitmap );
 					break;
 				}
 			}
@@ -1710,7 +1710,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 			{
 				if( pcReq->FindRect( "bounds", &cBounds ) < 0 )
 				{
-					dbprintf( "No 'bounds' field in WR_BEGIN_DRAG message\n" );
+					fprintf( stderr, "No 'bounds' field in WR_BEGIN_DRAG message\n" );
 					break;
 				}
 			}
@@ -1787,7 +1787,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 						g_cLayerGate.Open();
 						PostEvent( true );
 					} else
-						dbprintf( "Error: Tried to set invalid icon!\n");
+						fprintf( stderr, "Error: Tried to set invalid icon!\n");
 				}
 			}
 			if( pcReq->IsSourceWaiting() )
@@ -1874,7 +1874,7 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 			}
 			catch( ... )
 			{
-				dbprintf( "Error: DispatchMessage() catched exception while unflatting message\n" );
+				fprintf( stderr, "Error: DispatchMessage() catched exception while unflatting message\n" );
 			}
 			break;
 		}
@@ -1890,7 +1890,7 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 			atomic_dec( &m_nPendingPaintCounter );
 			if( atomic_read( &m_nPendingPaintCounter ) < 0 )
 			{
-				dbprintf( "Error: SrvWindow::DispatchMessage() invalid paint counter\n" );
+				fprintf( stderr, "Error: SrvWindow::DispatchMessage() invalid paint counter\n" );
 				atomic_set( &m_nPendingPaintCounter, 0 );
 			}
 			if( atomic_read( &m_nPendingPaintCounter ) == 0 )
@@ -1922,7 +1922,7 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 			}
 			else
 			{
-				dbprintf( "Error: SrvWindow::DispatchMessage() request for pen position in invalid view %08x\n", psReq->m_hViewHandle );
+				fprintf( stderr, "Error: SrvWindow::DispatchMessage() request for pen position in invalid view %08x\n", psReq->m_hViewHandle );
 			}
 			send_msg( psReq->m_hReply, 0, &sReply, sizeof( sReply ) );
 			break;
@@ -1965,7 +1965,7 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 		}
 	
 	default:
-		dbprintf( "Warning : SrvWindow::DispatchMessage() Unknown command %d\n", nCode );
+		fprintf( stderr, "Warning : SrvWindow::DispatchMessage() Unknown command %d\n", nCode );
 		break;
 	}
 	return ( bDoLoop );
@@ -1986,7 +1986,7 @@ void SrvWindow::Loop( void )
 
 	while( bDoLoop )
 	{
-		uint32 nCode;
+		uint32_t nCode;
 
 		nSize = std::max( (int)get_msg_size( m_hMsgPort ), 8192 );
 		if( nSize != nOldSize )
@@ -2009,7 +2009,7 @@ void SrvWindow::Loop( void )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-uint32 SrvWindow::Entry( void *pData )
+uint32_t SrvWindow::Entry( void *pData )
 {
 	SrvWindow *pcWindow = ( SrvWindow * ) pData;
 

@@ -24,9 +24,9 @@
 
 struct VesaMode : public os::screen_mode
  {
-    VesaMode( int w, int h, int bbl, os::color_space cs, float rf, int mode, uint32 fb ) : os::screen_mode( w,h,bbl,cs, rf ) { m_nVesaMode = mode; m_nFrameBuffer = fb; }
+    VesaMode( int w, int h, int bbl, os::color_space cs, float rf, int mode, uint32_t fb ) : os::screen_mode( w,h,bbl,cs, rf ) { m_nVesaMode = mode; m_nFrameBuffer = fb; }
     int	   m_nVesaMode;
-    uint32 m_nFrameBuffer;
+    uint32_t m_nFrameBuffer;
 };
 
 class VesaDriver : public DisplayDriver
@@ -51,10 +51,10 @@ public:
 
 private:
     bool		InitModes();
-    bool		SetVesaMode( uint32 nMode );
+    bool		SetVesaMode( uint32_t nMode );
 
     int	   m_nCurrentMode;
-    uint32 m_nFrameBufferSize;
+    uint32_t m_nFrameBufferSize;
     int	   m_nFrameBufferOffset;
     std::vector<VesaMode> m_cModeList;
 };

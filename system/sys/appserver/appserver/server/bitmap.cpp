@@ -37,7 +37,7 @@ using namespace os;
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-SrvBitmap::SrvBitmap( int nWidth, int nHeight, color_space eColorSpc, uint8 *pRaster, int nBytesPerLine )
+SrvBitmap::SrvBitmap( int nWidth, int nHeight, color_space eColorSpc, uint8_t *pRaster, int nBytesPerLine )
 {
 	m_nFlags = 0;
 	m_nWidth = nWidth;
@@ -70,7 +70,7 @@ SrvBitmap::SrvBitmap( int nWidth, int nHeight, color_space eColorSpc, uint8 *pRa
 	else
 	{
 		m_bFreeRaster = true;
-		m_pRaster = ( uint8 * )calloc( m_nHeight, m_nBytesPerLine );
+		m_pRaster = ( uint8_t * )calloc( m_nHeight, m_nBytesPerLine );
 	}
 	m_hHandle = g_pcBitmaps->Insert( this );
 }

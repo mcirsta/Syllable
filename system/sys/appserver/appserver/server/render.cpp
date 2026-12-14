@@ -58,7 +58,7 @@ static Color32_s Tint( const Color32_s & sColor, float vTint )
 	return ( Color32_s( r, g, b, sColor.alpha ) );
 }
 
-void Layer::DrawFrame( const Rect &a_cRect, uint32 nStyle )
+void Layer::DrawFrame( const Rect &a_cRect, uint32_t nStyle )
 {
 	Rect cRect = a_cRect;
 	Color32_s fg_save = m_sFgColor;
@@ -280,7 +280,7 @@ void Layer::DrawString( const char *pzString, int nLength )
 			}
 			break;
 		default:
-			dbprintf( "Layer::DrawString() unknown colour space %d\n", pcBitmap->m_eColorSpc );
+			fprintf( stderr, "Layer::DrawString() unknown colour space %d\n", pcBitmap->m_eColorSpc );
 			break;
 		}
 		m_bFontPalletteValid = true;
@@ -424,7 +424,7 @@ int _FindEndOfLine( const char *pzStr, int nLen )
 	return i;
 }
 
-void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uint32 nFlags, const IPoint & cSel1, const IPoint & cSel2, uint32 nMode )
+void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uint32_t nFlags, const IPoint & cSel1, const IPoint & cSel2, uint32_t nMode )
 {
 	if( m_pcBitmap == NULL || m_pcFont == NULL || m_pcFont->GetInstance() == NULL )
 		return;
@@ -468,7 +468,7 @@ void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uin
 
 			default:
 			{
-				dbprintf( "Layer::DrawString() unknown colour space %d\n", pcBitmap->m_eColorSpc );
+				fprintf( stderr, "Layer::DrawString() unknown colour space %d\n", pcBitmap->m_eColorSpc );
 				break;
 			}
 		}
@@ -1173,8 +1173,8 @@ void Layer::DrawBitMap( SrvBitmap * pcBitMap, Rect cSrcRect, Rect cDstRect )
 	
 	if( !pcBitMap->GetBounds().Includes( cISrcRect ) )
 	{
-		dbprintf( "Error: Tried to draw bitmap with source rectangle larger than the bitmap size.\n" );
-		dbprintf( "Source rectangle: %i %i %i %i Bitmap size: %ix%i\n", cISrcRect.left, cISrcRect.top,
+		fprintf( stderr, "Error: Tried to draw bitmap with source rectangle larger than the bitmap size.\n" );
+		fprintf( stderr, "Source rectangle: %i %i %i %i Bitmap size: %ix%i\n", cISrcRect.left, cISrcRect.top,
 			cISrcRect.right, cISrcRect.bottom, pcBitMap->m_nWidth, pcBitMap->m_nHeight );
 		return;
 	}

@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <stdio.h>
 #include <time.h>
 #include <string.h>
 #include <stdlib.h>
@@ -46,8 +47,8 @@
 
 using namespace os;
 
-static uint32 g_nQual = 0;
-static uint32 g_nLock = 0;
+static uint32_t g_nQual = 0;
+static uint32_t g_nLock = 0;
 //static int g_nKbdDev = 0;
 
 /*
@@ -152,15 +153,15 @@ void SetQualifiers( int nKeyCode )
 	}
 }
 
-uint32 GetQualifiers()
+uint32_t GetQualifiers()
 {
 	return ( g_nQual );
 }
 
 int FindDeadKey( int nDeadKeyState, int nKey )
 {
-	uint8 nDeadRaw = ( nDeadKeyState >> 8 );
-	uint8 nDeadQual = nDeadKeyState & 0xFF;
+	uint8_t nDeadRaw = ( nDeadKeyState >> 8 );
+	uint8_t nDeadQual = nDeadKeyState & 0xFF;
 
 	switch ( nDeadQual )
 	{
@@ -179,7 +180,7 @@ int FindDeadKey( int nDeadKeyState, int nKey )
 	}
 
 	// Search the table for this particular key combination
-	for( uint32 i = 0; i < g_psKeymap->m_nNumDeadKeys; i++ )
+	for( uint32_t i = 0; i < g_psKeymap->m_nNumDeadKeys; i++ )
 	{
 		if( ( ( g_psKeymap->m_sDeadKey[i].m_nKey == nKey ) || ( g_psKeymap->m_sDeadKey[i].m_nKey == 0x00 ) ) && ( g_psKeymap->m_sDeadKey[i].m_nRawKey == nDeadRaw ) && ( g_psKeymap->m_sDeadKey[i].m_nQualifier == nDeadQual ) )
 		{
@@ -226,7 +227,7 @@ int convert_key_code( char *pzDst, int nRawKey, int nQual, int *pnDeadKeyState )
 
 	if( nRawKey < 0 || nRawKey >= 128 )
 	{
-		dbprintf( "convert_key_code() invalid keycode: %d\n", nRawKey );
+		fprintf( stderr, "convert_key_code() invalid keycode: %d\n", nRawKey );
 		return ( -1 );
 	}
 
@@ -322,7 +323,7 @@ int convert_key_code( char *pzDst, int nRawKey, int nQual, int *pnDeadKeyState )
 void HandleKeyboard( bool bKeyEvent, int nKeyCode )
 {
 	static bigtime_t nKeyDownTime = 0;
-	static uint8 nLastKey = 0;
+	static uint8_t nLastKey = 0;
 
 	if( bKeyEvent )
 	{
@@ -377,7 +378,7 @@ bool SetKeymap( const std::string & cKeymapPath )
 
 	if( g_psKeymap == NULL )
 	{
-		dbprintf( "Error: failed to load keymap\n" );
+		fprintf( stderr, "Error: failed to load keymap\n" );
 		g_psKeymap = ( keymap * ) malloc( sizeof( g_sDefaultKeyMap ) );
 		if( g_psKeymap )
 		{
@@ -385,7 +386,7 @@ bool SetKeymap( const std::string & cKeymapPath )
 		}
 		else
 		{
-			dbprintf( "Fatal: no mem for default keymap!\n" );
+			fprintf( stderr, "Fatal: no mem for default keymap!\n" );
 		}
 	}
 	else

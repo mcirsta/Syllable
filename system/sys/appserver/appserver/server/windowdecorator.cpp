@@ -22,7 +22,7 @@
 
 using namespace os;
 
-WindowDecorator::WindowDecorator( Layer * pcLayer, uint32 nWndFlags )
+WindowDecorator::WindowDecorator( Layer * pcLayer, uint32_t nWndFlags )
 {
 	m_pcLayer = pcLayer;
 }

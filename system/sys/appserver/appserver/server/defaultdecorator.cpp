@@ -26,7 +26,7 @@
 
 using namespace os;
 
-DefaultDecorator::DefaultDecorator( Layer * pcLayer, uint32 nWndFlags ):WindowDecorator( pcLayer, nWndFlags )
+DefaultDecorator::DefaultDecorator( Layer * pcLayer, uint32_t nWndFlags ):WindowDecorator( pcLayer, nWndFlags )
 {
 	m_nFlags = nWndFlags;
 
@@ -46,7 +46,7 @@ DefaultDecorator::~DefaultDecorator()
 {
 }
 
-uint32 DefaultDecorator::CheckIndex( uint32 nButton )
+uint32_t DefaultDecorator::CheckIndex( uint32_t nButton )
 {
 	return ( nButton < HIT_DRAG + 1 && nButton > 0 ) ? nButton : 0;
 }
@@ -76,7 +76,7 @@ void DefaultDecorator::CalculateBorderSizes()
 	}
 }
 
-void DefaultDecorator::SetFlags( uint32 nFlags )
+void DefaultDecorator::SetFlags( uint32_t nFlags )
 {
 	Layer *pcView = GetLayer();
 
@@ -190,7 +190,7 @@ void DefaultDecorator::SetFocusState( bool bHasFocus )
 	Render( m_cBounds );
 }
 
-void DefaultDecorator::SetWindowFlags( uint32 nFlags )
+void DefaultDecorator::SetWindowFlags( uint32_t nFlags )
 {
 	m_nFlags = nFlags;
 }
@@ -262,7 +262,7 @@ void DefaultDecorator::Layout()
 	m_cObjectFrame[HIT_DRAG] = Rect( vLeft, 0, vRight, m_vTopBorder - 1 );
 }
 
-void DefaultDecorator::SetButtonState( uint32 nButton, bool bPushed )
+void DefaultDecorator::SetButtonState( uint32_t nButton, bool bPushed )
 {
 	if( nButton == HIT_CLOSE || nButton == HIT_ZOOM || nButton == HIT_DEPTH || nButton == HIT_MINIMIZE )
 	{
@@ -282,7 +282,7 @@ void DefaultDecorator::SetButtonState( uint32 nButton, bool bPushed )
 												cFrame.top );			\
 									}
 
-void DefaultDecorator::DrawButton( uint32 nButton, const Color32_s & sFillColor )
+void DefaultDecorator::DrawButton( uint32_t nButton, const Color32_s & sFillColor )
 {
 	Layer *pcView = GetLayer();
 

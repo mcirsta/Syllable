@@ -34,7 +34,7 @@ class SrvBitmap : public Resource
 public:
     SrvBitmap( int nWidth, int nHeight,
 	       os::color_space eColorSpc,
-	       uint8* pRaster = NULL, int nBytesPerLine = 0 );
+	       uint8_t* pRaster = NULL, int nBytesPerLine = 0 );
 	os::IRect GetBounds()
 	{
 		return( os::IRect( 0, 0, m_nWidth - 1, m_nHeight - 1 ) );
@@ -42,16 +42,16 @@ public:
 	int	GetToken( void ) const	{ return( m_hHandle ); }
 
     area_id	    m_hArea;
-    uint32	    m_nFlags;
+    uint32_t	    m_nFlags;
     bool	    m_bFreeRaster;	// true if the raster memory is allocated by the constructor
     int		    m_nWidth;
     int		    m_nHeight;
     int		    m_nBytesPerLine;
     os::color_space m_eColorSpc;
-    uint8*	    m_pRaster;		// adress of frame buffer
+    uint8_t*	    m_pRaster;		// adress of frame buffer
     DisplayDriver*  m_pcDriver;
     bool	    m_bVideoMem;
-    uint32		m_nVideoMemOffset;
+    uint32_t		m_nVideoMemOffset;
    	int	m_hHandle;
 protected:
     ~SrvBitmap();

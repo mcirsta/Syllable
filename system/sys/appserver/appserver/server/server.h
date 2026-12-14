@@ -70,10 +70,10 @@ public:
     ~AppServer();
 
     static AppServer*		GetInstance();
-    os::WindowDecorator*	CreateWindowDecorator( Layer* pcView, uint32 nFlags );
+    os::WindowDecorator*	CreateWindowDecorator( Layer* pcView, uint32_t nFlags );
   
     void					Run( void );
-    static int32 			CloseWindows( void* pData );
+    static int32_t 			CloseWindows( void* pData );
     DisplayDriver*			GetDisplayDriver( int nIndex )	{ return( m_pcDispDriver ); }
 
     void					SendKeyCode( int nKeyCode, int nQualifiers );

@@ -45,7 +45,7 @@ class SrvEvent_s;
 class SrvWindow
 {
 public:
-    SrvWindow( const char* pzTitle, void* pTopView, uint32 nFlags, uint32 nDesktopMask,
+    SrvWindow( const char* pzTitle, void* pTopView, uint32_t nFlags, uint32_t nDesktopMask,
 	       const os::Rect& cRect, SrvApplication* pcApp, port_id hEventPort );
     SrvWindow( SrvApplication* pcApp, SrvBitmap* pcBitmap );
     ~SrvWindow();
@@ -76,8 +76,8 @@ public:
     Layer*	GetTopView() const;
     Layer*	GetClientView() const { return( m_pcTopView ); }
     
-    uint32	GetDesktopMask() const;
-    void	SetDesktopMask( uint32 nMask );
+    uint32_t	GetDesktopMask() const;
+    void	SetDesktopMask( uint32_t nMask );
   
     thread_id	Run();
     status_t	Lock();
@@ -85,8 +85,8 @@ public:
     bool	IsLocked( void );
     port_id	GetMsgPort( void )	{ return( m_hMsgPort ); }
 
-    uint32	GetFlags() const 	{ return( m_nFlags ); }
-    void	SetFlags( uint32 nFlags ) { m_nFlags = nFlags; }
+    uint32_t	GetFlags() const 	{ return( m_nFlags ); }
+    void	SetFlags( uint32_t nFlags ) { m_nFlags = nFlags; }
     bool	DispatchMessage( os::Message* pcReq );
     bool	DispatchMessage( const void* psMsg, int nCode );
     bool	IsOffScreen() const	{ return( m_bOffscreen ); }
@@ -95,7 +95,7 @@ public:
 	
     bool	HasPendingSizeEvents( Layer* pcLayer );
     
-    static void SendKbdEvent( int nKeyCode, uint32 nQual, const char* pzConvString, const char* zRawString );
+    static void SendKbdEvent( int nKeyCode, uint32_t nQual, const char* pzConvString, const char* zRawString );
     static void HandleInputEvent( os::Message* pcEvent );
     static void HandleMouseTransaction();
     
@@ -126,7 +126,7 @@ private:
     
  
     void		Loop( void );
-    static uint32	Entry( void* pData );
+    static uint32_t	Entry( void* pData );
 
     static SrvWindow*	s_pcLastMouseWindow;
     static SrvWindow*	s_pcDragWindow;
@@ -135,8 +135,8 @@ private:
     static bool		s_bIsDragging;
   
     std::string		m_cTitle;
-    uint32		m_nFlags;
-    uint32		m_nDesktopMask;
+    uint32_t		m_nFlags;
+    uint32_t		m_nDesktopMask;
     SrvBitmap*		m_pcUserBitmap;
     SrvApplication*	m_pcApp;
     Layer*			m_pcTopView;

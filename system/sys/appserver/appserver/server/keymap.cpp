@@ -34,17 +34,17 @@ keymap *load_keymap( FILE *hFile )
 
 	if( fread( &sHeader, sizeof( sHeader ), 1, hFile ) != 1 )
 	{
-		dbprintf( "Error: Failed to read keymap header\n" );
+		fprintf( stderr, "Error: Failed to read keymap header\n" );
 		return ( NULL );
 	}
 	if( sHeader.m_nMagic != KEYMAP_MAGIC )
 	{
-		dbprintf( "Error: Keymap have bad magic number (%08x) should have been %08x\n", sHeader.m_nMagic, KEYMAP_MAGIC );
+		fprintf( stderr, "Error: Keymap have bad magic number (%08x) should have been %08x\n", sHeader.m_nMagic, KEYMAP_MAGIC );
 		return ( NULL );
 	}
 	if( sHeader.m_nVersion != CURRENT_KEYMAP_VERSION )
 	{
-		dbprintf( "Error: Unknown keymap version %d\n", sHeader.m_nVersion );
+		fprintf( stderr, "Error: Unknown keymap version %d\n", sHeader.m_nVersion );
 		return ( NULL );
 	}
 
@@ -52,7 +52,7 @@ keymap *load_keymap( FILE *hFile )
 
 	if( !psKeymap )
 	{
-		dbprintf( "Error: Could not allocate memory for keymap (Size: %d)\n", sHeader.m_nSize );
+		fprintf( stderr, "Error: Could not allocate memory for keymap (Size: %d)\n", sHeader.m_nSize );
 		return ( NULL );
 	}
 
@@ -62,7 +62,7 @@ keymap *load_keymap( FILE *hFile )
 	}
 	else
 	{
-		dbprintf( "Error: Failed to read keymap\n" );
+		fprintf( stderr, "Error: Failed to read keymap\n" );
 		return ( NULL );
 	}
 }

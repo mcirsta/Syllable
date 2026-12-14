@@ -54,7 +54,7 @@ public:
 	void		 SetClosing( bool bClosing ) { m_bClosing = bClosing; }
     port_id		 GetReqPort() const { return( m_hReqPort ); }
     proc_id		 GetOwner() const { return( m_hOwner ); }
-    FontNode*	 GetFont( uint32 nID );
+    FontNode*	 GetFont( uint32_t nID );
     void	PostUsrMessage( os::Message* pcMsg );
     static void ReplaceDecorators();
     static void NotifyWindowFontChanged( bool bToolWindow );
@@ -63,14 +63,14 @@ public:
     static void RestoreCursor();
     
 private:
-    void CreateBitmap( port_id hReply, int nWidth, int nHeight, os::color_space eColorSpc, uint32 nFlags );
+    void CreateBitmap( port_id hReply, int nWidth, int nHeight, os::color_space eColorSpc, uint32_t nFlags );
     void CloneBitmap( port_id hReply, int hHandle );
     void DeleteBitmap( int hHandle );
 
     static SrvApplication* s_pcFirstApp;
     static os::Locker	   s_cAppListLock;
   
-    static uint32	Entry( void* pData );
+    static uint32_t	Entry( void* pData );
     void	DispatchMessage( os::Message* pcReq );
     bool	DispatchMessage( const void* pMsg, int nCode );
     void	Loop();

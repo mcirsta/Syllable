@@ -44,7 +44,7 @@ public:
 			HIT_SIZE_LT, HIT_SIZE_RT, HIT_SIZE_LB, HIT_SIZE_RB,
 			HIT_MAX_ITEMS };
   
-    WindowDecorator( Layer* pcLayer, uint32 nWndFlags );
+    WindowDecorator( Layer* pcLayer, uint32_t nWndFlags );
     virtual ~WindowDecorator();
   
     Layer* GetLayer() const;
@@ -54,11 +54,11 @@ public:
     virtual Rect GetBorderSize() = 0;
     virtual Point GetMinimumSize() = 0;
     virtual void SetTitle( const char* pzTitle ) = 0;
-    virtual void SetFlags( uint32 nFlags ) = 0;
+    virtual void SetFlags( uint32_t nFlags ) = 0;
     virtual void FontChanged() = 0;
-    virtual void SetWindowFlags( uint32 nFlags ) = 0;
+    virtual void SetWindowFlags( uint32_t nFlags ) = 0;
     virtual void SetFocusState( bool bHasFocus ) = 0;
-    virtual void SetButtonState( uint32 nButton, bool bPushed ) = 0;
+    virtual void SetButtonState( uint32_t nButton, bool bPushed ) = 0;
     virtual void Render( const Rect& cUpdateRect ) = 0;
 
 private:
@@ -66,7 +66,7 @@ private:
 };
 
 typedef int op_get_decorator_version();
-typedef WindowDecorator* op_create_decorator( Layer* pcView, uint32 nFlags );
+typedef WindowDecorator* op_create_decorator( Layer* pcView, uint32_t nFlags );
 typedef int op_unload_decorator();
 
 }

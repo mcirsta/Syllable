@@ -194,10 +194,10 @@ static void write_png( const char *file_name, SrvBitmap * pcBitmap )
 	 * layout, however, so choose what fits your needs best).  You need to
 	 * use the first method if you aren't handling interlacing yourself.
 	 */
-	uint8 *pRaster = ( uint8 * )pcBitmap->m_pRaster;
-	uint8 *pRaster8 = ( uint8 * )pRaster;
-	uint16 *pRaster16 = ( uint16 * )pRaster;
-	uint32 *pRaster32 = ( uint32 * )pRaster;
+	uint8_t *pRaster = ( uint8_t * )pcBitmap->m_pRaster;
+	uint8_t *pRaster8 = ( uint8_t * )pRaster;
+	uint16_t *pRaster16 = ( uint16_t * )pRaster;
+	uint32_t *pRaster32 = ( uint32_t * )pRaster;
 
 	os::color_space eColorSpace = pcBitmap->m_eColorSpc;
 	switch ( eColorSpace )
@@ -268,9 +268,9 @@ static void write_png( const char *file_name, SrvBitmap * pcBitmap )
 		}
 		png_write_rows( png_ptr, &pRowBuffer, 1 );
 		pRaster += pcBitmap->m_nBytesPerLine;
-		pRaster8 = ( uint8 * )pRaster;
-		pRaster16 = ( uint16 * )pRaster;
-		pRaster32 = ( uint32 * )pRaster;
+		pRaster8 = ( uint8_t * )pRaster;
+		pRaster16 = ( uint16_t * )pRaster;
+		pRaster32 = ( uint32_t * )pRaster;
 	}
 
 #if 0

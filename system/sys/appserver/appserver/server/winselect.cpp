@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <stdio.h>
 #include "winselect.h"
 #include "swindow.h"
 #include "server.h"
@@ -199,7 +200,7 @@ void WinSelect::UpdateWinList( bool bMoveToFront, bool bSetFocus )
 						cMsg.AddRect( "_new_frame", cFrame );
 						if( pcWindow->GetAppTarget()->SendMessage( &cMsg ) < 0 )
 						{
-							dbprintf( "WinSelect::UpdateWinList() failed to send M_WINDOW_FRAME_CHANGED to %s\n", pcWindow->GetTitle() );
+							fprintf( stderr, "WinSelect::UpdateWinList() failed to send M_WINDOW_FRAME_CHANGED to %s\n", pcWindow->GetTitle() );
 						}
 					}
 				}

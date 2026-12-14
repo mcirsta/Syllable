@@ -74,7 +74,7 @@ bool VesaDriver::InitModes( void )
 {
 	Vesa_Info_s sVesaInfo;
 	VESA_Mode_Info_s sModeInfo;
-	uint16 anModes[1024];
+	uint16_t anModes[1024];
 	int nModeCount;
 
 	int i = 0;
@@ -85,11 +85,11 @@ bool VesaDriver::InitModes( void )
 
 	if( nModeCount <= 0 )
 	{
-		dbprintf( "Error: VesaDriver::InitModes() no VESA20 modes found\n" );
+		fprintf( stderr, "Error: VesaDriver::InitModes() no VESA20 modes found\n" );
 		return ( false );
 	}
 
-//    dbprintf( "Found %d vesa modes\n", nModeCount );
+//    fprintf( stderr, "Found %d vesa modes\n", nModeCount );
 
 	int nPagedCount = 0;
 	int nPlanarCount = 0;
@@ -139,13 +139,13 @@ bool VesaDriver::InitModes( void )
 		}
 		else
 		{
-			dbprintf( "Found unsupported video mode: %dx%d %d BPP %d BPL - %d:%d:%d, %d:%d:%d\n", sModeInfo.XResolution, sModeInfo.YResolution, sModeInfo.BitsPerPixel, sModeInfo.BytesPerScanLine, sModeInfo.RedMaskSize, sModeInfo.GreenMaskSize, sModeInfo.BlueMaskSize, sModeInfo.RedFieldPosition, sModeInfo.GreenFieldPosition, sModeInfo.BlueFieldPosition );
+			fprintf( stderr, "Found unsupported video mode: %dx%d %d BPP %d BPL - %d:%d:%d, %d:%d:%d\n", sModeInfo.XResolution, sModeInfo.YResolution, sModeInfo.BitsPerPixel, sModeInfo.BytesPerScanLine, sModeInfo.RedMaskSize, sModeInfo.GreenMaskSize, sModeInfo.BlueMaskSize, sModeInfo.RedFieldPosition, sModeInfo.GreenFieldPosition, sModeInfo.BlueFieldPosition );
 		}
 #if 0
-		dbprintf( "Mode %04x: %dx%d %d BPP %d BPL - %d:%d:%d, %d:%d:%d (%p)\n", anModes[i], sModeInfo.XResolution, sModeInfo.YResolution, sModeInfo.BitsPerPixel, sModeInfo.BytesPerScanLine, sModeInfo.RedMaskSize, sModeInfo.GreenMaskSize, sModeInfo.BlueMaskSize, sModeInfo.RedFieldPosition, sModeInfo.GreenFieldPosition, sModeInfo.BlueFieldPosition, ( void * )sModeInfo.PhysBasePtr );
+		fprintf( stderr, "Mode %04x: %dx%d %d BPP %d BPL - %d:%d:%d, %d:%d:%d (%p)\n", anModes[i], sModeInfo.XResolution, sModeInfo.YResolution, sModeInfo.BitsPerPixel, sModeInfo.BytesPerScanLine, sModeInfo.RedMaskSize, sModeInfo.GreenMaskSize, sModeInfo.BlueMaskSize, sModeInfo.RedFieldPosition, sModeInfo.GreenFieldPosition, sModeInfo.BlueFieldPosition, ( void * )sModeInfo.PhysBasePtr );
 #endif
 	}
-	dbprintf( "Found total of %d VESA modes. Valid: %d, Paged: %d, Planar: %d, Bad: %d\n", nModeCount, m_cModeList.size(), nPagedCount, nPlanarCount, nBadCount );
+	fprintf( stderr, "Found total of %d VESA modes. Valid: %d, Paged: %d, Planar: %d, Bad: %d\n", nModeCount, m_cModeList.size(), nPagedCount, nPlanarCount, nBadCount );
 	return ( true );
 }
 
@@ -273,7 +273,7 @@ bool VesaDriver::IntersectWithMouse( const IRect & cRect )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-bool VesaDriver::SetVesaMode( uint32 nMode )
+bool VesaDriver::SetVesaMode( uint32_t nMode )
 {
 	struct RMREGS rm;
 

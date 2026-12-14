@@ -48,7 +48,7 @@ struct Glyph
     os::IPoint	   m_nAdvance;
     os::IRect	   m_cBounds;
     int		   m_nBytesPerLine;
-    uint8*	   m_pRaster;
+    uint8_t*	   m_pRaster;
     SFontInstance* m_pcInstance;
 };
 
@@ -58,7 +58,7 @@ class FontProperty
 {
 public:
     FontProperty() { m_nPointSize = m_nShear = m_nRotation = m_nFlags = os::FPF_SMOOTHED; }
-    FontProperty( int nPointSize, int nShear, int nRotation, uint32 nFlags = os::FPF_SMOOTHED ) {
+    FontProperty( int nPointSize, int nShear, int nRotation, uint32_t nFlags = os::FPF_SMOOTHED ) {
 	m_nPointSize = nPointSize; m_nShear = nShear; m_nRotation = nRotation;
 	m_nFlags = nFlags;
     }
@@ -83,7 +83,7 @@ public:
     int	m_nPointSize; // Fixed-point 26:6
     int	m_nShear;     // Fixed-point 26:6
     int	m_nRotation;  // Fixed-point 26:6
-    uint32 m_nFlags;
+    uint32_t m_nFlags;
 };
 
 class SFont
@@ -153,9 +153,9 @@ public:
     int		GetAdvance() const		{ return( m_nAdvance ); 	}
     int		GetStringWidth( const char* pzString, int nLength );
     int		GetStringLength( const char* pzString, int nLength, int nWidth, bool bIncludeLast );
-    os::IPoint	GetTextExtent( const char* pzString, int nLength, uint32 nFlags, int nTargetWidth = -1 );
-	bool	GetNextSupportedChar( uint32* pnLastChar );
-	bool	GetFirstSupportedChar( uint32* pnChar );
+    os::IPoint	GetTextExtent( const char* pzString, int nLength, uint32_t nFlags, int nTargetWidth = -1 );
+	bool	GetNextSupportedChar( uint32_t* pnLastChar );
+	bool	GetFirstSupportedChar( uint32_t* pnChar );
 	
 private:
     ~SFontInstance();
@@ -218,9 +218,9 @@ public:
 				      const FontProperty &cFP );
 
     int			GetFamilyCount() const;
-    int			GetFamily( int nIndex, char* pzFamily, uint32* pnFlags );
+    int			GetFamily( int nIndex, char* pzFamily, uint32_t* pnFlags );
     int			GetStyleCount( const std::string& cFamily ) const;
-    int			GetStyle( const std::string& cFamily, int nIndex, char* pzStyle, uint32* pnFlags ) const;
+    int			GetStyle( const std::string& cFamily, int nIndex, char* pzStyle, uint32_t* pnFlags ) const;
 
 
     void		RemoveFamily( FontFamily* pcFamily );

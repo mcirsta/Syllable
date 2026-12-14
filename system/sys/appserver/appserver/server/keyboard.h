@@ -27,7 +27,7 @@ extern os::Gate g_cKeymapGate;
 
 keymap* load_keymap( FILE* hFile );
 
-uint32	GetQualifiers();
+uint32_t	GetQualifiers();
 int		convert_key_code( char* pzDst, int nRawKey, int nQual, int *nDeadKeyState );
 void	HandleKeyboard( bool bKeyEvent, int nKeyCode );
 void	InitKeyboard( void );

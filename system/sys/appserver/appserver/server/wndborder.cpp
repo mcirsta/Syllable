@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <stdio.h>
 #include "wndborder.h"
 #include "swindow.h"
 #include "sfont.h"
@@ -38,7 +39,7 @@ using namespace os;
 
 #define H_POINTER_WIDTH  20
 #define H_POINTER_HEIGHT 9
-static uint8 g_anHMouseImg[] = {
+static uint8_t g_anHMouseImg[] = {
 	0x00, 0x00, 0x00, 0x00, 0x03, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x03, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x03, 0x02, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x02, 0x03, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x03, 0x02, 0x02, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x02, 0x02, 0x03, 0x00, 0x00,
@@ -53,7 +54,7 @@ static uint8 g_anHMouseImg[] = {
 
 #define V_POINTER_WIDTH  9
 #define V_POINTER_HEIGHT 20
-static uint8 g_anVMouseImg[] = {
+static uint8_t g_anVMouseImg[] = {
 	0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x03, 0x02, 0x03, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x03, 0x02, 0x02, 0x02, 0x03, 0x00, 0x00,
@@ -79,7 +80,7 @@ static uint8 g_anVMouseImg[] = {
 #define DIAG_POINTER_WIDTH  16
 #define DIAG_POINTER_HEIGHT 16
 
-static uint8 g_anLTMouseImg[] = {
+static uint8_t g_anLTMouseImg[] = {
 	0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0x03, 0x02, 0x02, 0x02, 0x02, 0x02, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	0x03, 0x02, 0x02, 0x02, 0x02, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -99,7 +100,7 @@ static uint8 g_anLTMouseImg[] = {
 };
 
 
-static uint8 g_anLBMouseImg[] = {
+static uint8_t g_anLBMouseImg[] = {
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x02, 0x02, 0x02, 0x02, 0x02, 0x03,
 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x02, 0x02, 0x02, 0x02, 0x03,
@@ -257,7 +258,7 @@ os::WindowDecorator * WndBorder::GetDecorator() const
  * \author Kurt Skauen
  * \author Rick Caudill(modified and documented)
  *****************************************************************************/
-void WndBorder::SetFlags( uint32 nFlags )
+void WndBorder::SetFlags( uint32_t nFlags )
 {
 	m_pcDecorator->SetFlags( nFlags );
 }
@@ -364,7 +365,7 @@ os::Rect WndBorder::AlignFrame( const os::Rect & cFrame )
 void WndBorder::Paint( const IRect & cUpdateRect, bool bUpdate )
 {
 	//first step is to get the window flags
-	uint32 nFlags = m_pcWindow->GetFlags();
+	uint32_t nFlags = m_pcWindow->GetFlags();
 
 	//if there isn't a window border then just exit
 	if( nFlags & WND_NO_BORDER )
@@ -593,7 +594,7 @@ bool WndBorder::MouseMoved( Messenger * pcAppTarget, const Point & cNewPos, int 
 		m_cDeltaMove += cDelta;
 	}
 
-	uint32 nFlags = m_pcWindow->GetFlags();
+	uint32_t nFlags = m_pcWindow->GetFlags();
 
 	//if the window is not resizable
 	if( ( nFlags & WND_NOT_RESIZABLE ) != WND_NOT_RESIZABLE )
@@ -712,10 +713,10 @@ bool WndBorder::MouseMoved( Messenger * pcAppTarget, const Point & cNewPos, int 
 			Message cMsg( M_WINDOW_FRAME_CHANGED );
 			cMsg.AddRect( "_new_frame", RectToClient( cAlignedFrame, m_pcDecorator ) );
 
-			//send the message and if we can't then call dbprintf to append to kernel log
+			//send the message, and say so on stderr if we cannot
 			if( pcAppTarget->SendMessage( &cMsg ) < 0 )
 			{
-				dbprintf( "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
+				fprintf( stderr, "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
 			}
 			
 			//the frame is not updated because there isn't moves pending
@@ -827,7 +828,7 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 			//send m_quit to app, but if not sent fail and throw error
 			if( pcAppTarget->SendMessage( &cMsg ) < 0 )
 			{
-				dbprintf( "Error: WndBorder::MouseUp() failed to send M_QUIT to window\n" );
+				fprintf( stderr, "Error: WndBorder::MouseUp() failed to send M_QUIT to window\n" );
 			}
 		}
 	}
@@ -857,7 +858,7 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 	else if( m_nButtonDown[WindowDecorator::HIT_ZOOM] == 1 ) //we hit maximize
 	{
 		/* Maximize window */
-		uint32 nFlags = m_pcWindow->GetFlags();
+		uint32_t nFlags = m_pcWindow->GetFlags();
 
 		if( ( nFlags & WND_NOT_RESIZABLE ) != WND_NOT_RESIZABLE )
 		{
@@ -875,7 +876,7 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 					//send the mesage
 					if( pcAppTarget->SendMessage( &cMsg ) < 0 )
 					{
-						dbprintf( "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
+						fprintf( stderr, "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
 					}
 					//the frame has not been updated
 					m_bFrameUpdated = false;
@@ -943,7 +944,7 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 					//call the send the mesage to the app
 					if( pcAppTarget->SendMessage( &cMsg ) < 0 )
 					{
-						dbprintf( "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
+						fprintf( stderr, "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
 					}
 					
 					//the frame has not been updated
@@ -1037,7 +1038,7 @@ void WndBorder::WndMoveReply( Messenger * pcAppTarget )
 			//send the message
 			if( pcAppTarget->SendMessage( &cMsg ) < 0 )
 			{
-				dbprintf( "Error: WndBorder::WndMoveReply() failed to send M_WINDOW_FRAME_CHANGED to window\n" );
+				fprintf( stderr, "Error: WndBorder::WndMoveReply() failed to send M_WINDOW_FRAME_CHANGED to window\n" );
 			}
 
 			//reinit delta

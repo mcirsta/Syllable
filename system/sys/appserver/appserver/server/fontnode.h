@@ -55,7 +55,7 @@ public:
     void		SnapPointSize( float* pvSize ) const;
     status_t		SetProperties( const os::font_properties& sProps );
     status_t		SetProperties( const FontProperty& cFP );
-    status_t		SetProperties( int nSize, int nShear, int nRotation, uint32 nFlags );
+    status_t		SetProperties( int nSize, int nShear, int nRotation, uint32_t nFlags );
     status_t		SetFamilyAndStyle( const std::string& cFamily, const std::string& cStyle );
 
     DependencyList_t::iterator AddDependency( os::Messenger* pcTarget, void* pView );

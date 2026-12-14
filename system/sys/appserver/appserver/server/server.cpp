@@ -96,7 +96,7 @@ int AppServer::LoadDecorator( const std::string & cPath, op_create_decorator **p
 	nPlugin = load_library( cPath.c_str(), 0 );
 	if( nPlugin < 0 )
 	{
-		dbprintf( "Error: Failed to load window decorator %s\n", cPath.c_str() );
+		fprintf( stderr, "Error: Failed to load window decorator %s\n", cPath.c_str() );
 		return ( -1 );
 	}
 	op_get_decorator_version *pfGetVersion;
@@ -106,7 +106,7 @@ int AppServer::LoadDecorator( const std::string & cPath, op_create_decorator **p
 	nError = get_symbol_address( nPlugin, "get_api_version", -1, ( void ** )&pfGetVersion );
 	if( nError < 0 )
 	{
-		dbprintf( "Error: window decorator '%s' does not export get_api_version()\n", cPath.c_str() );
+		fprintf( stderr, "Error: window decorator '%s' does not export get_api_version()\n", cPath.c_str() );
 		unload_library( nPlugin );
 		return ( -1 );
 	}
@@ -116,11 +116,11 @@ int AppServer::LoadDecorator( const std::string & cPath, op_create_decorator **p
 	{
 		if( nVersion < WNDDECORATOR_APIVERSION )
 		{
-			dbprintf( "Error: window decorator '%s' too old. VER=%d, CUR VER=%d\n", cPath.c_str(), nVersion, WNDDECORATOR_APIVERSION );
+			fprintf( stderr, "Error: window decorator '%s' too old. VER=%d, CUR VER=%d\n", cPath.c_str(), nVersion, WNDDECORATOR_APIVERSION );
 		}
 		else
 		{
-			dbprintf( "Error: window decorator '%s' too new. VER=%d, CUR VER=%d\n", cPath.c_str(), nVersion, WNDDECORATOR_APIVERSION );
+			fprintf( stderr, "Error: window decorator '%s' too new. VER=%d, CUR VER=%d\n", cPath.c_str(), nVersion, WNDDECORATOR_APIVERSION );
 		}
 		unload_library( nPlugin );
 		return ( -1 );
@@ -129,7 +129,7 @@ int AppServer::LoadDecorator( const std::string & cPath, op_create_decorator **p
 	nError = get_symbol_address( nPlugin, "create_decorator", -1, ( void ** )&pfCreate );
 	if( nError < 0 )
 	{
-		dbprintf( "Error: window decorator '%s' does not export create_decorator()\n", cPath.c_str() );
+		fprintf( stderr, "Error: window decorator '%s' does not export create_decorator()\n", cPath.c_str() );
 		unload_library( nPlugin );
 		return ( -1 );
 	}
@@ -182,7 +182,7 @@ int AppServer::LoadWindowDecorator( const std::string & cPath )
  * \param	nFlags	- the flags for the decorator
  * \author Kurt Skauen
  *****************************************************************************/
-WindowDecorator *AppServer::CreateWindowDecorator( Layer * pcView, uint32 nFlags )
+WindowDecorator *AppServer::CreateWindowDecorator( Layer * pcView, uint32_t nFlags )
 {
 	if( m_pfDecoratorCreator != NULL )
 	{
@@ -211,7 +211,7 @@ AppServer::AppServer()
 	m_pcClipboardEvent = g_pcEvents->RegisterEvent( "os/System/ClipboardHasChanged", 0, "Called when the clipboard content has changed", -1, -1, -1 );
 	m_pcScreenshotEvent = g_pcEvents->RegisterEvent( "os/System/PrintKeyWasHit",0,"Called when the 'Print Screen' key has been hit",-1,-1,-1);
 
-	dbprintf( "Load default fonts\n" );
+	fprintf( stderr, "Load default fonts\n" );
 	m_pcWindowTitleFont = new FontNode;
 	m_pcToolWindowTitleFont = new FontNode;
 
@@ -361,7 +361,7 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual )
 		{
 			FILE *hFile;
 
-			dbprintf( "Load configuration\n" );
+			fprintf( stderr, "Load configuration\n" );
 			hFile = fopen( "/system/config/appserver", "r" );
 
 			if( hFile != NULL )
@@ -371,7 +371,7 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual )
 			}
 			else
 			{
-				dbprintf( "Error: failed to open appserver configuration file: /system/config/appserver" );
+				fprintf( stderr, "Error: failed to open appserver configuration file: /system/config/appserver" );
 			}
 			return;
 		}
@@ -524,8 +524,8 @@ void AppServer::DispatchMessage( Message * pcReq )
 	case DR_SET_KEYBOARD_CFG:
 		{
 			const char *pzKeyMap;
-			int32 nKeyDelay = 0;
-			int32 nKeyRepeat = 0;
+			int32_t nKeyDelay = 0;
+			int32_t nKeyRepeat = 0;
 
 			if( pcReq->FindInt( "delay", &nKeyDelay ) == 0 )
 			{
@@ -607,7 +607,7 @@ void AppServer::DispatchMessage( Message * pcReq )
 			pcReq->FindFloat( "size", &sProps.m_vSize );
 			pcReq->FindFloat( "shear", &sProps.m_vShear );
 			pcReq->FindFloat( "rotation", &sProps.m_vRotation );
-			pcReq->FindInt32( "flags", ( int32 * )&sProps.m_nFlags );
+			pcReq->FindInt32( "flags", ( int32_t * )&sProps.m_nFlags );
 
 			if( pcReq->GetCode() == DR_SET_DEFAULT_FONT )
 			{
@@ -667,7 +667,7 @@ void AppServer::DispatchMessage( Message * pcReq )
 		}
 	case DR_MINIMIZE_ALL:
 	{
-		dbprintf("minimize all\n");
+		fprintf( stderr, "minimize all\n");
 		int count=0;
 		int nDesktop=0;
 		
@@ -678,14 +678,14 @@ void AppServer::DispatchMessage( Message * pcReq )
 			pcReq->SendReply( &cReply );
 			break;
 		}
-		dbprintf("desktop: %d\n",nDesktop);
+		fprintf( stderr, "desktop: %d\n",nDesktop);
 		g_cLayerGate.Close();
 
  		for( pcWindow = get_first_window( nDesktop ); pcWindow != NULL; pcWindow = pcWindow->m_asDTState[nDesktop].m_pcNextWindow )
 		{
 			if ( pcWindow->GetTopView()->IsVisible() && !pcWindow->IsMinimized() && !pcWindow->GetTopView()->IsBackdrop() && !(pcWindow->GetFlags() & WND_NO_BORDER)) 
 			{
-				dbprintf("window title: %s\n",pcWindow->GetTitle());
+				fprintf( stderr, "window title: %s\n",pcWindow->GetTitle());
 				
 				pcWindow->SetMinimized( true );
 				pcWindow->Show( false );
@@ -767,7 +767,7 @@ void AppServer::DispatchMessage( Message * pcReq )
 		{
 			float nMouseSpeed = 0;
 			float nMouseAcceleration = 0;
-			int32 nMouseDoubleClick = 0 ;
+			int32_t nMouseDoubleClick = 0 ;
 			bool bMouseSwapButtons = false;
 			if( pcReq->FindFloat( "speed", &nMouseSpeed ) == 0 )
 			{
@@ -852,7 +852,7 @@ void AppServer::Run( void )
 {
 	enum
 	{ e_MessageSize = 1024 * 64 };
-	uint8 *pBuffer = new uint8[e_MessageSize];
+	uint8_t *pBuffer = new uint8_t[e_MessageSize];
 
 	set_thread_priority( get_thread_id( NULL ), DISPLAY_PRIORITY );
 
@@ -875,7 +875,7 @@ void AppServer::Run( void )
 
 	for( ;; )
 	{
-		uint32 nCode;
+		uint32_t nCode;
 
 		if( get_msg_x( m_hRequestPort, &nCode, pBuffer, e_MessageSize, 1000000 ) >= 0 )
 		{
@@ -925,7 +925,7 @@ void AppServer::Run( void )
 					}
 					catch( ... )
 					{
-						dbprintf( "Error: Catched exception while handling request %d\n", nCode );
+						fprintf( stderr, "Error: Catched exception while handling request %d\n", nCode );
 					}
 					break;
 				}
@@ -951,7 +951,7 @@ void AppServer::Run( void )
 					DR_GetClipboardDataReply_s sReply;
 					int nSize;
 					psReq->m_zName[sizeof(psReq->m_zName)-1] = 0;	/* Make sure the name is 0-terminated */
-					uint8 *pData = SrvClipboard::GetData( psReq->m_zName, &nSize );
+					uint8_t *pData = SrvClipboard::GetData( psReq->m_zName, &nSize );
 
 
 					if( pData == NULL || nSize == 0 )
@@ -1004,19 +1004,19 @@ void AppServer::Run( void )
 					}
 					catch( ... )
 					{
-						dbprintf( "Error: Catched exception while handling request %d\n", nCode );
+						fprintf( stderr, "Error: Catched exception while handling request %d\n", nCode );
 					}
 					break;
 				}
 			case M_NODE_MONITOR:
 				{
-					dbprintf( "Font directory has changed, scanning font directory!\n" );
+					fprintf( stderr, "Font directory has changed, scanning font directory!\n" );
 					FontServer::GetInstance()->ScanDirectory( "/system/fonts/" );
 					break;
 				}
 			
 			default:
-				dbprintf( "WARNING : AppServer::Run() Unknown command %d\n", nCode );
+				fprintf( stderr, "WARNING : AppServer::Run() Unknown command %d\n", nCode );
 				break;
 			}
 		}
@@ -1029,7 +1029,7 @@ void AppServer::Run( void )
  *		will close all windows. It will run in its own thread.
  * \author Arno Klenke
  *****************************************************************************/
-int32 AppServer::CloseWindows( void *pData )
+int32_t AppServer::CloseWindows( void *pData )
 {
 	int* pnAction = (int*)pData;
 	
@@ -1047,7 +1047,7 @@ int32 AppServer::CloseWindows( void *pData )
 		{
 			if( !pcApp->IsClosing() )
 			{
-				dbprintf( "Closing %s ... \n", pcApp->GetName().c_str() );
+				fprintf( stderr, "Closing %s ... \n", pcApp->GetName().c_str() );
 				pcApp->SetClosing( true );
 				os::Message cMsg( os::M_QUIT );
 				if( pcApp->GetName() == "application/syllable-Dock" )
@@ -1067,7 +1067,7 @@ int32 AppServer::CloseWindows( void *pData )
 	{
 		if( pcApp->GetName() == "application/syllable-Desktop" && !pcApp->IsClosing() )
 		{
-			dbprintf( "Closing desktop...\n" );
+			fprintf( stderr, "Closing desktop...\n" );
 			os::Message cMsg( os::M_TERMINATE );
 			pcApp->SetClosing( true );
 			pcApp->PostUsrMessage( &cMsg );
@@ -1107,7 +1107,7 @@ void AppServer::SwitchDesktop( int nDesktop, bool bBringWindow )
 	if( bBringWindow && pcActiveWnd != NULL && ( InputNode::GetMouseButtons() ) ) /* If clicking on a window, bring it to new desktop */
 	{
 		Rect cFrame = pcActiveWnd->GetFrame();
-		uint32 nNewMask = pcActiveWnd->GetDesktopMask();
+		uint32_t nNewMask = pcActiveWnd->GetDesktopMask();
 
 		if( !(InputNode::GetMouseButtons() & 0x02) && !(nNewMask == os::ALL_DESKTOPS) )
 		{
@@ -1137,7 +1137,7 @@ void AppServer::SwitchDesktop( int nDesktop, bool bBringWindow )
  *****************************************************************************/
 int main( int argc, char **argv )
 {
-	dbprintf( "Appserver Alive %d\n", get_thread_id( NULL ) );
+	fprintf( stderr, "Appserver Alive %d\n", get_thread_id( NULL ) );
 
 	signal( SIGINT, SIG_IGN );
 	signal( SIGQUIT, SIG_IGN );
@@ -1169,7 +1169,7 @@ int main( int argc, char **argv )
 
 	FILE *hFile;
 
-	dbprintf( "Load configuration\n" );
+	fprintf( stderr, "Load configuration\n" );
 	hFile = fopen( "/system/config/appserver", "r" );
 
 	if( hFile != NULL )
@@ -1179,16 +1179,16 @@ int main( int argc, char **argv )
 	}
 	else
 	{
-		dbprintf( "Error: failed to open appserver configuration file: /system/config/appserver" );
+		fprintf( stderr, "Error: failed to open appserver configuration file: /system/config/appserver" );
 	}
-	dbprintf( "Start keyboard thread\n" );
+	fprintf( stderr, "Start keyboard thread\n" );
 
 	InitKeyboard();
 
 	AppServer *pcDevice = new AppServer();
 
 	pcDevice->Run();
-	dbprintf( "WARNING : layers.device failed to initiate itself!!!\n" );
+	fprintf( stderr, "WARNING : layers.device failed to initiate itself!!!\n" );
 	return ( 0 );
 }
 
