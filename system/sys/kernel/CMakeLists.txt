@@ -509,6 +509,32 @@ add_test(NAME usb_timeout_test COMMAND ${CMAKE_COMMAND}
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/usb_timeout_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/usb_timeout_test.cmake)
 
+# usb_queue_test: a driver that sends USB control messages to one device on
+# the UHCI controller from four threads at once, and cancels some of them,
+# so that the UHCI driver keeps messages waiting for their endpoint
+# (drivers/hcd/usb_uhci/usb-uhci.c uhci_start_waiting_urb()). None may be
+# refused; in Debug, KASAN reports a packet that is freed while the driver
+# still has it.
+add_kernel_module(usb_queue_test kernel/tests/usb_queue_test.c)
+set(USB_QUEUE_TEST_MODULES "")
+foreach(driver ${REBUILT_DRIVERS})
+    string(REPLACE ":" ";" driver ${driver})
+    list(GET driver 0 name)
+    list(GET driver 1 path)
+    if(name MATCHES "^(acpi|pci|usb|usb_uhci)$")
+        list(APPEND USB_QUEUE_TEST_MODULES
+            "${CMAKE_BINARY_DIR}/modules/${name} /system/drivers/${path}")
+    endif()
+endforeach()
+list(APPEND USB_QUEUE_TEST_MODULES
+    "$<TARGET_FILE:usb_queue_test> /system/drivers/dev/usb_queue_test")
+list(JOIN USB_QUEUE_TEST_MODULES "," USB_QUEUE_TEST_MODULES)
+add_test(NAME usb_queue_test COMMAND ${CMAKE_COMMAND}
+    -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+    "-DMODULES=${USB_QUEUE_TEST_MODULES}"
+    -DLOG=${CMAKE_CURRENT_BINARY_DIR}/usb_queue_test.log
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/usb_queue_test.cmake)
+
 # CD boot test: the released 0.6.7 installation CD with our kernel and the
 # drivers above. The CD image is not in the repository; the test exists when
 # SYLLABLE_CD is its path. It needs xorriso.

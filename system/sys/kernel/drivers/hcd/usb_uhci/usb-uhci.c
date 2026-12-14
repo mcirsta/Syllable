@@ -672,6 +672,76 @@ static int init_skel (uhci_t *s)
 //                         LOW LEVEL STUFF
 //          assembles QHs und TDs for control, bulk and iso
 /*-------------------------------------------------------------------*/
+static USB_packet_s* search_dev_ep (uhci_t *s, USB_packet_s *urb);
+
+/* Starts a control urb that uhci_submit_control_urb() built. It allocates
+ * nothing, so that it may be called from the interrupt handler when the
+ * urb before it on its endpoint is done. urb_list_lock is held. */
+static void uhci_start_control_urb (uhci_t *s, USB_packet_s *urb)
+{
+	urb_priv_t *urb_priv = urb->pHCPrivate;
+	uhci_desc_t *qh = list_entry (urb_priv->desc_list.next, uhci_desc_t, desc_list);
+
+	queue_urb_unlocked (s, urb);	// queue before inserting in desc chain
+
+	qh->hw.qh.element &= cpu_to_le32(~UHCI_PTR_TERM);
+
+	/* Start it up... put low speed first */
+	if (urb->nPipe & TD_CTRL_LS)
+		insert_qh (s, s->control_chain, qh, 0);
+	else
+		insert_qh (s, s->bulk_chain, qh, 0);
+}
+
+/* The first control urb that waits for the endpoint of urb, or NULL.
+ * urb_list_lock is held. */
+static urb_priv_t* search_waiting (uhci_t *s, USB_packet_s *urb)
+{
+	struct list_head *p;
+
+	for (p = s->urb_waiting.next; p != &s->urb_waiting; p = p->next) {
+		urb_priv_t *priv = list_entry (p, urb_priv_t, wait_list);
+
+		if (priv->urb->psDevice == urb->psDevice && !((priv->urb->nPipe ^ urb->nPipe) & ~USB_DIR_IN))
+			return priv;
+	}
+	return NULL;
+}
+
+/* Whether urb is queued or waits already. urb_list_lock is held. */
+static int urb_pending (uhci_t *s, USB_packet_s *urb)
+{
+	struct list_head *p;
+
+	for (p = s->urb_list.next; p != &s->urb_list; p = p->next)
+		if (list_entry (p, USB_packet_s, lPacketList) == urb)
+			return 1;
+	for (p = s->urb_waiting.next; p != &s->urb_waiting; p = p->next)
+		if (list_entry (p, urb_priv_t, wait_list)->urb == urb)
+			return 1;
+	return 0;
+}
+
+/* A control urb has left its endpoint, done or unlinked, and its
+ * descriptors the schedule: starts the next one that waits for it, as
+ * the controller takes one control message per endpoint at a time.
+ * urb_list_lock is held. */
+static void uhci_start_waiting_urb (uhci_t *s, USB_packet_s *urb)
+{
+	urb_priv_t *priv;
+
+	if (usb_pipetype (urb->nPipe) != USB_PIPE_CONTROL || urb->psDevice == NULL)
+		return;
+	priv = search_waiting (s, urb);
+	if (priv) {
+		list_del (&priv->wait_list);
+		priv->waiting = 0;
+		uhci_start_control_urb (s, priv->urb);
+	}
+}
+
+/* Builds a control urb, and starts it, or, when another one has its
+ * endpoint, leaves it to wait for that one (uhci_start_waiting_urb()). */
 static int uhci_submit_control_urb (USB_packet_s *urb)
 {
 	uhci_desc_t *qh, *td;
@@ -682,6 +752,7 @@ static int uhci_submit_control_urb (USB_packet_s *urb)
 	unsigned long len;
 	char *data;
 	int depth_first=USE_CTRL_DEPTH_FIRST;  // UHCI descriptor chasing method
+	unsigned long flags;
 
 	dbg("uhci_submit_control start\n");
 	if (alloc_qh (s, &qh))		// alloc qh for this request
@@ -767,16 +838,16 @@ static int uhci_submit_control_urb (USB_packet_s *urb)
 
 	list_add (&qh->desc_list, &urb_priv->desc_list);
 
-	queue_urb (s, urb);	// queue before inserting in desc chain
-
-	qh->hw.qh.element &= cpu_to_le32(~UHCI_PTR_TERM);
-
-	//uhci_show_queue(qh);
-	/* Start it up... put low speed first */
-	if (urb->nPipe & TD_CTRL_LS)
-		insert_qh (s, s->control_chain, qh, 0);
+	spinlock_cli (&s->urb_list_lock, flags);
+	if (search_dev_ep (s, urb) || search_waiting (s, urb)) {
+		urb->nStatus = -EINPROGRESS;
+		urb_priv->urb = urb;
+		urb_priv->waiting = 1;
+		list_add_tail (&urb_priv->wait_list, &s->urb_waiting);
+	}
 	else
-		insert_qh (s, s->bulk_chain, qh, 0);
+		uhci_start_control_urb (s, urb);
+	spinunlock_restore (&s->urb_list_lock, flags);
 
 	dbg("uhci_submit_control end\n");
 	return 0;
@@ -1129,6 +1200,7 @@ static int uhci_unlink_urb_async (uhci_t *s,USB_packet_s *urb, int mode)
 		case USB_PIPE_CONTROL:
 			qh = list_entry (urb_priv->desc_list.next, uhci_desc_t, desc_list);
 			uhci_clean_transfer (s, urb, qh, CLEAN_TRANSFER_NO_DELETION);
+			uhci_start_waiting_urb (s, urb);
 			break;
 		}
 		((urb_priv_t*)urb->pHCPrivate)->started = UHCI_GET_CURRENT_FRAME(s);
@@ -1298,6 +1370,31 @@ static int uhci_unlink_urb (USB_packet_s *urb)
 
 	if (!urb->pHCPrivate)
 		return -EINVAL;
+
+	/* One that waits was never started: it ends here. A urb that is done
+	   has had its urb_priv freed (process_urb()), and its status says so */
+	spinlock_cli (&s->urb_list_lock, flags);
+	if (urb->nStatus == -EINPROGRESS && ((urb_priv_t*)urb->pHCPrivate)->waiting) {
+		urb_priv_t *urb_priv = urb->pHCPrivate;
+		USB_device_s *usb_dev = urb->psDevice;
+
+		list_del (&urb_priv->wait_list);
+		urb_priv->waiting = 0;
+		spinunlock_restore (&s->urb_list_lock, flags);
+
+		delete_qh (s, list_entry (urb_priv->desc_list.next, uhci_desc_t, desc_list));
+		uhci_urb_dma_unmap (s, urb, urb_priv);
+		kfree (urb_priv);
+		urb->pHCPrivate = NULL;
+		urb->nStatus = (urb->nTransferFlags & USB_ASYNC_UNLINK) ? -ECONNRESET : -ENOENT;
+		if (urb->pComplete) {
+			urb->psDevice = NULL;
+			urb->pComplete (urb);
+		}
+		atomic_dec( &usb_dev->nRefCount );
+		return 0;
+	}
+	spinunlock_restore (&s->urb_list_lock, flags);
 
 	if (urb->nTransferFlags & USB_ASYNC_UNLINK) {
 		int ret;
@@ -1632,7 +1729,14 @@ static int uhci_submit_urb (USB_packet_s *urb)
 
 	queued_urb = search_dev_ep (s, urb); // returns already queued urb for that pipe
 
-	if (queued_urb) {
+	if (urb_pending (s, urb)) {
+		spinunlock_restore (&s->urb_list_lock, flags);
+		atomic_dec( &urb->psDevice->nRefCount );
+		return -ENXIO;	// this urb is queued
+	}
+
+	/* a control urb waits for the one before it (uhci_submit_control_urb()) */
+	if (queued_urb && type != USB_PIPE_CONTROL) {
 
 		queue_dbg("found bulk urb %p\n", queued_urb);
 
@@ -2244,6 +2348,19 @@ static void uhci_unlink_urbs(uhci_t *s, USB_device_s *usb_dev, int remove_all)
 	USB_packet_s *urb;
 
 	spinlock_cli (&s->urb_list_lock, flags);
+	/* the ones that wait first, so that none starts meanwhile */
+	p = s->urb_waiting.next;
+	while (p != &s->urb_waiting) {
+		urb = list_entry (p, urb_priv_t, wait_list)->urb;
+		if (remove_all || (usb_dev == urb->psDevice)) {
+			spinunlock_restore (&s->urb_list_lock, flags);
+			uhci_unlink_urb(urb);
+			spinlock_cli (&s->urb_list_lock, flags);
+			p = s->urb_waiting.next;
+		}
+		else
+			p = p->next;
+	}
 	p = s->urb_list.prev;	
 	while (p != &s->urb_list) {
 		p2 = p;
@@ -2647,6 +2764,7 @@ static int process_urb (uhci_t *s, struct list_head *p)
 
 		dbg("dequeued urb: %p\n", urb);
 		dequeue_urb (s, urb);
+		uhci_start_waiting_urb (s, urb);
 
 		urb_priv = urb->pHCPrivate;
 
@@ -2948,6 +3066,7 @@ static int alloc_uhci ( int nDeviceID, PCI_Info_s dev, int irq, unsigned int io_
 	INIT_LIST_HEAD (&s->free_desc);
 	INIT_LIST_HEAD (&s->urb_list);
 	INIT_LIST_HEAD (&s->urb_unlinked);
+	INIT_LIST_HEAD (&s->urb_waiting);
 	spinlock_init (&s->urb_list_lock, "urb_list_lock");
 	spinlock_init (&s->qh_lock, "qh_lock");
 	spinlock_init (&s->td_lock, "td_lock");

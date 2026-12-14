@@ -188,6 +188,9 @@ typedef struct {
 	uhci_desc_t *next_qh;       	// next helper QH
 	char use_loop;
 	char flags;
+	char waiting;			// built, in uhci_t's urb_waiting
+	struct list_head wait_list;
+	USB_packet_s *urb;		// whose this is, for urb_waiting
 } urb_priv_t, *purb_priv_t;
 
 struct virt_root_hub {
@@ -239,6 +242,7 @@ typedef struct uhci {
 	int loop_usage;            // URBs using bandwidth reclamation
 
 	struct list_head urb_unlinked;	// list of all unlinked  urbs
+	struct list_head urb_waiting;	// control urbs built while their endpoint was busy
 	long timeout_check;
 	int timeout_urbs;
 	PCI_Info_s uhci_pci;
