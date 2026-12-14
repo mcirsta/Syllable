@@ -226,6 +226,11 @@ void icmp_in( PacketBuf_s *psPkt, int nPktSize )
 
 	psIcmp = psPkt->pb_uTransportHdr.psIcmp;
 
+	if ( nPktSize < ( int )sizeof( ICMPHeader_s ) )
+	{
+		free_pkt_buffer( psPkt );
+		return;
+	}
 	if ( ip_chksum( ( uint8 * )psIcmp, nPktSize ) != 0 )
 	{
 		kerndbg( KERN_WARNING, "icmp_in() invalid checksum %d\n", ip_chksum( ( uint8 * )psIcmp, nPktSize ) );
@@ -576,6 +581,7 @@ static void ip_add_fragment( PacketBuf_s *psPkt, int nPktSize )
 	if ( psQueue == NULL )
 	{
 		kerndbg( KERN_WARNING, "Error: ip_add_fragment() ran out of fragment queues\n" );
+		free_pkt_buffer( psPkt );
 		goto error;
 	}
 	nFragOffset = ntohw( psIpHdr->iph_nFragOffset ) & IP_FRAGOFF_MASK;
@@ -613,6 +619,13 @@ static void ip_add_fragment( PacketBuf_s *psPkt, int nPktSize )
 		}
 	}
 	psIpHdr = psQueue->fq_psFirst->pb_uNetworkHdr.psIP;
+
+	/* an IP packet has at most 65535 bytes: its length must fit the header */
+	if ( nTotSize + IP_GET_HDR_LEN( psIpHdr ) > 0xffff )
+	{
+		delete_fragment_queue( psQueue );
+		goto error;
+	}
 
 	psNewPkt = alloc_pkt_buffer( nTotSize + IP_GET_HDR_LEN( psIpHdr ) + 16 );
 
@@ -716,8 +729,26 @@ void ip_in( PacketBuf_s *psPkt, int nPktSize )
 {
 	/* FIXME: Should this assume the incoming packet has an Ethernet header? */
 	IpHeader_s *psIpHdr = ( IpHeader_s * )( psPkt->pb_uMacHdr.pRaw + ETH_HLEN );
+	int nHdrSize;
+	int nTotalSize;
 
 	psPkt->pb_uNetworkHdr.psIP = psIpHdr;
+
+	/* The lengths in the header must fit the packet as received: the
+	   layers above go by them (nPktSize may have padding after the IP
+	   packet). */
+	if ( nPktSize < ( int )sizeof( IpHeader_s ) || psIpHdr->iph_nVersion != 4 )
+	{
+		free_pkt_buffer( psPkt );
+		return;
+	}
+	nHdrSize = IP_GET_HDR_LEN( psIpHdr );
+	nTotalSize = ntohw( psIpHdr->iph_nPacketSize );
+	if ( nHdrSize < ( int )sizeof( IpHeader_s ) || nHdrSize > nTotalSize || nTotalSize > nPktSize )
+	{
+		free_pkt_buffer( psPkt );
+		return;
+	}
 
 	if ( psPkt->pb_bLocal == false && ip_fast_csum( ( uint8 * )psIpHdr, psIpHdr->iph_nHdrSize ) != 0 )
 	{

@@ -2257,9 +2257,18 @@ void tcp_in( PacketBuf_s *psPkt, int nDataLen )
 	IpHeader_s *psIpHdr = psPkt->pb_uNetworkHdr.psIP;
 	TCPHeader_s *psTcpHdr = psPkt->pb_uTransportHdr.psTCP;
 	TCPCtrl_s *psTCPCtrl;
-	int nLocalPort = ntohs( psTcpHdr->tcp_dport );
-	int nRemotePort = ntohs( psTcpHdr->tcp_sport );
+	int nLocalPort;
+	int nRemotePort;
 	bool bDeleted = false;
+
+	/* the data start after the header's length */
+	if ( nDataLen < ( int )sizeof( TCPHeader_s ) || TCP_HLEN( psTcpHdr ) < ( int )sizeof( TCPHeader_s ) || TCP_HLEN( psTcpHdr ) > nDataLen )
+	{
+		free_pkt_buffer( psPkt );
+		return;
+	}
+	nLocalPort = ntohs( psTcpHdr->tcp_dport );
+	nRemotePort = ntohs( psTcpHdr->tcp_sport );
 
 	if ( psPkt->pb_bLocal == false && tcp_cksum( psPkt ) != 0 )
 	{

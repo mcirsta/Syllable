@@ -612,6 +612,8 @@ set(SYLLABLE_STRIP ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-strip)
 # MUSL_TEST_EXPECT, if set, names another test whose .expect file is used.
 # MUSL_TEST_HARDWARE is more arguments for QEMU and MUSL_TEST_HOSTS a file
 # for /etc/hosts. MUSL_TEST_DRIVER is a driver that only the root has.
+# MUSL_TEST_INJECT is a host program that sends the guest frames
+# (musl_test.cmake).
 # With MUSL_TEST_RELEASED set the test runs on the released system instead
 # (SYLLABLE_DISK, from its test hook), for what needs programs of the
 # release; there is no such test without that disk.
@@ -645,6 +647,7 @@ function(add_musl_program_test name program)
         "-DHARDWARE=${MUSL_TEST_HARDWARE}"
         "-DHOSTS=${MUSL_TEST_HOSTS}"
         "-DDRIVER=${MUSL_TEST_DRIVER}"
+        "-DINJECT=${MUSL_TEST_INJECT}"
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${test}
         -DSECONDS=150
         -P ${tests}/musl_test.cmake)
@@ -719,8 +722,14 @@ if(SYLLABLE_USERLAND)
     add_musl_test(internet)
     # dhcpc of the image, with QEMU's DHCP server
     add_musl_program_test(dhcp ${SYLLABLE_IMAGE_ROOT}/sbin/dhcpc)
+    # frames whose lengths lie, sent from the host (kernel/net/): the guest
+    # drops them and still answers ARP, a ping and a datagram
     unset(MUSL_TEST_HARDWARE)
     unset(MUSL_TEST_HOSTS)
+    # its only network card is the injector's: rtl8139 takes one card
+    set(MUSL_TEST_INJECT ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/net_input.py)
+    add_musl_program_test(net_input ${SYLLABLE_IMAGE_ROOT}/bin/nc)
+    unset(MUSL_TEST_INJECT)
 
     # C++, with the C++ library of our GCC for i386-linux-musl
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)

@@ -4,6 +4,10 @@
 # the program, in /test. HARDWARE, if set, is more arguments for QEMU, and
 # HOSTS a file that becomes /etc/hosts. DRIVER, if set, is a driver that
 # only the root has: it goes in system/drivers/dev/test/ (IMAGE_ROOT only).
+# INJECT, if set, is a Python program on the host that starts the guest
+# (INJECT RESULT -- command), adds a network card of its own to it and
+# checks what the guest does with the frames it sends; its exit status must
+# be 0. net_input.py is one.
 #
 # With IMAGE_ROOT, the files of our own image (kernel/CMakeLists.txt), the
 # guest is that image: a CD is written with those files, the test's files
@@ -50,14 +54,23 @@ endif()
 set(log ${WORK}/kernel.log)
 set(out ${WORK}/test.out)
 file(REMOVE ${log} ${out})
+set(inject "")
+if(INJECT)
+    set(inject python3 -I ${INJECT} ${WORK}/inject.out --)
+endif()
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS} ${log}
+    COMMAND ${inject} sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS} ${log}
             ${QEMU} -kernel ${KERNEL}
             -initrd "${MODULES}"
             ${guest}
             -display none -vga std -serial file:${out}
             -no-reboot -m 512
-            ${HARDWARE})
+            ${HARDWARE}
+    RESULT_VARIABLE run)
+if(INJECT AND NOT run EQUAL 0)
+    file(READ ${WORK}/inject.out checks)
+    message(FATAL_ERROR "${INJECT} reports a failure:\n${checks}")
+endif()
 file(READ ${log} text)
 if(text MATCHES "[Pp]anic|Lock order:|KASAN: end of report|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
     message(FATAL_ERROR "The kernel log reports a failure:\n${text}")

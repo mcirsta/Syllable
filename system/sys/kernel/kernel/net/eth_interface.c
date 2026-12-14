@@ -158,6 +158,13 @@ static int eth_rx_thread( void *pData )
 			continue;
 		}
 
+		/* a driver may pass on a frame too short for its header */
+		if ( psPkt->pb_nSize < ETH_HLEN )
+		{
+			free_pkt_buffer( psPkt );
+			continue;
+		}
+
 		switch ( ntohw( psPkt->pb_uMacHdr.psEthernet->h_proto ) )
 		{
 		case ETH_P_ARP:

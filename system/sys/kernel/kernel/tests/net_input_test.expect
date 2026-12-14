@@ -1,0 +1,4 @@
+TEST BEGIN
+ifconfig: 0
+after the bad frames
+TEST END

@@ -365,6 +365,11 @@ void arp_in( EthInterface_s *psInterface, PacketBuf_s *psPkt )
 		free_pkt_buffer( psPkt );
 		return;
 	}
+	if ( psPkt->pb_nSize < ETH_HLEN + ( int )sizeof( ArpHeader_s ) )
+	{
+		free_pkt_buffer( psPkt );
+		return;
+	}
 
 	psPkt->pb_uNetworkHdr.psArp = psArpHdr;
 

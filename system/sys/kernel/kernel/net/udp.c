@@ -232,6 +232,12 @@ void udp_in( PacketBuf_s *psPkt, int nDataLen )
 	int nSrcPort;
 	int nDstPort;
 
+	/* the checksum and the reader go by the UDP length */
+	if ( nDataLen < ( int )sizeof( UDPHeader_s ) || ntohs( psUdpHdr->udp_nSize ) < ( int )sizeof( UDPHeader_s ) || ntohs( psUdpHdr->udp_nSize ) > nDataLen )
+	{
+		free_pkt_buffer( psPkt );
+		return;
+	}
 	nSrcPort = ntohs( psUdpHdr->udp_nSrcPort );
 	nDstPort = ntohs( psUdpHdr->udp_nDstPort );
 
