@@ -1418,14 +1418,13 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 						{
 							for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 							{
-								*pDst++ = nDst;
-								nCurrentX += nStepX;
-								
 								while( nCurrentX >= 0x10000 ) {
 									pSrc++;
 									nDst = *pSrc;
 									nCurrentX -= 0x10000;
 								}
+								*pDst++ = nDst;
+								nCurrentX += nStepX;
 							}
 						}
 						pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
@@ -1452,14 +1451,13 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 						nCurrentX = 0;
 						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 						{
-							*pDst++ = nDst;
-							nCurrentX += nStepX;
-							
 							while( nCurrentX >= 0x10000 ) {
 								pSrc++;
 								nDst = COL_TO_RGB32( RGB16_TO_COL( *pSrc ) );
 								nCurrentX -= 0x10000;
 							}
+							*pDst++ = nDst;
+							nCurrentX += nStepX;
 						}
 						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 						nCurrentY += nStepY;	
@@ -1491,15 +1489,14 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 						uint16_t nDst = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) + ( nSrc >> 3  & 0x1f );
 						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 						{
-							*pDst++ = nDst;
-							nCurrentX += nStepX;
-							
 							while( nCurrentX >= 0x10000 ) {
 								pSrc++;
 								uint32_t nSrc = *pSrc; 
 								nDst = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) + ( nSrc >> 3  & 0x1f );
 								nCurrentX -= 0x10000;
 							}
+							*pDst++ = nDst;
+							nCurrentX += nStepX;
 						}
 						pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 						nCurrentY += nStepY;	
@@ -1550,14 +1547,13 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 						{
 							for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 							{
-								*pDst++ = nDst;
-								nCurrentX += nStepX;
-								
 								while( nCurrentX >= 0x10000 ) {
 									pSrc++;
 									nDst = *pSrc;
 									nCurrentX -= 0x10000;
 								}
+								*pDst++ = nDst;
+								nCurrentX += nStepX;
 							}
 						}
 						pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
@@ -1604,6 +1600,12 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 	
 				for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 				{
+					while( nCurrentX >= 0x10000 ) {
+						pSrc++;
+						nSrc = *pSrc;
+						nAlpha = nSrc >> 27;
+						nCurrentX -= 0x10000;
+					}
 					if( nAlpha == ( 0xff >> 3 ) ) {
 						*pDst++ = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) 
 								+ ( nSrc >> 3  & 0x1f );
@@ -1619,13 +1621,6 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 					} else
 						pDst++;
 					nCurrentX += nStepX;
-						
-					while( nCurrentX >= 0x10000 ) {
-						pSrc++;
-						nSrc = *pSrc;
-						nAlpha = nSrc >> 27;
-						nCurrentX -= 0x10000;
-					}
 				}
 				pDst = ( uint16_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 				nCurrentY += nStepY;	
@@ -1651,6 +1646,12 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 				
 				for( int x = cDstRect.left; x <= cDstRect.right; ++x )
 				{
+					while( nCurrentX >= 0x10000 ) {
+						pSrc++;	
+						nSrc = *pSrc;
+						nAlpha = nSrc >> 24;
+						nCurrentX -= 0x10000;
+					}
 					if( nAlpha == 0xff && ( pcDst->m_nFlags & Bitmap::NO_ALPHA_CHANNEL ) )
 						*pDst++ = 0xff000000 | ( nSrc & 0x00ffffff );
 					else if( nAlpha == 0xff )
@@ -1671,15 +1672,7 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 						*pDst++ = nDst1 | nDstColor | nDstAlpha;
 					} else
 						pDst++;
-							
 					nCurrentX += nStepX;
-							
-					while( nCurrentX >= 0x10000 ) {
-						pSrc++;	
-						nSrc = *pSrc;
-						nAlpha = nSrc >> 24;
-						nCurrentX -= 0x10000;
-					}
 				}
 				pDst = ( uint32_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
 				nCurrentY += nStepY;	
