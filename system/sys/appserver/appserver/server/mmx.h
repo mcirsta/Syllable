@@ -47,19 +47,41 @@ typedef	union {
 
 
 
+/*	The memory an instruction reads or writes, as an operand of its
+	real size, 8 bytes or 4, at the address of any lvalue: GCC then
+	orders the other accesses to that memory around the instruction.
+	The MMX registers themselves are not known to GCC, which does not
+	use them for code of its own here; the asm statements, all
+	volatile, stay in their order.
+*/
+#define	mmx_src64(mem)	(*(const char (*)[8])&(mem))
+#define	mmx_src32(mem)	(*(const char (*)[4])&(mem))
+#define	mmx_dst64(mem)	(*(char (*)[8])&(mem))
+#define	mmx_dst32(mem)	(*(char (*)[4])&(mem))
+
 #define	mmx_i2r(op, imm, reg) \
 	__asm__ __volatile__ (#op " %0, %%" #reg \
 			      : /* nothing */ \
-			      : "X" (imm) )
+			      : "i" (imm) )
 
 #define	mmx_m2r(op, mem, reg) \
 	__asm__ __volatile__ (#op " %0, %%" #reg \
 			      : /* nothing */ \
-			      : "m" (mem))
+			      : "m" (mmx_src64(mem)))
+
+#define	mmx_m2r32(op, mem, reg) \
+	__asm__ __volatile__ (#op " %0, %%" #reg \
+			      : /* nothing */ \
+			      : "m" (mmx_src32(mem)))
 
 #define	mmx_r2m(op, reg, mem) \
 	__asm__ __volatile__ (#op " %%" #reg ", %0" \
-			      : "=X" (mem) \
+			      : "=m" (mmx_dst64(mem)) \
+			      : /* nothing */ )
+
+#define	mmx_r2m32(op, reg, mem) \
+	__asm__ __volatile__ (#op " %%" #reg ", %0" \
+			      : "=m" (mmx_dst32(mem)) \
 			      : /* nothing */ )
 
 #define	mmx_r2r(op, regs, regd) \
@@ -69,8 +91,18 @@ typedef	union {
 	__asm__ __volatile__ ("movq %0, %%mm0\n\t" \
 			      #op " %1, %%mm0\n\t" \
 			      "movq %%mm0, %0" \
-			      : "=X" (memd) \
-			      : "X" (mems))
+			      : "+m" (mmx_dst64(memd)) \
+			      : "m" (mmx_src64(mems)) \
+			      : "mm0")
+
+/*	The same for the unpacks of the low halves, which read 4 bytes */
+#define	mmx_m2m32(op, mems, memd) \
+	__asm__ __volatile__ ("movq %0, %%mm0\n\t" \
+			      #op " %1, %%mm0\n\t" \
+			      "movq %%mm0, %0" \
+			      : "+m" (mmx_dst64(memd)) \
+			      : "m" (mmx_src32(mems)) \
+			      : "mm0")
 
 
 /*	1x64 MOVe Quadword
@@ -83,8 +115,9 @@ typedef	union {
 #define	movq(vars, vard) \
 	__asm__ __volatile__ ("movq %1, %%mm0\n\t" \
 			      "movq %%mm0, %0" \
-			      : "=X" (vard) \
-			      : "X" (vars))
+			      : "=m" (mmx_dst64(vard)) \
+			      : "m" (mmx_src64(vars)) \
+			      : "mm0")
 
 
 /*	1x32 MOVe Doubleword
@@ -92,14 +125,15 @@ typedef	union {
 	 but is most useful for moving things between
 	 mmx registers and ordinary registers)
 */
-#define	movd_m2r(var, reg)	mmx_m2r(movd, var, reg)
-#define	movd_r2m(reg, var)	mmx_r2m(movd, reg, var)
+#define	movd_m2r(var, reg)	mmx_m2r32(movd, var, reg)
+#define	movd_r2m(reg, var)	mmx_r2m32(movd, reg, var)
 #define	movd_r2r(regs, regd)	mmx_r2r(movd, regs, regd)
 #define	movd(vars, vard) \
 	__asm__ __volatile__ ("movd %1, %%mm0\n\t" \
 			      "movd %%mm0, %0" \
-			      : "=X" (vard) \
-			      : "X" (vars))
+			      : "=m" (mmx_dst32(vard)) \
+			      : "m" (mmx_src32(vars)) \
+			      : "mm0")
 
 
 /*	2x32, 4x16, and 8x8 Parallel ADDs
@@ -332,17 +366,17 @@ typedef	union {
 	(interleaves low half of dest with low half of source
 	 as padding in each result field)
 */
-#define	punpckldq_m2r(var, reg)	mmx_m2r(punpckldq, var, reg)
+#define	punpckldq_m2r(var, reg)	mmx_m2r32(punpckldq, var, reg)
 #define	punpckldq_r2r(regs, regd) mmx_r2r(punpckldq, regs, regd)
-#define	punpckldq(vars, vard)	mmx_m2m(punpckldq, vars, vard)
+#define	punpckldq(vars, vard)	mmx_m2m32(punpckldq, vars, vard)
 
-#define	punpcklwd_m2r(var, reg)	mmx_m2r(punpcklwd, var, reg)
+#define	punpcklwd_m2r(var, reg)	mmx_m2r32(punpcklwd, var, reg)
 #define	punpcklwd_r2r(regs, regd) mmx_r2r(punpcklwd, regs, regd)
-#define	punpcklwd(vars, vard)	mmx_m2m(punpcklwd, vars, vard)
+#define	punpcklwd(vars, vard)	mmx_m2m32(punpcklwd, vars, vard)
 
-#define	punpcklbw_m2r(var, reg)	mmx_m2r(punpcklbw, var, reg)
+#define	punpcklbw_m2r(var, reg)	mmx_m2r32(punpcklbw, var, reg)
 #define	punpcklbw_r2r(regs, regd) mmx_r2r(punpcklbw, regs, regd)
-#define	punpcklbw(vars, vard)	mmx_m2m(punpcklbw, vars, vard)
+#define	punpcklbw(vars, vard)	mmx_m2m32(punpcklbw, vars, vard)
 
 
 /*	2x32->1x64, 4x16->2x32, and 8x8->4x16 UNPaCK High

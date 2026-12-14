@@ -163,14 +163,14 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 	const uint16_t *pS = ( uint16_t * )pSrc;
 	const uint16_t *pEnd;
 	const uint16_t *pMMXend;
-	uint8_t nMask[8];
+	mmx_t nMask;
 
 	uint8_t *pD = ( uint8_t * )pDst;
 
 	pEnd = pS + nPixels;
 	pxor_r2r( mm7, mm7 );
-	*(uint64_t *)nMask = 0xFF000000FF000000ULL;
-	movq_m2r( *nMask, mm6 );
+	nMask.uq = 0xFF000000FF000000ULL;
+	movq_m2r( nMask, mm6 );
 	
 	pMMXend = pEnd - 3;
 	while ( pS < pMMXend )
@@ -212,7 +212,7 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 
 	while ( pS < pEnd )
 	{
-		register uint16_t nBGR = *pS++;
+		uint16_t nBGR = *pS++;
 
 		*pD++ = ( nBGR & 0x1F ) << 3;
 		*pD++ = ( nBGR & 0x7E0 ) >> 3;
@@ -255,11 +255,11 @@ inline void mmx_fill_alpha32( uint32_t *pDst, int nMod, int W, int H, uint32_t n
 	bool bNoAlphaChannel = nFlags & os::Bitmap::NO_ALPHA_CHANNEL;
 	/* Load constants */
 	uint32_t nAlpha = nColor >> 24;	
-	uint8_t nTemp[8] = { nAlpha, 0, nAlpha, 0,
-						nAlpha, 0, 0, 0 };
-	movq_m2r( *nTemp, mm4 ); /* mm4: 000A 0A0A */
-	*(uint64_t *)nTemp = 0x0;
-	movq_m2r( *nTemp, mm0 ); /* mm0: 0000 0000 */
+	mmx_t nTemp;
+	nTemp.uq = nAlpha | nAlpha << 16 | ( uint64_t )nAlpha << 32;
+	movq_m2r( nTemp, mm4 ); /* mm4: 000A 0A0A */
+	nTemp.uq = 0x0;
+	movq_m2r( nTemp, mm0 ); /* mm0: 0000 0000 */
 	movd_m2r( nColor, mm5 ); /* mm5: 0000 ARGB (source) */
 	punpcklbw_r2r( mm0, mm5 ); /* mm5: 0A0R 0G0B (source) */
 	
@@ -278,7 +278,7 @@ inline void mmx_fill_alpha32( uint32_t *pDst, int nMod, int W, int H, uint32_t n
 			else
 			{
 				movq_r2r( mm5, mm1 ); /* mm1: 0A0R 0G0B (source) */
-				movq_m2r( *pDst, mm2 ); /* mm2: 0000 ARGB (dest) */
+				movd_m2r( *pDst, mm2 ); /* mm2: 0000 ARGB (dest) */
 				punpcklbw_r2r( mm0, mm2 ); /* mm2: 0A0R 0G0B (dest) */
 				psubw_r2r( mm2, mm1 ); /* mm1: 0A0R 0G0B (source-dest) */
 				pmullw_r2r( mm4, mm1 ); /* mm1: AARR GGBB (source-dest)*alpha */
