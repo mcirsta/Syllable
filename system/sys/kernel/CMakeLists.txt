@@ -843,10 +843,11 @@ endif()
 
 # zlib, libpng and FreeType, unchanged from upstream (tools/fetch-libs.sh),
 # for the application server, which draws text and pictures with them.
-# Each is built with its own CMake and our GCC, as a static library, into
-# SYLLABLE_LIBS (include, lib). FreeType reads compressed fonts with zlib
-# and fonts with pictures in them with libpng; the rest it can use
-# (HarfBuzz, Brotli, bzip2) is left out.
+# Each is built with its own CMake and our GCC, as a shared library, into
+# SYLLABLE_LIBS (include, lib); the image has them in /usr/lib, one copy
+# for every program that uses them (owner, 2026-12-15). FreeType reads
+# compressed fonts with zlib and fonts with pictures in them with libpng;
+# the rest it can use (HarfBuzz, Brotli, bzip2) is left out.
 if(SYLLABLE_USERLAND)
     set(SYLLABLE_LIBS ${CMAKE_CURRENT_BINARY_DIR}/libs)
     set(libs_build ${CMAKE_CURRENT_BINARY_DIR}/libs-build)
@@ -873,33 +874,37 @@ if(SYLLABLE_USERLAND)
     function(add_library_port name stamp dir)
         add_custom_command(OUTPUT ${stamp}
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${libs_build}/${name}
-            COMMAND sh -c "${CMAKE_COMMAND} -S ${SYLLABLE_LIBS_SOURCE}/${dir} -B ${libs_build}/${name} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF $* > ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --build ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --install ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1" options ${ARGN}
+            COMMAND sh -c "${CMAKE_COMMAND} -S ${SYLLABLE_LIBS_SOURCE}/${dir} -B ${libs_build}/${name} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON $* > ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --build ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --install ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1" options ${ARGN}
             DEPENDS ${libs_toolchain} ${libs_depends} ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
             COMMENT "Building ${name} against musl (log: ${libs_build}/${name}.log)"
             VERBATIM)
         add_custom_target(${name} ALL DEPENDS ${stamp})
     endfunction()
     set(libs_depends "")
-    add_library_port(zlib ${SYLLABLE_LIBS}/lib/libz.a zlib-1.4
-        -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF)
-    set(libs_depends ${SYLLABLE_LIBS}/lib/libz.a)
-    add_library_port(libpng ${SYLLABLE_LIBS}/lib/libpng16.a libpng-1.6.59
-        -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DZLIB_ROOT=${SYLLABLE_LIBS}
+    set(zlib_so ${SYLLABLE_LIBS}/lib/libz.so.1)
+    set(libpng_so ${SYLLABLE_LIBS}/lib/libpng16.so.16)
+    set(freetype_so ${SYLLABLE_LIBS}/lib/libfreetype.so.6)
+    add_library_port(zlib ${zlib_so} zlib-1.4
+        -DZLIB_BUILD_STATIC=OFF -DZLIB_BUILD_TESTING=OFF)
+    set(libs_depends ${zlib_so})
+    add_library_port(libpng ${libpng_so} libpng-1.6.59
+        -DPNG_STATIC=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DZLIB_ROOT=${SYLLABLE_LIBS}
         -DPNG_DEBUG_POSTFIX=)
-    set(libs_depends ${SYLLABLE_LIBS}/lib/libz.a ${SYLLABLE_LIBS}/lib/libpng16.a)
-    add_library_port(freetype ${SYLLABLE_LIBS}/lib/libfreetype.a freetype-2.15.0
+    set(libs_depends ${zlib_so} ${libpng_so})
+    add_library_port(freetype ${freetype_so} freetype-2.15.0
         -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON
         -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON -DDISABLE_FORCE_DEBUG_POSTFIX=ON)
 
-    # a program linked with all three
+    # a program linked with all three, which it finds in the image's /usr/lib
     set(libs_test ${CMAKE_CURRENT_BINARY_DIR}/libs_test)
     add_custom_command(OUTPUT ${libs_test}/libs
         COMMAND ${CMAKE_COMMAND} -E make_directory ${libs_test}
-        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include -I${SYLLABLE_LIBS}/include/freetype2
+        COMMAND ${SYLLABLE_CC} ${SYLLABLE_OPT} -Wall -pie -fPIE
+                -I${SYLLABLE_LIBS}/include -I${SYLLABLE_LIBS}/include/freetype2
                 -o ${libs_test}/libs ${tests}/libs.c
                 -L${SYLLABLE_LIBS}/lib -lfreetype -lpng16 -lz
-        DEPENDS ${tests}/libs.c ${SYLLABLE_LIBS}/lib/libfreetype.a ${SYLLABLE_LIBS}/lib/libpng16.a
-                ${SYLLABLE_LIBS}/lib/libz.a ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+        DEPENDS ${tests}/libs.c ${freetype_so} ${libpng_so} ${zlib_so}
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
         VERBATIM)
     add_custom_target(libs_program ALL DEPENDS ${libs_test}/libs)
     add_musl_program_test(libs ${libs_test}/libs)
@@ -999,7 +1004,8 @@ if(SYLLABLE_USERLAND)
     # An image of our own: a CD with init, the dynamically linked bash,
     # toybox, libc.so, which is also the loader, hello as a first program,
     # in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
-    # of our GCC that it needs, and the time zones in /usr/share/zoneinfo.
+    # of our GCC that it needs, zlib, libpng and FreeType, and the time
+    # zones in /usr/share/zoneinfo.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
     # must behave as a terminal. The tests above boot a copy with their
@@ -1041,6 +1047,9 @@ if(SYLLABLE_USERLAND)
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libstdc++.so.6 ${SYLLABLE_GCC_PREFIX}/i386-linux-musl/lib/libstdc++.so.6
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libgcc_s.so.1 ${SYLLABLE_GCC_PREFIX}/i386-linux-musl/lib/libgcc_s.so.1
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libsyllable.so.8 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libz.so.1 ${zlib_so}
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libpng16.so.16 ${libpng_so}
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libfreetype.so.6 ${freetype_so}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
         # the name servers are written while the system runs: init makes /run
@@ -1057,6 +1066,7 @@ if(SYLLABLE_USERLAND)
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
+                ${zlib_so} ${libpng_so} ${freetype_so}
                 ${SYLLABLE_GCC}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
