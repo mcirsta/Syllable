@@ -37,7 +37,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools tzdata
+        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools tzdata python
       - uses: actions/checkout@v7
       # Every file downloaded (the sources of GCC, binutils, bash, toybox,
       # the libraries and the time zones) is kept, so that their servers are

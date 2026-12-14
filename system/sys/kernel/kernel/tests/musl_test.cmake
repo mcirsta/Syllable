@@ -56,7 +56,11 @@ set(out ${WORK}/test.out)
 file(REMOVE ${log} ${out})
 set(inject "")
 if(INJECT)
-    set(inject python3 -I ${INJECT} ${WORK}/inject.out --)
+    find_program(PYTHON3 python3)
+    if(NOT PYTHON3)
+        message(FATAL_ERROR "${INJECT} needs python3, which is not installed")
+    endif()
+    set(inject ${PYTHON3} -I ${INJECT} ${WORK}/inject.out --)
 endif()
 execute_process(
     COMMAND ${inject} sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${out} "TEST END" ${SECONDS} ${log}
