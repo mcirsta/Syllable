@@ -358,7 +358,7 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual )
 			FILE *hFile;
 
 			fprintf( stderr, "Load configuration\n" );
-			hFile = fopen( "/system/config/appserver", "r" );
+			hFile = fopen( "/etc/appserver.conf", "r" );
 
 			if( hFile != NULL )
 			{
@@ -367,7 +367,7 @@ void AppServer::SendKeyCode( int nKeyCode, int nQual )
 			}
 			else
 			{
-				fprintf( stderr, "Error: failed to open appserver configuration file: /system/config/appserver" );
+				fprintf( stderr, "Error: failed to open appserver configuration file: /etc/appserver.conf\n" );
 			}
 			return;
 		}
@@ -542,7 +542,7 @@ void AppServer::DispatchMessage( Message * pcReq )
 		{
 			Message cReply;
 
-			FontServer::GetInstance()->ScanDirectory( "/system/fonts/" );
+			FontServer::GetInstance()->ScanDirectory( "/usr/share/fonts/" );
 			cReply.AddBool( "changed", true );
 			pcReq->SendReply( &cReply );
 			break;
@@ -859,7 +859,7 @@ void AppServer::Run( void )
 
 	set_app_server_port( m_hRequestPort );
 
-	int nFile = open( "/system/fonts/", O_RDONLY | O_DIRECTORY );
+	int nFile = open( "/usr/share/fonts/", O_RDONLY | O_DIRECTORY );
 
 	if( nFile > -1 )
 	{
@@ -1005,7 +1005,7 @@ void AppServer::Run( void )
 			case M_NODE_MONITOR:
 				{
 					fprintf( stderr, "Font directory has changed, scanning font directory!\n" );
-					FontServer::GetInstance()->ScanDirectory( "/system/fonts/" );
+					FontServer::GetInstance()->ScanDirectory( "/usr/share/fonts/" );
 					break;
 				}
 			
@@ -1162,7 +1162,7 @@ int main( int argc, char **argv )
 	FILE *hFile;
 
 	fprintf( stderr, "Load configuration\n" );
-	hFile = fopen( "/system/config/appserver", "r" );
+	hFile = fopen( "/etc/appserver.conf", "r" );
 
 	if( hFile != NULL )
 	{
@@ -1171,7 +1171,7 @@ int main( int argc, char **argv )
 	}
 	else
 	{
-		fprintf( stderr, "Error: failed to open appserver configuration file: /system/config/appserver" );
+		fprintf( stderr, "Error: failed to open appserver configuration file: /etc/appserver.conf\n" );
 	}
 	fprintf( stderr, "Start keyboard thread\n" );
 

@@ -13,7 +13,7 @@ Keymap::~Keymap()
 
 os::String Keymap::GetKeymapDirectory()
 {
-	return "/system/keymaps/";
+	return "/usr/share/keymaps/";
 }
 
 std::vector<os::String> Keymap::GetKeymapNames()

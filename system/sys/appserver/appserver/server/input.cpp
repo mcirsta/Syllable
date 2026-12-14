@@ -275,7 +275,7 @@ void InputNode::EventLoopEntry( void *pData )
 
 void InitInputSystem()
 {
-	char zInputDrvPath[1024] = "/system/drivers/appserver/input/";
+	char zInputDrvPath[1024] = "/usr/lib/appserver/input/";
 	int nPathLen = strlen( zInputDrvPath );
 	DIR *pDir = opendir( zInputDrvPath );
 	bool bMouseFound = false;

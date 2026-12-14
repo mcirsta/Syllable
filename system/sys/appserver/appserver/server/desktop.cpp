@@ -805,7 +805,7 @@ bool init_desktops()
 			}
 
 			/* Get appserver driver */
-			char zAppserverDriverPath[PATH_MAX] = "/system/drivers/appserver/video/";
+			char zAppserverDriverPath[PATH_MAX] = "/usr/lib/appserver/video/";
 			char zDriverPath[PATH_MAX];
 
 			memset( zDriverPath, 0, PATH_MAX );
