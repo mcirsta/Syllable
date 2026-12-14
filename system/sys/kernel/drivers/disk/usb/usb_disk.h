@@ -129,7 +129,7 @@ struct USB_disk_t
 
 	/* mutual exclusion structures */
 	usb_complete notify;	/* thread begin/end        */
-	sem_id queue_exclusion;	/* to protect data structs */
+	sem_id queue_exclusion;	/* held for each SCSI command (srb) */
 	void *extra;		/* Any extra data          */
 	extra_data_destructor extra_destructor;	/* extra data destructor   */
 };

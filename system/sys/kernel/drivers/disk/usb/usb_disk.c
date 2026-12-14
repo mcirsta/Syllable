@@ -37,13 +37,18 @@ int usbdisk_scsi_get_max_cd()
 int usbdisk_scsi_command( SCSI_cmd * psCommand )
 {
 	USB_disk_s *psDisk = psCommand->psHost->pPrivate;
-	
-	psDisk->srb = psCommand;
 
 	if ( psCommand->nLun > psDisk->max_lun )
 		return ( SCSI_ERROR );
 
+	/* One command at a time: psDisk->srb is the command being run, and
+	   bulk-only transport cannot run two at once. Two threads (the bus
+	   scan and an open of a partition) may send commands together. */
+	LOCK( psDisk->queue_exclusion );
+	psDisk->srb = psCommand;
 	psDisk->proto_handler( psDisk->srb, psDisk );
+	psDisk->srb = NULL;
+	UNLOCK( psDisk->queue_exclusion );
 	return ( 0 );
 }
 

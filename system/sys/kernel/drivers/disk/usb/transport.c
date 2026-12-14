@@ -383,6 +383,7 @@ int usb_stor_control_msg( USB_disk_s * psDisk, unsigned int pipe, uint8 request,
 	if ( status )
 	{
 		/* something went wrong */
+		delete_semaphore( psDisk->current_urb->hWait );
 		UNLOCK( psDisk->current_urb_sem );
 		kfree( dr );
 		return status;
@@ -413,6 +414,9 @@ int usb_stor_bulk_msg( USB_disk_s * psDisk, void *data, int pipe, unsigned int l
 {
 	int status;
 
+	/* nothing was transferred if the packet cannot be sent */
+	*act_len = 0;
+
 	/* lock the URB */
 	LOCK( psDisk->current_urb_sem );
 
@@ -430,6 +434,7 @@ int usb_stor_bulk_msg( USB_disk_s * psDisk, void *data, int pipe, unsigned int l
 	if ( status )
 	{
 		/* something went wrong */
+		delete_semaphore( psDisk->current_urb->hWait );
 		UNLOCK( psDisk->current_urb_sem );
 		return status;
 	}
