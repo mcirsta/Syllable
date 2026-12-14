@@ -808,8 +808,10 @@ static int sohci_unlink_urb (USB_packet_s * urb)
 				urb_priv->wait = hWait;
 				spin_unlock_irqrestore (&usb_ed_lock, flags);
 
-				/* wait until all TDs are deleted */
-				sleep_on_sem( hWait, timeout * 1000 );
+				/* wait until all TDs are deleted: a semaphore that
+				   counts, so that a dl_del_urb() before the wait is
+				   kept */
+				lock_semaphore( hWait, SEM_NOSIG, timeout * 1000 );
 				#if 0
 				set_current_state(TASK_UNINTERRUPTIBLE);
 				while (timeout && (urb->status == USB_ST_URB_PENDING)) {
@@ -928,11 +930,20 @@ static int sohci_free_dev (USB_device_s * usb_dev)
 				//DECLARE_WAITQUEUE (wait, current);
 				int timeout = OHCI_UNLINK_TIMEOUT;
 
-				/* SF interrupt handler calls dl_del_list */
+				sem_id hWait = create_semaphore( "dev_free_wait", 0, 0 );
+				int bWait;
+
+				/* SF interrupt handler calls dl_del_list, under
+				   usb_ed_lock: the last ED may be gone already */
 				//add_wait_queue (&freedev_wakeup, &wait);
 				//dev->wait = &freedev_wakeup;
-				dev->wait = create_semaphore( "dev_free_wait", 0, 0 );
-				sleep_on_sem( dev->wait, timeout * 1000 );
+				spin_lock_irqsave (&usb_ed_lock, flags);
+				bWait = (dev->ed_cnt != 0);
+				if (bWait)
+					dev->wait = hWait;
+				spin_unlock_irqrestore (&usb_ed_lock, flags);
+				if (bWait)
+					lock_semaphore( hWait, SEM_NOSIG, timeout * 1000 );
 				#if 0
 				set_current_state(TASK_UNINTERRUPTIBLE);
 				while (timeout && dev->ed_cnt)
@@ -940,8 +951,11 @@ static int sohci_free_dev (USB_device_s * usb_dev)
 				set_current_state(TASK_RUNNING);
 				remove_wait_queue (&freedev_wakeup, &wait);
 				#endif
-				delete_semaphore( dev->wait );
+				/* dl_del_list() must not wake a deleted semaphore */
+				spin_lock_irqsave (&usb_ed_lock, flags);
 				dev->wait = -1;
+				spin_unlock_irqrestore (&usb_ed_lock, flags);
+				delete_semaphore( hWait );
 				
 				if (dev->ed_cnt) {
 					printk("OHCI: free device %d timeout\n", usb_dev->nDeviceNum);
@@ -1569,7 +1583,7 @@ static void dl_del_urb (USB_packet_s * urb)
 
 		/* unblock sohci_unlink_urb */
 		if( wait >= 0 )
-			wakeup_sem( wait, false );
+			unlock_semaphore( wait );
 		#if 0
 		if (wait_head)
 			wake_up (wait_head);
@@ -1678,7 +1692,7 @@ static void dl_del_list (ohci_t  * ohci, unsigned int frame)
 
 				dev->wait = -1;
 				if (wait >= 0)
-					wakeup_sem (wait, false);
+					unlock_semaphore (wait);
 			}
    	 	} else {
    	 		ed->state &= ~ED_URB_DEL;
