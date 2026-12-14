@@ -3315,6 +3315,7 @@ status_t device_init( int nDeviceID )
 void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
 {
 	uhci_t *s = pPrivateData;
+	unsigned long flags;
 
 	s->running = 0;		/* Don't allow submit_urb */
 
@@ -3329,7 +3330,11 @@ void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
 	snooze (1000);
 
 	uhci_unlink_urbs (s, NULL, CLEAN_FORCED);	/* Forced unlink of remaining URBs */
+	/* with urb_list_lock, which it lets go of around each completion,
+	   as uhci_interrupt() calls it */
+	spinlock_cli (&s->urb_list_lock, flags);
 	uhci_cleanup_unlink (s, CLEAN_FORCED);	/* force cleanup of async killed URBs */
+	spinunlock_restore (&s->urb_list_lock, flags);
 
 	g_psBus->remove_bus (s->bus);
 
