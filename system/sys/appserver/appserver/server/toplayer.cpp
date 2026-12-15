@@ -571,7 +571,9 @@ void TopLayer::UpdateRegions( bool bForce )
 
 			ENUMCLIPLIST( &cDrawReg.m_cRects, pcClip )
 			{
+				SrvSprite::Hide( pcClip->m_cBounds + cTopLeft );
 				m_pcBitmap->m_pcDriver->FillRect( m_pcBitmap, pcClip->m_cBounds + cTopLeft, sColor, DM_COPY );
+				SrvSprite::Unhide();
 			}
 		}
 		delete m_pcDamageReg;
