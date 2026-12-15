@@ -107,8 +107,37 @@ static void test_sprintf( void )
 	CHECK_FMT( "0x00001234", "%p", ( void * )0x1234 );
 	CHECK_FMT( "100%", "100%%" );
 	CHECK_FMT( "%q", "%q" );
-	CHECK_FMT( "abcdef", "abc%ndef", &nCount );
-	CHECK( nCount == 3 );
+	/* %n takes its argument and stores nothing */
+	nCount = 7;
+	CHECK_FMT( "abcdef 5", "abc%ndef %d", &nCount, 5 );
+	CHECK( nCount == 7 );
+}
+
+/* Formats into the first nSize bytes of g_zBuf: the length is that of the
+   whole text, the buffer has what fits with a 0 after it, and the byte
+   after the nSize is not touched. */
+#define CHECK_CUT( expected, length, nSize, ... ) \
+	do { \
+		memset( g_zBuf, '#', sizeof( g_zBuf ) ); \
+		CHECK( snprintf( g_zBuf, nSize, __VA_ARGS__ ) == length ); \
+		CHECK( ( nSize ) == 0 || strcmp( g_zBuf, expected ) == 0 ); \
+		CHECK( g_zBuf[nSize] == '#' ); \
+	} while( 0 )
+
+static void test_snprintf( void )
+{
+	CHECK_CUT( "abc", 3, 4, "abc" );
+	CHECK_CUT( "abc", 6, 4, "abcdef" );
+	CHECK_CUT( "", 6, 1, "abcdef" );
+	CHECK_CUT( "", 6, 0, "abcdef" );
+	CHECK_CUT( "123", 6, 4, "%d", 123456 );
+	CHECK_CUT( "0x0", 10, 4, "%p", ( void * )0x1234 );
+	CHECK_CUT( "   ", 10, 4, "%10s", "ab" );
+	CHECK_CUT( "ab ", 10, 4, "%-10s", "ab" );
+	CHECK_CUT( "001", 12, 4, "%012Lx", 0x123456789all );
+	CHECK_CUT( "a-1", 5, 4, "a%dbc", -1 );
+	CHECK_CUT( "ab", 3, 3, "ab%c", 'c' );
+	CHECK_CUT( "abc 12 de", 9, 32, "%s %d %s", "abc", 12, "de" );
 }
 
 static void test_strtol( void )
@@ -329,6 +358,7 @@ static void test_time( void )
 void _start( void )
 {
 	test_sprintf();
+	test_snprintf();
 	test_strtol();
 	test_string();
 	test_memory();

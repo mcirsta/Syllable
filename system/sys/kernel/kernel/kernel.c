@@ -264,7 +264,7 @@ int dbprintf( int nPort, const char *fmt, ... )
 	}
 
 	va_start( sArgs, fmt );
-	vsprintf( zBuffer, fmt, sArgs );
+	vsnprintf( zBuffer, sizeof( zBuffer ), fmt, sArgs );
 	va_end( sArgs );
 	sys_debug_write( nPort, zBuffer, strlen( zBuffer ) );
 	return ( 0 );
@@ -299,20 +299,20 @@ int printk( const char *fmt, ... )
 
 		if ( ( psProc = CURRENT_PROC ) )
 		{
-			sprintf( String, "%d:%s::%s : %s", get_processor_id(), psProc->tc_zName, psThread->tr_zName, fmt );
+			snprintf( String, sizeof( String ), "%d:%s::%s : %s", get_processor_id(), psProc->tc_zName, psThread->tr_zName, fmt );
 		}
 		else
 		{
-			sprintf( String, "%s : %s", psThread->tr_zName, fmt );
+			snprintf( String, sizeof( String ), "%s : %s", psThread->tr_zName, fmt );
 		}
 	}
 	else
 	{
-		sprintf( String, "%d : %s", get_processor_id(), fmt );
+		snprintf( String, sizeof( String ), "%d : %s", get_processor_id(), fmt );
 	}
 	put_cpu_flags( nFlg );
 	va_start( sArgs, fmt );
-	vsprintf( zBuffer, String, sArgs );
+	vsnprintf( zBuffer, sizeof( zBuffer ), String, sArgs );
 	va_end( sArgs );
 
 	debug_write( zBuffer, strlen( zBuffer ) );
@@ -346,20 +346,20 @@ void sys_dbprintf( const char *fmt, ... )
 
 			if ( ( psProc = CURRENT_PROC ) )
 			{
-				sprintf( String, "%d:%s::%s : %s", get_processor_id(), psProc->tc_zName, psThread->tr_zName, fmt );
+				snprintf( String, sizeof( String ), "%d:%s::%s : %s", get_processor_id(), psProc->tc_zName, psThread->tr_zName, fmt );
 			}
 			else
 			{
-				sprintf( String, "%s : %s", psThread->tr_zName, fmt );
+				snprintf( String, sizeof( String ), "%s : %s", psThread->tr_zName, fmt );
 			}
 		}
 		else
 		{
-			sprintf( String, "%d : %s", get_processor_id(), fmt );
+			snprintf( String, sizeof( String ), "%d : %s", get_processor_id(), fmt );
 		}
 		put_cpu_flags( nFlg );
 		va_start( sArgs, fmt );
-		vsprintf( zBuffer, String, sArgs );
+		vsnprintf( zBuffer, sizeof( zBuffer ), String, sArgs );
 		va_end( sArgs );
 
 		debug_write( zBuffer, strlen( zBuffer ) );
@@ -379,14 +379,31 @@ int sys_DebugPrint( const char *fmt, char **pzArgs )
 	if ( SysBase )
 	{
 		Thread_s *psThread = CURRENT_THREAD;
-		char String[512];
+		char zFmt[512];
 		char zBuffer[1024];
+		char *apzArgs[13];
 		uint32 nFlg;
 		int nProcessor;
+		int nLen;
 
-		/* Interrupts are off only to read the processor number: the
-		   format and its arguments are the caller's memory, and a page
-		   fault on them may read a file, which sleeps */
+		/* The format and its arguments are the caller's memory. They are
+		   copied, so that a wrong address is an error and not a fault in
+		   the kernel, and the text is cut at the buffers' sizes however
+		   long the caller makes it. A page fault on them may read a
+		   file, which sleeps: interrupts are on. */
+		nLen = strncpy_from_user( zFmt, fmt, sizeof( zFmt ) - 1 );
+		if ( nLen < 0 )
+		{
+			return ( nLen );
+		}
+		zFmt[nLen] = '\0';
+		nLen = memcpy_from_user( apzArgs, pzArgs, sizeof( apzArgs ) );
+		if ( nLen < 0 )
+		{
+			return ( nLen );
+		}
+
+		/* Interrupts are off only to read the processor number */
 		nFlg = cli();
 		nProcessor = get_processor_id();
 		put_cpu_flags( nFlg );
@@ -396,18 +413,19 @@ int sys_DebugPrint( const char *fmt, char **pzArgs )
 
 			if ( ( psProc = CURRENT_PROC ) )
 			{
-				sprintf( String, "%d:%s::%s : %s", nProcessor, psProc->tc_zName, psThread->tr_zName, fmt );
+				nLen = snprintf( zBuffer, sizeof( zBuffer ), "%d:%s::%s : ", nProcessor, psProc->tc_zName, psThread->tr_zName );
 			}
 			else
 			{
-				sprintf( String, "%d:%s : %s", nProcessor, psThread->tr_zName, fmt );
+				nLen = snprintf( zBuffer, sizeof( zBuffer ), "%d:%s : ", nProcessor, psThread->tr_zName );
 			}
 		}
 		else
 		{
-			sprintf( String, "%d : %s", nProcessor, fmt );
+			nLen = snprintf( zBuffer, sizeof( zBuffer ), "%d : ", nProcessor );
 		}
-		sprintf( zBuffer, String, pzArgs[0], pzArgs[1], pzArgs[2], pzArgs[3], pzArgs[4], pzArgs[5], pzArgs[6], pzArgs[7], pzArgs[8], pzArgs[9], pzArgs[10], pzArgs[11], pzArgs[12] );
+		/* the names are OS_NAME_LENGTH at most: nLen is far below the size */
+		snprintf( zBuffer + nLen, sizeof( zBuffer ) - nLen, zFmt, apzArgs[0], apzArgs[1], apzArgs[2], apzArgs[3], apzArgs[4], apzArgs[5], apzArgs[6], apzArgs[7], apzArgs[8], apzArgs[9], apzArgs[10], apzArgs[11], apzArgs[12] );
 
 		debug_write( zBuffer, strlen( zBuffer ) );
 	}
@@ -437,7 +455,7 @@ void panic( const char *pzFmt, ... )
 	}
 
 	va_start(args, pzFmt);
-	vsprintf( zBuf, pzFmt, args );
+	vsnprintf( zBuf, sizeof( zBuf ), pzFmt, args );
 	va_end(args);
 	dbcon_panic();
 	printk( "kernel panic : %s\n", zBuf );

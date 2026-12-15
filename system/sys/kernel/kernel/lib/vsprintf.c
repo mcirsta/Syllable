@@ -69,7 +69,11 @@ int __res; \
   n = ((unsigned long long) n) / (unsigned) base; \
   __res; })
 
-static char *number( char *str, long long num, int base, int size, int precision, int type )
+/* Stores a character if it is before the end of the buffer; the place goes
+   on either way, so that the length of the whole text is known. */
+#define PUT( c ) do { char __c = ( c ); if ( str < end ) *str = __c; ++str; } while ( 0 )
+
+static char *number( char *str, char *end, long long num, int base, int size, int precision, int type )
 {
 	char c, sign, tmp[140];
 	const char *digits = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -80,7 +84,7 @@ static char *number( char *str, long long num, int base, int size, int precision
 	if ( type & LEFT )
 		type &= ~ZEROPAD;
 	if ( base < 2 || base > 36 )
-		return 0;
+		return str;
 	c = ( type & ZEROPAD ) ? '0' : ' ';
 	sign = 0;
 	if ( type & SIGN )
@@ -120,35 +124,42 @@ static char *number( char *str, long long num, int base, int size, int precision
 	size -= precision;
 	if ( !( type & ( ZEROPAD + LEFT ) ) )
 		while ( size-- > 0 )
-			*str++ = ' ';
+			PUT( ' ' );
 	if ( sign )
-		*str++ = sign;
+		PUT( sign );
 
 	if ( type & SPECIAL )
 	{
 		if ( base == 8 )
-			*str++ = '0';
+			PUT( '0' );
 		else if ( base == 16 )
 		{
-			*str++ = '0';
-			*str++ = digits[33];
+			PUT( '0' );
+			PUT( digits[33] );
 		}
 	}
 
 	if ( !( type & LEFT ) )
 		while ( size-- > 0 )
-			*str++ = c;
+			PUT( c );
 	while ( i < precision-- )
-		*str++ = '0';
+		PUT( '0' );
 	while ( i-- > 0 )
-		*str++ = tmp[i];
+		PUT( tmp[i] );
 	while ( size-- > 0 )
-		*str++ = ' ';
+		PUT( ' ' );
 	return str;
 }
 
-int vsprintf( char *buf, const char *fmt, va_list args )
+/**
+ * Formats into a buffer of size bytes. Nothing is written past it, and what
+ * is written ends with a 0 unless size is 0.
+ * \return the length the whole text has, as in C99: it was cut short if
+ *     this is size or more.
+ */
+int vsnprintf( char *buf, size_t size, const char *fmt, va_list args )
 {
+	char *end;
 	int len;
 	unsigned long long num;
 	int i, base;
@@ -162,11 +173,16 @@ int vsprintf( char *buf, const char *fmt, va_list args )
 				   number of chars for from string */
 	int qualifier;		/* 'h', 'l', or 'L' for integer fields */
 
+	/* vsprintf() gives no bound: the end stays within the address space */
+	if ( size > ( size_t )-1 - ( uintptr_t )buf )
+		size = ( size_t )-1 - ( uintptr_t )buf;
+	end = buf + size;
+
 	for ( str = buf; *fmt; ++fmt )
 	{
 		if ( *fmt != '%' )
 		{
-			*str++ = *fmt;
+			PUT( *fmt );
 			continue;
 		}
 
@@ -243,11 +259,11 @@ int vsprintf( char *buf, const char *fmt, va_list args )
 		case 'c':
 			if ( !( flags & LEFT ) )
 				while ( --field_width > 0 )
-					*str++ = ' ';
-			*str++ = ( unsigned char )va_arg( args, int );
+					PUT( ' ' );
+			PUT( ( unsigned char )va_arg( args, int ) );
 
 			while ( --field_width > 0 )
-				*str++ = ' ';
+				PUT( ' ' );
 			continue;
 
 		case 's':
@@ -260,11 +276,11 @@ int vsprintf( char *buf, const char *fmt, va_list args )
 
 			if ( !( flags & LEFT ) )
 				while ( len < field_width-- )
-					*str++ = ' ';
+					PUT( ' ' );
 			for ( i = 0; i < len; ++i )
-				*str++ = *s++;
+				PUT( *s++ );
 			while ( len < field_width-- )
-				*str++ = ' ';
+				PUT( ' ' );
 			continue;
 
 		case 'p':
@@ -277,38 +293,30 @@ int vsprintf( char *buf, const char *fmt, va_list args )
 			{
 				field_width -= 2;	// "0x"
 			}
-			*str++ = '0';  *str++ = 'x';
-			str = number( str, ( unsigned long )va_arg( args, void * ), 16, field_width, precision, flags );
+			PUT( '0' );  PUT( 'x' );
+			str = number( str, end, ( unsigned long )va_arg( args, void * ), 16, field_width, precision, flags );
 
 			continue;
 
 
 		case 'n':
+			/* Nothing is stored, as in Linux since 3.13: no kernel
+			   code uses it, and a format that comes from a program
+			   (sys_DebugPrint()) could write where it liked with
+			   it. Its argument is taken. */
 			if ( qualifier == 'l' )
-			{
-				long *ip = va_arg( args, long * );
-
-				*ip = ( str - buf );
-			}
+				( void )va_arg( args, long * );
 			else if ( qualifier == 'L' )
-			{
-				long long *ip = va_arg( args, long long * );
-
-				*ip = ( str - buf );
-			}
+				( void )va_arg( args, long long * );
 			else
-			{
-				int *ip = va_arg( args, int * );
-
-				*ip = ( str - buf );
-			}
+				( void )va_arg( args, int * );
 			continue;
 /* remove "%f" support -- if you must use floats in the kernel, cast to int and use "%d" instead
 		case 'f':
 			num = va_arg( args, double );
 
 			flags |= SIGN;
-			str = number( str, num, 10, field_width, precision, flags );
+			str = number( str, end, num, 10, field_width, precision, flags );
 //      break;
 			continue;
  */
@@ -331,9 +339,9 @@ int vsprintf( char *buf, const char *fmt, va_list args )
 
 		default:
 			if ( *fmt != '%' )
-				*str++ = '%';
+				PUT( '%' );
 			if ( *fmt )
-				*str++ = *fmt;
+				PUT( *fmt );
 			else
 				--fmt;
 			continue;
@@ -359,10 +367,32 @@ int vsprintf( char *buf, const char *fmt, va_list args )
 		else
 			num = va_arg( args, unsigned int );
 
-		str = number( str, num, base, field_width, precision, flags );
+		str = number( str, end, num, base, field_width, precision, flags );
 	}
-	*str = '\0';
+	if ( size > 0 )
+	{
+		if ( str < end )
+			*str = '\0';
+		else
+			end[-1] = '\0';
+	}
 	return str - buf;
+}
+
+int vsprintf( char *buf, const char *fmt, va_list args )
+{
+	return vsnprintf( buf, ( ~0U ) >> 1, fmt, args );
+}
+
+int snprintf( char *buf, size_t size, const char *fmt, ... )
+{
+	va_list args;
+	int i;
+
+	va_start( args, fmt );
+	i = vsnprintf( buf, size, fmt, args );
+	va_end( args );
+	return i;
 }
 
 int sprintf( char *buf, const char *fmt, ... )
