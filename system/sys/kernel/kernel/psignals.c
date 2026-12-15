@@ -1295,12 +1295,13 @@ int sys_killpg( const pid_t nGrp, const int nSigNum )
 	Thread_s *psThread;
 	bool bFound = false;
 	bool bPermError = false;
-	int nFlg = cli();
+	int nFlg;
 
 	if ( nSigNum < 0 || nSigNum > _NSIG )
 	{
 		return ( -EINVAL );
 	}
+	nFlg = cli();
 
 	sched_lock();
 	FOR_EACH_THREAD( hThread, psThread )
@@ -1332,12 +1333,13 @@ int sys_kill_proc( proc_id hProcess, int nSigNum )
 	Thread_s *psThread;
 	bool bFound = false;
 	bool bPermError = false;
-	int nFlg = cli();
+	int nFlg;
 
 	if ( nSigNum < 0 || nSigNum > _NSIG )
 	{
 		return ( -EINVAL );
 	}
+	nFlg = cli();
 
 	sched_lock();
 	FOR_EACH_THREAD( hThread, psThread )
