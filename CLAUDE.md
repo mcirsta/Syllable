@@ -23,6 +23,7 @@ string).
   - build only what is needed now;
   - agents for research and review, not bulk code.
 - **Open items.** Every gap, limit or untested path goes into [docs/open-items.md](docs/open-items.md) in the commit that leaves it. An item leaves the list only when it is fixed or when the owner decides it is not going to be fixed. Read the list at the start of each step.
+- **Latin scripts only, for now** (owner, 2026-12-15). Other scripts (Greek, Cyrillic, Arabic, Asian and so on) are not supported: that a font or a keymap for one is missing is no open item.
 - **Parked:** the Slint bridge and `@syllable` style are an unbuilt draft kept outside this repository. Do not extend it until Syllable can run it.
 - **Tooling:**
   - only C and C++ for the OS;
