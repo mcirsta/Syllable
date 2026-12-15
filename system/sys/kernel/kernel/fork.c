@@ -185,9 +185,6 @@ int do_exit( int nErrorCode )
 	}
 
 	psProc = psThread->tr_psProcess;
-	psParentThread = get_thread_by_handle( psThread->tr_hParent );
-	psParentProc = psParentThread->tr_psProcess;
-	hOurPGrp = psParentProc->pr_hPGroupID;
 
 	/* After exit_group() every thread ends with the code of the process,
 	 * also the ones that the call killed.
@@ -267,6 +264,14 @@ int do_exit( int nErrorCode )
 	// Hand children over to the psycho killer (init thread)
 	cli();
 	sched_lock();
+
+	/* The parent is looked up only here, as closing the files can wait: a
+	 * parent that ended meanwhile has handed this thread over to init, as is
+	 * done below with the same lock held, and can be freed already. */
+	psParentThread = get_thread_by_handle( psThread->tr_hParent );
+	psParentProc = psParentThread->tr_psProcess;
+	hOurPGrp = psParentProc->pr_hPGroupID;
+
 	for ( hChild = 0; -1 != hChild; hChild = get_next_thread( hChild ) )
 	{
 		Thread_s *psChild = get_thread_by_handle( hChild );
