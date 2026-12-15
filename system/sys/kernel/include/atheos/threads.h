@@ -31,28 +31,13 @@ extern "C" {
 
 #define	TF_DEADLOCK	0x0001
 
-status_t get_thread_info( const thread_id hThread, thread_info* const psInfo );
-status_t get_next_thread_info( thread_info* psInfo );
-proc_id get_thread_proc( const thread_id hThread );
 thread_id get_thread_id( const char* const pzName );
-proc_id get_process_id( const char* pzName );
 
 status_t rename_process( int nProcessID, const char* pzName );
 status_t rename_thread( thread_id hThread, const char* const pzName );
 
-status_t send_data( const thread_id hThread, const uint32 nCode, void* const pData, const uint32 nSize );
-uint32 receive_data( thread_id* const phSender, void* const pData, const uint32 nSize );
-int thread_data_size( void );
-int has_data( const thread_id hThread );
-
-thread_id spawn_thread( const char* const pzName, void* const pfEntry, const int nPri, int nStackSize, void* const pData );
-status_t suspend_thread( const thread_id hThread );
-status_t resume_thread( const thread_id hThread );
-
 status_t suspend( void );
 status_t wakeup_thread( thread_id hThread, bool bWakeupSuspended );
-
-int	exit_thread( int nCode );
 
 int wait_for_thread( const thread_id hThread );
 

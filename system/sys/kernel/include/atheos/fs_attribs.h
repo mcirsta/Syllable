@@ -40,24 +40,6 @@ typedef struct
     size_t	wa_nLen;
 } WriteAttrParams_s;
 
-#ifndef __KERNEL__
-
-#include <dirent.h>
-#include <sys/types.h>
-
-DIR*   open_attrdir( int nFile );
-int    close_attrdir( DIR* pDir );
-void   rewind_attrdir( DIR* pDir );
-struct dirent* read_attrdir( DIR* pDir );
-
-ssize_t write_attr( int nFile, const char *pzAttrName, int nFlags, int nType, const void* pBuffer, off_t nPos, size_t nLen );
-ssize_t read_attr( int nFile, const char *pzAttrName, int nType, void* pBuffer, off_t nPos, size_t nLen );
-
-#endif
-
-int remove_attr( int nFile, const char* pzName );
-int stat_attr( int nFile, const char* pzName, struct attr_info* psBuffer );
-
 #ifdef __cplusplus
 }
 #endif

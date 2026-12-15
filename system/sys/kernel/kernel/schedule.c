@@ -1047,38 +1047,6 @@ status_t suspend( void )
 	return ( nError );
 }
 
-/** Suspend a thread
- * \par Description:
- * Suspend the given thread.  If the given thread is the current thread, call suspend().  Otherwise,
- * send a STOP signal to the thread.
- * XXXDFG should probably error if current thread
- * \par Note:
- * \par Locks Required:
- * None
- * \par Locks Taken:
- * None
- * \par Warning:
- * May schedule
- * \param hThread	ID of thread to suspend
- * \return 0 on success, negative error code on failure
- * \sa
- ****************************************************************************/
-status_t sys_suspend_thread( const thread_id hThread )
-{
-	Thread_s *psMyThread = CURRENT_THREAD;
-	int nError;
-
-	if ( hThread == psMyThread->tr_hThreadID )	/* We are about to suspend our self     */
-	{
-		nError = suspend();
-	}
-	else
-	{
-		nError = sys_kill( hThread, SIGSTOP );
-	}
-	return ( nError );
-}
-
 /** Stop the current thread
  * \par Description:
  * Stop the current thread.  If <bNotifyParent> is true, and there is a parent to this thread, send
@@ -1119,24 +1087,6 @@ status_t stop_thread( bool bNotifyParent )
 	Schedule();
 
 	return ( 0 );
-}
-
-/** Resume a thread
- * \par Description:
- * Resume the given thread.  It must be either waiting or sleeping.  call wakeup_thread() to do the
- * work.
- * \par Note:
- * \par Locks Required:
- * None
- * \par Locks Taken:
- * \par Warning:
- * \param nThread	ID of thread to resume
- * \return 0 on success, negative error code on failure
- * \sa
- ****************************************************************************/
-status_t sys_resume_thread( const thread_id hThread )
-{
-	return ( wakeup_thread( hThread, false ) );
 }
 
 /** Wake up a thread
@@ -1556,11 +1506,6 @@ static int do_wait_for_thread( const thread_id hThread, bool bSignals )
 	put_cpu_flags( nFlg );
 
 	return ( nResult );
-}
-
-int sys_wait_for_thread( const thread_id hThread )
-{
-	return ( do_wait_for_thread( hThread, true ) );
 }
 
 /** Wait for a thread to exit, through signals

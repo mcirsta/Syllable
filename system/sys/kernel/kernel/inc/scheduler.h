@@ -211,8 +211,6 @@ struct _Process
 	int pr_nSession;
 	bool pr_bIsGroupLeader;
 
-	ImageContext_s *pr_psImageContext;
-
 	MemContext_s *tc_psMemSeg;	/* MMU segment. */
 
 	area_id pr_nHeapArea;

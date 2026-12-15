@@ -74,46 +74,6 @@ Process_s *get_proc_by_handle( proc_id hProcID )
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/ 
-proc_id sys_get_next_proc( const proc_id hPrev ) 
-{
-	proc_id hNext;
-	int nFlg = cli();
-
-	sched_lock();
-	hNext = MArray_GetNextIndex( &g_sProcessTable, hPrev );
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	return ( hNext );
-}
-
-
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/ 
-proc_id sys_get_prev_proc( const proc_id hProc ) 
-{
-	proc_id hPrev;
-	int nFlg = cli();
-
-	sched_lock();
-	hPrev = MArray_GetPrevIndex( &g_sProcessTable, hProc );
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	return ( hPrev );
-}
-
-
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/ 
 static Process_s *get_process_by_name( const char *pzName ) 
 {
 	Process_s *psProc = NULL;
@@ -152,36 +112,6 @@ proc_id sys_get_process_id( const char *pzName )
 	return ( hProcID );
 }
 
-
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/ 
-status_t sys_rename_process( int nProcessID, const char *pzName ) 
-{
-	Process_s *psProc;
-
-	if ( nProcessID != -1 )
-	{
-		psProc = get_proc_by_handle( nProcessID );
-	}
-	else
-	{
-		psProc = CURRENT_PROC;
-	}
-	if ( NULL != psProc )
-	{
-		strncpy_from_user( psProc->tc_zName, pzName, OS_NAME_LENGTH );
-		return ( 0 );
-	}
-	else
-	{
-		return ( -ESRCH );
-	}
-}
 
 
 //****************************************************************************/

@@ -105,7 +105,7 @@ static void do_print_symbol( int nIndex, uint32 nAddress )
 	{
 		image_info sInfo;
 
-		if ( get_image_info( nAddress < AREA_FIRST_USER_ADDRESS, nModule, -1, &sInfo ) >= 0 )
+		if ( get_image_info( nModule, -1, &sInfo ) >= 0 )
 		{
 			strncpy( zModuleName, sInfo.ii_name, 64 );
 			zModuleName[63] = '\0';

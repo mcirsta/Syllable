@@ -28,8 +28,4 @@
 
 #define MAP_FAILED	-1
 
-void* sys_mmap( void *pAddr, size_t nLen, int nFlags, int nFile, off_t nOffset );
-int sys_munmap( void *pAddr, size_t nLen );
-int sys_mprotect( void *pAddr, size_t nLen, int nProt );
-
 #endif	/* __F_KERNEL_MMAN_H__ */

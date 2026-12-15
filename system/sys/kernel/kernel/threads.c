@@ -132,35 +132,6 @@ status_t sys_get_thread_info( const thread_id hThread, thread_info * const psInf
  * SEE ALSO:
  ****************************************************************************/
 
-proc_id sys_get_thread_proc( const thread_id hThread )
-{
-	proc_id hProc;
-	Thread_s *psThread;
-	uint32 nFlg = cli();
-
-	sched_lock();
-
-	psThread = get_thread_by_handle( hThread );
-	if ( psThread != NULL )
-	{
-		hProc = psThread->tr_psProcess->tc_hProcID;
-	}
-	else
-	{
-		hProc = -1;
-	}
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	return ( hProc );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 thread_id get_next_thread( thread_id hPrev )
 {
 	thread_id hNext;
@@ -207,23 +178,6 @@ Thread_s *get_thread_by_name( const char *pzName )
 
 	printk( "Error : FindThread() with name is not yet supported!!\n" );
 	return ( NULL );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-Thread_s *GetThreadAddr( thread_id hThread )
-{
-	if ( hThread == -1 )
-	{
-		return ( CURRENT_THREAD );
-	}
-
-	return ( MArray_GetObj( &g_sThreadTable, hThread ) );
 }
 
 /*****************************************************************************
@@ -310,22 +264,6 @@ thread_id sys_get_thread_id( const char *const pzName )
  * SEE ALSO:
  ****************************************************************************/
 
-status_t sys_SetThreadName( const char *const pzName )
-{
-	Thread_s *psThread = CURRENT_THREAD;
-
-	printk( "WARNING: OBSOLETE FUNCTION sys_SetThreadName() CALLED!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n" );
-	strncpy_from_user( psThread->tr_zName, pzName, OS_NAME_LENGTH - 1 );
-	return ( 0 );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 status_t rename_thread( thread_id hThread, const char *const pzName )
 {
 	Thread_s *psThread;
@@ -355,21 +293,6 @@ status_t rename_thread( thread_id hThread, const char *const pzName )
 	put_cpu_flags( nFlg );
 
 	return ( nError );
-}
-
-status_t sys_rename_thread( thread_id hThread, const char *const pzName )
-{
-	char zName[OS_NAME_LENGTH];
-	int nError;
-
-	nError = strncpy_from_user( zName, pzName, OS_NAME_LENGTH - 1 );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_rename_thread() invalid name pointer\n" );
-		return ( nError );
-	}
-	zName[OS_NAME_LENGTH - 1] = '\0';
-	return ( rename_thread( hThread, zName ) );
 }
 
 static void free_kernel_stack( Thread_s *psThread )

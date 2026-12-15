@@ -20,9 +20,9 @@
 #ifndef __F_KERNEL_SYSINFO_H__
 #define __F_KERNEL_SYSINFO_H__
 
-#include <atheos/sysinfo.h>
+#include <kernel/types.h>
+#include <syllable/sysinfo.h>
 
-#undef get_system_info
 status_t get_system_info( system_info* psInfo, int nVersion );
 
 #endif	/* __F_KERNEL_SYSINFO_H__ */

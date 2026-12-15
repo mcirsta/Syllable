@@ -65,64 +65,7 @@ status_t do_get_system_info( system_info * psInfo, int nVersion, bool bFromKerne
 
 	switch ( nVersion )
 	{
-	/* Versions 1 and 2 removed in 0.6.6 */
-	case 3:
-		{
-			system_info_v3 sInfo;
-			int i;
-
-			sInfo.nBootTime = g_sSysBase.ex_nBootTime;	/* time of boot (# usec since 1/1/70) */
-			sInfo.nCPUCount = g_nActiveCPUCount;
-			sInfo.nCPUType = g_asProcessorDescs[g_nBootCPU].pi_nFeatures;
-			sInfo.nMaxPages = g_sSysBase.ex_nTotalPageCount;	/* total # physical pages               */
-			sInfo.nFreePages = atomic_read( &g_sSysBase.ex_nFreePageCount );	/* Number of free physical pages        */
-			sInfo.nCommitedPages = g_sSysBase.ex_nCommitPageCount;	/* Total number of allocated pages      */
-			sInfo.nKernelMemSize = atomic_read( &g_sSysBase.ex_nKernelMemSize );
-
-			sInfo.nPageFaults = atomic_read( &g_sSysBase.ex_nPageFaultCount );	/* Number of page faults                */
-			sInfo.nUsedSemaphores = atomic_read( &g_sSysBase.ex_nSemaphoreCount );	/* Number of semaphores in use          */
-			sInfo.nUsedPorts = atomic_read( &g_sSysBase.ex_nMessagePortCount );	/* Number of message ports in use       */
-			sInfo.nUsedThreads = atomic_read( &g_sSysBase.ex_nThreadCount );	/* Number of living threads             */
-			sInfo.nUsedProcesses = atomic_read( &g_sSysBase.ex_nProcessCount );	/* Number of living processes           */
-
-			sInfo.nLoadedImageCount = atomic_read( &g_sSysBase.ex_nLoadedImageCount );
-			sInfo.nImageInstanceCount = atomic_read( &g_sSysBase.ex_nImageInstanceCount );
-
-			sInfo.nOpenFileCount = atomic_read( &g_sSysBase.ex_nOpenFileCount );
-			sInfo.nAllocatedInodes = atomic_read( &g_sSysBase.ex_nAllocatedInodeCount );
-			sInfo.nLoadedInodes = atomic_read( &g_sSysBase.ex_nLoadedInodeCount );
-			sInfo.nUsedInodes = atomic_read( &g_sSysBase.ex_nUsedInodeCount );
-			sInfo.nBlockCacheSize = atomic_read( &g_sSysBase.ex_nBlockCacheSize );
-			sInfo.nDirtyCacheSize = atomic_read( &g_sSysBase.ex_nDirtyCacheSize );
-			sInfo.nLockedCacheBlocks = g_sSysBase.ex_nLockedCacheBlocks;
-
-			strcpy( sInfo.zKernelName, g_pzKernelName );	/* Name of kernel image            */
-			strcpy( sInfo.zKernelBuildDate, g_pzBuildData );	/* Date of kernel built            */
-			strcpy( sInfo.zKernelBuildTime, g_pzBuildTime );	/* Time of kernel built            */
-			strcpy( sInfo.zKernelCpuArch, g_pzCpuArch );	/* CPU this kernel is running on   */
-			strcpy( sInfo.zKernelSystem, g_pzSystem );	/* OS name (E.g. "Syllable")       */
-
-			for ( i = 0; i < g_nActiveCPUCount; ++i )
-			{
-				int nID = logical_to_physical_cpu_id( i );
-
-				sInfo.asCPUInfo[i].nCoreSpeed = g_asProcessorDescs[nID].pi_nCoreSpeed;
-				sInfo.asCPUInfo[i].nBusSpeed = g_asProcessorDescs[nID].pi_nBusSpeed;
-				sInfo.asCPUInfo[i].nActiveTime = get_system_time();
-				sInfo.asCPUInfo[i].nActiveTime -= g_asProcessorDescs[nID].pi_psIdleThread->tr_nCPUTime;
-			}
-
-			sInfo.nKernelVersion = g_nKernelVersion;
-			if( bFromKernel )
-			{
-				memcpy( psInfo, &sInfo, sizeof( sInfo ) );
-				nRet = 0;
-			}
-			else
-				nRet = memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) );
-			return nRet;
-		}
-	case 4:
+	case SYS_INFO_VERSION:
 		{
 			system_info sInfo;
 			int i;
@@ -281,53 +224,6 @@ int printk( const char *fmt, ... )
 	debug_write( zBuffer, strlen( zBuffer ) );
 #endif
 	return ( 0 );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void sys_dbprintf( const char *fmt, ... )
-{
-#ifdef _ENABLE_PRINTK
-	if ( SysBase )
-	{
-		Thread_s *psThread = CURRENT_THREAD;
-		char String[512];
-		char zBuffer[1024];
-		va_list sArgs;
-		int nFlg;
-
-		nFlg = cli();
-
-		if ( NULL != psThread )
-		{
-			Process_s *psProc;
-
-			if ( ( psProc = CURRENT_PROC ) )
-			{
-				snprintf( String, sizeof( String ), "%d:%s::%s : %s", get_processor_id(), psProc->tc_zName, psThread->tr_zName, fmt );
-			}
-			else
-			{
-				snprintf( String, sizeof( String ), "%s : %s", psThread->tr_zName, fmt );
-			}
-		}
-		else
-		{
-			snprintf( String, sizeof( String ), "%d : %s", get_processor_id(), fmt );
-		}
-		put_cpu_flags( nFlg );
-		va_start( sArgs, fmt );
-		vsnprintf( zBuffer, sizeof( zBuffer ), String, sArgs );
-		va_end( sArgs );
-
-		debug_write( zBuffer, strlen( zBuffer ) );
-	}
-#endif
 }
 
 /*****************************************************************************

@@ -1883,74 +1883,6 @@ int sys_based_open( int nRootFD, const char *a_pzPath, int nFlags, ... )
  * SEE ALSO:
  ****************************************************************************/
 
-static int do_open_image_file( bool bKernel, int nImageID )
-{
-	Process_s *psProc = CURRENT_PROC;
-	int nFile;
-
-	if ( nImageID == IMGFILE_BIN_DIR )
-	{
-		if ( psProc->pr_psIoContext->ic_psBinDir != NULL )
-		{
-			LOCK_INODE_RO( psProc->pr_psIoContext->ic_psBinDir );
-			nFile = open_inode( bKernel, psProc->pr_psIoContext->ic_psBinDir, FDT_DIR, O_RDONLY );
-			UNLOCK_INODE_RO( psProc->pr_psIoContext->ic_psBinDir );
-		}
-		else
-		{
-			nFile = -ENOENT;
-		}
-	}
-	else
-	{
-		Inode_s *psInode = get_image_inode( nImageID );
-
-		if ( psInode != NULL )
-		{
-			LOCK_INODE_RO( psInode );
-			nFile = open_inode( bKernel, psInode, FDT_FILE, O_RDONLY );
-			UNLOCK_INODE_RO( psInode );
-			put_inode( psInode );
-		}
-		else
-		{
-			nFile = -ENOENT;
-		}
-	}
-	return ( nFile );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int open_image_file( int nImageID )
-{
-	return ( do_open_image_file( true, nImageID ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_open_image_file( int nImageID )
-{
-	return ( do_open_image_file( false, nImageID ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 static int copy_fd( bool bKernel, File_s *psFile )
 {
 	int nFile;
@@ -2332,52 +2264,6 @@ int sys_symlink( const char *a_pzSrc, const char *a_pzDst )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_based_symlink( int nDir, const char *a_pzSrc, const char *a_pzDst )
-{
-	char *pzSrc = NULL;
-	char *pzDst = NULL;
-	File_s *psFile;
-	int nError;
-
-	psFile = get_fd( false, nDir );
-
-	if ( psFile == NULL )
-	{
-		return ( -EMFILE );
-	}
-	if ( psFile->f_nType != FDT_DIR )
-	{
-		put_fd( psFile );
-		return ( -ENOTDIR );
-	}
-	nError = strndup_from_user( a_pzSrc, PATH_MAX, &pzSrc );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_based_symlink() failed to dup source path\n" );
-		goto error;
-	}
-	nError = strndup_from_user( a_pzDst, PATH_MAX, &pzDst );
-
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_based_symlink() failed to dup dest path\n" );
-		goto error;
-	}
-	nError = do_symlink( psFile->f_psInode, pzSrc, pzDst );
-      error:
-	kfree( pzSrc );
-	kfree( pzDst );
-	put_fd( psFile );
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int do_freadlink( bool bKernel, int nFile, char *pzBuffer, size_t nBufSize )
 {
 	File_s *psFile;
@@ -2452,18 +2338,6 @@ int do_freadlink( bool bKernel, int nFile, char *pzBuffer, size_t nBufSize )
 int freadlink( int nFile, char *pzBuffer, size_t nBufSize )
 {
 	return ( do_freadlink( true, nFile, pzBuffer, nBufSize ) );
-}
-
-int sys_freadlink( int nFile, char *pzBuffer, size_t nBufSize )
-{
-	int nError;
-
-	if ( verify_mem_area( pzBuffer, nBufSize, true ) < 0 )
-	{
-		return ( -EFAULT );
-	}
-	nError = do_freadlink( false, nFile, pzBuffer, nBufSize );
-	return ( nError );
 }
 
 /*****************************************************************************
@@ -3638,138 +3512,9 @@ int do_getdents( bool bKernel, int nFile, struct kernel_dirent *psDirEnt, int nB
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_getdents( int nFile, struct kernel_dirent *psDirEnt, int nBufSize )
-{
-	int nError;
-
-	nError = verify_mem_area( psDirEnt, nBufSize, true );
-	if ( nError < 0 )
-	{
-		printk( "sys_getdents() failed to lock destination buffer (%d)\n", nBufSize );
-		return ( -EFAULT );
-	}
-	nError = do_getdents( false, nFile, psDirEnt, nBufSize );
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int getdents( int nFile, struct kernel_dirent *psDirEnt, int nBufSize )
 {
 	return ( do_getdents( true, nFile, psDirEnt, nBufSize ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int do_rewinddir( bool bKernel, int nFile )
-{
-	File_s *psFile;
-	Inode_s *psInode;
-	int nError;
-
-	psFile = get_fd( bKernel, nFile );
-
-	if ( NULL == psFile )
-	{
-		return ( -EBADF );
-	}
-
-	if ( psFile->f_nType != FDT_DIR )
-	{
-		nError = -ENOTDIR;
-		goto error;
-	}
-
-	psInode = psFile->f_psInode;
-
-	LOCK_INODE_RO( psInode );
-
-
-	if ( NULL == psInode->i_psOperations->rewinddir )
-	{
-		UNLOCK_INODE_RO( psInode );
-		put_fd( psFile );
-		return ( -ENOSYS );
-	}
-	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
-	nError = psInode->i_psOperations->rewinddir( psInode->i_psVolume->v_pFSData, psInode->i_pFSData, psFile->f_pFSCookie );
-	psFile->f_nPos = 0;
-	UNLOCK_INODE_RO( psInode );
-      error:
-	put_fd( psFile );
-
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_rewinddir( int nFile )
-{
-	return ( do_rewinddir( false, nFile ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_utime( const char *a_pzPath, const struct utimbuf *psBuf )
-{
-	Inode_s *psInode;
-	struct stat sStat;
-	int nError;
-	char *pzPath;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_utime() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	nError = get_named_inode( NULL, pzPath, &psInode, true, true );
-	kfree( pzPath );
-
-	if ( nError < 0 )
-	{
-		goto error1;
-	}
-	if ( NULL != psBuf )
-	{
-		sStat.st_mtime = psBuf->modtime;
-		sStat.st_atime = psBuf->actime;
-	}
-	else
-	{
-		sStat.st_mtime = sStat.st_atime = sys_GetTime( NULL );
-	}
-
-	nError = check_set_times( psInode, psBuf == NULL );
-	if ( nError >= 0 )
-	{
-		nError = cfs_wstat( psInode, &sStat, WSTAT_ATIME | WSTAT_MTIME );
-	}
-
-	put_inode( psInode );
-      error1:
-	return ( nError );
 }
 
 /*****************************************************************************
@@ -4039,90 +3784,6 @@ int stat( const char *pzPath, struct stat *psStat )
 	return ( nError );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_stat( const char *a_pzPath, struct stat *psStat )
-{
-	struct stat sStat;
-	int nError;
-	char *pzPath;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_stat() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	nError = stat( pzPath, &sStat );
-	kfree( pzPath );
-
-	if ( nError >= 0 )
-	{
-		if ( memcpy_to_user( psStat, &sStat, sizeof( sStat ) ) < 0 )
-		{
-			printk( "sys_stat() invalid buffer pointer\n" );
-			return ( -EFAULT );
-		}
-	}
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_lstat( const char *a_pzPath, struct stat *psStat )
-{
-	struct stat sStat;
-	Inode_s *psInode;
-	int nError;
-	char *pzPath;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_lstat() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	nError = get_named_inode( NULL, pzPath, &psInode, true, false );
-	kfree( pzPath );
-
-	if ( nError < 0 )
-	{
-		return ( nError );
-	}
-
-	nError = cfs_rstat( psInode, &sStat, false );
-
-	if ( 0 == nError )
-	{
-		nError = memcpy_to_user( psStat, &sStat, sizeof( sStat ) );
-	}
-	else
-	{
-		printk( "Error: sys_lstat() rstat() failed\n" );
-	}
-
-	if ( g_bFixMode )
-	{
-		psStat->st_mode |= 0777;
-	}
-
-	put_inode( psInode );
-
-	return ( nError );
-}
-
 int lstat( const char *pzPath, struct stat *psStat )
 {
 	Inode_s *psInode;
@@ -4235,53 +3896,9 @@ int do_fstat( bool bKernel, int nFile, struct stat *psStat )
 	return ( nError );
 }
 
-int sys_fstat( int nFile, struct stat *psStat )
-{
-	return ( do_fstat( false, nFile, psStat ) );
-}
-
 int fstat( int nFile, struct stat *psStat )
 {
 	return ( do_fstat( true, nFile, psStat ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_isatty( int nFile )
-{
-	File_s *psFile;
-	Inode_s *psInode;
-	int nError;
-
-	printk( "Wheee!!!! someone called sys_isatty!!!\n" );
-	psFile = get_fd( false, nFile );
-
-	if ( NULL == psFile )
-	{
-		return ( 0 );
-	}
-
-	psInode = psFile->f_psInode;
-
-	LOCK_INODE_RO( psInode );
-	if ( psInode->i_psOperations->isatty )
-	{
-		kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
-		nError = psInode->i_psOperations->isatty( psInode->i_psVolume->v_pFSData, psInode->i_pFSData );
-	}
-	else
-	{
-		nError = 0;
-	}
-	UNLOCK_INODE_RO( psInode );
-	put_fd( psFile );
-
-	return ( nError );
 }
 
 /*****************************************************************************
@@ -4398,18 +4015,6 @@ int sys_lseek( int nFile, uint32 nOffLow, uint32 nOffHigh, int nMode, off_t *pnN
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_old_seek( int nFile, int nOffset, int nMode )
-{
-	return ( do_lseek( false, nFile, nOffset, nMode ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int mknod( const char *pzPath, int nMode, dev_t nDev )
 {
 	Inode_s *psParent = NULL;
@@ -4449,22 +4054,6 @@ int mknod( const char *pzPath, int nMode, dev_t nDev )
 	UNLOCK_INODE_RO( psParent );
       error1:
 	put_inode( psParent );
-	return ( nError );
-}
-
-int sys_mknod( const char *a_pzPath, int nMode, dev_t nDev )
-{
-	char *pzPath = NULL;
-	int nError;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_mknod() failed to dup source path\n" );
-		return ( nError );
-	}
-	nError = mknod( pzPath, nMode, nDev );
-	kfree( pzPath );
 	return ( nError );
 }
 
@@ -4572,48 +4161,6 @@ int sys_mkdir( const char *a_pzPath, mode_t nMode )
 	kfree( pzPath );
 	return ( nError );
 }
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_based_mkdir( int nDir, const char *a_pzPath, mode_t nMode )
-{
-	File_s *psFile;
-	char *pzPath = NULL;
-	int nError;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_based_mkdir() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	psFile = get_fd( false, nDir );
-
-	if ( psFile == NULL )
-	{
-		nError = -EMFILE;
-		goto error1;
-	}
-	if ( psFile->f_nType != FDT_DIR )
-	{
-		nError = -ENOTDIR;
-		goto error2;
-	}
-	nError = do_mkdir( psFile->f_psInode, pzPath, nMode );
-      error2:
-	put_fd( psFile );
-      error1:
-	kfree( pzPath );
-	return ( nError );
-}
-
-
 
 /*****************************************************************************
  * NAME:
@@ -4731,46 +4278,6 @@ int sys_rmdir( const char *a_pzPath )
 	}
 
 	nError = do_rmdir( NULL, pzPath );
-	kfree( pzPath );
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_based_rmdir( int nDir, const char *a_pzPath )
-{
-	File_s *psFile;
-	char *pzPath = NULL;
-	int nError;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_based_rmdir() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	psFile = get_fd( false, nDir );
-
-	if ( psFile == NULL )
-	{
-		nError = -EMFILE;
-		goto error1;
-	}
-	if ( psFile->f_nType != FDT_DIR )
-	{
-		nError = -ENOTDIR;
-		goto error2;
-	}
-	nError = do_rmdir( psFile->f_psInode, pzPath );
-      error2:
-	put_fd( psFile );
-      error1:
 	kfree( pzPath );
 	return ( nError );
 }
@@ -4941,60 +4448,6 @@ int chdir( const char *pzPath )
 	return ( nError );
 }
 
-int sys_chroot( const char *a_pzPath )
-{
-	IoContext_s *psCtx = get_current_iocxt( false );
-	Inode_s *psInode;
-	Inode_s *psOldInode;
-	struct stat sStat;
-	int nError;
-	char *pzPath;
-
-	if ( is_root( false ) == false )
-	{
-		return ( -EPERM );
-	}
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_chroot() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	nError = get_named_inode( NULL, pzPath, &psInode, true, true );
-	kfree( pzPath );
-
-	if ( nError < 0 )
-	{
-		goto error1;
-	}
-	nError = cfs_rstat( psInode, &sStat, true );
-
-	if ( nError < 0 )
-	{
-		goto error2;
-	}
-	if ( S_ISDIR( sStat.st_mode ) == false )
-	{
-		nError = -ENOTDIR;
-		goto error2;
-	}
-	LOCK( psCtx->ic_hLock );
-	psOldInode = psCtx->ic_psRootDir;
-	psCtx->ic_psRootDir = psInode;
-	UNLOCK( psCtx->ic_hLock );
-
-	if ( psOldInode != NULL )
-	{
-		put_inode( psOldInode );
-	}
-	return ( EOK );
-      error2:
-	put_inode( psInode );
-      error1:
-	return ( nError );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -5086,46 +4539,6 @@ int sys_unlink( const char *a_pzPath )
 		return ( nError );
 	}
 	nError = do_unlink( NULL, pzPath );
-	kfree( pzPath );
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_based_unlink( int nDir, const char *a_pzPath )
-{
-	File_s *psFile;
-	char *pzPath = NULL;
-	int nError;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_based_unlink() failed to dup source path\n" );
-		return ( nError );
-	}
-
-	psFile = get_fd( false, nDir );
-
-	if ( psFile == NULL )
-	{
-		nError = -EMFILE;
-		goto error1;
-	}
-	if ( psFile->f_nType != FDT_DIR )
-	{
-		nError = -ENOTDIR;
-		goto error2;
-	}
-	nError = do_unlink( psFile->f_psInode, pzPath );
-      error2:
-	put_fd( psFile );
-      error1:
 	kfree( pzPath );
 	return ( nError );
 }
@@ -5640,136 +5053,9 @@ int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExc
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, struct kernel_timeval *psTimeOut )
-{
-	struct kernel_timeval sTimeOut;
-	bigtime_t nTimeOut = INFINITE_TIMEOUT;
-
-	if ( psTimeOut != NULL )
-	{
-		int nError = memcpy_from_user( &sTimeOut, psTimeOut, sizeof( sTimeOut ) );
-
-		if ( nError < 0 )
-		{
-			return ( nError );
-		}
-		nTimeOut = ( bigtime_t )sTimeOut.tv_sec * 1000000LL + ( bigtime_t )sTimeOut.tv_usec;
-	}
-	return ( do_select( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int sys_access( const char *a_pzPath, int nMode )
 {
 	return ( sys_faccessat( -1, a_pzPath, nMode, false ) );
-}
-
-void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset )
-{
-	int nProtFlags, nMapFlags;
-	area_id	hArea;
-	void *pRet = (void*)MAP_FAILED;
-
-	/* Protection & Flags arguments are muxed together so squeeze us in under the 5 arg limit */
-	nProtFlags = PROT_FLAGS( nFlags );
-	nMapFlags = MAP_FLAGS( nFlags );
-
-	kerndbg( KERN_DEBUG_LOW, "sys_mmap( %p, %d, 0x%02x, 0x%02x, %d, %d ) ENTER\n",
-			 pStart, nLen, nProtFlags, nMapFlags, nFile, (uint32)nOffset );
-
-	/* PROT_WRITE always implies PROT_READ */
-	if( nProtFlags & PROT_WRITE )
-		nProtFlags |= PROT_READ;
-
-	if( nMapFlags & MAP_FIXED )
-		nProtFlags &= AREA_EXACT_ADDRESS;	
-
-	if( nMapFlags & MAP_ANONYMOUS )
-	{
-		/* XXXKV: All MAP_ANONYMOUS maps are treated as MAP_PRIVATE I.e. no one else
-		   can see changes. However it is likely to be created with MAP_SHARED
-		   because MAP_PRIVATE may not be supported. Is there a difference between
-		   the two when used with MAP_ANONYMOUS? */
-
-		hArea = create_area( "mmap", &pStart, nLen, nLen, nProtFlags, AREA_NO_LOCK );
-		pRet = pStart;
-	}
-	else if( nMapFlags & MAP_PRIVATE )
-	{
-		printk( "%s: Eeek, somone asked for MAP_PRIVATE!\n", __FUNCTION__ );
-
-		/* XXXKV: Should be ENOTSUP but we don't have it(?!) */
-		pRet = (void*)-EINVAL;
-	}
-	else
-	{
-		File_s *psFile;
-		status_t nError;
-
-		psFile = get_fd( false, nFile );
-		if( NULL == psFile )
-		{
-			pRet = (void*)-EBADF;
-			goto error;
-		}
-
-		if( ( ( nProtFlags & PROT_WRITE ) && is_open_for( psFile, O_WRONLY ) == false ) ||
-			( ( nProtFlags & PROT_READ ) && is_open_for( psFile, O_RDONLY ) == false ) )
-		{
-			put_fd( psFile );
-			pRet = (void*)-EBADF;
-			goto error;
-		}
-
-		/* If it's not a normal file, pass it down for special handling */
-		if( ( psFile->f_nType != FDT_FILE ) && ( psFile->f_nType != FDT_SYMLINK ) )
-		{
-			put_fd( psFile );
-
-			/* XXXKV: Implement me */
-			printk( "%s: Can't mmap() things which are not FDT_FILE or FDT_SYMLINK yet (is %d).\n", __FUNCTION__, psFile->f_nType );
-			pRet = (void*)-EBADF;
-			goto error;
-		}
-
-		/* XXXKV: We could check if /dev/zero (DEVFS_DEVZERO) is being mapped and redirect to the MAP_ANONYMOUS route */
-
-		/* Create an area and attempt to map it to the file */
-		hArea = create_area( "mmap", &pStart, nLen, nLen, nProtFlags, AREA_NO_LOCK );
-		if( hArea < 0 )
-		{
-			put_fd( psFile );
-			pRet = (void*)MAP_FAILED;
-			goto error;
-		}
-
-		/* XXXKV: Hardwired for debugging... */
-		nOffset = 0;
-
-		nError = map_area_to_file( hArea, psFile, nProtFlags, nOffset, nLen );
-		if( nError == EOK )
-		{
-			pRet = pStart;
-
-			/* map_area_to_file() holds the File until it is no longer needed.
-			   delete_area() will handle the cleanup & call to put_fd() */
-		}
-		else
-		{
-			printk( "%s: map_area_to_file() failed (%d)\n", __FUNCTION__, nError );
-			put_fd( psFile );
-			pRet = (void*)(0 - nError);
-		}
-	}
-
-error:
-	return( pRet );
 }
 
 /*****************************************************************************
@@ -5797,28 +5083,6 @@ int get_file_blocks_p( File_s *psFile, off_t nPos, int nBlockCount, off_t *pnSta
 	nError = psInode->i_psOperations->get_file_blocks( psInode->i_psVolume->v_pFSData, psInode->i_pFSData, nPos, nBlockCount, pnStart, pnActualCount );
 	UNLOCK_INODE_RO( psInode );
 	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int32 sys_FileLength( int nFileDesc )
-{
-	struct stat sStat;
-	int nError = sys_fstat( nFileDesc, &sStat );
-
-	if ( 0 == nError )
-	{
-		return ( sStat.st_size );
-	}
-	else
-	{
-		return ( nError );
-	}
 }
 
 /*****************************************************************************

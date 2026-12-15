@@ -24,7 +24,6 @@
 extern "C" {
 #endif
 
-int debug_read( int nPort, char* pBuffer, int nSize );
 int debug_write( int nPort, const char* pBuffer, int nSize );
 
 int dbprintf( const char* pzFmt, ... ) __attribute__ ((format (printf, 1, 2)));

@@ -30,7 +30,6 @@ bigtime_t get_system_time( void );
 bigtime_t get_real_time( void );
 bigtime_t get_idle_time( int nProcessor );
 
-int set_real_time( bigtime_t nTime );
 
 status_t snooze( bigtime_t nTimeout );
 

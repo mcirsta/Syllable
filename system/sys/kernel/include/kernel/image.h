@@ -23,7 +23,7 @@
 #include <kernel/types.h>
 #include <atheos/image.h>
 
-int get_image_info( bool bKernel, int nImage, int nSubImage, image_info* psInfo );
+int get_image_info( int nImage, int nSubImage, image_info* psInfo );
 
 int get_symbol_by_address( int nLibrary, const char* pAddress, char* pzName, int nMaxNamLen, void** ppAddress );
 

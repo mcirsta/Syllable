@@ -376,7 +376,6 @@ int sys_execve( SysCallRegs_s *psRegs )
 	}
 	psProc->pr_psIoContext->ic_psBinDir = psBinDir;
 	psProc->pr_psIoContext->ic_nBinNode = sStat.st_ino;
-	close_all_images( psProc->pr_psImageContext );
 
 	empty_mem_context( psProc->tc_psMemSeg );
 

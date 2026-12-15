@@ -68,17 +68,10 @@
 
 /* Size of sigset_t in words.  */
 
-/* The kernel sigset_t is smaller than the version passed from glibc.  */
 typedef	struct
 {
   unsigned long int __val[_NSIG_WORDS];
 } sigset_t;
-
-# define _SIGSET_NWORDS (1024 / (8 * sizeof (unsigned long int)))
-typedef struct
-{
-  unsigned long int __val[_SIGSET_NWORDS];
-} libc_sigset_t;
 
 typedef struct sigaction
 {
@@ -87,21 +80,6 @@ typedef struct sigaction
   unsigned long sa_flags;
   void 		(*sa_restorer)(void);
 } SigAction_s;
-
-typedef struct libc_sigaction
-{
-  sighandler_t	sa_handler;
-  libc_sigset_t	sa_mask;
-  unsigned long sa_flags;
-  void 		(*sa_restorer)(void);
-};
-
-typedef struct sigaltstack
-{
-  void*		ss_sp;
-  size_t	ss_size;
-  int		ss_flags;
-} stack_t;
 
 /* Values returned from GetSignalMode() */
 
@@ -119,16 +97,12 @@ void send_timer_signals( bigtime_t nCurTime );
 int	raise(int _sig);
 
 void	(*signal(int nSig, void (*pFunc)(int)))(int);
-void	(*sys_signal(int nSig, void (*pFunc)(int)))(int);
 
 void	EnterSyscall( int dummy );
 void	ExitSyscall( int dummy );
-int	sys_sig_return( SysCallRegs_s *psRegs );
 
 int sys_kill( pid_t nPid, int nSig );
-int sys_sigaction( int nSig, const struct libc_sigaction *__restrict psAct,
-		   struct libc_sigaction *__restrict psOldAct );
-int sys_sigpending( libc_sigset_t *pSet );
+int sys_sigpending( sigset_t *pSet );
 int do_sigsuspend( sigset_t sMask );
 void set_wait_sigmask( sigset_t sMask );
 void restore_wait_sigmask( bool bInterrupted );
@@ -157,18 +131,10 @@ typedef struct
 
 void force_signal( int nSigNum, int nCode, uint32 nValue );
 int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAct );
-int sys_sigprocmask( int nHow, const libc_sigset_t *__restrict pSet,
-		     libc_sigset_t *__restrict pOldSet );
-
-int sys_sigsuspend( unsigned long int nSetHigh, unsigned long int nSetMid,
-		    unsigned long int nSetLow );
+int sys_sigprocmask( int nHow, const sigset_t *__restrict pSet,
+		     sigset_t *__restrict pOldSet );
 
 /* Obsolete signal set functions.  */
-int sys_sigaddset( sigset_t *pSet, int nSigNo );
-int sys_sigdelset( sigset_t *pSet, int nSigNo );
-int sys_sigemptyset( sigset_t *pSet );
-int sys_sigfillset( sigset_t *pSet );
-int sys_sigismember( const sigset_t *pSet, int nSigNo );
 
 /* Define inline signal set functions (based on glibc <bits/sigset.h>).  */
 

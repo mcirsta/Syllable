@@ -45,9 +45,8 @@
 #include <inc/ksyms.h>
 
 static sem_id g_hImageList;
-static ImageContext_s *g_psKernelCtx;
-
-int Seek( int, int, int );
+static sem_id g_hImageLock;
+static ElfImageInst_s *g_apsInstances[MAX_IMAGE_COUNT];	/* the kernel (0) and the drivers */
 
 static ElfImage_s *g_psFirstImage = NULL;
 
@@ -110,14 +109,6 @@ static void create_kernel_image( void )
 		panic( "create_kernel_image() no memory for symbols\n" );
 		return;
 	}
-	g_psKernelCtx = create_image_ctx();
-
-	if ( g_psKernelCtx == NULL )
-	{
-		panic( "create_kernel_image() no memory for kernel image context\n" );
-		return;
-	}
-
 	for ( i = 0; i < psImage->im_nSymCount; ++i )
 	{
 		void *pValue;
@@ -168,7 +159,7 @@ static void create_kernel_image( void )
 
 	g_psFirstImage = psImage;
 
-	g_psKernelCtx->ic_psInstances[0] = psInst;
+	g_apsInstances[0] = psInst;
 }
 
 int read_image_data( ElfImage_s *psImage, void *pBuffer, off_t nOffset, size_t nSize )
@@ -191,108 +182,6 @@ int read_image_data( ElfImage_s *psImage, void *pBuffer, off_t nOffset, size_t n
 		return ( read_pos_p( psImage->im_psFile, nOffset, pBuffer, nSize ) );
 	}
 
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static int open_library_file( const char *pzName, const char *pzSearchPath, char *pzFullPath )
-{
-	char zPath[512];
-	char zSysLibPath[256];
-	int nPathLen;
-	int nFile;
-
-	nFile = open( pzName, O_RDONLY );
-
-	if ( nFile >= 0 )
-	{
-		return ( nFile );
-	}
-
-	if ( pzSearchPath == NULL )
-	{
-		sys_get_system_path( zSysLibPath, 128 );
-		nPathLen = strlen( zSysLibPath );
-
-		if ( '/' != zSysLibPath[nPathLen - 1] )
-		{
-			zSysLibPath[nPathLen] = '/';
-			zSysLibPath[nPathLen + 1] = '\0';
-		}
-
-		strcat( zSysLibPath, "system/libraries/:/system/index/framework/libraries/" );
-		pzSearchPath = zSysLibPath;
-	}
-
-	if ( pzSearchPath != NULL )
-	{
-		const int nNameLen = strlen( pzName );
-		const char *pzStart = pzSearchPath;
-
-		for ( ;; )
-		{
-			const char *pzSep = strchr( pzStart, ':' );
-			int nLen;
-
-			if ( pzSep == NULL )
-			{
-				nLen = strlen( pzStart );
-			}
-			else
-			{
-				nLen = pzSep - pzStart;
-			}
-			if ( nLen != 0 )
-			{
-				int nTotLen = nLen + nNameLen + 1;
-				Inode_s *psParent = NULL;
-
-				if ( pzStart[nLen - 1] != '/' )
-				{
-					nTotLen++;	// We must add a "/" to the path
-				}
-				if ( nLen > 16 && strncmp( pzStart, "@program-folder@/", 17 ) == 0 )
-				{
-					pzStart += 17;
-					nLen -= 17;
-					psParent = CURRENT_PROC->pr_psIoContext->ic_psBinDir;
-				}
-				if ( nTotLen > sizeof( zPath ) )
-				{
-					pzStart += nLen + 1;
-					continue;
-				}
-				memcpy( zPath, pzStart, nLen );
-				pzStart += nLen + 1;
-				if ( zPath[nLen - 1] != '/' )
-				{
-					zPath[nLen++] = '/';
-				}
-				strcpy( zPath + nLen, pzName );
-				nFile = extended_open( true, psParent, zPath, NULL, O_RDONLY, 0 );
-
-				if ( nFile >= 0 )
-				{
-					return ( nFile );
-				}
-			}
-			else
-			{
-				pzStart++;
-			}
-			if ( pzSep == 0 )
-			{
-				break;
-			}
-		}
-	}
-	printk( "WARNING: open_library_file() failed to find %s in search path\n", pzName );
-	return ( -1 );
 }
 
 /*****************************************************************************
@@ -712,7 +601,7 @@ static ElfSymbol_s *lookup_symbol( ElfImage_s *psImage, const char *pzName )
  * SEE ALSO:
  ****************************************************************************/
 
-static int find_symbol( ImageContext_s * psCtx, const char *pzName, ElfImageInst_s **ppsInst, ElfSymbol_s **ppsSym )
+static int find_symbol( const char *pzName, ElfImageInst_s **ppsInst, ElfSymbol_s **ppsSym )
 {
 	ElfSymbol_s *psSym;
 	ElfSymbol_s *psWeak = NULL;
@@ -721,7 +610,7 @@ static int find_symbol( ImageContext_s * psCtx, const char *pzName, ElfImageInst
 
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
-		ElfImageInst_s *psInst = psCtx->ic_psInstances[i];
+		ElfImageInst_s *psInst = g_apsInstances[i];
 		ElfImage_s *psImage;
 
 		if ( psInst == NULL )
@@ -1020,7 +909,7 @@ static int load_image( const char *pzImageName, const char *pzPath, int nFile, B
  * SEE ALSO:
  ****************************************************************************/
 
-static status_t memmap_instance( ElfImageInst_s *psInst, int nMode )
+static status_t memmap_instance( ElfImageInst_s *psInst )
 {
 	ElfImage_s *psImage = psInst->ii_psImage;
 	status_t nError = 0;
@@ -1035,11 +924,8 @@ static status_t memmap_instance( ElfImageInst_s *psInst, int nMode )
 	uint32 nDataOffset = 0;
 	uint32 nFileDataSize;
 	uint32 nMemDataSize;
-	int nAllocMode;
 	int bData = 0;
 
-	int nLocking = AREA_NO_LOCK;
-	uint32 nAllocAddress;
 	int nAreaCount;
 	uint32 anAreaSizes[3];
 	uint32 anAreaOffsets[3];
@@ -1120,23 +1006,6 @@ static status_t memmap_instance( ElfImageInst_s *psInst, int nMode )
 		return ( -EINVAL );
 	}
 
-	if ( IM_APP_SPACE == nMode )
-	{
-		nAllocMode = AREA_EXACT_ADDRESS | AREA_FULL_ACCESS;
-		nAllocAddress = nTextStart;
-	}
-	else if ( nMode == IM_KERNEL_SPACE )
-	{
-		nAllocMode = AREA_ANY_ADDRESS | AREA_KERNEL | AREA_FULL_ACCESS;
-		nLocking = AREA_FULL_LOCK;
-		nAllocAddress = 0;
-	}
-	else
-	{
-		nAllocMode = AREA_BASE_ADDRESS | AREA_FULL_ACCESS;
-		nAllocAddress = AREA_FIRST_USER_ADDRESS + 512 * 1024 * 1024;
-	}
-
 	anAreaOffsets[0] = 0;
 	anAreaOffsets[1] = nDataStart - nTextStart;
 	anAreaSizes[0] = nMemTextSize;
@@ -1146,7 +1015,7 @@ static status_t memmap_instance( ElfImageInst_s *psInst, int nMode )
 
 	nAreaCount = ( nMemDataSize > 0 ) ? 2 : 1;
 
-	nError = alloc_area_list( nAllocMode, nLocking, nAllocAddress, nAreaCount, apzAreaNames, anAreaOffsets, anAreaSizes, anAreas );
+	nError = alloc_area_list( AREA_ANY_ADDRESS | AREA_KERNEL | AREA_FULL_ACCESS, AREA_FULL_LOCK, 0, nAreaCount, apzAreaNames, anAreaOffsets, anAreaSizes, anAreas );
 	if ( nError < 0 )
 	{
 		printk( "Error: memmap_instance() failed to alloc areas\n" );
@@ -1159,49 +1028,28 @@ static status_t memmap_instance( ElfImageInst_s *psInst, int nMode )
 	get_area_info( psInst->ii_nTextArea, &sAreaInfo );
 	psInst->ii_nTextAddress = ( uint32 )sAreaInfo.pAddress;
 
-	if ( nMode == IM_KERNEL_SPACE )
+	nError = read_image_data( psImage, sAreaInfo.pAddress, nTextOffset, nFileTextSize );
+	if ( nError != nFileTextSize )
 	{
-		nError = read_image_data( psImage, sAreaInfo.pAddress, nTextOffset, nFileTextSize );
-		if ( nError != nFileTextSize )
+		printk( "Error: memmap_instance() failed to load text segment\n" );
+		if ( nError >= 0 )
 		{
-			printk( "Error: memmap_instance() failed to load text segment\n" );
+			nError = -ENOEXEC;
+		}
+		goto error;
+	}
+	if ( nFileDataSize > 0 )
+	{
+		get_area_info( psInst->ii_nDataArea, &sAreaInfo );
+		nError = read_image_data( psImage, sAreaInfo.pAddress, nDataOffset, nFileDataSize );
+		if ( nError != nFileDataSize )
+		{
+			printk( "Error: memmap_instance() failed to load data segment\n" );
 			if ( nError >= 0 )
 			{
 				nError = -ENOEXEC;
 			}
 			goto error;
-		}
-		if ( nFileDataSize > 0 )
-		{
-			get_area_info( psInst->ii_nDataArea, &sAreaInfo );
-			nError = read_image_data( psImage, sAreaInfo.pAddress, nDataOffset, nFileDataSize );
-			if ( nError != nFileDataSize )
-			{
-				printk( "Error: memmap_instance() failed to load data segment\n" );
-				if ( nError >= 0 )
-				{
-					nError = -ENOEXEC;
-				}
-				goto error;
-			}
-		}
-	}
-	else
-	{
-		nError = map_area_to_file( psInst->ii_nTextArea, psImage->im_psFile, AREA_FULL_ACCESS, nTextOffset, nFileTextSize );
-		if ( nError < 0 )
-		{
-			printk( "Error: memmap_instance() failed to memmap text segment\n" );
-			goto error;
-		}
-		if ( nFileDataSize > 0 )
-		{
-			nError = map_area_to_file( psInst->ii_nDataArea, psImage->im_psFile, AREA_FULL_ACCESS, nDataOffset, nFileDataSize );
-			if ( nError < 0 )
-			{
-				printk( "Error: memmap_instance() failed to memmap text segment\n" );
-				goto error;
-			}
 		}
 	}
       error:
@@ -1238,13 +1086,12 @@ static char *get_sym_address( ElfImageInst_s *psInst, ElfSymbol_s *psSym )
  * SEE ALSO:
  ****************************************************************************/
 
-static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int nMode, ElfImageInst_s *psParent, Elf32_Reloc_s * psRelTab, int nRelCount )
+static int do_reloc_image( ElfImageInst_s *psInst, Elf32_Reloc_s * psRelTab, int nRelCount )
 {
 	ElfImage_s *psImage = psInst->ii_psImage;
 	int nError;
 	int i;
 	bool bNeedReloc = psInst->ii_nTextAddress != psImage->im_nVirtualAddress;
-	MemContext_s *psMemCtx = CURRENT_PROC->tc_psMemSeg;
 	
 	for ( i = 0; i < nRelCount; ++i )
 	{
@@ -1259,31 +1106,6 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 		}
 		pTarget = ( void * )( psInst->ii_nTextAddress + psReloc->r_nOffset - psImage->im_nVirtualAddress );
 
-		if ( nMode != IM_KERNEL_SPACE && nRelocType != R_386_NONE )
-		{
-			pgd_t *pPgd;
-			pte_t *pPte;
-			uintptr_t nAddr;
-			uintptr_t nStart = ( uint32 )pTarget & PAGE_MASK;
-			uintptr_t nEnd = ( ( uint32 )pTarget + sizeof( *pTarget ) + PAGE_SIZE - 1 ) & PAGE_MASK;
-			
-			for ( nAddr = nStart; nAddr < nEnd; nAddr += PAGE_SIZE )
-			{
-				pPgd = pgd_offset( psMemCtx, nAddr );
-				pPte = pte_offset( pPgd, nAddr );
-				if ( !PTE_ISPRESENT( *pPte ) || !PTE_ISWRITE( *pPte ) )
-				{
-					nError = verify_mem_area( pTarget, sizeof( *pTarget ), true );
-					if ( nError < 0 )
-					{
-						printk( "Error: do_reloc_image() failed to lock reloc target : %d\n", nError );
-						return ( nError );
-					}
-					break;
-				}
-			}
-		}
-
 		nError = 0;
 		switch ( nRelocType )
 		{
@@ -1295,7 +1117,7 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 				ElfImageInst_s *psDllInst;
 				ElfSymbol_s *psDllSym;
 
-				nError = find_symbol( psCtx, psSym->s_pzName, &psDllInst, &psDllSym );
+				nError = find_symbol( psSym->s_pzName, &psDllInst, &psDllSym );
 				if ( nError < 0 )
 				{
 					printk( "Could not find symbol %s\n", psSym->s_pzName );
@@ -1309,7 +1131,7 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 				ElfImageInst_s *psDllInst;
 				ElfSymbol_s *psDllSym;
 
-				nError = find_symbol( psCtx, psSym->s_pzName, &psDllInst, &psDllSym );
+				nError = find_symbol( psSym->s_pzName, &psDllInst, &psDllSym );
 				if ( nError < 0 )
 				{
 					printk( "Could not find symbol %s\n", psSym->s_pzName );
@@ -1329,7 +1151,7 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 				ElfImageInst_s *psDllInst;
 				ElfSymbol_s *psDllSym;
 
-				nError = find_symbol( psCtx, psSym->s_pzName, &psDllInst, &psDllSym );
+				nError = find_symbol( psSym->s_pzName, &psDllInst, &psDllSym );
 				if ( nError < 0 )
 				{
 					printk( "Could not find symbol %s\n", psSym->s_pzName );
@@ -1349,7 +1171,7 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 				ElfImageInst_s *psDllInst;
 				ElfSymbol_s *psDllSym;
 
-				nError = find_symbol( psCtx, psSym->s_pzName, &psDllInst, &psDllSym );
+				nError = find_symbol( psSym->s_pzName, &psDllInst, &psDllSym );
 				if ( nError < 0 )
 				{
 					/* Ignore weak undefined symbols */
@@ -1371,7 +1193,7 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
 				ElfImageInst_s *psDllInst;
 				ElfSymbol_s *psDllSym;
 
-				nError = find_symbol( psCtx, psSym->s_pzName, &psDllInst, &psDllSym );
+				nError = find_symbol( psSym->s_pzName, &psDllInst, &psDllSym );
 				if ( nError < 0 )
 				{
 					/* Ignore weak undefined symbols */
@@ -1420,7 +1242,7 @@ static int do_reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int n
  * SEE ALSO:
  ****************************************************************************/
 
-static int reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int nMode, ElfImageInst_s *psParent )
+static int reloc_image( ElfImageInst_s *psInst )
 {
 	ElfImage_s *psImage = psInst->ii_psImage;
 	int i;
@@ -1444,7 +1266,7 @@ static int reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int nMod
 
 	for ( i = 0; i < psImage->im_nSubImageCount; ++i )
 	{
-		nError = reloc_image( psCtx, psInst->ii_apsSubImages[i], nMode, psInst );
+		nError = reloc_image( psInst->ii_apsSubImages[i] );
 		if ( nError < 0 )
 		{
 			goto error;
@@ -1453,7 +1275,7 @@ static int reloc_image( ImageContext_s * psCtx, ElfImageInst_s *psInst, int nMod
 
 	if ( psImage->im_nRelocCount > 0 )
 	{
-		nError = do_reloc_image( psCtx, psInst, nMode, psParent, psImage->im_pasRelocs, psImage->im_nRelocCount );
+		nError = do_reloc_image( psInst, psImage->im_pasRelocs, psImage->im_nRelocCount );
 	}
       error:
 	return ( nError );
@@ -1553,7 +1375,7 @@ static void run_kernel_constructors( ElfImageInst_s *psInst )
 }
 #endif
 
-static ElfImageInst_s *find_inst( ImageContext_s * psCtx, int nFile )
+static ElfImageInst_s *find_inst( int nFile )
 {
 	File_s *psFile = get_fd( true, nFile );
 	int i;
@@ -1566,12 +1388,12 @@ static ElfImageInst_s *find_inst( ImageContext_s * psCtx, int nFile )
 
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
-		if ( psCtx->ic_psInstances[i] != NULL && psCtx->ic_psInstances[i]->ii_psImage->im_psFile != NULL )
+		if ( g_apsInstances[i] != NULL && g_apsInstances[i]->ii_psImage->im_psFile != NULL )
 		{
-			if ( CMP_INODES( psCtx->ic_psInstances[i]->ii_psImage->im_psFile->f_psInode, psFile->f_psInode ) )
+			if ( CMP_INODES( g_apsInstances[i]->ii_psImage->im_psFile->f_psInode, psFile->f_psInode ) )
 			{
 				put_fd( psFile );
-				return ( psCtx->ic_psInstances[i] );
+				return ( g_apsInstances[i] );
 			}
 		}
 	}
@@ -1598,7 +1420,7 @@ static void increase_instance_refcount( ElfImageInst_s *psInst )
  * SEE ALSO:
  ****************************************************************************/
 
-static void close_image_inst( ImageContext_s * psCtx, ElfImageInst_s *psInst )
+static void close_image_inst( ElfImageInst_s *psInst )
 {
 	ElfImage_s *psImage = psInst->ii_psImage;
 
@@ -1609,7 +1431,7 @@ static void close_image_inst( ImageContext_s * psCtx, ElfImageInst_s *psInst )
 
 		for ( i = 0; i < psImage->im_nSubImageCount; ++i )
 		{
-			close_image_inst( psCtx, psInst->ii_apsSubImages[i] );
+			close_image_inst( psInst->ii_apsSubImages[i] );
 		}
 	}
 
@@ -1619,12 +1441,9 @@ static void close_image_inst( ImageContext_s * psCtx, ElfImageInst_s *psInst )
 		{
 			kfree( psInst->ii_apsSubImages );
 		}
-		psCtx->ic_psInstances[psInst->ii_nHandle] = NULL;
+		g_apsInstances[psInst->ii_nHandle] = NULL;
 #ifdef SYLLABLE_KASAN
-		if ( psCtx == g_psKernelCtx )
-		{
-			set_driver_range( psInst, 0, 0 );
-		}
+		set_driver_range( psInst, 0, 0 );
 #endif
 
 		if ( psInst->ii_nTextArea != -1 )
@@ -1649,58 +1468,37 @@ static void close_image_inst( ImageContext_s * psCtx, ElfImageInst_s *psInst )
  * SEE ALSO:
  ****************************************************************************/
 
-int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * psModule, int nMode, ElfImageInst_s **ppsInst, const char *pzLibraryPath )
+static int load_image_inst( const char *pzPath, BootModule_s * psModule, ElfImageInst_s **ppsInst )
 {
 	ElfImage_s *psImage;
 	ElfImageInst_s *psInst = NULL;
 	const char *pzImageName = strrchr( pzPath, '/' );
 	int nFile = -1;
-	Inode_s *psParentInode = NULL;
 	int nError;
 	int i;
 
-	if ( nMode == IM_KERNEL_SPACE && strcmp( pzPath, "libkernel.so" ) == 0 )
+	if ( strcmp( pzPath, "libkernel.so" ) == 0 )
 	{
-		atomic_inc( &g_psKernelCtx->ic_psInstances[0]->ii_nOpenCount );
-		*ppsInst = g_psKernelCtx->ic_psInstances[0];
+		atomic_inc( &g_apsInstances[0]->ii_nOpenCount );
+		*ppsInst = g_apsInstances[0];
 		return ( 0 );
 	}
 
 	if ( psModule == NULL )
 	{
-		// FIXME: We should support kernel add-ons to link agains dll's
-		if ( nMode == IM_APP_SPACE )
-		{
-			nFile = extended_open( true, NULL, pzPath, &psParentInode, O_RDONLY, 0 );
-		}
-		else if ( nMode == IM_KERNEL_SPACE )
-		{
-			nFile = open( pzPath, O_RDONLY );
-		}
-		else
-		{
-			nFile = open_library_file( pzPath, pzLibraryPath, NULL );
-			if ( nFile < 0 )
-			{
-				printk( "Error: Failed to open library %s\n", pzPath );
-			}
-		}
+		nFile = open( pzPath, O_RDONLY );
 		if ( nFile < 0 )
 		{
 			nError = nFile;
 			goto error1;
 		}
-		psInst = find_inst( psCtx, nFile );
+		psInst = find_inst( nFile );
 	}
 	if ( psInst != NULL )
 	{
 		increase_instance_refcount( psInst );
 		*ppsInst = psInst;
 		close( nFile );
-		if ( psParentInode != NULL )
-		{
-			put_inode( psParentInode );	// Should never happen.
-		}
 		return ( 0 );
 	}
 
@@ -1749,7 +1547,7 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
 
 	psInst->ii_psImage = psImage;
 
-	nError = memmap_instance( psInst, nMode );
+	nError = memmap_instance( psInst );
 
 	if ( nError < 0 )
 	{
@@ -1759,9 +1557,9 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
 	psInst->ii_nHandle = -1;
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
-		if ( psCtx->ic_psInstances[i] == NULL )
+		if ( g_apsInstances[i] == NULL )
 		{
-			psCtx->ic_psInstances[i] = psInst;
+			g_apsInstances[i] = psInst;
 			psInst->ii_nHandle = i;
 			break;
 		}
@@ -1773,49 +1571,26 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
 		goto error5;
 	}
 
-	if ( nMode == IM_APP_SPACE )
-	{
-		Process_s *psProc = CURRENT_PROC;
-
-		if ( psProc->pr_psIoContext->ic_psBinDir != NULL )
-		{
-			put_inode( psProc->pr_psIoContext->ic_psBinDir );
-		}
-		psProc->pr_psIoContext->ic_psBinDir = psParentInode;
-		psParentInode = NULL;
-	}
-
 	for ( i = 0; i < psImage->im_nSubImageCount; ++i )
 	{
-		if ( nMode == IM_KERNEL_SPACE )
-		{
-			nError = load_image_inst( psCtx, psImage->im_apzSubImages[i], NULL, IM_KERNEL_SPACE, &psInst->ii_apsSubImages[i], pzLibraryPath );
-		}
-		else
-		{
-			nError = load_image_inst( psCtx, psImage->im_apzSubImages[i], NULL, IM_LIBRARY_SPACE, &psInst->ii_apsSubImages[i], pzLibraryPath );
-		}
+		nError = load_image_inst( psImage->im_apzSubImages[i], NULL, &psInst->ii_apsSubImages[i] );
 		if ( nError < 0 )
 		{
 			int j;
 
 			for ( j = 0; j < i; ++j )
 			{
-				close_image_inst( psCtx, psInst->ii_apsSubImages[j] );
+				close_image_inst( psInst->ii_apsSubImages[j] );
 			}
 			goto error6;
 		}
 	}
-	if ( nMode != IM_LIBRARY_SPACE )
+	nError = reloc_image( psInst );
+	if ( nError < 0 )
 	{
-		nError = reloc_image( psCtx, psInst, nMode, ( nMode == IM_ADDON_SPACE ) ? psCtx->ic_psInstances[0] : NULL );
-		if ( nError < 0 )
-		{
-			goto error7;
-		}
+		goto error7;
 	}
 #ifdef SYLLABLE_KASAN
-	if ( nMode == IM_KERNEL_SPACE )
 	{
 		AreaInfo_s sAreaInfo;
 
@@ -1832,10 +1607,10 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
       error7:
 	for ( i = 0; i < psImage->im_nSubImageCount; ++i )
 	{
-		close_image_inst( psCtx, psInst->ii_apsSubImages[i] );
+		close_image_inst( psInst->ii_apsSubImages[i] );
 	}
       error6:
-	psCtx->ic_psInstances[psInst->ii_nHandle] = NULL;
+	g_apsInstances[psInst->ii_nHandle] = NULL;
       error5:
 	if ( psInst->ii_nTextArea != -1 )
 	{
@@ -1852,232 +1627,21 @@ int load_image_inst( ImageContext_s * psCtx, const char *pzPath, BootModule_s * 
       error2:
 	unload_image( psImage );
       error1:
-	if ( psParentInode != NULL )
-	{
-		put_inode( psParentInode );
-	}
 	return ( nError );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-ImageContext_s *create_image_ctx( void )
-{
-	ImageContext_s *psCtx;
-
-	psCtx = kmalloc( sizeof( ImageContext_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
-
-	if ( psCtx == NULL )
-	{
-		printk( "create_image_ctx() out of memory\n" );
-		return ( NULL );
-	}
-	psCtx->ic_hLock = create_semaphore( "proc_images", 1, SEM_RECURSIVE );
-	if ( psCtx->ic_hLock < 0 )
-	{
-		kfree( psCtx );
-		return ( NULL );
-	}
-	return ( psCtx );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void delete_image_context( ImageContext_s * psCtx )
-{
-	delete_semaphore( psCtx->ic_hLock );
-	kfree( psCtx );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void close_all_images( ImageContext_s * psCtx )
-{
-	int i;
-
-	LOCK( psCtx->ic_hLock );
-	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
-	{
-		if ( psCtx->ic_psInstances[i] != NULL )
-		{
-			unload_image( psCtx->ic_psInstances[i]->ii_psImage );
-
-			kfree( psCtx->ic_psInstances[i]->ii_apsSubImages );
-			kfree( psCtx->ic_psInstances[i] );
-			psCtx->ic_psInstances[i] = NULL;
-			atomic_dec( &g_sSysBase.ex_nImageInstanceCount );
-		}
-	}
-	UNLOCK( psCtx->ic_hLock );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void clone_image_inst( ElfImageInst_s *psDst, ElfImageInst_s *psSrc, MemContext_s *psNewMemCtx )
-{
-	*psDst = *psSrc;
-
-	psDst->ii_apsSubImages = NULL;
-
-	atomic_inc( &psDst->ii_psImage->im_nOpenCount );
-
-	psDst->ii_nTextArea = -1;
-	if ( psSrc->ii_nTextArea != -1 )
-	{
-		AreaInfo_s sInfo;
-		MemArea_s *psArea;
-
-		get_area_info( psSrc->ii_nTextArea, &sInfo );
-		psArea = get_area( psNewMemCtx, ( uint32 )sInfo.pAddress );
-
-		if ( psArea != NULL )
-		{
-			psDst->ii_nTextArea = psArea->a_nAreaID;
-			put_area( psArea );
-		}
-	}
-	psDst->ii_nDataArea = -1;
-	if ( psSrc->ii_nDataArea != -1 )
-	{
-		AreaInfo_s sInfo;
-		MemArea_s *psArea;
-
-		get_area_info( psSrc->ii_nDataArea, &sInfo );
-		psArea = get_area( psNewMemCtx, ( uint32 )sInfo.pAddress );
-
-		if ( psArea != NULL )
-		{
-			psDst->ii_nDataArea = psArea->a_nAreaID;
-			put_area( psArea );
-		}
-	}
-}
-
-ImageContext_s *clone_image_context( ImageContext_s * psOrig, MemContext_s *psNewMemCtx )
-{
-	ImageContext_s *psNewCtx;
-	int i;
-
-	if ( psOrig == NULL )
-	{
-		printk( "Error: clone_image_context(): psOrig == NULL\n" );
-		return ( NULL );
-	}
-
-	psNewCtx = create_image_ctx();
-
-	if ( psNewCtx == NULL )
-	{
-		return ( NULL );
-	}
-
-	LOCK( psOrig->ic_hLock );
-	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
-	{
-		if ( psOrig->ic_psInstances[i] != NULL )
-		{
-			ElfImageInst_s *psSrc = psOrig->ic_psInstances[i];
-			ElfImageInst_s *psDst;
-			psDst = kmalloc( sizeof( ElfImageInst_s ), MEMF_KERNEL | MEMF_OKTOFAIL );
-
-			if ( psDst == NULL )
-			{
-				int j;
-
-				printk( "clone_image_context() no memory for image instance\n" );
-				for ( j = i - 1; j >= 0; --j )
-				{
-					if ( psNewCtx->ic_psInstances[j] != NULL )
-					{
-						kfree( psNewCtx->ic_psInstances[j] );
-						atomic_dec( &g_sSysBase.ex_nImageInstanceCount );
-					}
-				}
-				delete_image_context( psNewCtx );
-				psNewCtx = NULL;
-				break;
-			}
-			psDst->ii_nTextArea = -1;
-			psDst->ii_nDataArea = -1;
-
-			psNewCtx->ic_psInstances[i] = psDst;
-
-			clone_image_inst( psDst, psSrc, psNewMemCtx );
-			atomic_inc( &g_sSysBase.ex_nImageInstanceCount );
-		}
-	}
-	if ( psNewCtx != NULL )
-	{
-		for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
-		{
-			if ( psOrig->ic_psInstances[i] != NULL )
-			{
-				ElfImageInst_s *psSrc = psOrig->ic_psInstances[i];
-				ElfImageInst_s *psDst = psNewCtx->ic_psInstances[i];
-				int j;
-
-				psDst->ii_apsSubImages = kmalloc( psDst->ii_psImage->im_nSubImageCount * sizeof( ElfImageInst_s * ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
-				if ( psDst->ii_apsSubImages == NULL )
-				{
-					for ( j = 0; j < MAX_IMAGE_COUNT; ++j )
-					{
-						if ( psNewCtx->ic_psInstances[j] != NULL )
-						{
-							if ( psNewCtx->ic_psInstances[j]->ii_apsSubImages != NULL )
-							{
-								kfree( psNewCtx->ic_psInstances[j]->ii_apsSubImages );
-							}
-							atomic_dec( &psNewCtx->ic_psInstances[j]->ii_psImage->im_nOpenCount );
-							kfree( psNewCtx->ic_psInstances[j] );
-							atomic_dec( &g_sSysBase.ex_nImageInstanceCount );
-						}
-					}
-					delete_image_context( psNewCtx );
-					psNewCtx = NULL;
-					break;
-				}
-				for ( j = 0; j < psDst->ii_psImage->im_nSubImageCount; ++j )
-				{
-					psDst->ii_apsSubImages[j] = psNewCtx->ic_psInstances[psSrc->ii_apsSubImages[j]->ii_nHandle];
-				}
-			}
-		}
-	}
-	UNLOCK( psOrig->ic_hLock );
-	return ( psNewCtx );
-}
-
-static int do_find_module_by_address( ImageContext_s * psCtx, uint32 nAddress )
+int find_module_by_address( const void *pAddress )
 {
 	ElfImageInst_s *psInst = NULL;
 	AreaInfo_s sAreaInfo;
 	int i;
 	int nModule = -ENOENT;
+	uint32 nAddress = ( uint32 )pAddress;
 
-	LOCK( psCtx->ic_hLock );
+	LOCK( g_hImageLock );
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
-		psInst = psCtx->ic_psInstances[i];
+		psInst = g_apsInstances[i];
 		if ( psInst == NULL )
 		{
 			continue;
@@ -2096,34 +1660,8 @@ static int do_find_module_by_address( ImageContext_s * psCtx, uint32 nAddress )
 	{
 		nModule = i;
 	}
-	UNLOCK( psCtx->ic_hLock );
+	UNLOCK( g_hImageLock );
 	return ( nModule );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int find_module_by_address( const void *pAddress )
-{
-	ImageContext_s *psCtx;
-
-	if ( ( ( uint32 )pAddress ) < AREA_FIRST_USER_ADDRESS )
-	{
-		psCtx = g_psKernelCtx;
-	}
-	else
-	{
-		psCtx = CURRENT_PROC->pr_psImageContext;
-	}
-	if ( psCtx == NULL )
-	{
-		return ( -EINVAL );
-	}
-	return ( do_find_module_by_address( psCtx, ( uint32 )pAddress ) );
 }
 
 /*****************************************************************************
@@ -2135,17 +1673,6 @@ int find_module_by_address( const void *pAddress )
 
 int get_symbol_by_address( int nLibrary, const char *pAddress, char *pzName, int nMaxNamLen, void **ppAddress )
 {
-	ImageContext_s *psCtx;
-	
-	if ( ( ( uint32 )pAddress ) < AREA_FIRST_USER_ADDRESS )
-	{
-		psCtx = g_psKernelCtx;
-	}
-	else
-	{
-		psCtx = CURRENT_PROC->pr_psImageContext;
-	}
-	
 	ElfImageInst_s *psInst;
 	ElfImage_s *psImage;
 	ElfSymbol_s *psClosestSymbol = NULL;
@@ -2156,12 +1683,12 @@ int get_symbol_by_address( int nLibrary, const char *pAddress, char *pzName, int
 	{
 		return ( -EINVAL );
 	}
-	LOCK( psCtx->ic_hLock );
-	psInst = psCtx->ic_psInstances[nLibrary];
+	LOCK( g_hImageLock );
+	psInst = g_apsInstances[nLibrary];
 
 	if ( psInst == NULL )
 	{
-		UNLOCK( psCtx->ic_hLock );
+		UNLOCK( g_hImageLock );
 		return ( -EINVAL );	// FIXME: Should may return someting like EBADF instead?
 	}
 
@@ -2189,7 +1716,7 @@ int get_symbol_by_address( int nLibrary, const char *pAddress, char *pzName, int
 			*ppAddress = pSymAddr;
 		}
 	}
-	UNLOCK( psCtx->ic_hLock );
+	UNLOCK( g_hImageLock );
 
 	if ( psClosestSymbol == NULL )
 	{
@@ -2207,7 +1734,7 @@ int get_symbol_by_address( int nLibrary, const char *pAddress, char *pzName, int
  * SEE ALSO:
  ****************************************************************************/
 
-int do_get_symbol_address( ImageContext_s * psCtx, int nLibrary, const char *pzName, int nIndex, void **pPtr )
+int get_symbol_address( int nLibrary, const char *pzName, int nIndex, void **pPtr )
 {
 	ElfImageInst_s *psInst;
 	ElfSymbol_s *psSymbol;
@@ -2217,8 +1744,8 @@ int do_get_symbol_address( ImageContext_s * psCtx, int nLibrary, const char *pzN
 	{
 		return ( -EINVAL );
 	}
-	LOCK( psCtx->ic_hLock );
-	psInst = psCtx->ic_psInstances[nLibrary];
+	LOCK( g_hImageLock );
+	psInst = g_apsInstances[nLibrary];
 
 	if ( psInst == NULL )
 	{
@@ -2248,7 +1775,7 @@ int do_get_symbol_address( ImageContext_s * psCtx, int nLibrary, const char *pzN
 	}
 	*pPtr = get_sym_address( psInst, psSymbol );
       error:
-	UNLOCK( psCtx->ic_hLock );
+	UNLOCK( g_hImageLock );
 	return ( nError );
 }
 
@@ -2259,52 +1786,8 @@ int do_get_symbol_address( ImageContext_s * psCtx, int nLibrary, const char *pzN
  * SEE ALSO:
  ****************************************************************************/
 
-int get_symbol_address( int nLibrary, const char *pzName, int nIndex, void **pPtr )
-{
-	return ( do_get_symbol_address( g_psKernelCtx, nLibrary, pzName, nIndex, pPtr ) );
-}
-
-Inode_s *get_image_inode( int nLibrary )
-{
-	ImageContext_s *psCtx = CURRENT_PROC->pr_psImageContext;	// FIXME: Should also consider kernel images
-	ElfImageInst_s *psInst;
-	Inode_s *psInode = NULL;
-
-	if ( nLibrary < 0 || nLibrary >= MAX_IMAGE_COUNT )
-	{
-		return ( NULL );
-	}
-	LOCK( psCtx->ic_hLock );
-	psInst = psCtx->ic_psInstances[nLibrary];
-
-	if ( psInst == NULL )
-	{
-		UNLOCK( psCtx->ic_hLock );
-		return ( NULL );	// FIXME: Should may return someting like EBADF instead?
-	}
-	if ( psInst->ii_psImage->im_psFile != NULL )
-	{
-		psInode = psInst->ii_psImage->im_psFile->f_psInode;
-	}
-	if ( psInode != NULL )
-	{
-		atomic_inc( &psInode->i_nCount );
-	}
-	UNLOCK( psCtx->ic_hLock );
-	return ( psInode );
-}
-
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int load_kernel_driver( const char *a_pzPath )
 {
-	ImageContext_s *psCtx = g_psKernelCtx;
 	ElfImageInst_s *psInst;
 	char *pzPath;
 	int nError;
@@ -2322,18 +1805,18 @@ int load_kernel_driver( const char *a_pzPath )
 		}
 	}
 
-	LOCK( psCtx->ic_hLock );
+	LOCK( g_hImageLock );
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
-		if ( psCtx->ic_psInstances[i] != NULL && strcmp( pzPath, psCtx->ic_psInstances[i]->ii_psImage->im_pzPath ) == 0 )
+		if ( g_apsInstances[i] != NULL && strcmp( pzPath, g_apsInstances[i]->ii_psImage->im_pzPath ) == 0 )
 		{
-			atomic_inc( &psCtx->ic_psInstances[i]->ii_nAppOpenCount );
+			atomic_inc( &g_apsInstances[i]->ii_nAppOpenCount );
 			nError = i;
 			goto done;
 		}
 	}
 
-	nError = load_image_inst( psCtx, pzPath, NULL, IM_KERNEL_SPACE, &psInst, NULL );
+	nError = load_image_inst( pzPath, NULL, &psInst );
 
 	if ( nError >= 0 )
 	{
@@ -2341,7 +1824,7 @@ int load_kernel_driver( const char *a_pzPath )
 		nError = psInst->ii_nHandle;
 	}
       done:
-	UNLOCK( psCtx->ic_hLock );
+	UNLOCK( g_hImageLock );
 	if ( pzPath != a_pzPath )
 	{
 		kfree( pzPath );
@@ -2358,11 +1841,10 @@ int load_kernel_driver( const char *a_pzPath )
 
 int unload_kernel_driver( int nLibrary )
 {
-	ImageContext_s *psCtx = g_psKernelCtx;
 	ElfImageInst_s *psInst;
 	int nError = 0;
 
-	LOCK( psCtx->ic_hLock );
+	LOCK( g_hImageLock );
 
 	if ( nLibrary < 0 || nLibrary >= MAX_IMAGE_COUNT )
 	{
@@ -2370,7 +1852,7 @@ int unload_kernel_driver( int nLibrary )
 		nError = -EINVAL;
 		goto error;
 	}
-	psInst = psCtx->ic_psInstances[nLibrary];
+	psInst = g_apsInstances[nLibrary];
 
 	if ( psInst == NULL )
 	{
@@ -2385,9 +1867,9 @@ int unload_kernel_driver( int nLibrary )
 		goto error;
 	}
 	atomic_dec( &psInst->ii_nAppOpenCount );
-	close_image_inst( psCtx, psInst );
+	close_image_inst( psInst );
       error:
-	UNLOCK( psCtx->ic_hLock );
+	UNLOCK( g_hImageLock );
 	return ( 0 );
 }
 
@@ -2436,7 +1918,6 @@ static void do_get_image_info( image_info * psInfo, ElfImageInst_s *psInst )
 	get_area_info( psInst->ii_nDataArea, &sDataInfo );
 
 	psInfo->ii_image_id = psInst->ii_nHandle;
-	psInfo->ii_type = IM_APP_SPACE;
 	psInfo->ii_open_count = atomic_read( &psInst->ii_nOpenCount );
 	psInfo->ii_sub_image_count = psImage->im_nSubImageCount;
 	psInfo->ii_init_order = 0;
@@ -2463,29 +1944,20 @@ static void do_get_image_info( image_info * psInfo, ElfImageInst_s *psInst )
  * SEE ALSO:
  ****************************************************************************/
 
-int get_image_info( bool bKernel, int nImage, int nSubImage, image_info * psInfo )
+int get_image_info( int nImage, int nSubImage, image_info * psInfo )
 {
-	ImageContext_s *psCtx;
 	ElfImageInst_s *psInst;
 	int nError = 0;
 
-	if ( bKernel )
-	{
-		psCtx = g_psKernelCtx;
-	}
-	else
-	{
-		psCtx = CURRENT_PROC->pr_psImageContext;
-	}
-	LOCK( psCtx->ic_hLock );
+	LOCK( g_hImageLock );
 
-	if ( nImage < 0 || nImage >= MAX_IMAGE_COUNT || psCtx->ic_psInstances[nImage] == NULL )
+	if ( nImage < 0 || nImage >= MAX_IMAGE_COUNT || g_apsInstances[nImage] == NULL )
 	{
 		nError = -EINVAL;
 		goto error;
 	}
 
-	psInst = psCtx->ic_psInstances[nImage];
+	psInst = g_apsInstances[nImage];
 
 	if ( nSubImage >= 0 )
 	{
@@ -2502,7 +1974,7 @@ int get_image_info( bool bKernel, int nImage, int nSubImage, image_info * psInfo
 	do_get_image_info( psInfo, psInst );
 
       error:
-	UNLOCK( psCtx->ic_hLock );
+	UNLOCK( g_hImageLock );
 	return ( nError );
 }
 
@@ -2513,65 +1985,23 @@ int get_image_info( bool bKernel, int nImage, int nSubImage, image_info * psInfo
  * SEE ALSO:
  ****************************************************************************/
 
-void db_list_process_images( Process_s *psProc )
+static void db_list_images( int argc, char **argv )
 {
-	ImageContext_s *psCtx = psProc->pr_psImageContext;
 	int i;
 
 	dbprintf( DBP_DEBUGGER, "ID OC LC PADDRESS VADDRESS SCNT RCNT NAME\n" );
 
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
-		if ( psCtx->ic_psInstances[i] != NULL )
+		if ( g_apsInstances[i] != NULL )
 		{
-			ElfImageInst_s *psInst = psCtx->ic_psInstances[i];
+			ElfImageInst_s *psInst = g_apsInstances[i];
 			ElfImage_s *psImage = psInst->ii_psImage;
 
 			dbprintf( DBP_DEBUGGER, "%03d %02d %02d %08x %08x %04d %04d %s\n", i, atomic_read( &psInst->ii_nOpenCount ), atomic_read( &psInst->ii_nAppOpenCount ), psInst->ii_nTextAddress, psImage->im_nVirtualAddress, psImage->im_nSymCount, psImage->im_nRelocCount, psImage->im_zName );
 		}
 	}
 	dbprintf( DBP_DEBUGGER, "\n" );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void db_list_images( int argc, char **argv )
-{
-	if ( argc == 1 )
-	{
-		proc_id hProc;
-
-		for ( hProc = 0; hProc != -1; hProc = sys_get_next_proc( hProc ) )
-		{
-			Process_s *psProc = get_proc_by_handle( hProc );
-
-			if ( NULL != psProc )
-			{
-				dbprintf( DBP_DEBUGGER, "Image list for %d - %s\n", hProc, psProc->tc_zName );
-				db_list_process_images( psProc );
-			}
-		}
-	}
-	else if ( argc == 2 )
-	{
-		proc_id hProc = atol( argv[1] );
-		Process_s *psProc = get_proc_by_handle( hProc );
-
-		if ( NULL != psProc )
-		{
-			dbprintf( DBP_DEBUGGER, "Image list for %d - %s\n", hProc, psProc->tc_zName );
-			db_list_process_images( psProc );
-		}
-		else
-		{
-			dbprintf( DBP_DEBUGGER, "No process with ID %d\n", hProc );
-		}
-	}
 }
 
 static void init_boot_modules( void )
@@ -2628,7 +2058,7 @@ static void init_boot_modules( void )
 
 
 		printk( "  Init boot module '%s'\n", zFullPath );
-		nError = load_image_inst( g_psKernelCtx, zFullPath, psModule, IM_KERNEL_SPACE, &psInst, NULL );
+		nError = load_image_inst( zFullPath, psModule, &psInst );
 		if ( nError < 0 )
 		{
 			printk( "  Error: init_boot_modules() failed to initialize %s\n", zFullPath );
@@ -2638,9 +2068,9 @@ static void init_boot_modules( void )
 	}
 	for ( i = 0; i < MAX_IMAGE_COUNT; ++i )
 	{
-		if ( g_psKernelCtx->ic_psInstances[i] != NULL && strstr( g_psKernelCtx->ic_psInstances[i]->ii_psImage->im_pzPath, "/drivers/dev/" ) != NULL )
+		if ( g_apsInstances[i] != NULL && strstr( g_apsInstances[i]->ii_psImage->im_pzPath, "/drivers/dev/" ) != NULL )
 		{
-			init_boot_device( g_psKernelCtx->ic_psInstances[i]->ii_psImage->im_pzPath );
+			init_boot_device( g_apsInstances[i]->ii_psImage->im_pzPath );
 		}
 	}
 }
@@ -2654,10 +2084,12 @@ static void init_boot_modules( void )
 
 void init_elf_loader( void )
 {
-	register_debug_cmd( "ls_images", "list the images loaded by a process", db_list_images );
+	register_debug_cmd( "ls_images", "list the kernel and the loaded drivers", db_list_images );
 
 	g_hImageList = create_semaphore( "image_list", 1, SEM_RECURSIVE );
 	kassertw( g_hImageList >= 0 );
+	g_hImageLock = create_semaphore( "images", 1, SEM_RECURSIVE );
+	kassertw( g_hImageLock >= 0 );
 	create_kernel_image();
 	init_boot_modules();
 }

@@ -56,11 +56,7 @@ status_t	lock_semaphore( sem_id hSema );
 status_t  lock_mutex( sem_id hSema, bool bIgnoreSignals );
 status_t  unlock_mutex( sem_id hSema );
 
-status_t  raw_lock_semaphore_x( sem_id hSema, int nCount, uint32 nFlags, const bigtime_t* pnTimeOut );
-status_t  lock_semaphore_x( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut );
-
 status_t  unlock_semaphore( sem_id hSema );
-status_t  unlock_semaphore_x( sem_id hSema, int nCount, uint32 nFlags );
 
 status_t  sleep_on_sem( sem_id hSema, bigtime_t nTimeOut );
 status_t  wakeup_sem( sem_id hSema, bool bAll );

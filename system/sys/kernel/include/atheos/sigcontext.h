@@ -78,33 +78,6 @@ typedef struct _fpstate {
 
 #define X86_FXSR_MAGIC		0x0000
 
-typedef struct sigcontext
-{
-    unsigned short gs, __gsh;
-    unsigned short fs, __fsh;
-    unsigned short es, __esh;
-    unsigned short ds, __dsh;
-    unsigned long  edi;
-    unsigned long  esi;
-    unsigned long  ebp;
-    unsigned long  esp;
-    unsigned long  ebx;
-    unsigned long  edx;
-    unsigned long  ecx;
-    unsigned long  eax;
-    unsigned long  trapno;
-    unsigned long  err;
-    unsigned long  eip;
-    unsigned short cs, __csh;
-    unsigned long  eflags;
-    unsigned long  esp_at_signal;
-    unsigned short ss, __ssh;
-    FPUState_s*    fpstate;
-    unsigned long  oldmask;
-    unsigned long  cr2;
-    unsigned long  oldmask2;	// mask for signals 33-64
-} SigContext_s;
-
 #ifdef __cplusplus
 }
 #endif

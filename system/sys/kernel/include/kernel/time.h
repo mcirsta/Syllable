@@ -60,14 +60,9 @@ typedef struct
 	char*	tm_zone;		/* timezone abbreviation */
 }	ClockTime_s;
 
-uint32	sys_GetTime( ClockTime_s*	psTime );
 uint32	sys_SetTime( ClockTime_s*	psTime );
 
-int	sys_get_raw_system_time( bigtime_t* pRes );
-int	sys_get_raw_real_time( bigtime_t* pRes );
-int	sys_get_raw_idle_time( bigtime_t* pRes, int nProcessor );
 
 uint32	ClockToSec( ClockTime_s* psTime );
-void	SecToClock( uint32 lSecs, ClockTime_s* psTime );
 
 #endif /* __F_KERNEL_TIME_H_ */

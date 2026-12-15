@@ -1238,29 +1238,6 @@ int sys_kill( const thread_id hThread, const int nSigNum )
 
 int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAct );
 
-void ( *sys_signal( const int nSigNum, void ( *const pHandler ) ( int ) ) ) ( int )
-{
-	SigAction_s sNew;
-	SigAction_s sOld;
-	int nError;
-
-	memset( &sNew, 0, sizeof( sNew ) );
-
-	sNew.sa_handler = pHandler;
-	sNew.sa_flags = SA_ONESHOT | SA_NOMASK;
-
-	nError = do_sigaction( nSigNum, &sNew, &sOld );
-
-	if ( 0 == nError )
-	{
-		return ( sOld.sa_handler );
-	}
-	else
-	{
-		return ( SIG_ERR );
-	}
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -1330,45 +1307,6 @@ int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAc
 	return ( 0 );
 }
 
-int sys_sigaction( int nSigNum, const struct libc_sigaction *__restrict psAction,
-		   struct libc_sigaction *__restrict psOldAct )
-{
-	struct libc_sigaction sUser;
-	SigAction_s sNew;
-	SigAction_s sOld;
-	int nError;
-
-	if ( NULL != psAction )
-	{
-		if ( memcpy_from_user( &sUser, psAction, sizeof( sUser ) ) < 0 )
-		{
-			return ( -EFAULT );
-		}
-		sNew.sa_handler = sUser.sa_handler;
-		sNew.sa_mask.__val[0] = sUser.sa_mask.__val[0];
-		sNew.sa_mask.__val[1] = sUser.sa_mask.__val[1];
-		sNew.sa_flags = sUser.sa_flags;
-		sNew.sa_restorer = sUser.sa_restorer;
-	}
-	nError = do_sigaction( nSigNum, ( NULL != psAction ) ? &sNew : NULL, &sOld );
-
-	if ( nError >= 0 && NULL != psOldAct )
-	{
-		memset( &sUser, 0, sizeof( sUser ) );
-		sUser.sa_handler = sOld.sa_handler;
-		sUser.sa_mask.__val[0] = sOld.sa_mask.__val[0];
-		sUser.sa_mask.__val[1] = sOld.sa_mask.__val[1];
-		sUser.sa_flags = sOld.sa_flags;
-		sUser.sa_restorer = sOld.sa_restorer;
-
-		if ( memcpy_to_user( psOldAct, &sUser, sizeof( sUser ) ) < 0 )
-		{
-			return ( -EFAULT );
-		}
-	}
-	return ( nError );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -1376,13 +1314,12 @@ int sys_sigaction( int nSigNum, const struct libc_sigaction *__restrict psAction
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_sigpending( libc_sigset_t *pSet )
+int sys_sigpending( sigset_t *pSet )
 {
 	Thread_s *psThread = CURRENT_THREAD;
 	sigset_t sSet;
        	sigandset( &sSet, &psThread->tr_sSigPend, &psThread->tr_sSigBlock );
 
-	// Copies sigset_t into user's larger libc_sigset_t structure.
 	if ( memcpy_to_user( pSet, &sSet, sizeof( sSet ) ) < 0 )
 	{
 		return ( -EFAULT );
@@ -1398,8 +1335,8 @@ int sys_sigpending( libc_sigset_t *pSet )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_sigprocmask( int nHow, const libc_sigset_t *__restrict pSet,
-		     libc_sigset_t *__restrict pOldSet )
+int sys_sigprocmask( int nHow, const sigset_t *__restrict pSet,
+		     sigset_t *__restrict pOldSet )
 {
 	Thread_s *psThread = CURRENT_THREAD;
 
@@ -1432,8 +1369,7 @@ int sys_sigprocmask( int nHow, const libc_sigset_t *__restrict pSet,
 
 	if ( NULL != pOldSet )
 	{
-		// Copies sigset_t into user's larger libc_sigset_t structure.
-		if ( memcpy_to_user( pOldSet, &old_set, sizeof( old_set ) ) < 0 )
+			if ( memcpy_to_user( pOldSet, &old_set, sizeof( old_set ) ) < 0 )
 		{
 			return ( -EFAULT );
 		}

@@ -217,9 +217,6 @@ int do_exit( int nErrorCode )
 		psProc->pr_nHeapArea = -1;
 
 
-		close_all_images( psProc->pr_psImageContext );
-		delete_image_context( psProc->pr_psImageContext );
-
 		if ( psProc->pr_bIsGroupLeader )
 		{
 			disassociate_ctty( true );
@@ -441,7 +438,6 @@ thread_id create_init_proc( const char *Name )
 	{
 		Thread_s *psThread;
 
-		psProc->pr_psImageContext = create_image_ctx();
 
 		psThread = Thread_New( psProc );
 
@@ -687,14 +683,6 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 		goto error4;
 	}
 	
-	psProc->pr_psImageContext = clone_image_context( psParent->pr_psImageContext, psMemSeg );
-
-	if ( psProc->pr_psImageContext == NULL )
-	{
-		nError = -ENOMEM;
-		goto error5;
-	}
-	
       /*** Clone signal handlers ***/
 
 	for ( i = 0; i < _NSIG; ++i )
@@ -799,8 +787,6 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 		delete_semaphore( hExecWait );
 	}
 	return ( hNewThread );
-      error5:
-	fs_free_ioctx( psProc->pr_psIoContext );
       error4:
 	Thread_Delete( psNewThread );
       error3:

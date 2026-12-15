@@ -33,7 +33,6 @@ typedef void image_term( int nImageID );
 typedef struct
 {
     int		 ii_image_id;			/* image id. */
-    int		 ii_type;				/* image type (IM_APP_SPACE, IM_ADDON_SPACE or IM_LIBRARY_SPACE). */
     int		 ii_open_count;			/* open count private to the owner process. */
     int		 ii_sub_image_count;	/* number of dll's linked to this image. */
     int		 ii_init_order;			/* the larger the later to be initiated. */
@@ -49,23 +48,6 @@ typedef struct
     int		 ii_data_size;			/* size of data segment (including BSS). */
 } image_info;
 
-enum
-{
-    IM_KERNEL_SPACE,
-    IM_APP_SPACE,
-    IM_ADDON_SPACE,
-    IM_LIBRARY_SPACE,
-};
-
-int load_library( const char* pzPath, uint32 nFlags );
-int unload_library( int nLibrary );
-
-int get_image_id( void );
-#ifndef __KERNEL__
-int get_image_info( int nImage, int nSubImage, image_info* psInfo );
-#endif
-
-int get_library_info( int nLibrary, image_info* psInfo );
 int get_symbol_address( int nLibrary, const char* pzName, int nIndex, void** pPtr );
 int find_module_by_address( const void* pAddress );
 

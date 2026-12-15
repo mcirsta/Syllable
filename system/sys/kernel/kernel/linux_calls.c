@@ -595,7 +595,7 @@ static int sys_rt_sigaction( int nSigNum, const struct linux_sigaction *psAction
 	return ( nError );
 }
 
-static int sys_rt_sigpending( libc_sigset_t *pSet, size_t nSetSize )
+static int sys_rt_sigpending( sigset_t *pSet, size_t nSetSize )
 {
 	if ( nSetSize != sizeof( sigset_t ) )
 	{
@@ -630,7 +630,7 @@ static int sys_tkill( thread_id hThread, int nSigNum )
 }
 
 /** rt_sigprocmask(): the kernel's signal set is that of Linux, 64 signals. */
-static int sys_rt_sigprocmask( int nHow, const libc_sigset_t *pSet, libc_sigset_t *pOldSet, size_t nSetSize )
+static int sys_rt_sigprocmask( int nHow, const sigset_t *pSet, sigset_t *pOldSet, size_t nSetSize )
 {
 	if ( nSetSize != sizeof( sigset_t ) )
 	{

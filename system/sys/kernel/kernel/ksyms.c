@@ -109,14 +109,10 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( reboot ),
 	KSYMBOL( apm_poweroff ),
 	KSYMBOL( get_app_server_port ),
-	KSYMBOL( sys_get_app_server_port ),
 	KSYMBOL( get_system_path ),
-	KSYMBOL( sys_get_system_path ),
 	KSYMBOL( get_system_time ),
 	KSYMBOL( get_real_time ),
 	KSYMBOL( get_idle_time ),
-	KSYMBOL( sys_GetTime ),
-	KSYMBOL( sys_SetTime ),
 	KSYMBOL( set_idle_loop_handler ),
 #ifdef SYLLABLE_DEBUG_CHECKS
 	KSYMBOL( debug_delay_point ),
@@ -126,11 +122,7 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( get_system_info ),
 	
 	// Process functions:
-	KSYMBOL( sys_get_process_id ),
-	KSYMBOL( sys_wait4 ),
-	KSYMBOL( sys_wait_for_thread ),
 	KSYMBOL( wait_for_thread ),
-	KSYMBOL( sys_waitpid ),
 	KSYMBOL( setgid ),
 	KSYMBOL( setpgid ),
 	KSYMBOL( setsid ),
@@ -147,20 +139,12 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( getppid ),
 	KSYMBOL( getsid ),
 	KSYMBOL( sys_kill ),
-	KSYMBOL( sys_kill_proc ),
-	KSYMBOL( sys_killpg ),
-	KSYMBOL( sys_exit ),
 	
 	// Thread functions:
 	KSYMBOL( spawn_kernel_thread ),
 	KSYMBOL( start_thread ),
 	KSYMBOL( stop_thread ),
-	KSYMBOL( sys_suspend_thread ),
-	KSYMBOL( sys_rename_thread ),
-	KSYMBOL( sys_resume_thread ),
 	KSYMBOL( sys_get_thread_id ),
-	KSYMBOL( sys_get_thread_info ),
-	KSYMBOL( sys_get_thread_proc ),
 	KSYMBOL( suspend ),
 	KSYMBOL( snooze ),
 	KSYMBOL( wakeup_thread ),
@@ -177,12 +161,10 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	// Signal functions:
 	KSYMBOL( is_signal_pending ),
 	KSYMBOL( get_signal_mode ),
-	KSYMBOL( sys_sigaction ),
 	
 	// Image functions:
 	KSYMBOL( load_kernel_driver ),
 	KSYMBOL( unload_kernel_driver ),
-	KSYMBOL( open_image_file ),
 	KSYMBOL( get_symbol_by_address ),
 	KSYMBOL( get_image_info ),	
 	KSYMBOL( get_symbol_address ),
@@ -191,8 +173,6 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( print_registers ),	
 	KSYMBOL( trace_stack ),	
 	KSYMBOL( register_debug_cmd ),
-	KSYMBOL( sys_debug_read ),
-	KSYMBOL( sys_debug_write ),
 	KSYMBOL( panic ),
 	KSYMBOL( printk ),
 	KSYMBOL( dbprintf ),
@@ -345,11 +325,8 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( based_rmdir ),
 	KSYMBOL( unlink ),
 	KSYMBOL( based_unlink ),
-	KSYMBOL( sys_mount ),
-	KSYMBOL( sys_initialize_fs ),
 	KSYMBOL( symlink ),
 	KSYMBOL( based_symlink ),
-	KSYMBOL( sys_unmount ),
 
 	KSYMBOL( iterate_directory ),
 	KSYMBOL( get_directory_path ),
@@ -528,9 +505,6 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( get_msg_x ),
 	KSYMBOL( send_msg_x ),
 	KSYMBOL( get_port_from_handle ),
-	KSYMBOL( sys_get_msg ),
-	KSYMBOL( sys_delete_port ),
-	KSYMBOL( sys_send_msg ),
 
 	// Randomness
 	KSYMBOL( seed ),
