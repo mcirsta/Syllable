@@ -1,7 +1,6 @@
 #include <stdio.h>
 #include <setjmp.h>
 
-#include <atheos/kdebug.h>
 #include <gui/bitmap.h>		// BitsPerPixel()
 #include <util/circularbuffer.h>
 #include <translation/translator.h>
@@ -33,11 +32,10 @@ public:
     
 private:
     void AddProcessedData( void* pData, int nLen ) {
-    	static int total = 0;
 	m_cOutBuffer.Write( pData, nLen );
     }
     void AllocRowBuffer( int nPixels ) {
-	if( m_pRowBuffer) delete m_pRowBuffer;
+	delete[] m_pRowBuffer;
     	m_pRowBuffer = new png_byte[nPixels * 3];
     	m_nRowSize = nPixels * 3;
     }
@@ -154,7 +152,7 @@ PNGTrans::PNGTrans( bool bWriteMode )
 			throw std::bad_alloc();
 		}
 
-		if ( setjmp( m_psPNGStruct->jmpbuf ) ) {
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
 			png_destroy_write_struct( &m_psPNGStruct, (png_infopp)NULL);
 			throw std::bad_alloc();
 		}
@@ -176,7 +174,7 @@ PNGTrans::PNGTrans( bool bWriteMode )
 			throw std::bad_alloc();
 		}
 
-		if ( setjmp( m_psPNGStruct->jmpbuf ) ) {
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
 			png_destroy_read_struct( &m_psPNGStruct, &m_psPNGInfo, (png_infopp)NULL );
 			throw std::bad_alloc();
 		}
@@ -200,8 +198,8 @@ PNGTrans::PNGTrans( bool bWriteMode )
 PNGTrans::~PNGTrans()
 {
 	if( m_bWriteMode ) {
-		png_destroy_write_struct( &m_psPNGStruct, (png_infopp)NULL);
-		if( m_pRowBuffer) delete m_pRowBuffer;
+		png_destroy_write_struct( &m_psPNGStruct, &m_psPNGInfo );
+		delete[] m_pRowBuffer;
 	} else {
 		png_destroy_read_struct( &m_psPNGStruct, &m_psPNGInfo, (png_infopp)NULL );
 	}
@@ -326,12 +324,12 @@ void PNGTrans::WriteCallback( png_bytep pData, int nSize )
 
 bool PNGTrans::AppendToRowBuffer( void )
 {
-	uint8	buffer[1024];
+	uint8_t	buffer[1024];
 
 	// Free space in rowbuffer
-	uint32	nSize = m_nRowSize - m_nRowPos;
+	uint32_t	nSize = m_nRowSize - m_nRowPos;
 	// Adjust to available amount of data (so we don't get a deadlock)
-	nSize = nSize > (uint32)m_cInBuffer.Size() ? m_cInBuffer.Size() : nSize;
+	nSize = nSize > (uint32_t)m_cInBuffer.Size() ? m_cInBuffer.Size() : nSize;
 	// Longword alignment, 24 bpp => 32 bpp size conversion
 	nSize = ((int)( nSize / 3 )) * 4;
 	// Adjust to available buffer size
@@ -344,7 +342,7 @@ bool PNGTrans::AppendToRowBuffer( void )
 //	dbprintf("m_cInBuffer.Read( %p, %ld )...", buffer, nSize);
 	m_cInBuffer.Read( buffer, nSize );
 //	dbprintf("Done!\n");
-	int i, j;
+	uint32_t i, j;
 	for( i = 0, j = 0; i < nSize; i+=4, j+=3 ) {
 		m_pRowBuffer[ m_nRowPos + j     ] = buffer[ i     ];
 		m_pRowBuffer[ m_nRowPos + j + 1 ] = buffer[ i + 1 ];
@@ -363,9 +361,13 @@ bool PNGTrans::AppendToRowBuffer( void )
 
 status_t PNGTrans::AddData( const void* pData, size_t nLen, bool bFinal )
 {
+	/* an error before has ended it */
+	if( m_psPNGStruct == NULL ) {
+		return -1;
+	}
 	if( !m_bWriteMode ) {
 	//	dbprintf("PNG-Read: AddData()\n");
-		if ( setjmp( m_psPNGStruct->jmpbuf ) ) {
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
 			png_destroy_read_struct( &m_psPNGStruct, &m_psPNGInfo, (png_infopp)NULL );
 			return -1;
 		}
@@ -373,6 +375,12 @@ status_t PNGTrans::AddData( const void* pData, size_t nLen, bool bFinal )
 		png_process_data( m_psPNGStruct, m_psPNGInfo, (png_bytep)pData, nLen );
 		return 0;
 	} else {
+		/* libpng comes back here with an error: the place that the
+		 * constructor gave it is gone */
+		if ( setjmp( png_jmpbuf( m_psPNGStruct ) ) ) {
+			png_destroy_write_struct( &m_psPNGStruct, &m_psPNGInfo );
+			return -1;
+		}
 		m_cInBuffer.Write( pData, nLen );
 	//	dbprintf("PNG-Write: Data added!\n");
 		if( m_eState == STATE_INIT && m_cInBuffer.Size() > (ssize_t)sizeof( BitmapHeader ) ) {

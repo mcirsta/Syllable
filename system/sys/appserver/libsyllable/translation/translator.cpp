@@ -31,6 +31,9 @@
 #include <vector>
 #include <new>
 
+/* where the translators are */
+#define TRANSLATOR_DIR	"/usr/lib/syllable/translators/"
+
 using namespace os;
 
 
@@ -66,7 +69,7 @@ void TranslatorFactory::LoadAll()
 {
 	try
 	{
-		Directory cDir( "/system/extensions/translators" );
+		Directory cDir( TRANSLATOR_DIR );
 
 		String cName;
 
@@ -76,7 +79,7 @@ void TranslatorFactory::LoadAll()
 			{
 				continue;
 			}
-			String cPath( "/system/extensions/translators/" );
+			String cPath( TRANSLATOR_DIR );
 
 			cPath += cName;
 

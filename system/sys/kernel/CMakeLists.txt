@@ -913,17 +913,26 @@ if(SYLLABLE_USERLAND)
     add_custom_target(libs_program ALL DEPENDS ${libs_test}/libs)
     add_musl_program_test(libs ${libs_test}/libs)
 
+    # add_syllable_project(name source prefix files option...) builds the
+    # CMake project in source, with the toolchain file above, and installs
+    # it into prefix; files are those it installs that something here uses.
+    # It is built each time: its ninja builds what changed, and the install
+    # copies only what changed.
+    function(add_syllable_project name source prefix files)
+        set(build ${libs_build}/${name})
+        set(log ${libs_build}/${name}.log)
+        add_custom_target(${name} ALL
+            COMMAND sh -c "( test -f ${build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${source} -B ${build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${prefix} \"$@\" ) > ${log} 2>&1 && ${CMAKE_COMMAND} --build ${build} >> ${log} 2>&1 && ${CMAKE_COMMAND} --install ${build} >> ${log} 2>&1 || { cat ${log}; exit 1; }" options ${ARGN}
+            BYPRODUCTS ${files}
+            COMMENT "Building ${name} (log: ${log})"
+            VERBATIM)
+    endfunction()
+
     # libsyllable (../appserver/libsyllable), the C++ library of Syllable's
-    # programs, libsyllable.so.8, with its own CMake, into SYLLABLE_LIBS.
-    # It is built each time: its ninja builds what changed, and the
-    # install copies only what changed. The image has it in /usr/lib.
-    set(libsyllable_source ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable)
-    set(libsyllable_build ${libs_build}/libsyllable)
-    add_custom_target(libsyllable ALL
-        COMMAND sh -c "( test -f ${libsyllable_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${libsyllable_source} -B ${libsyllable_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} ) > ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --build ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 && ${CMAKE_COMMAND} --install ${libsyllable_build} >> ${libs_build}/libsyllable.log 2>&1 || { cat ${libs_build}/libsyllable.log; exit 1; }"
-        BYPRODUCTS ${SYLLABLE_LIBS}/lib/libsyllable.so.8
-        COMMENT "Building libsyllable (log: ${libs_build}/libsyllable.log)"
-        VERBATIM)
+    # programs, libsyllable.so.8, into SYLLABLE_LIBS. The image has it in
+    # /usr/lib.
+    add_syllable_project(libsyllable ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable
+        ${SYLLABLE_LIBS} ${SYLLABLE_LIBS}/lib/libsyllable.so.8)
 
     # a program of its messages, loopers, files and threads, linked with
     # the image's libsyllable.so.8
@@ -939,24 +948,25 @@ if(SYLLABLE_USERLAND)
     add_custom_target(libsyllable_program ALL DEPENDS ${libsyllable_test}/libsyllable)
     add_musl_program_test(libsyllable ${libsyllable_test}/libsyllable)
 
-    # The application server (../appserver/appserver), with its own CMake
-    # as libsyllable is, into appserver_root: bin/appserver, and its
-    # plugins under lib/appserver. Built each time, as libsyllable is. The
-    # image has it in /usr.
-    set(appserver_source ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver)
-    set(appserver_build ${libs_build}/appserver)
+    # The application server (../appserver/appserver), into appserver_root:
+    # bin/appserver, and its plugins under lib/appserver. The image has it
+    # in /usr.
     set(appserver_root ${CMAKE_CURRENT_BINARY_DIR}/appserver-root)
     set(appserver_files bin/appserver)
     foreach(plugin video/framebuffer input/keyboard input/usbkeyboard input/ps2mouse input/usbmouse)
         list(APPEND appserver_files lib/appserver/${plugin})
     endforeach()
     list(TRANSFORM appserver_files PREPEND ${appserver_root}/ OUTPUT_VARIABLE appserver_built)
-    add_custom_target(appserver ALL
-        COMMAND sh -c "( test -f ${appserver_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${appserver_source} -B ${appserver_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${appserver_root} ) > ${libs_build}/appserver.log 2>&1 && ${CMAKE_COMMAND} --build ${appserver_build} >> ${libs_build}/appserver.log 2>&1 && ${CMAKE_COMMAND} --install ${appserver_build} >> ${libs_build}/appserver.log 2>&1 || { cat ${libs_build}/appserver.log; exit 1; }"
-        BYPRODUCTS ${appserver_built}
-        COMMENT "Building the application server (log: ${libs_build}/appserver.log)"
-        VERBATIM)
+    add_syllable_project(appserver ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver
+        ${appserver_root} "${appserver_built}")
     add_dependencies(appserver libsyllable freetype)
+
+    # libsyllable's translators (../translators), which read and write
+    # pictures: plugins in lib/syllable/translators, in the image's /usr
+    set(translator_files ${SYLLABLE_LIBS}/lib/syllable/translators/png)
+    add_syllable_project(translators ${CMAKE_CURRENT_SOURCE_DIR}/../translators
+        ${SYLLABLE_LIBS} ${translator_files})
+    add_dependencies(translators libsyllable libpng)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
@@ -1031,7 +1041,8 @@ if(SYLLABLE_USERLAND)
     # zones in /usr/share/zoneinfo, and the application server,
     # /usr/bin/appserver, which nothing starts yet, with its drivers for
     # the frame buffer, the keyboards and the mice in /usr/lib/appserver,
-    # and its fonts in /usr/share/fonts.
+    # and its fonts in /usr/share/fonts, and
+    # libsyllable's translators in /usr/lib/syllable/translators.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
     # must behave as a terminal. The tests above boot a copy with their
@@ -1058,6 +1069,11 @@ if(SYLLABLE_USERLAND)
     set(appserver_commands)
     foreach(file ${appserver_files})
         list(APPEND appserver_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/${file} ${appserver_root}/${file})
+    endforeach()
+    set(app_commands)
+    foreach(file ${translator_files})
+        get_filename_component(name ${file} NAME)
+        list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/syllable/translators/${name} ${file})
     endforeach()
     add_custom_command(OUTPUT ${image_dir}/syllable.iso
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
@@ -1087,7 +1103,9 @@ if(SYLLABLE_USERLAND)
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libfreetype.so.6 ${freetype_so}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/lib/appserver/video
                 ${image_dir}/root/usr/lib/appserver/input
+                ${image_dir}/root/usr/lib/syllable/translators
         ${appserver_commands}
+        ${app_commands}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
         # the name servers are written while the system runs: init makes /run
@@ -1108,7 +1126,7 @@ if(SYLLABLE_USERLAND)
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
-                ${appserver_built}
+                ${appserver_built} ${translator_files}
                 ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
@@ -1283,17 +1301,19 @@ if(SYLLABLE_USERLAND)
             -DTALK=talk_appserver.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/appserver_usb_test
             -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
-        # a program with a window on it, linked with the image's
-        # libsyllable.so.8
-        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
-            COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include
-                    -o ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window ${tests}/window.cpp
-                    -L${SYLLABLE_LIBS}/lib -lsyllable
-            DEPENDS ${tests}/window.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
-                    ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
-            VERBATIM)
-        add_custom_target(disk_program_window ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window)
+        # programs in C++, linked with the image's libsyllable.so.8
+        foreach(name window)
+            set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
+            add_custom_command(OUTPUT ${program}
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
+                COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include
+                        -o ${program} ${tests}/${name}.cpp -L${SYLLABLE_LIBS}/lib -lsyllable
+                DEPENDS ${tests}/${name}.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
+                        ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
+                VERBATIM)
+            add_custom_target(disk_program_${name} ALL DEPENDS ${program})
+        endforeach()
+        # a program with a window on that server
         add_disk_program_test(window_test window window)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
