@@ -1536,6 +1536,7 @@ static int pcnet32_rx(struct device *dev)
 			 {			    
 			    //skb_reserve (newskb, 2);
 			    skb = lp->rx_skbuff[entry];
+			    skb->pb_nSize = 0;	/* alloc_pkt_buffer() sets it to the whole buffer */
 			    skb_put (skb, pkt_len);
 			    lp->rx_skbuff[entry] = newskb;			    
 			    //newskb->dev = dev;
@@ -1548,9 +1549,10 @@ static int pcnet32_rx(struct device *dev)
 		  else
 		    {
 		       skb = alloc_pkt_buffer(pkt_len+2);
-		       skb->pb_nSize = 0;
+		       if (skb != NULL)
+			 skb->pb_nSize = 0;
 		       
-		       if(pcnet32_debug>4)
+		       if(pcnet32_debug>4 && skb != NULL)
 			 printk("pcnet32_rx(), skb alloc ok!\n");
 		    }
 
@@ -1601,7 +1603,8 @@ static int pcnet32_rx(struct device *dev)
 		       free_pkt_buffer( skb );
 		    }
 
-		  lp->stats.rx_bytes += skb->pb_nSize;
+		  /* The packet is no longer ours here and may be freed already */
+		  lp->stats.rx_bytes += pkt_len;
 /*
 		  skb->pb_nProtocol=eth_type_trans(skb,dev);
 		  netif_rx(skb);
