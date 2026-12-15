@@ -24,7 +24,6 @@
 #include <kernel/areas.h>
 #include <kernel/tld.h>
 #include <kernel/filesystem.h>
-#include <kernel/strace.h>
 #include <kernel/signal.h>
 #include <kernel/dlist.h>
 #include <kernel/syscall.h>
@@ -181,14 +180,6 @@ struct _Thread
 	atomic_t tr_nInV86;
 
 	/* Debugging */
-	int tr_nSysTraceMask;
-	SyscallExc_s *psExc;
-	atomic_t tr_nPTraceFlags;
-	thread_id tr_hRealParent;
-	SysCallRegs_s *tr_psPTraceRegs;
-	uint32 tr_nPTraceVMCloneBase;
-	area_id tr_hPTraceVMClone;
-	uint32 tr_nDebugReg[8];
 	uint32 tr_nLastEIP;
 
 	/* Block cache */

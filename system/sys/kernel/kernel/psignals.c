@@ -21,7 +21,6 @@
 #include <kernel/threads.h>
 #include <kernel/kdebug.h>
 #include <kernel/time.h>
-#include <kernel/strace.h>
 #include <kernel/spinlock.h>
 #include <kernel/pgroups.h>
 #include <kernel/stdlib.h>
@@ -34,7 +33,6 @@
 #include <macros.h>
 
 #include <inc/scheduler.h>
-#include <inc/ptrace.h>
 #include <inc/sysbase.h>
 #include <inc/areas.h>
 
@@ -93,27 +91,6 @@ void EnterSyscall( int dummy )
 //    psThread->tr_nSysCallCount++;
 		psThread->tr_nLastCS = psRegs->cs;
 		psThread->tr_pLastEIP = ( void * )psRegs->eip;
-	}
-}
-#endif
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-#if 0
-void ExitSyscall( int dummy )
-{
-	Thread_s *psThread = CURRENT_THREAD;
-	SysCallRegs_s *psRegs = ( SysCallRegs_s * ) & dummy;
-
-	if ( psRegs->cs == 0x13 && ( psRegs->eflags & EFLG_IF ) == 0 && psRegs->orig_eax >= 0 )
-	{
-		printk( "PANIC : return from syscall with interrupts disabled!! I turn them on again.\n" );
-		psRegs->eflags |= EFLG_IF;
-		psThread->tr_nSysTraceMask = SYSC_GROUP_ALL;	/* Temporary strace (this function only) */
 	}
 }
 #endif
@@ -640,34 +617,6 @@ static void handle_signal( int nSigNum, SigAction_s * psHandler, SysCallRegs_s *
 	}
 }
 
-void handle_signal_ptrace( Thread_s *psThread, SysCallRegs_s *psRegs )
-{
-	uint64 nSignals;
-	uint32 nSigNum = 0;
-
-	if ( atomic_read( &psThread->tr_nPTraceFlags ) & PT_ALLOW_SIGNAL )
-	{
-		atomic_and( &psThread->tr_nPTraceFlags, ~PT_ALLOW_SIGNAL );
-		return;
-	}
-
-	// copy signal mask into a single 64-bit variable
-	nSignals = psThread->tr_sSigPend.__val[0] |
-		( ( uint64_t ) psThread->tr_sSigPend.__val[1] << 32 );
-
-	if ( nSignals & ( 1 << (SIGKILL - 1) ) )
-		return;
-
-	while ( !( nSignals & ( 1 << nSigNum ) ) )
-		nSigNum++;
-	sigemptyset( &psThread->tr_sSigPend );
-	psThread->tr_nExitCode = nSigNum + 1;
-	psThread->tr_psPTraceRegs = psRegs;
-
-	printk( "ptraced thread received signal, stopping...\n" );
-	stop_thread( true );  // does not return, will reschedule
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -708,10 +657,6 @@ int handle_signals( SysCallRegs_s *psRegs )
 	}
 	if ( is_signal_pending() )
 	{
-		// If the current thread is being ptraced, we might need to stop it.
-		if ( psRegs != NULL && ( atomic_read( &psThread->tr_nPTraceFlags ) & PT_PTRACED ) )
-			handle_signal_ptrace( psThread, psRegs );
-
 		// copy signal mask into a 64-bit variable
 		uint64_t nSigMask = ( psThread->tr_sSigPend.__val[0] & ( ~psThread->tr_sSigBlock.__val[0] ) ) |
 			( ( uint64_t )( psThread->tr_sSigPend.__val[1] & ( ~psThread->tr_sSigBlock.__val[1] ) ) << 32 );

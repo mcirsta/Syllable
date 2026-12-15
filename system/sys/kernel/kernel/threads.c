@@ -683,9 +683,6 @@ Thread_s *Thread_New( Process_s *psProc )
 
 	strcpy( psThread->tr_zName, "AtheOS" );
 
-	psThread->tr_nSysTraceMask = STRACE_DISABLED;
-	psThread->psExc = NULL;
-
 	psThread->tr_pESP = psThread->tc_plKStack;
 	psThread->tr_pESP0 = psThread->tc_plKStack;
 	psThread->tr_nSS0 = 0x18;
@@ -756,29 +753,6 @@ void Thread_Delete( Thread_s *psThread )
 	if ( psThread->tr_nStackArea != -1 )
 	{
 		delete_area( psThread->tr_nStackArea );
-	}
-
-	if( psThread->psExc != NULL )
-	{
-		SyscallExc_s *psExc;
-
-		psExc = psThread->psExc;
-
-		while( psExc != NULL )
-		{
-			SyscallExc_s *psPrev = psExc->psPrev;
-
-			if( psExc->psPrev )
-				psExc->psPrev->psNext = psExc->psNext;
-			if( psExc->psNext )
-				psExc->psNext->psPrev = psExc->psPrev;
-			else
-				psThread->psExc = psExc->psPrev;
-
-			kfree( psExc );
-
-			psExc = psPrev;
-		}
 	}
 
 	/* The count goes down and is tested in one step: two threads of the
@@ -880,7 +854,6 @@ thread_id do_spawn_thread( const char *const pzName, void *const pfEntry, const 
 		}
 	}
 
-	psNewThread->tr_nSysTraceMask = psParentThread->tr_nSysTraceMask;
 	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
 	psNewThread->tr_nUStackSize = nStackSize;
 	psNewThread->tr_pUserStack = NULL;
@@ -1026,7 +999,6 @@ thread_id clone_thread( SysCallRegs_s *psRegs, uint32 nStack, uint8 *pThreadData
 	 * thread, which takes it away when it has ended.
 	 */
 	strcpy( psNewThread->tr_zName, psParentThread->tr_zName );
-	psNewThread->tr_nSysTraceMask = psParentThread->tr_nSysTraceMask;
 	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
 	psNewThread->tr_nPriority = psParentThread->tr_nPriority;
 	psNewThread->tr_nQuantum = psParentThread->tr_nQuantum;
@@ -1286,7 +1258,6 @@ static void db_dump_thread( int argc, char **argv )
 	dbprintf( DBP_DEBUGGER, "SigBlock     = %08lx%08lx\n", psThread->tr_sSigBlock.__val[1], psThread->tr_sSigBlock.__val[0] );
 
 //  SigAction_s  tr_apsSigHandlers[ NSIG ];
-	dbprintf( DBP_DEBUGGER, "SysTraceMask   = %d\n", psThread->tr_nSysTraceMask );
 	dbprintf( DBP_DEBUGGER, "EIP            = 0x%08x\n", psThread->tr_nLastEIP );
 //  dbprintf( DBP_DEBUGGER, "NewRetValMethod = %d\n", psThread->tr_bNewRetValMethode );
 

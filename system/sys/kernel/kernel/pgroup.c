@@ -256,10 +256,7 @@ pid_t getpgrp( void )
 
 pid_t sys_getppid( void )
 {
-	if ( CURRENT_THREAD->tr_hRealParent == 0 )
-		return ( CURRENT_THREAD->tr_hParent );
-	else
-		return ( CURRENT_THREAD->tr_hRealParent );
+	return ( CURRENT_THREAD->tr_hParent );
 }
 
 pid_t getppid( void )

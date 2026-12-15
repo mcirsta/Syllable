@@ -4,7 +4,7 @@ OBJDIR = objs
 
 EXES = $(OBJDIR)/init $(OBJDIR)/ps $(OBJDIR)/ls_ports $(OBJDIR)/ls_sema	\
 	$(OBJDIR)/top $(OBJDIR)/nice $(OBJDIR)/semctl $(OBJDIR)/shutdown \
-	$(OBJDIR)/strace $(OBJDIR)/sysinfo $(OBJDIR)/unbuffer mkhome kill_all
+	$(OBJDIR)/sysinfo $(OBJDIR)/unbuffer mkhome kill_all
 
 init_OBJS     = init.o
 ps_OBJS       = ps.o
@@ -14,7 +14,6 @@ top_OBJS      = top.o
 nice_OBJS     = nice.o
 semctl_OBJS   = semctl.o
 shutdown_OBJS = shutdown.o
-strace_OBJS   = strace.o
 sysinfo_OBJS  = sysinfo.o
 unbuffer_OBJS = unbuffer.o
 
@@ -27,7 +26,6 @@ reboot_OBJS	:= $(addprefix $(OBJDIR)/,$(reboot_OBJS))
 nice_OBJS	:= $(addprefix $(OBJDIR)/,$(nice_OBJS))
 semctl_OBJS	:= $(addprefix $(OBJDIR)/,$(semctl_OBJS))
 shutdown_OBJS	:= $(addprefix $(OBJDIR)/,$(shutdown_OBJS))
-strace_OBJS	:= $(addprefix $(OBJDIR)/,$(strace_OBJS))
 sysinfo_OBJS	:= $(addprefix $(OBJDIR)/,$(sysinfo_OBJS))
 unbuffer_OBJS	:= $(addprefix $(OBJDIR)/,$(unbuffer_OBJS))
 
@@ -57,8 +55,6 @@ $(OBJDIR)/shutdown: $(shutdown_OBJS)
 	$(CXX) $(shutdown_OBJS) -lsyllable -o $@
 $(OBJDIR)sysinfo: $(sysinfo_OBJS)
 	$(CC) $(sysinfo_OBJS) -o $@
-$(OBJDIR)/strace: $(strace_OBJS)
-	$(CC) $(strace_OBJS) -o $@
 $(OBJDIR)/unbuffer: $(unbuffer_OBJS)
 	$(CC) $(unbuffer_OBJS) -lutil -o $@
 

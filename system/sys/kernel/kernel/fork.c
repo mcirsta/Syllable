@@ -647,7 +647,6 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 	}
 
 	psNewThread->tr_hParent = psParentThread->tr_hThreadID;
-	psNewThread->tr_nSysTraceMask = psParentThread->tr_nSysTraceMask;
 	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
 	psNewThread->tr_pThreadData = psParentThread->tr_pThreadData;
 	psNewThread->tr_nUStackSize = psParentThread->tr_nUStackSize;

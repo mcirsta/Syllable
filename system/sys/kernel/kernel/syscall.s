@@ -315,17 +315,6 @@ old_sys:
 
 no_sys:
 _C_SYM( exit_from_sys_call ):
-	cmpl	$__NR_execve, ORIG_EAX(%esp)
-	jne 0f
-	movl	%esp,%edx
-	pushl	%edx		# push pointer to stack frame
-	call	_C_SYM( handle_exec_ptrace )
-	addl	$4,%esp
-0:
-	movl	%esp,%edx
-	pushl	%edx		# push pointer to stack frame
-	call	_C_SYM( HandleSTrace )
-	addl	$4,%esp
 ret_from_sys_call1:
 	cmpw	$USER_CS, CS(%esp)
 	jne	no_sig_check
@@ -914,10 +903,10 @@ SysCallTable:
 .long	_C_SYM( sys_make_port_private )
 .long	_C_SYM( sys_find_port )
 
-.long	_C_SYM( sys_strace )
-.long	_C_SYM( sys_strace_exclude )
-.long	_C_SYM( sys_strace_include )
-.long	_C_SYM( sys_ptrace )
+.long	_sys_nosys	/* strace */
+.long	_sys_nosys	/* strace_exclude */
+.long	_sys_nosys	/* strace_include */
+.long	_sys_nosys	/* ptrace */
 .long	_C_SYM( sys_ftruncate )
 .long	_C_SYM( sys_truncate )
 .long	_C_SYM( sys_sigaltstack )
