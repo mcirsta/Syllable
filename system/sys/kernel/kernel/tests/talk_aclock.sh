@@ -63,6 +63,8 @@ at_most appserver 50
 # the clock's icon, a PNG picture in its own file
 say '/boot/desk icon /usr/bin/aclock\n'
 expect "icon 48 x 48, 1523 pixels seen"
+expect "saved 0, read 0, 48 x 48"
+expect "no picture: refused"
 
 # View, Mode, Digital: the places are the same each time, as the window is
 # in the middle of the screen

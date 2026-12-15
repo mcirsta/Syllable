@@ -319,8 +319,6 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 
 	assert( pcSource );
 
-	//factory->LoadAll();
-
 	try
 	{
 		uint8_t buffer[8192];
@@ -334,7 +332,7 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 		{
 			int bytesRead = pcSource->Read( buffer, sizeof( buffer ) );
 
-			if( bytesRead == 0 )
+			if( bytesRead <= 0 )
 				break;
 
 			if( trans == NULL )
@@ -342,7 +340,7 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 				int error = factory->FindTranslator( "", TRANSLATOR_TYPE_IMAGE, buffer, bytesRead, &trans );
 
 				if( error < 0 )
-					return false;
+					return error;
 			}
 
 			trans->AddData( buffer, bytesRead, bytesRead != sizeof( buffer ) );
@@ -441,8 +439,6 @@ status_t BitmapImage::Save( StreamableIO * pcDest, const String & cType )
 	Translator *trans = NULL;
 	TranslatorFactory *factory = TranslatorFactory::GetDefaultFactory();
 
-//	factory->LoadAll();
-
 	try
 	{
 		uint8_t buffer[8192];
@@ -450,7 +446,7 @@ status_t BitmapImage::Save( StreamableIO * pcDest, const String & cType )
 		int error = factory->FindTranslator( TRANSLATOR_TYPE_IMAGE, cType, NULL, 0, &trans );
 
 		if( error < 0 )
-			return false;
+			return error;
 
 		//      printf("Found translator\n");
 
@@ -501,8 +497,8 @@ status_t BitmapImage::Save( StreamableIO * pcDest, const String & cType )
 		}
 		while( size == sizeof( buffer ) );
 		
-		if( trans )
-			delete trans;
+		delete trans;
+		return 0;
 	}
 	catch( ... )
 	{

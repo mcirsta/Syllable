@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include <translation/translator.h>
+#include <util/locker.h>
 #include <util/message.h>
 #include <util/messenger.h>
 #include <storage/directory.h>
@@ -31,23 +32,53 @@
 #include <vector>
 #include <new>
 
-/* where the translators are */
-#define TRANSLATOR_DIR	"/usr/lib/syllable/translators/"
-
 using namespace os;
 
 
-static TranslatorFactory *g_pcDefaultFactory = NULL;
+/* where the translators are */
+#define TRANSLATOR_DIR	"/usr/lib/syllable/translators/"
+
+/* The formats that are known by the first bytes of a file. For such a picture
+ * only its own translator is loaded; for other data all of them are, and each
+ * is asked. */
+static const struct
+{
+	const char *pzName;
+	const char *pzType;
+	const char *pMagic;
+	size_t nMagicSize;
+} g_asKnownFormats[] =
+{
+	{ "png", "image/png", "\x89PNG\r\n\x1a\n", 8 }
+};
 
 
 struct Plugin
 {
+	String m_cName;
 	void* m_hLibrary;
 	  std::vector < TranslatorNode * >m_cNodes;
 };
 
 struct TranslatorFactory::Internal
 {
+	Internal() : m_cLock( "translator_factory" )
+	{
+		m_bAllLoaded = false;
+	}
+	void Load( const String &cName );
+	void LoadAll();
+	void LoadMissing()
+	{
+		if( !m_bAllLoaded )
+		{
+			LoadAll();
+		}
+	}
+	int Find( const String &cSrcType, const String &cDstType, const void *pData, size_t nLen, Translator ** ppcTrans );
+
+	Locker m_cLock;
+	bool m_bAllLoaded;
 	std::vector < Plugin * >m_cPlugins;
 	std::vector < TranslatorNode * >m_cNodes;
 };
@@ -65,8 +96,73 @@ TranslatorFactory::~TranslatorFactory()
 typedef int get_translator_count();
 typedef TranslatorNode *get_translator_node( int nIndex );
 
-void TranslatorFactory::LoadAll()
+/* Loads one translator, unless it is loaded already. */
+void TranslatorFactory::Internal::Load( const String &cName )
 {
+	for( uint i = 0; i < m_cPlugins.size(); ++i )
+	{
+		if( m_cPlugins[i]->m_cName == cName )
+		{
+			return;
+		}
+	}
+
+	String cPath( TRANSLATOR_DIR );
+
+	cPath += cName;
+
+	void* hLib = dlopen( cPath.c_str(), RTLD_NOW | RTLD_LOCAL );
+
+	if( hLib == NULL )
+	{
+		fprintf( stderr, "failed to load translator %s\n", cPath.c_str() );
+		return;
+	}
+	get_translator_count *pGetTransCount;
+	get_translator_node *pGetTrans;
+
+	pGetTransCount = ( get_translator_count * )dlsym( hLib, "get_translator_count" );
+	if( pGetTransCount == NULL )
+	{
+		fprintf( stderr, "Translator %s does not export entry point get_translator_count()\n", cName.c_str() );
+		dlclose( hLib );
+		return;
+	}
+	pGetTrans = ( get_translator_node * )dlsym( hLib, "get_translator_node" );
+	if( pGetTrans == NULL )
+	{
+		fprintf( stderr, "Translator %s does not export entry point get_translator_node()\n", cName.c_str() );
+		dlclose( hLib );
+		return;
+	}
+	int nTransCount = pGetTransCount();
+
+	if( nTransCount == 0 )
+	{
+		dlclose( hLib );
+		return;
+	}
+	Plugin *pcPlugin = new Plugin;
+
+	pcPlugin->m_cName = cName;
+	pcPlugin->m_hLibrary = hLib;
+	m_cPlugins.push_back( pcPlugin );
+
+	for( int i = 0; i < nTransCount; ++i )
+	{
+		TranslatorNode *pcNode = pGetTrans( i );
+
+		if( pcNode != NULL )
+		{
+			pcPlugin->m_cNodes.push_back( pcNode );
+			m_cNodes.push_back( pcNode );
+		}
+	}
+}
+
+void TranslatorFactory::Internal::LoadAll()
+{
+	m_bAllLoaded = true;
 	try
 	{
 		Directory cDir( TRANSLATOR_DIR );
@@ -79,56 +175,7 @@ void TranslatorFactory::LoadAll()
 			{
 				continue;
 			}
-			String cPath( TRANSLATOR_DIR );
-
-			cPath += cName;
-
-			void* hLib = dlopen( cPath.c_str(), RTLD_NOW | RTLD_LOCAL );
-
-			if( hLib == NULL )
-			{
-				fprintf( stderr, "failed to load translator %s\n", cPath.c_str() );
-				continue;
-			}
-			get_translator_count *pGetTransCount;
-			get_translator_node *pGetTrans;
-
-			pGetTransCount = ( get_translator_count * )dlsym( hLib, "get_translator_count" );
-			if( pGetTransCount == NULL )
-			{
-				fprintf( stderr, "Translator %s does not export entry point get_translator_count()\n", cName.c_str() );
-				dlclose( hLib );
-				continue;
-			}
-			pGetTrans = ( get_translator_node * )dlsym( hLib, "get_translator_node" );
-			if( pGetTrans == NULL )
-			{
-				fprintf( stderr, "Translator %s does not export entry point get_translator_node()\n", cName.c_str() );
-				dlclose( hLib );
-				continue;
-			}
-			int nTransCount = pGetTransCount();
-
-			if( nTransCount == 0 )
-			{
-				dlclose( hLib );
-				continue;
-			}
-			Plugin *pcPlugin = new Plugin;
-
-			pcPlugin->m_hLibrary = hLib;
-			m->m_cPlugins.push_back( pcPlugin );
-
-			for( int i = 0; i < nTransCount; ++i )
-			{
-				TranslatorNode *pcNode = pGetTrans( i );
-
-				if( pcNode != NULL )
-				{
-					pcPlugin->m_cNodes.push_back( pcNode );
-					m->m_cNodes.push_back( pcNode );
-				}
-			}
+			Load( cName );
 		}
 	}
 	catch( ... )
@@ -136,15 +183,16 @@ void TranslatorFactory::LoadAll()
 	}
 }
 
-status_t TranslatorFactory::FindTranslator( const String &cSrcType, const String &cDstType, const void *pData, size_t nLen, Translator ** ppcTrans )
+/* Asks the translators that are loaded. */
+int TranslatorFactory::Internal::Find( const String &cSrcType, const String &cDstType, const void *pData, size_t nLen, Translator ** ppcTrans )
 {
 	float vBestQuality = -1000.0f;
 	TranslatorNode *pcBestTrans = NULL;
 	int nError = ERR_UNKNOWN_FORMAT;
 
-	for( uint i = 0; i < m->m_cNodes.size(); ++i )
+	for( uint i = 0; i < m_cNodes.size(); ++i )
 	{
-		TranslatorNode *pcNode = m->m_cNodes[i];
+		TranslatorNode *pcNode = m_cNodes[i];
 		TranslatorInfo sInfo = pcNode->GetTranslatorInfo();
 
 		if( !( sInfo.dest_type == cDstType ) )
@@ -182,51 +230,70 @@ status_t TranslatorFactory::FindTranslator( const String &cSrcType, const String
 	return ( nError );
 }
 
+void TranslatorFactory::LoadAll()
+{
+	AutoLocker cLocker( &m->m_cLock );
+
+	m->LoadAll();
+}
+
+status_t TranslatorFactory::FindTranslator( const String &cSrcType, const String &cDstType, const void *pData, size_t nLen, Translator ** ppcTrans )
+{
+	AutoLocker cLocker( &m->m_cLock );
+
+	for( uint i = 0; i < sizeof( g_asKnownFormats ) / sizeof( g_asKnownFormats[0] ); ++i )
+	{
+		const char *pzType = g_asKnownFormats[i].pzType;
+		size_t nMagicSize = g_asKnownFormats[i].nMagicSize;
+
+		if( cSrcType == pzType || cDstType == pzType || ( pData != NULL && nLen >= nMagicSize && memcmp( pData, g_asKnownFormats[i].pMagic, nMagicSize ) == 0 ) )
+		{
+			m->Load( g_asKnownFormats[i].pzName );
+
+			int nError = m->Find( cSrcType, cDstType, pData, nLen, ppcTrans );
+
+			if( nError != ERR_UNKNOWN_FORMAT )
+			{
+				return ( nError );
+			}
+		}
+	}
+	m->LoadMissing();
+	return ( m->Find( cSrcType, cDstType, pData, nLen, ppcTrans ) );
+}
+
 int TranslatorFactory::GetTranslatorCount()
 {
+	AutoLocker cLocker( &m->m_cLock );
+
+	m->LoadMissing();
 	return ( m->m_cNodes.size() );
 }
 
 TranslatorNode *TranslatorFactory::GetTranslatorNode( int nIndex )
 {
+	AutoLocker cLocker( &m->m_cLock );
+
+	m->LoadMissing();
 	return ( m->m_cNodes[nIndex] );
 }
 
 TranslatorInfo TranslatorFactory::GetTranslatorInfo( int nIndex )
 {
-	return ( m->m_cNodes[nIndex]->GetTranslatorInfo() );
+	return ( GetTranslatorNode( nIndex )->GetTranslatorInfo() );
 }
 
 Translator *TranslatorFactory::CreateTranslator( int nIndex )
 {
-	return ( m->m_cNodes[nIndex]->CreateTranslator() );
+	return ( GetTranslatorNode( nIndex )->CreateTranslator() );
 }
-
-
-
 
 TranslatorFactory *TranslatorFactory::GetDefaultFactory()
 {
-	if( g_pcDefaultFactory == NULL )
-	{
-		g_pcDefaultFactory = new TranslatorFactory();
-		g_pcDefaultFactory->LoadAll();
-	}
-	return ( g_pcDefaultFactory );
+	static TranslatorFactory *pcFactory = new TranslatorFactory();
+
+	return ( pcFactory );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 struct Translator::Internal
@@ -246,9 +313,12 @@ struct Translator::Internal
 	{
 		uint8_t *tmp = new uint8_t[nNewSize];
 
-		memcpy( tmp, m_pnBuffer, m_nBufSize );
+		if( m_pnBuffer != NULL )
+		{
+			memcpy( tmp, m_pnBuffer, m_nBufSize );
+		}
 		m_nBufSize = nNewSize;
-		delete[]tmp;
+		delete[]m_pnBuffer;
 		m_pnBuffer = tmp;
 	}
 	Messenger m_cMsgTarget;

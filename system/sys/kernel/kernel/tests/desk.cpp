@@ -6,7 +6,8 @@
  *   desk icon PROGRAM
  *	reads the icon in the program's file, which takes the server and a
  *	translator, and prints its size and how many of its pixels are not
- *	transparent
+ *	transparent; then it saves the picture and reads it again, and gives
+ *	data that is no picture
  *   desk off
  *	has the application server close the applications and turn the
  *	system off
@@ -25,6 +26,7 @@
 #include <gui/bitmap.h>
 #include <gui/image.h>
 #include <storage/file.h>
+#include <storage/memfile.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -118,6 +120,22 @@ static int icon( const char *pzProgram )
 		}
 	}
 	printf( "icon %d x %d, %d pixels seen\n", nWidth, nHeight, nSeen );
+
+	os::MemFile cSaved;
+	os::BitmapImage cAgain;
+	int nSaved = cImage.Save( &cSaved, "image/png" );
+
+	cSaved.Seek( 0, SEEK_SET );
+	int nRead = cAgain.Load( &cSaved );
+
+	printf( "saved %d, read %d, %d x %d\n", nSaved, nRead, ( int )cAgain.GetSize().x, ( int )cAgain.GetSize().y );
+
+	os::MemFile cOther;
+	os::BitmapImage cNone;
+
+	cOther.Write( "this is no picture", 18 );
+	cOther.Seek( 0, SEEK_SET );
+	printf( "no picture: %s\n", cNone.Load( &cOther ) < 0 ? "refused" : "accepted" );
 	return ( 0 );
 }
 
