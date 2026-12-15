@@ -10,5 +10,7 @@ clone elsewhere 1, reads "in the third page"
 area reads "written in the clone"
 child sent 7 "in the third page", wrote "from the child", exit 0
 deleted port: EINVAL
+server found 1
+next server found 1
 exit status 0
 TEST END

@@ -3,8 +3,10 @@
  * two. Runs on our own image.
  */
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -13,8 +15,16 @@
 
 #define PAGE 4096
 
+static port_id g_hNextServer;
+
+static void next_server( int nSignal )
+{
+	set_app_server_port( g_hNextServer );
+}
+
 int main( void )
 {
+	struct itimerval sSoon = { { 0, 0 }, { 0, 100000 } };
 	port_id hPort, hReply;
 	area_id hArea, hClone;
 	port_info sPort;
@@ -124,5 +134,17 @@ int main( void )
 	{
 		printf( "deleted port: %s\n", errno == EINVAL ? "EINVAL" : strerror( errno ) );
 	}
+
+	/* the application server's port is forgotten with the port: who asks
+	 * for it then waits for the next server, here the signal handler */
+	hPort = create_port( "test server", DEFAULT_PORT_SIZE );
+	g_hNextServer = create_port( "test next server", DEFAULT_PORT_SIZE );
+	set_app_server_port( hPort );
+	printf( "server found %d\n", get_app_server_port() == hPort );
+	delete_port( hPort );
+	signal( SIGALRM, next_server );
+	setitimer( ITIMER_REAL, &sSoon, NULL );
+	printf( "next server found %d\n", get_app_server_port() == g_hNextServer );
+	delete_port( g_hNextServer );
 	return 0;
 }

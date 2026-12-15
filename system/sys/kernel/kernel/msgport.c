@@ -176,12 +176,22 @@ port_id sys_create_port( const char *const pzName, int nMaxCount )
 
 static void do_delete_port( Process_s *psProc, MsgPort_s *psPort )
 {
+	uint32 nFlags;
+
 	if ( psPort->mp_nFlags & MSG_PORT_PUBLIC )
 	{
 		unlock_mutex( g_hPortListSema );
 		make_port_private( psPort->mp_hPortID );
 		lock_mutex( g_hPortListSema, true );
 	}
+
+	/* without its server, sys_get_app_server_port() waits for the next one */
+	nFlags = spinlock_disable( &g_sAppServerLock );
+	if ( g_hAppServerPort == psPort->mp_hPortID )
+	{
+		g_hAppServerPort = -1;
+	}
+	spinunlock_enable( &g_sAppServerLock, nFlags );
 
 	MArray_Remove( &g_sMsgPorts, psPort->mp_hPortID );
 
