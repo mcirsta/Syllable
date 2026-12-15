@@ -83,7 +83,7 @@ Locker Menu::s_cMutex( "menu_mutex" );
 class Menu::Private
 {
 public:
-	Private():m_cMutex( "menu_mutex" )
+	Private():m_pcMutex( new Locker( "menu_mutex" ) )
 	{
 			m_bIsTracking = false;
 			m_cItemBorders = Rect( 3, 2, 3, 2 );
@@ -111,7 +111,8 @@ public:
 	String 			m_cTitle;
 	Message 		m_cCloseMsg;
 	Messenger 		m_cCloseMsgTarget;
-	Locker 			m_cMutex;
+	/* shared with the windows of the menu, which may end after it */
+	std::shared_ptr<Locker>	m_pcMutex;
     port_id	  		m_hTrackPort;
     MenuWindow*	  	m_pcWindow;
     bool			m_bIsRootMenu;
@@ -939,6 +940,9 @@ Menu::Menu( Rect cFrame, const String& cTitle, MenuLayout_e eLayout, uint32_t nR
 /**internal*/
 Menu::~Menu()
 {
+	/* Its windows, if it is open, end by themselves and without it */
+	_Close( true, false );
+
 	while( m->m_pcFirstItem != NULL )
 	{
 		MenuItem *pcItem = m->m_pcFirstItem;
@@ -957,7 +961,7 @@ Menu::~Menu()
  *****************************************************************************/
 int Menu::Lock() const
 {
-	return ( m->m_pcRoot->m->m_cMutex.Lock() );
+	return ( m->m_pcRoot->m->m_pcMutex->Lock() );
 }
 
 /** Unlocks the Menu...
@@ -968,7 +972,7 @@ int Menu::Lock() const
  *****************************************************************************/
 void Menu::Unlock() const
 {
-	m->m_pcRoot->m->m_cMutex.Unlock();
+	m->m_pcRoot->m->m_pcMutex->Unlock();
 }
 
 /** Gets the label of the Menu...
@@ -1022,7 +1026,7 @@ void Menu::Open( Point cScrPos )
 	if (GetItemCount() == 0)
 		return;
 		
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 
 	if( m->m_pcWindow != NULL )
 	{
@@ -1049,8 +1053,8 @@ void Menu::Open( Point cScrPos )
 	m->m_bIsRootMenu = false;	// To avoid adding shortcuts to the MenuWindow.
 								// (It doesn't hurt if we do, but it's a waste of time)
 	m->m_pcWindow = new MenuWindow( cBounds + cScrPos, this );
-	m->m_pcRoot->m->m_cMutex.Lock();
-	m->m_pcWindow->SetMutex( &m->m_pcRoot->m->m_cMutex );
+	m->m_pcRoot->m->m_pcMutex->Lock();
+	m->m_pcWindow->SetMutex( m->m_pcRoot->m->m_pcMutex );
 	SetFrame( cBounds );
 
 	m->m_bIsTracking = true;
@@ -1200,6 +1204,8 @@ MenuItem *Menu::RemoveItem( int nIndex )
 
 			if( pcItem->GetSubMenu() != NULL )
 			{
+				/* an open one has windows with the lock of its root */
+				pcItem->GetSubMenu()->_Close( true, false );
 				pcItem->GetSubMenu()->_SetRoot( pcItem->GetSubMenu(  ) );
 			}
 
@@ -1239,6 +1245,8 @@ bool Menu::RemoveItem( MenuItem* pcItem )
 
 			if( pcItem->GetSubMenu() != NULL )
 			{
+				/* an open one has windows with the lock of its root */
+				pcItem->GetSubMenu()->_Close( true, false );
 				pcItem->GetSubMenu()->_SetRoot( pcItem->GetSubMenu(  ) );
 			}
 
@@ -1278,6 +1286,7 @@ bool Menu::RemoveItem( Menu* pcMenu )
 			else
 				m->m_pcFirstItem = pcTmp;
 
+			pcMenu->_Close( true, false );
 			pcMenu->_SetRoot( pcMenu );
 
 			delete pcItem;
@@ -1713,8 +1722,8 @@ MenuItem *Menu::Track( const Point & cScreenPos )
 	Rect cBounds( 0, 0, cSize.x - 1, cSize.y - 1 );
 
 	m->m_pcWindow = new MenuWindow( cBounds + cScreenPos, this );
-	m->m_pcRoot->m->m_cMutex.Lock();
-	m->m_pcWindow->SetMutex( &m->m_pcRoot->m->m_cMutex );
+	m->m_pcRoot->m->m_pcMutex->Lock();
+	m->m_pcWindow->SetMutex( m->m_pcRoot->m->m_pcMutex );
 
 	SetFrame( cBounds );
 
@@ -1784,7 +1793,7 @@ bool Menu::IsEnabled()
  **************************************************************************/
 void Menu::AttachedToWindow()
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 	InvalidateLayout();
 	if( m->m_bIsRootMenu ) {
 		_SetOrClearShortcut( m->m_pcFirstItem, true );
@@ -1799,7 +1808,7 @@ void Menu::AttachedToWindow()
  **************************************************************************/
 void Menu::TimerTick( int nID )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 	_OpenSelection();
 }
 
@@ -1812,7 +1821,7 @@ void Menu::TimerTick( int nID )
 void Menu::DetachedFromWindow()
 {
 	
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 	_Close( true, false );
 	if( m->m_bIsRootMenu ) {
 		_SetOrClearShortcut( m->m_pcFirstItem, false );
@@ -1827,7 +1836,7 @@ void Menu::DetachedFromWindow()
  **************************************************************************/
 void Menu::WindowActivated( bool bIsActive )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 
 	if( false == bIsActive && m->m_bHasOpenChilds == false )
 	{
@@ -1853,7 +1862,7 @@ void Menu::WindowActivated( bool bIsActive )
  **************************************************************************/
 void Menu::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 
 	m->m_cMouseHitPos = cPosition;
 
@@ -1917,7 +1926,7 @@ void Menu::MouseDown( const Point & cPosition, uint32_t nButtons )
  **************************************************************************/
 void Menu::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 
 	if( GetBounds().DoIntersect( cPosition ) )
 	{
@@ -1961,7 +1970,7 @@ void Menu::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData
  **************************************************************************/
 void Menu::MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Message * pcData )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 	
 	if( nButtons & 0x01 )
 	{
@@ -2015,7 +2024,7 @@ void Menu::MouseMove( const Point & cPosition, int nCode, uint32_t nButtons, Mes
  **************************************************************************/
 void Menu::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 
 	switch ( pzString[0] )
 	{
@@ -2125,7 +2134,7 @@ void Menu::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQua
  **************************************************************************/
 void Menu::Paint( const Rect & cUpdateRect )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 	MenuItem *pcItem;
 
 	SetFgColor( get_default_color( COL_MENU_BACKGROUND ) );
@@ -2345,7 +2354,7 @@ void Menu::_OpenSelection()
  **************************************************************************/
 void Menu::_Close( bool bCloseChilds, bool bCloseParent )
 {
-	AutoLocker __lock__( &m->m_pcRoot->m->m_cMutex );
+	AutoLocker __lock__( m->m_pcRoot->m->m_pcMutex.get() );
 	MenuItem *pcTmp;
 	
 	for( pcTmp = m->m_pcFirstItem; NULL != pcTmp; pcTmp = pcTmp->_GetNext() )

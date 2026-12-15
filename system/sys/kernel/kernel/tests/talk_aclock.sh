@@ -102,6 +102,10 @@ lit "$work/next.ppm" > /dev/null
 after=$(face "$work/next.ppm")
 [ -n "$failed" ] || [ "$after" = digits ] || failed="the clock did not keep its settings: $after"
 
-# the server closes it and turns the system off
+# the server closes it, with its menu open, and turns the system off
+point 594 346
+click
+sleep 1
+lit "$work/open.ppm" > /dev/null
 say '/boot/desk off\n'
 cut=1

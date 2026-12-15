@@ -30,6 +30,7 @@
 #include <util/string.h>
 
 #include <map>
+#include <memory>
 
 namespace os
 {
@@ -69,8 +70,8 @@ public:
     status_t	SafeLock();
     status_t	Unlock();
 
-    void	SetMutex( Locker* pcMutex );
-    Locker*	GetMutex() const;
+    void	SetMutex( const std::shared_ptr<Locker>& pcMutex );
+    std::shared_ptr<Locker> GetMutex() const;
 
     int		GetLockCount() const;
     thread_id	GetLockingThread() const;

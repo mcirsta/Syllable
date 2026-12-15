@@ -788,7 +788,7 @@ void DropdownMenu::OpenMenu()
 {
 	m_pcMenuWindow = new Window( Rect( 0, 0, 0, 0 ), "menu", "menu", WND_NO_BORDER | WND_SYSTEM );
 
-	Locker *pcMutex = GetLooper()->GetMutex(  );
+	std::shared_ptr<Locker> pcMutex = GetLooper()->GetMutex();
 
 	pcMutex->Lock();
 	m_pcMenuWindow->SetMutex( pcMutex );

@@ -118,9 +118,9 @@ static void make_looper_end_key()
 class Looper::Private
 {
       public:
-	Private( const String & cName ):m_cName( cName ), m_cDefaultMutex( cName.c_str() )
+	Private( const String & cName ):m_cName( cName ), m_pcDefaultMutex( new Locker( cName.c_str() ) )
 	{
-		m_pcMutex = &m_cDefaultMutex;
+		m_pcMutex = m_pcDefaultMutex;
 	}
 
 	String m_cName;
@@ -140,8 +140,8 @@ class Looper::Private
 	std::shared_ptr<LooperEnd> m_pcEnd;
 	sem_t m_sStarted;		/* Run() waits for the thread to be known */
 	port_id m_hPort;
-	mutable Locker m_cDefaultMutex;
-	Locker *m_pcMutex;
+	std::shared_ptr<Locker> m_pcDefaultMutex;
+	std::shared_ptr<Locker> m_pcMutex;
 	Looper *m_pcNextLooper;
 	bigtime_t m_nNextEvent;
 	std::list <MessageFilter * >m_cCommonFilterList;
@@ -665,52 +665,41 @@ status_t Looper::Unlock()
  *	race conditions with other threads as a result of the
  *	swap.
  * \note
- *	The mutex object will not be deleted when the looper dies. You are
- *	responsible to get rid of it after (but only after) the looper is
- *	dead. Also note that if you lend the internal mutex from one looper
- *	to another the second looper will be left high and dry if the first
- *	looper dies and delete it's internal semaphore.
+ *	The mutex lives as long as any of the loopers that have it, whichever
+ *	of them ends first.
  * \param pcMutex
- *	Pointer to the new mutex object or NULL to restore the default
- *	mutex
+ *	The new mutex, or NULL to restore the default mutex
  * \sa GetMutex(), Lock(), Unlock(), os::Locker
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-void Looper::SetMutex( Locker * pcMutex )
+void Looper::SetMutex( const std::shared_ptr<Locker>& pcMutex )
 {
-	if( pcMutex == NULL )
-	{
-		m->m_pcMutex = &m->m_cDefaultMutex;
-	}
-	else
-	{
-		m->m_pcMutex = pcMutex;
-	}
+	m->m_pcMutex = pcMutex != NULL ? pcMutex : m->m_pcDefaultMutex;
 	/* The thread that makes a looper has it locked until it runs, with the
 	 * looper's own mutex. That is not used any more, and goes with the
 	 * looper, which another thread may delete: it must not stay locked. */
-	if( m->m_pcMutex != &m->m_cDefaultMutex )
+	if( m->m_pcMutex != m->m_pcDefaultMutex )
 	{
-		while( m->m_cDefaultMutex.IsLocked() )
+		while( m->m_pcDefaultMutex->IsLocked() )
 		{
-			m->m_cDefaultMutex.Unlock();
+			m->m_pcDefaultMutex->Unlock();
 		}
 	}
 }
 
 /** Get a pointer to the loopers mutex.
  * \par Description:
- *	Returns the currently active mutex. This is normally a internal os::Locker
+ *	Returns the currently active mutex. This is normally an internal os::Locker
  *	object allocated by the looper itself but if the mutex has been replaced
  *	with SetMutex() the new mutex will be returned.
- * \return Pointer to the mutex currently used to protect the looper.
+ * \return The mutex currently used to protect the looper.
  * \sa SetMutex(), Lock(), Unlock(), os::Locker
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
 
-Locker *Looper::GetMutex() const
+std::shared_ptr<Locker> Looper::GetMutex() const
 {
 	return ( m->m_pcMutex );
 }
@@ -952,7 +941,7 @@ const Looper::handler_map &Looper::GetHandlerMap() const
 
 void Looper::AddHandler( Handler * pcHandler )
 {
-	AutoLocker _lock_( m->m_pcMutex );
+	AutoLocker _lock_( m->m_pcMutex.get() );
 
 	if( NULL == pcHandler->m_pcLooper )
 	{
@@ -987,7 +976,7 @@ bool Looper::RemoveHandler( Handler * pcHandler )
 
 	handler_map::iterator i;
 
-	AutoLocker _lock_( m->m_pcMutex );
+	AutoLocker _lock_( m->m_pcMutex.get() );
 
 	if( pcHandler == m->m_pcDefaultHandler )
 	{
@@ -1005,6 +994,25 @@ bool Looper::RemoveHandler( Handler * pcHandler )
 	{
 		m->m_cHandlerMap.erase( i );
 		pcHandler->m_pcLooper = NULL;
+
+		/* Its timers go too: it may be deleted next */
+		for( TimerNode **ppcTimer : { &m->m_pcFirstTimer, &m->m_pcFirstRestartTimer } )
+		{
+			while( *ppcTimer != NULL )
+			{
+				TimerNode *pcTimer = *ppcTimer;
+
+				if( pcTimer->m_pcHandler == pcHandler )
+				{
+					*ppcTimer = pcTimer->m_pcNext;
+					delete pcTimer;
+				}
+				else
+				{
+					ppcTimer = &pcTimer->m_pcNext;
+				}
+			}
+		}
 		return ( true );
 	}
 	return ( false );
@@ -1026,7 +1034,7 @@ Handler *Looper::FindHandler( const String & cName ) const
 {
 	handler_map::const_iterator i;
 
-	AutoLocker _lock_( m->m_pcMutex );
+	AutoLocker _lock_( m->m_pcMutex.get() );
 
 	for( i = m->m_cHandlerMap.begin(); i != m->m_cHandlerMap.end(  ); ++i )
 	{
@@ -1058,7 +1066,7 @@ Handler *Looper::FindHandler( const String & cName ) const
 
 void Looper::SetDefaultHandler( Handler * pcHandler )
 {
-	AutoLocker _lock_( m->m_pcMutex );
+	AutoLocker _lock_( m->m_pcMutex.get() );
 
 	if( NULL == pcHandler || pcHandler->m_pcLooper == this )
 	{
@@ -1906,6 +1914,9 @@ void Looper::_Loop()
 				}
 			}
 			
+			/* Locked before it looks for the target, so that no other
+			 * thread can remove and delete that in between */
+			Lock();
 			Handler *pcTarget;
 			
 			if( -1 != m->m_pcCurrentMessage->m_nTargetToken )
@@ -1918,7 +1929,6 @@ void Looper::_Loop()
 			}
 
 			if( FilterMessage( m->m_pcCurrentMessage, &pcTarget, &m->m_cCommonFilterList ) ) {
-				Lock();
 				try
 				{
 					DispatchMessage( m->m_pcCurrentMessage, pcTarget );
@@ -1927,8 +1937,8 @@ void Looper::_Loop()
 				{
 					fprintf( stderr, "Error: Looper::_Loop() uncaught exception in Looper::DispatchMessage()\n" );
 				}
-				Unlock();
 			}
+			Unlock();
 
 			delete m->m_pcCurrentMessage;
 
