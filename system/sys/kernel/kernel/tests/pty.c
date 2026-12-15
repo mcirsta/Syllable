@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -157,6 +158,21 @@ static void test_full( void )
 	printf( "  read: %d\n", nRead );
 }
 
+/* A terminal is found by its whole name, not by the start of another's. */
+static void test_names( void )
+{
+	struct stat sOpen;
+	struct stat sNamed;
+	int nOther = open( "/dev/pty/mst/pty_test2", O_RDWR | O_CREAT, 0600 );
+
+	memset( &sNamed, 0, sizeof( sNamed ) );
+	fstat( g_nSlave, &sOpen );
+	stat( "/dev/pty/slv/pty_test", &sNamed );
+	printf( "names: second terminal %s, first one is %s", ( nOther >= 0 ) ? "open" : strerror( errno ), ( sOpen.st_ino == sNamed.st_ino ) ? "itself" : "another" );
+	printf( ", a part of its name: %s\n", ( stat( "/dev/pty/slv/pty_tes", &sNamed ) < 0 ) ? strerror( errno ) : "found" );
+	close( nOther );
+}
+
 static int test( void )
 {
 	struct termios sTermios;
@@ -175,6 +191,7 @@ static int test( void )
 		printf( "open failed: %d %d %s\n", g_nMaster, g_nSlave, strerror( errno ) );
 		return 1;
 	}
+	test_names();
 	signal( SIGINT, handler );
 	signal( SIGQUIT, handler );
 	signal( SIGWINCH, handler );

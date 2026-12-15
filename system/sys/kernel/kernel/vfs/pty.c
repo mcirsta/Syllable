@@ -274,7 +274,7 @@ static FileNode_s *pty_find_child_node( FileNode_s *psParentNode, const char *pz
 
 	for ( psNewNode = psParentNode->fn_psFirstChild; NULL != psNewNode; psNewNode = psNewNode->fn_psNextSibling )
 	{
-		if ( strncmp( psNewNode->fn_zName, pzName, nNameLen ) == 0 )
+		if ( strlen( psNewNode->fn_zName ) == nNameLen && strncmp( psNewNode->fn_zName, pzName, nNameLen ) == 0 )
 		{
 			return ( psNewNode );
 		}
@@ -312,7 +312,7 @@ static int pty_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 	LOCK( psParentNode->fn_hMutex );
 	for ( psNewNode = psParentNode->fn_psFirstChild; NULL != psNewNode; psNewNode = psNewNode->fn_psNextSibling )
 	{
-		if ( strncmp( psNewNode->fn_zName, pzName, nNameLen ) == 0 )
+		if ( strlen( psNewNode->fn_zName ) == nNameLen && strncmp( psNewNode->fn_zName, pzName, nNameLen ) == 0 )
 		{
 			*pnResInode = psNewNode->fn_nInodeNum;
 			break;
