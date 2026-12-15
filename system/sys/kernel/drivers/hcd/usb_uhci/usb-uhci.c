@@ -1358,12 +1358,19 @@ static void uhci_cleanup_unlink(uhci_t *s, int force)
 static int uhci_unlink_urb (USB_packet_s *urb)
 {
 	uhci_t *s;
+	USB_device_s *psDevice;
 	unsigned long flags=0;
 	dbg("uhci_unlink_urb called for %p\n",urb);
-	if (!urb || !urb->psDevice)		// you never know...
+	if (!urb)
+		return -EINVAL;
+	/* read once: the urb's completion clears it (process_urb() and the
+	   unlink paths), and it may complete on another processor while it is
+	   cancelled here */
+	psDevice = *(USB_device_s * volatile *)&urb->psDevice;
+	if (!psDevice || !psDevice->psBus)
 		return -EINVAL;
 	
-	s = (uhci_t*) urb->psDevice->psBus->pHCPrivate;
+	s = (uhci_t*) psDevice->psBus->pHCPrivate;
 
 	if (usb_pipedevice (urb->nPipe) == s->rh.devnum)
 		return rh_unlink_urb (urb);
