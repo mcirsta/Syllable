@@ -38,4 +38,14 @@ target_include_directories(appserver PRIVATE ${SYLLABLE_INCLUDE})
 target_link_libraries(appserver PRIVATE ${SYLLABLE_LIBRARY} Freetype::Freetype)
 target_link_options(appserver PRIVATE -Wl,-rpath-link,${libs_dir})
 
+# The display driver for /dev/graphics/framebuffer, which the server loads
+# from lib/appserver/video by the name the device gives, "framebuffer". The
+# server's symbols that it uses are found in the server when it is loaded.
+add_library(framebuffer MODULE drivers/video/framebuffer/framebuffer.cpp)
+set_target_properties(framebuffer PROPERTIES PREFIX "" SUFFIX "")
+target_compile_options(framebuffer PRIVATE -Wall)
+# the server's headers, which include FreeType's
+target_include_directories(framebuffer PRIVATE server ${SYLLABLE_INCLUDE} ${FREETYPE_INCLUDE_DIRS})
+
 install(TARGETS appserver RUNTIME DESTINATION bin)
+install(TARGETS framebuffer LIBRARY DESTINATION lib/appserver/video)

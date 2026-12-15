@@ -842,17 +842,21 @@ bool init_desktops()
 				close( nFd );
 				continue;
 			}
-			/* Try to initialize the driver */
+			/* Try to initialize the driver. The device stays open while
+			 * its driver is used; a driver that fails goes with it. */
+			DisplayDriver *pcDriver = NULL;
+
 			try
 			{
-				g_pcDispDrv = pInitFunc( nFd );
+				pcDriver = pInitFunc( nFd );
 
-				if( g_pcDispDrv != NULL )
+				if( pcDriver != NULL )
 				{
-					g_nFrameBufferArea = g_pcDispDrv->Open();
+					g_nFrameBufferArea = pcDriver->Open();
 					if( g_nFrameBufferArea >= 0 )
 					{
 						fprintf( stderr, "Using graphics driver %s\n", zDriverPath );
+						g_pcDispDrv = pcDriver;
 						break;
 					}
 				}
@@ -860,7 +864,9 @@ bool init_desktops()
 			catch( ... )
 			{
 			}
+			delete pcDriver;
 			dlclose( pLib );
+			close( nFd );
 		}
 		closedir( pKernelDriverDir );
 	}

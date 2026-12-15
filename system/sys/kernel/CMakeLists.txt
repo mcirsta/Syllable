@@ -944,7 +944,7 @@ if(SYLLABLE_USERLAND)
     set(appserver_root ${CMAKE_CURRENT_BINARY_DIR}/appserver-root)
     add_custom_target(appserver ALL
         COMMAND sh -c "( test -f ${appserver_build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${appserver_source} -B ${appserver_build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${appserver_root} ) > ${libs_build}/appserver.log 2>&1 && ${CMAKE_COMMAND} --build ${appserver_build} >> ${libs_build}/appserver.log 2>&1 && ${CMAKE_COMMAND} --install ${appserver_build} >> ${libs_build}/appserver.log 2>&1 || { cat ${libs_build}/appserver.log; exit 1; }"
-        BYPRODUCTS ${appserver_root}/bin/appserver
+        BYPRODUCTS ${appserver_root}/bin/appserver ${appserver_root}/lib/appserver/video/framebuffer
         COMMENT "Building the application server (log: ${libs_build}/appserver.log)"
         VERBATIM)
     add_dependencies(appserver libsyllable freetype)
@@ -1020,7 +1020,8 @@ if(SYLLABLE_USERLAND)
     # in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
     # of our GCC that it needs, zlib, libpng and FreeType, the time
     # zones in /usr/share/zoneinfo, and the application server,
-    # /usr/bin/appserver, which nothing starts yet.
+    # /usr/bin/appserver, which nothing starts yet, with its display driver
+    # for the frame buffer in /usr/lib/appserver/video.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
     # must behave as a terminal. The tests above boot a copy with their
@@ -1066,6 +1067,8 @@ if(SYLLABLE_USERLAND)
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libpng16.so.16 ${libpng_so}
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libfreetype.so.6 ${freetype_so}
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/bin/appserver ${appserver_root}/bin/appserver
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/lib/appserver/video
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/appserver/video/framebuffer ${appserver_root}/lib/appserver/video/framebuffer
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
         # the name servers are written while the system runs: init makes /run
@@ -1083,7 +1086,7 @@ if(SYLLABLE_USERLAND)
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
-                ${appserver_root}/bin/appserver
+                ${appserver_root}/bin/appserver ${appserver_root}/lib/appserver/video/framebuffer
                 ${SYLLABLE_GCC}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
