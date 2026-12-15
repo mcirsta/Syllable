@@ -13,18 +13,29 @@
  * and waited for until programs can log; see start_log(). The start-up
  * script /etc/rc is run if there is one. When there is a network card, the DHCP client is
  * started on the first, eth0, as Syllable's own start did, and not waited
- * for. A shell is then kept running on the console, which
- * is the first serial port: there is no other terminal before the display
- * server runs.
+ * for.
+ *
+ * Then these are kept running, each started again when it ends: a shell on
+ * the first serial port, and on the screen the desktop, which is the
+ * application server, the registrar and the dock. They wait for each other
+ * where they need to, so all start at once. The dock ends when the user
+ * logs out; until there is a login, that starts the next session. What the
+ * desktop's programs write goes to /var/log/desktop.
+ *
+ * The screen has a shell instead of the desktop with the kernel's argument
+ * bootmode=text, without a frame buffer, and when the desktop fails
+ * MAX_FAILURES times in a row; the desktop is tried again when that shell
+ * ends.
  *
  * Children that lose their parent go to the kernel's own first process;
- * this program has only its shells to wait for.
+ * this program has only its own to wait for.
  */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <net/if.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +44,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 #define SHELL	"/bin/bash"
@@ -44,20 +56,46 @@
  * a link to it: the device file system holds links but no sockets. */
 #define LOG_SOCKET	"/run/syslog"
 #define NETWORK_CARD	"eth0"
+#define HOME	"/root"
+/* The screen that the boot loader left in a graphics mode, for one program */
+#define FRAMEBUFFER	"/dev/graphics/framebuffer"
 
-/* The terminals that get a shell: the first serial port, and the screen
- * when the console driver found one it can use. */
-static const struct
+/* A program that fails sooner, in seconds, could not run */
+#define RUN_TIME	10
+#define MAX_FAILURES	3
+
+/* The programs that are kept running: shells, with their terminal and its
+ * type, and those of the desktop, which have no type.
+ */
+enum
+{
+	SERIAL_SHELL,
+	SCREEN_SHELL,
+	SERVER,
+	REGISTRAR,
+	DOCK,
+	NUM_PROGRAMS
+};
+
+static struct
 {
 	const char *pzPath;
 	const char *pzTerm;
-} g_asConsoles[] =
+	pid_t hProcess;		/* -1 when it does not run */
+	time_t nStarted;
+} g_asPrograms[NUM_PROGRAMS] =
 {
-	{ "/dev/misc/com/1", "vt100" },
-	{ "/dev/tty1", "xterm" }
+	{ "/dev/misc/com/1", "vt100", -1, 0 },
+	{ "/dev/tty1", "xterm", -1, 0 },
+	{ "/usr/bin/appserver", NULL, -1, 0 },
+	{ "/usr/bin/registrar", NULL, -1, 0 },
+	{ "/usr/bin/Dock", NULL, -1, 0 }
 };
 
-#define NUM_CONSOLES	( sizeof( g_asConsoles ) / sizeof( g_asConsoles[0] ) )
+static int g_bTextMode;		/* no desktop is wanted */
+static int g_bDesktop;		/* the screen has the desktop, not a shell */
+static int g_nFailures;		/* of the desktop's programs, in a row */
+static int g_nDesktopLog = -1;
 
 static void make_places( void )
 {
@@ -164,9 +202,17 @@ static void start_service( char *const *apzArgs )
 	}
 }
 
+/* Where the logs are: /var/log, or /run/log where that cannot be written, as
+ * on the CD.
+ */
+static const char *log_directory( void )
+{
+	return( access( "/var/log", W_OK ) < 0 ? "/run/log" : "/var/log" );
+}
+
 /* Starts the system log, with no timer (-m 0): it sleeps until a message
- * comes. It writes /var/log/messages, and starts it anew past a size; where
- * /var/log cannot be written, as on the CD, /run/log/messages.
+ * comes. It writes the file messages in log_directory(), and starts it anew
+ * past a size.
  */
 static void start_log( void )
 {
@@ -252,64 +298,219 @@ static int run_shell( const char *pzConsole )
 	return( 1 );
 }
 
+/* Opens the file that the programs of the desktop write their messages to,
+ * anew for each start of the system. The one of the last start is kept.
+ */
+static void open_desktop_log( void )
+{
+	const char *pzDir = log_directory();
+	char zPath[64];
+	char zOld[64];
+
+	snprintf( zPath, sizeof( zPath ), "%s/desktop", pzDir );
+	snprintf( zOld, sizeof( zOld ), "%s/desktop.old", pzDir );
+	rename( zPath, zOld );
+	g_nDesktopLog = open( zPath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644 );
+	if ( g_nDesktopLog < 0 )
+	{
+		printf( "init: %s: %s\n", zPath, strerror( errno ) );
+	}
+}
+
+/* Runs the program pzPath of the desktop in the calling process. It is the
+ * first one of its process group, which what it starts belongs to as well.
+ * Returns only when that fails.
+ */
+static int run_desktop_program( const char *pzPath )
+{
+	int nNull = open( "/dev/null", O_RDWR | O_CLOEXEC );
+
+	setsid();
+	if ( chdir( HOME ) < 0 )
+	{
+		printf( "init: %s: %s\n", HOME, strerror( errno ) );
+	}
+	dup2( nNull, 0 );
+	dup2( g_nDesktopLog >= 0 ? g_nDesktopLog : nNull, 1 );
+	dup2( 1, 2 );
+	execl( pzPath, pzPath, NULL );
+	fprintf( stderr, "init: %s: %s\n", pzPath, strerror( errno ) );
+	return( 1 );
+}
+
+static time_t get_seconds( void )
+{
+	struct timespec sTime;
+
+	clock_gettime( CLOCK_MONOTONIC, &sTime );
+	return( sTime.tv_sec );
+}
+
+/* Whether there is a screen for the desktop and the programs for it, and it
+ * is wanted.
+ */
+static int can_have_desktop( void )
+{
+	return( !g_bTextMode && access( FRAMEBUFFER, F_OK ) == 0 &&
+		access( g_asPrograms[SERVER].pzPath, X_OK ) == 0 &&
+		access( g_asPrograms[DOCK].pzPath, X_OK ) == 0 );
+}
+
+static int is_wanted( int nProgram )
+{
+	switch ( nProgram )
+	{
+	case SERIAL_SHELL:
+		return( access( g_asPrograms[nProgram].pzPath, F_OK ) == 0 );
+	case SCREEN_SHELL:
+		return( !g_bDesktop && access( g_asPrograms[nProgram].pzPath, F_OK ) == 0 );
+	default:
+		return( g_bDesktop );
+	}
+}
+
+static void start_program( int nProgram )
+{
+	const char *pzPath = g_asPrograms[nProgram].pzPath;
+	const char *pzTerm = g_asPrograms[nProgram].pzTerm;
+	pid_t hChild = fork();
+
+	if ( hChild == 0 )
+	{
+		if ( pzTerm == NULL )
+		{
+			_exit( run_desktop_program( pzPath ) );
+		}
+		setenv( "TERM", pzTerm, 1 );
+		_exit( run_shell( pzPath ) );
+	}
+	if ( hChild < 0 )
+	{
+		printf( "init: fork: %s\n", strerror( errno ) );
+	}
+	g_asPrograms[nProgram].hProcess = hChild;
+	g_asPrograms[nProgram].nStarted = get_seconds();
+}
+
+/* Ends a program of the desktop with all that it started. They have nothing
+ * to save: the server, and their windows with it, is gone.
+ */
+static void stop_program( int nProgram )
+{
+	pid_t hProcess = g_asPrograms[nProgram].hProcess;
+
+	if ( hProcess < 0 )
+	{
+		return;
+	}
+	kill( -hProcess, SIGKILL );
+	while ( waitpid( hProcess, NULL, 0 ) < 0 && errno == EINTR )
+	{
+	}
+	g_asPrograms[nProgram].hProcess = -1;
+}
+
+/* A program has ended. Returns whether it looks as if it cannot run, so that
+ * it is not started again at once.
+ */
+static int program_ended( int nProgram, int nStatus )
+{
+	int bFailed = nStatus != 0 && get_seconds() - g_asPrograms[nProgram].nStarted < RUN_TIME;
+
+	printf( "init: %s ended, status %d\n", g_asPrograms[nProgram].pzPath,
+		WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : 128 + WTERMSIG( nStatus ) );
+	g_asPrograms[nProgram].hProcess = -1;
+
+	if ( nProgram == SERIAL_SHELL )
+	{
+		return( bFailed );
+	}
+	if ( nProgram == SCREEN_SHELL )
+	{
+		g_bDesktop = can_have_desktop();
+		g_nFailures = 0;
+		return( bFailed );
+	}
+	/* without the server all windows are gone, and the dock does not find
+	 * a registrar that started after it knew another one */
+	if ( nProgram == SERVER )
+	{
+		stop_program( REGISTRAR );
+		stop_program( DOCK );
+	}
+	if ( nProgram == REGISTRAR )
+	{
+		stop_program( DOCK );
+	}
+	g_nFailures = bFailed ? g_nFailures + 1 : 0;
+	if ( g_nFailures == MAX_FAILURES )
+	{
+		printf( "init: the desktop cannot run, see %s/desktop\n", log_directory() );
+		g_bDesktop = 0;
+		stop_program( SERVER );
+		stop_program( REGISTRAR );
+		stop_program( DOCK );
+	}
+	return( bFailed );
+}
+
 int main( int argc, char **argv )
 {
-	pid_t ahShell[NUM_CONSOLES];
 	int i;
 
 	setvbuf( stdout, NULL, _IOLBF, 0 );
 	printf( "init: starting\n" );
+	/* the kernel's argument bootmode=, or "normal" */
+	g_bTextMode = argc > 1 && strcmp( argv[argc - 1], "text" ) == 0;
 	make_places();
 	clearenv();
 	setenv( "PATH", "/sbin:/bin:/usr/bin", 1 );
-	setenv( "HOME", "/root", 1 );
+	setenv( "HOME", HOME, 1 );
 	setenv( "USER", "root", 1 );
 	chdir( "/" );
 	start_log();
 	start_kernel_log();
 	run_script();
 	start_network();
-
-	for ( i = 0; i < NUM_CONSOLES; ++i )
+	g_bDesktop = can_have_desktop();
+	if ( g_bDesktop )
 	{
-		ahShell[i] = -1;
+		open_desktop_log();
 	}
+
 	for ( ;; )
 	{
+		int bFailed = 0;
 		int nStatus = 0;
 		pid_t hChild;
 
-		for ( i = 0; i < NUM_CONSOLES; ++i )
+		for ( i = 0; i < NUM_PROGRAMS; ++i )
 		{
-			if ( ahShell[i] >= 0 || access( g_asConsoles[i].pzPath, F_OK ) < 0 )
+			if ( g_asPrograms[i].hProcess < 0 && is_wanted( i ) )
 			{
-				continue;
-			}
-			ahShell[i] = fork();
-			if ( ahShell[i] == 0 )
-			{
-				setenv( "TERM", g_asConsoles[i].pzTerm, 1 );
-				_exit( run_shell( g_asConsoles[i].pzPath ) );
-			}
-			if ( ahShell[i] < 0 )
-			{
-				printf( "init: fork: %s\n", strerror( errno ) );
+				start_program( i );
 			}
 		}
 		hChild = waitpid( -1, &nStatus, 0 );
-		if ( hChild < 0 && errno == EINTR )
+		if ( hChild < 0 && errno != EINTR )
 		{
-			continue;
+			bFailed = 1;
 		}
-		for ( i = 0; i < NUM_CONSOLES; ++i )
+		while ( hChild > 0 )
 		{
-			if ( hChild >= 0 && ahShell[i] == hChild )
+			for ( i = 0; i < NUM_PROGRAMS; ++i )
 			{
-				ahShell[i] = -1;
-				printf( "init: the shell on %s ended, status %d\n", g_asConsoles[i].pzPath, WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : 128 + WTERMSIG( nStatus ) );
+				if ( g_asPrograms[i].hProcess == hChild )
+				{
+					bFailed |= program_ended( i, nStatus );
+				}
 			}
+			hChild = waitpid( -1, &nStatus, WNOHANG );
 		}
-		/* not in a tight loop when a shell cannot run */
-		sleep( 1 );
+		/* When the system is turned off, its programs end first and this
+		 * one moments later: nothing is started again in between. And a
+		 * program that cannot run is not tried in a tight loop.
+		 */
+		usleep( bFailed ? 1000000 : 100000 );
 	}
 }

@@ -4,7 +4,8 @@
 # PROGRAM, if given, is put on a copy of the disk's root (AFSCP) as /NAME,
 # where NAME is its file name, and the shell on the serial port runs what
 # TALK, a script for image_talk.sh, says. QEMU_ARGS are added to QEMU's command,
-# and TALK_ENV (NAME=VALUE) to TALK's environment.
+# and TALK_ENV (NAME=VALUE) to TALK's environment. The screen has a shell,
+# or the desktop with DESKTOP.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Sleep check:|Watchdog:|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
@@ -14,6 +15,12 @@ file(MAKE_DIRECTORY ${WORK}/run)
 execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/disk.img RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not copy ${DISK}")
+endif()
+if(NOT DESKTOP)
+    execute_process(COMMAND sh ${tests}/text_mode.sh ${WORK}/disk.img RESULT_VARIABLE result ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Could not set the text mode on the disk:\n${error}")
+    endif()
 endif()
 # the root starts 17 MiB into the disk
 if(DEFINED PROGRAM)

@@ -27,29 +27,6 @@ date="1180 8 22 16"
 frame="1180 3 80 3"
 prefs="400 320 100 60"
 
-# looks WHAT PLACE: whether the place in the last picture is dark (all
-# black), bright, as it was at first (bare), or not (icon), or has black in
-# it (drawn) or none (plain)
-looks()
-{
-	case $1 in
-	dark)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" = 0 ] ;;
-	bright)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" -gt 200 ] ;;
-	bare)	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
-	icon)	[ "$(part "$picture" "$2" | cksum)" != "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
-	drawn)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" -gt 10 ] ;;
-	plain)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" = 0 ] ;;
-	esac
-}
-
-# is WHAT PLACE WRONG: waits until the place looks so; WRONG says what is
-# wrong if it does not
-is()
-{
-	[ -n "$failed" ] && return 1
-	sees looks "$1" "$2" || failed="$3 ($1) in $picture"
-}
-
 # ring WHAT: whether the ring of red dots of the clock's face is in the last
 # picture
 ring()

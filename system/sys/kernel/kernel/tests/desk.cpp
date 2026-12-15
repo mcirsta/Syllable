@@ -1,4 +1,4 @@
-/* For aclock_test and dock_test: what their talks need of the desktop that no
+/* For aclock_test, dock_test and desktop_test: what their talks need of the desktop that no
  * program of the system has yet.
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
@@ -7,6 +7,8 @@
  *	does so again until each program runs and went to sleep no more than
  *	MOST times, for a minute: one that has just started first reads its
  *	files, and how long that takes depends on the machine
+ *   desk pid PROGRAM
+ *	prints the process id of a program that runs
  *   desk icon PROGRAM
  *	reads the icon in the program's file, which takes the server and a
  *	translator, and prints its size and how many of its pixels are not
@@ -117,6 +119,19 @@ static int idle( int nSeconds, int nMost, char **ppzNames )
 	return ( 1 );
 }
 
+static int pid( const char *pzName )
+{
+	for ( auto &cThread : all_threads() )
+	{
+		if ( strcmp( cThread.second.ti_process_name, pzName ) == 0 )
+		{
+			printf( "%d\n", ( int )cThread.first );
+			return ( 0 );
+		}
+	}
+	return ( 1 );
+}
+
 static int icon( const char *pzProgram )
 {
 	new os::Application( "application/x-vnd.syllable-desk" );
@@ -211,6 +226,10 @@ int main( int argc, char **argv )
 	{
 		return ( idle( atoi( argv[2] ), atoi( argv[3] ), argv + 4 ) );
 	}
+	if ( argc == 3 && strcmp( argv[1], "pid" ) == 0 )
+	{
+		return ( pid( argv[2] ) );
+	}
 	if ( argc == 3 && strcmp( argv[1], "icon" ) == 0 )
 	{
 		return ( icon( argv[2] ) );
@@ -227,6 +246,6 @@ int main( int argc, char **argv )
 	{
 		return ( close_windows( 0 ) );
 	}
-	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | icon PROGRAM | minimize | logout | off\n" );
+	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off\n" );
 	return ( 2 );
 }

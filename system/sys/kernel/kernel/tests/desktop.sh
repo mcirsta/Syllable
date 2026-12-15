@@ -1,6 +1,6 @@
 # For the talks with the application server (talk_window.sh, talk_aclock.sh,
-# talk_aterm.sh, talk_dock.sh): what starts it, moves QEMU's mouse on its
-# screen, looks at the pictures of it and counts what it does.
+# talk_aterm.sh, talk_dock.sh, talk_desktop.sh): what starts it, moves QEMU's
+# mouse on its screen, looks at the pictures of it and counts what it does.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
 # server makes each move half as long again (the default speed)
@@ -113,6 +113,29 @@ part()
 			for (i = left * 3 + 1; i < (left + width) * 3; i += 3)
 				print $i, $(i + 1), $(i + 2)
 		}'
+}
+
+# looks WHAT PLACE: whether the place in the last picture is dark (all
+# black), bright, as it was in dock.ppm (bare), or not (icon), or has black in
+# it (drawn) or none (plain)
+looks()
+{
+	case $1 in
+	dark)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" = 0 ] ;;
+	bright)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" -gt 200 ] ;;
+	bare)	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
+	icon)	[ "$(part "$picture" "$2" | cksum)" != "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
+	drawn)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" -gt 10 ] ;;
+	plain)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" = 0 ] ;;
+	esac
+}
+
+# is WHAT PLACE WRONG: waits until the place looks so; WRONG says what is
+# wrong if it does not
+is()
+{
+	[ -n "$failed" ] && return 1
+	sees looks "$1" "$2" || failed="$3 ($1) in $picture"
 }
 
 # idle SECONDS MOST PROGRAM...: desk counts how often each program goes to

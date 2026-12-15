@@ -1,7 +1,8 @@
 # Starts our own system from the disk that starts by itself (DISK, made by
 # tools/make-disk.sh): QEMU is given the disk and nothing else. Limine, in
 # the first partition, loads the kernel and the drivers from there, and the
-# root is the afs volume in the second.
+# root is the afs volume in the second. The screen has a shell here;
+# desktop_test is the start with the desktop.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Sleep check:|Watchdog:|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
@@ -11,6 +12,10 @@ file(MAKE_DIRECTORY ${WORK}/start)
 execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/disk.img RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not copy ${DISK}")
+endif()
+execute_process(COMMAND sh ${tests}/text_mode.sh ${WORK}/disk.img RESULT_VARIABLE result ERROR_VARIABLE error)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "Could not set the text mode on the disk:\n${error}")
 endif()
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1

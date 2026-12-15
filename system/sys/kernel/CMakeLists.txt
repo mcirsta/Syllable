@@ -1353,6 +1353,8 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(aterm_test desk aterm)
         # the dock with the registrar: it starts the clock and switches to it
         add_disk_program_test(dock_test desk dock)
+        # the start with the desktop, which init keeps running
+        add_disk_program_test(desktop_test desk desktop -DDESKTOP=ON)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)
