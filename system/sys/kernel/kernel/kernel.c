@@ -52,43 +52,6 @@ extern char g_zSysPath[256];
 struct SystemBase g_sSysBase;
 struct SystemBase *SysBase = &g_sSysBase;	// Backward compatibility...
 
-volatile static port_id g_hDisplayServerPort = -1;
-
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_set_app_server_port( port_id hPort )
-{
-	g_hDisplayServerPort = hPort;
-	return ( 0 );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-port_id sys_get_app_server_port( void )
-{
-	while ( g_hDisplayServerPort == -1 )
-	{
-		snooze( 1000 );
-	}
-	return ( g_hDisplayServerPort );
-}
-
-port_id get_app_server_port( void )
-{
-	return ( g_hDisplayServerPort );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:

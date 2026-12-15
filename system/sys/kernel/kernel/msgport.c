@@ -22,6 +22,7 @@
 #include <kernel/types.h>
 #include <kernel/msgport.h>
 #include <kernel/semaphore.h>
+#include <kernel/spinlock.h>
 #include <kernel/stdlib.h>
 #include <kernel/schedule.h>
 #include <kernel/malloc.h>
@@ -39,6 +40,12 @@ static sem_id g_hPortListSema;
 
 static PublicPort_s *g_psPubPortListHead;
 static sem_id g_hPubPortListSema;
+
+/* The application server's port, -1 until it has started. A program that
+   asks for it before that waits on g_hAppServerWait. */
+SPIN_LOCK( g_sAppServerLock, "app_server_port" );
+static port_id g_hAppServerPort = -1;
+static sem_id g_hAppServerWait;
 
 #define lock_mutex( a, b ) LOCK(a)
 #define unlock_mutex(a) UNLOCK(a)
@@ -911,4 +918,55 @@ void init_msg_ports( void )
 	g_hPubPortListSema = create_semaphore( "public_port_list", 1, 0 );
 	g_psPubPortListHead = NULL;
 
+	g_hAppServerWait = create_semaphore( "app_server_wait", 0, 0 );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+int sys_set_app_server_port( port_id hPort )
+{
+	uint32 nFlags = spinlock_disable( &g_sAppServerLock );
+
+	g_hAppServerPort = hPort;
+	spinunlock_enable( &g_sAppServerLock, nFlags );
+
+	wakeup_sem( g_hAppServerWait, true );
+	return ( 0 );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:	The application server's port; waits for the server to start.
+ * NOTE:	A signal handler runs in the middle of the wait, which then
+ *		goes on.
+ * SEE ALSO:
+ ****************************************************************************/
+
+port_id sys_get_app_server_port( void )
+{
+	for ( ;; )
+	{
+		uint32 nFlags = spinlock_disable( &g_sAppServerLock );
+		port_id hPort = g_hAppServerPort;
+
+		if ( hPort != -1 )
+		{
+			spinunlock_enable( &g_sAppServerLock, nFlags );
+			return ( hPort );
+		}
+		if ( spinunlock_and_suspend( g_hAppServerWait, &g_sAppServerLock, nFlags, INFINITE_TIMEOUT ) == -EINTR )
+		{
+			return ( -ERESTARTNOINTR );
+		}
+	}
+}
+
+port_id get_app_server_port( void )
+{
+	return ( g_hAppServerPort );
 }
