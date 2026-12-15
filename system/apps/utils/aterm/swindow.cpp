@@ -10,18 +10,14 @@
  * Show settings window
  *
  * The window will show the provided \a cSettings values.
- * If user choose to save changes, \a cSettings will be updated to reflect changes.
+ * If user choose to apply or save changes, they are sent to \a cTarget as M_REFRESH.
  *
  */
 SettingsWindow::SettingsWindow( const Rect & cFrame,
-    TermSettings * pcSettings, const String &cName, const String &cTitle,
-    uint32 nFlags )
-:Window( cFrame, cName, cTitle, nFlags )
+    const TermSettings & cSettings, const Messenger & cTarget,
+    const String &cName, const String &cTitle, uint32_t nFlags )
+:Window( cFrame, cName, cTitle, nFlags ), m_cTarget( cTarget )
 {
-    m_pcDestSettings = pcSettings;
-    /* Make a local copy of setings */
-    m_cTempSettings = *pcSettings;
-
     /*
      * a first table : 1 col, 3 rows :
      *    - first row contains colors table
@@ -163,67 +159,42 @@ SettingsWindow::SettingsWindow( const Rect & cFrame,
     AddChild( m_pcLayoutTable );
     SetFrame( m_pcLayoutTable->GetFrame() );
 
-    ShowSettings();
-}
-
-
-SettingsWindow::~SettingsWindow()
-{
-    delete m_pcNormalLabel;
-    delete m_pcSelectedLabel;
-    delete m_pcTextLabel;
-    delete m_pcBackgroundLabel;
-    delete m_pcNormalTextList;
-    delete m_pcNormalBackgroundList;
-    delete m_pcSelectedTextList;
-    delete m_pcSelectedBackgroundList;
-    delete m_pcColorsTable;
-}
-
-
-bool SettingsWindow::OkToQuit()
-{
-    return true;
+    ShowSettings( cSettings );
 }
 
 
 /**
  * Generic message handler
  *
- * When user clicks the save button, the terminal window settings are updated
- * and a message is send to the terminal to reflect changes. Changes are also
- * saved to disk.
- *
- * When user clicks the apply button, the terminal window settings are updated
- * and a message is send to the terminal to reflect changes.
+ * When user clicks the save or the apply button, the settings are sent to the
+ * terminal, which also saves them in the first case.
  *
  * When user clicks the revert button, no change is made to terminal window
  * until user click save button.
- * 
+ *
  * Cancel button closes this window, discarding any changes.
  */
 void SettingsWindow::HandleMessage( Message * pcMsg )
 {
     switch ( pcMsg->GetCode() ) {
     case M_APPLY:
-        ApplySettings();
-        Application::GetInstance()->
-            HandleMessage( new Message( M_REFRESH ) );
-        Quit();
+        SendSettings( false );
+        PostMessage( M_QUIT );
         break;
     case M_SAVE:
-        ApplySettings();
-        m_pcDestSettings->Save( false );
-        Application::GetInstance()->
-            HandleMessage( new Message( M_REFRESH ) );
-        Quit();
+        SendSettings( true );
+        PostMessage( M_QUIT );
         break;
     case M_CANCEL:
-        Quit();
+        PostMessage( M_QUIT );
         break;
     case M_REVERT:
-        m_cTempSettings.RevertToDefaults();
-        ShowSettings();
+        {
+            TermSettings cSettings;
+
+            cSettings.RevertToDefaults();
+            ShowSettings( cSettings );
+        }
         break;
     default:
         Window::HandleMessage( pcMsg );
@@ -233,54 +204,45 @@ void SettingsWindow::HandleMessage( Message * pcMsg )
 
 /**
  * Update controls in the window to reflect settings values
- *
- * Settings are displayed from the window local copy of original settings.
  */
-void SettingsWindow::ShowSettings()
+void SettingsWindow::ShowSettings( const TermSettings & cSettings )
 {
     m_pcNormalTextList->
-        SetSelection( TermSettings::GetPaletteIndex( m_cTempSettings.
+        SetSelection( TermSettings::GetPaletteIndex( cSettings.
                 GetNormalTextColor() ) );
     m_pcNormalBackgroundList->
-        SetSelection( TermSettings::GetPaletteIndex( m_cTempSettings.
+        SetSelection( TermSettings::GetPaletteIndex( cSettings.
                 GetNormalBackgroundColor() ) );
     m_pcSelectedTextList->
-        SetSelection( TermSettings::GetPaletteIndex( m_cTempSettings.
+        SetSelection( TermSettings::GetPaletteIndex( cSettings.
                 GetSelectedTextColor() ) );
     m_pcSelectedBackgroundList->
-        SetSelection( TermSettings::GetPaletteIndex( m_cTempSettings.
+        SetSelection( TermSettings::GetPaletteIndex( cSettings.
                 GetSelectedBackgroundColor() ) );
-    m_pcIBeamCheck->SetValue( m_cTempSettings.GetIBeam() );
+    m_pcIBeamCheck->SetValue( cSettings.GetIBeam() );
 }
 
 
 /**
- * Copy current settings into the original structure.
+ * Send the state of the controls to the terminal
  */
-void SettingsWindow::ApplySettings()
+void SettingsWindow::SendSettings( bool bSave )
 {
-    m_cTempSettings.
-        SetNormalTextColor( TermSettings::
-        GetPaletteColor( ( uint8 )m_pcNormalTextList->GetSelection() ) );
-    m_cTempSettings.
-        SetNormalBackgroundColor( TermSettings::
-        GetPaletteColor( ( uint8 )m_pcNormalBackgroundList->
-                GetSelection() ) );
-    m_cTempSettings.
-        SetSelectedTextColor( TermSettings::
-        GetPaletteColor( ( uint8 )m_pcSelectedTextList->GetSelection() ) );
-    m_cTempSettings.
-        SetSelectedBackgroundColor( TermSettings::
-        GetPaletteColor( ( uint8 )m_pcSelectedBackgroundList->
-                GetSelection() ) );
+    Message cMsg( M_REFRESH );
 
-    m_pcDestSettings->SetNormalTextColor( m_cTempSettings.
-        GetNormalTextColor() );
-    m_pcDestSettings->SetNormalBackgroundColor( m_cTempSettings.
-        GetNormalBackgroundColor() );
-    m_pcDestSettings->SetSelectedTextColor( m_cTempSettings.
-        GetSelectedTextColor() );
-    m_pcDestSettings->SetSelectedBackgroundColor( m_cTempSettings.
-        GetSelectedBackgroundColor() );
-    m_pcDestSettings->SetIBeam( m_pcIBeamCheck->GetValue() );
+    cMsg.AddColor32( "normal_text",
+        TermSettings::GetPaletteColor( m_pcNormalTextList->
+            GetSelection() ) );
+    cMsg.AddColor32( "normal_background",
+        TermSettings::GetPaletteColor( m_pcNormalBackgroundList->
+            GetSelection() ) );
+    cMsg.AddColor32( "selected_text",
+        TermSettings::GetPaletteColor( m_pcSelectedTextList->
+            GetSelection() ) );
+    cMsg.AddColor32( "selected_background",
+        TermSettings::GetPaletteColor( m_pcSelectedBackgroundList->
+            GetSelection() ) );
+    cMsg.AddBool( "ibeam", m_pcIBeamCheck->GetValue().AsBool() );
+    cMsg.AddBool( "save", bSave );
+    m_cTarget.SendMessage( &cMsg );
 }

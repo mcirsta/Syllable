@@ -7,6 +7,7 @@
 #include <gui/dropdownmenu.h>
 #include <gui/checkbox.h>
 #include <gui/button.h>
+#include <util/messenger.h>
 
 
 #include "settings.h"
@@ -17,19 +18,17 @@ using namespace os;
 class SettingsWindow:public Window
 {
   public:
-    SettingsWindow( const Rect & cFrame, TermSettings * pcSettings,
-        const String &cName, const String &cTitle, uint32 nFlags = 0 );
-     ~SettingsWindow();
+    SettingsWindow( const Rect & cFrame, const TermSettings & cSettings,
+        const Messenger & cTarget, const String &cName,
+        const String &cTitle, uint32_t nFlags = 0 );
 
-    bool OkToQuit();
     void HandleMessage( Message * pcMsg );
 
   private:
-    void ShowSettings();
-    void ApplySettings();
+    void ShowSettings( const TermSettings & cSettings );
+    void SendSettings( bool bSave );
 
-    TermSettings m_cTempSettings;
-    TermSettings *m_pcDestSettings;
+    Messenger m_cTarget;
 
     TableView *m_pcColorsTable;
     TableView *m_pcLayoutTable;

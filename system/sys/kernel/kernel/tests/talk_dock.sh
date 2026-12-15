@@ -68,13 +68,6 @@ clock()
 	sees ring $1 || failed="the clock is not $1, $n red dots in $picture"
 }
 
-# push X Y: clicks there
-push()
-{
-	point $1 $2
-	click
-}
-
 # dock: takes the picture of the dock with nothing in it
 dock()
 {
@@ -109,7 +102,8 @@ menu()
 # The first session has 65 applications in 8 categories, and the registrar
 # comes after the dock, which waits for nothing.
 start_server
-say 'cd /usr/share/applications\n'
+# The clock is the only one of the image that stays.
+say 'cd /usr/share/applications; rm aterm.desktop\n'
 say 'for c in Settings Network Audio Office Development Game System Other; do for i in 1 2 3 4 5 6 7 8; do sed "s/^Name=.*/Name=$c $i/; s/^Categories.*/Categories=$c;/" aclock.desktop > $c$i.desktop; done; done\n'
 say 'cd /; echo made$((1+1))\n'
 expect "made2" 60

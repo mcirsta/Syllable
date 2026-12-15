@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Exec=aterm
+Icon=aterm
+Categories=System;TerminalEmulator;

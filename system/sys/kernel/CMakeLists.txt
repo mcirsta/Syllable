@@ -966,9 +966,10 @@ if(SYLLABLE_USERLAND)
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
     # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
-    set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/Dock)
+    set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/aterm ${apps_root}/bin/Dock)
     set(dock_plugin_files ${apps_root}/lib/syllable/dock/Clock.so)
-    set(desktop_files ${apps_root}/share/applications/aclock.desktop)
+    set(desktop_files ${apps_root}/share/applications/aclock.desktop
+        ${apps_root}/share/applications/aterm.desktop)
     add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${dock_plugin_files};${desktop_files}"
         -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
     add_dependencies(apps libsyllable resource_tools)
@@ -1348,6 +1349,8 @@ if(SYLLABLE_USERLAND)
         # the clock, the first application; desk counts how often it and the
         # server wake up
         add_disk_program_test(aclock_test desk aclock)
+        # the terminal with a shell in it
+        add_disk_program_test(aterm_test desk aterm)
         # the dock with the registrar: it starts the clock and switches to it
         add_disk_program_test(dock_test desk dock)
         # the mice that the application server reads, moved by QEMU: the

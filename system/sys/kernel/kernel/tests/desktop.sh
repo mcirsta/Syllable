@@ -1,6 +1,6 @@
 # For the talks with the application server (talk_window.sh, talk_aclock.sh,
-# talk_dock.sh): what starts it, moves QEMU's mouse on its screen, looks at
-# the pictures of it and counts what it does.
+# talk_aterm.sh, talk_dock.sh): what starts it, moves QEMU's mouse on its
+# screen, looks at the pictures of it and counts what it does.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
 # server makes each move half as long again (the default speed)
@@ -47,6 +47,13 @@ click()
 	sleep 0.2
 	monitor "mouse_button 0"
 	sleep 0.3
+}
+
+# push X Y: clicks there
+push()
+{
+	point $1 $2
+	click
 }
 
 # shows NAME: takes a picture

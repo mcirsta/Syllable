@@ -17,39 +17,32 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#include <stdio.h>
-#include <string.h>
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <sys/ioctl.h>
-#include <assert.h>
-#include <termios.h>
+#include <string.h>
 
-#include <util/application.h>
-#include <gui/window.h>
-#include <gui/scrollbar.h>
-#include <util/message.h>
-#include <util/clipboard.h>
-#include <atheos/time.h>
+#include <algorithm>
+#include <string>
 
 #include <gui/requesters.h>
+#include <gui/scrollbar.h>
+#include <gui/window.h>
+#include <util/application.h>
+#include <util/clipboard.h>
+#include <util/message.h>
+#include <util/messenger.h>
 
 #include "tview.h"
 #include "swindow.h"
 #include "messages.h"
-
-#include <macros.h>
-
-#include <string>
 
 #define POINTER1_WIDTH  7
 #define POINTER1_HEIGHT 14
 #define POINTER2_WIDTH  9
 #define POINTER2_HEIGHT 16
 
-static uint8 g_anMouseImg1[] = {
+static uint8_t g_anMouseImg1[] = {
 	0x02, 0x02, 0x02, 0x00, 0x02, 0x02, 0x02,
 	0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
 	0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
@@ -66,7 +59,7 @@ static uint8 g_anMouseImg1[] = {
 	0x02, 0x02, 0x02, 0x00, 0x02, 0x02, 0x02
 };
 
-static uint8 g_anMouseImg2[] = {
+static uint8_t g_anMouseImg2[] = {
 	0x03, 0x03, 0x03, 0x03, 0x00, 0x03, 0x03, 0x03, 0x03,
 	0x03, 0x02, 0x02, 0x02, 0x03, 0x02, 0x02, 0x02, 0x03,
 	0x03, 0x03, 0x03, 0x03, 0x02, 0x03, 0x03, 0x03, 0x03,
@@ -84,9 +77,6 @@ static uint8 g_anMouseImg2[] = {
 	0x03, 0x02, 0x02, 0x02, 0x03, 0x02, 0x02, 0x02, 0x03,
 	0x03, 0x03, 0x03, 0x03, 0x00, 0x03, 0x03, 0x03, 0x03,
 };
-
-
-volatile bool g_bDontRender = false;
 
 
 int g_nDefaultAttribs = 0x07;	/* These attributes will be replaced by custom colors. */
@@ -128,22 +118,46 @@ Color32_s TermView::GetAttrBgColor( int nAttrib )
 	}
 	else
 	{
-		return TermSettings::GetPaletteColor( nAttrib >> 4 );
+		return TermSettings::GetPaletteColor( ( nAttrib & ATTR_BG_MASK ) >> 4 );
 	}
 }
 
 /**
  *
  */
-TextLine::TextLine( int32 nChar, int nAttrib )
+TextLine::TextLine( int nLength, int32_t nChar, int nAttrib )
 {
-	m_nMaxLength = 200;
-	m_nCurLength = 0;
+	m_nMaxLength = nLength;
 
-	m_pCharMap = new int32[m_nMaxLength];
-	m_pAttribMap = new int16[m_nMaxLength];
+	m_pCharMap = new int32_t[m_nMaxLength];
+	m_pAttribMap = new int16_t[m_nMaxLength];
 
 	Clear( 0, MAX, nChar, nAttrib );
+}
+
+/**
+ * Makes the line as long as a wider window needs it
+ */
+void TextLine::Expand( int nLength )
+{
+	int nOldLength = m_nMaxLength;
+
+	if( nLength <= nOldLength )
+	{
+		return;
+	}
+
+	int32_t *pCharMap = new int32_t[nLength];
+	int16_t *pAttribMap = new int16_t[nLength];
+
+	memcpy( pCharMap, m_pCharMap, nOldLength * sizeof( *pCharMap ) );
+	memcpy( pAttribMap, m_pAttribMap, nOldLength * sizeof( *pAttribMap ) );
+	delete[]m_pCharMap;
+	delete[]m_pAttribMap;
+	m_pCharMap = pCharMap;
+	m_pAttribMap = pAttribMap;
+	m_nMaxLength = nLength;
+	Clear( nOldLength, MAX );
 }
 
 /**
@@ -158,7 +172,7 @@ TextLine::~TextLine()
 /**
  *
  */
-void TextLine::Clear( int nStart, int nEnd, int32 nChar, int nAttr )
+void TextLine::Clear( int nStart, int nEnd, int32_t nChar, int nAttr )
 {
 	int i;
 
@@ -191,18 +205,18 @@ void TextLine::Clear( int nStart, int nEnd, int32 nChar, int nAttr )
 /**
  *
  */
-TermView::TermView( const Rect & cFrame, TermSettings * pcSettings, const char *pzTitle, uint32 nResizeMask, uint32 nFlags ):View( cFrame, pzTitle, nResizeMask, nFlags )
+TermView::TermView( const Rect & cFrame, TermSettings * pcSettings, const char *pzTitle, uint32_t nResizeMask, uint32_t nFlags ):View( cFrame, pzTitle, nResizeMask, nFlags )
 {
 	m_pcSettings = pcSettings;
 
-	m_cMaxCharMapSize = IPoint( 0, 0 );
 	m_cCurCharMapSize = IPoint( 0, 0 );
+	m_cCsrPos = m_cLastCsrPos = m_cSavedCsrPos = IPoint( 0, 0 );
+	m_nSavedAttribs = g_nDefaultAttribs;
 
 	m_nScrollTop = 0;
-	m_nScrollBottom = -1;	// Force initializing in FrameSized()
+	m_nScrollBottom = 0;
 
 	m_nCurrentBuffer = 0;
-	m_nKeyPadMode = 0;
 	m_nEscStringSize = 0;
 
 	m_pBuffer = NULL;
@@ -215,21 +229,24 @@ TermView::TermView( const Rect & cFrame, TermSettings * pcSettings, const char *
 	m_nTotLineCnt = 0;
 
 	m_nScrollPos = 0;
+	m_nBarRows = m_nBarLines = m_nBarPos = -1;
 	m_bModified = true;
 	m_nCharSet = 0;
 	m_bInsertMode = false;
 	m_bIsSelecting = false;
 	m_bIsSelectingWords = false;
 	m_bIsSelRangeValid = false;
+	m_bIsSelRangeRect = false;
 	m_nLastClickTime = 0;
 	m_bAlternateCursorKeys = false;
 
-	m_pcMenu = new Menu( Rect( 0, 0, 1, 1 ), "unnamed popup menu", ITEMS_IN_COLUMN );
-	m_pcMenu->AddItem( "About...", new Message( M_MENU_ABOUT ) );
-	m_pcMenu->AddItem( "Settings...", new Message( M_MENU_SETTINGS ) );
-	m_pcMenu->AddItem( new MenuSeparator() );
-	m_pcMenu->AddItem( "Copy", new Message( M_MENU_COPY ), "CTRL+C" );
-	m_pcMenu->AddItem( "Paste", new Message( M_MENU_PASTE ), "CTRL+V" );
+	Menu *pcMenu = new Menu( Rect( 0, 0, 1, 1 ), "unnamed popup menu", ITEMS_IN_COLUMN );
+	pcMenu->AddItem( "About...", new Message( M_MENU_ABOUT ) );
+	pcMenu->AddItem( "Settings...", new Message( M_MENU_SETTINGS ) );
+	pcMenu->AddItem( new MenuSeparator() );
+	pcMenu->AddItem( "Copy", new Message( M_MENU_COPY ), "CTRL+C" );
+	pcMenu->AddItem( "Paste", new Message( M_MENU_PASTE ), "CTRL+V" );
+	SetContextMenu( pcMenu );
 }
 
 
@@ -274,12 +291,6 @@ TextLine *TermView::GetLineBuf( int y, bool bWidthScroll ) const
  */
 TextLine *TermView::GetPrevLineBuf( int y ) const
 {
-	if( y < 0 || y >= m_cCurCharMapSize.y )
-	{
-		dbprintf( "ERROR : GetPrevLineBuf() - Attempt to get line %d. Height = %d\n", y, m_cCurCharMapSize.y );
-		return ( NULL );
-		y = 0;
-	}
 	return ( m_pPrevBuffer[m_cCurCharMapSize.y - y - 1] );
 }
 
@@ -288,10 +299,24 @@ TextLine *TermView::GetPrevLineBuf( int y ) const
  */
 void TermView::InvalidateLine( int y )
 {
+	y += m_nScrollPos;
 	if( y >= 0 && y < m_cCurCharMapSize.y )
 	{
 		m_pabModifiedLines[y] = true;
 	}
+}
+
+/**
+ * Has RefreshDisplay() draw everything, also what did not change
+ */
+void TermView::InvalidateAll()
+{
+	for( int y = 0; y < m_cCurCharMapSize.y; ++y )
+	{
+		GetPrevLineBuf( y )->Clear( 0, TextLine::MAX, -1, 0 );
+		m_pabModifiedLines[y] = true;
+	}
+	m_bModified = true;
 }
 
 /**
@@ -312,8 +337,7 @@ void TermView::AttachedToWindow( void )
 	m_cCharSize.x = GetStringWidth( "M" );
 	m_cCharSize.y = m_sFontHeight.ascender + m_sFontHeight.descender + m_sFontHeight.line_gap + 1;
 
-	g_pcScrollBar->SetSteps( 2, GetBounds().Height(  ) / m_cCharSize.y - 1.0f );
-
+	GetContextMenu()->SetTargetForItems( this );
 	MakeFocus( true );
 }
 
@@ -322,63 +346,73 @@ void TermView::AttachedToWindow( void )
  */
 void TermView::ExpandCharMap( IPoint cNewSize )
 {
+	int nRows = m_cCurCharMapSize.y;
 	int i;
 
-	if( 0 != m_nMaxLineCount )
+	/* One cell more than the line shows, which the drawing looks at */
+	for( i = 0; i < m_nTotLineCnt; ++i )
 	{
-		m_cCsrPos.y += cNewSize.y - m_cCurCharMapSize.y;
+		m_pBuffer[i]->Expand( cNewSize.x + 1 );
 	}
 
-	if( cNewSize.y > 0 )
+	/* Line 0 of the buffer is the last one of the screen */
+	if( cNewSize.y < nRows )
 	{
-		if( cNewSize.y > m_nTotLineCnt )
+		/* First the lines below the cursor go, then those at the top go
+		 * out of the window */
+		int nLess = nRows - cNewSize.y;
+		int nBelow = std::min( nLess, nRows - 1 - m_cCsrPos.y );
+
+		for( i = 0; i < nBelow; ++i )
 		{
-			int nNewMaxHeight = cNewSize.y + 100;
-			TextLine **pNewBuf = new TextLine *[nNewMaxHeight];
+			delete m_pBuffer[i];
+		}
+		m_nTotLineCnt -= nBelow;
+		memmove( m_pBuffer, m_pBuffer + nBelow, sizeof( *m_pBuffer ) * m_nTotLineCnt );
+		m_cCsrPos.y -= nLess - nBelow;
+	}
+	else if( cNewSize.y > nRows )
+	{
+		/* First lines come back at the top, then there are new ones */
+		int nMore = cNewSize.y - nRows;
+		int nBack = std::min( nMore, m_nTotLineCnt - nRows );
+		int nNew = nMore - nBack;
 
-			memcpy( pNewBuf, m_pBuffer, sizeof( m_pBuffer[0] ) * m_nTotLineCnt );
+		if( m_nTotLineCnt + nNew > m_nMaxLineCount )
+		{
+			m_nMaxLineCount = m_nTotLineCnt + nNew + 100;
 
+			TextLine **pNewBuf = new TextLine *[m_nMaxLineCount];
+
+			std::copy( m_pBuffer, m_pBuffer + m_nTotLineCnt, pNewBuf );
 			delete[]m_pBuffer;
-
 			m_pBuffer = pNewBuf;
-
-			if( cNewSize.y > m_nTotLineCnt )
-			{
-				for( i = m_nTotLineCnt; i < cNewSize.y; ++i )
-				{
-					m_pBuffer[i] = new TextLine( ' ', m_nCurAttrib );
-				}
-				m_nTotLineCnt = cNewSize.y;
-
-				if( NULL != g_pcScrollBar )
-				{
-					g_pcScrollBar->SetProportion( float ( cNewSize.y ) / float ( m_nTotLineCnt ) );
-
-					g_pcScrollBar->SetMinMax( 0, 0 );
-					g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - cNewSize.y );
-				}
-			}
-
-			m_nMaxLineCount = nNewMaxHeight;
 		}
-
-		for( i = 0; i < m_cCurCharMapSize.y; ++i )
+		memmove( m_pBuffer + nNew, m_pBuffer, sizeof( *m_pBuffer ) * m_nTotLineCnt );
+		for( i = 0; i < nNew; ++i )
 		{
-			delete m_pPrevBuffer[i];
+			m_pBuffer[i] = new TextLine( cNewSize.x + 1, ' ', m_nCurAttrib );
 		}
-		delete[]m_pPrevBuffer;
-
-		m_pPrevBuffer = new TextLine *[cNewSize.y];
-
-		for( i = 0; i < cNewSize.y; ++i )
-		{
-			m_pPrevBuffer[i] = new TextLine( -1, 0 );
-		}
-
-		delete[]m_pabModifiedLines;
-		m_pabModifiedLines = new bool[cNewSize.y];
-		memset( m_pabModifiedLines, true, sizeof( bool ) * cNewSize.y );
+		m_nTotLineCnt += nNew;
+		m_cCsrPos.y += nBack;
 	}
+
+	for( i = 0; i < nRows; ++i )
+	{
+		delete m_pPrevBuffer[i];
+	}
+	delete[]m_pPrevBuffer;
+	m_pPrevBuffer = new TextLine *[cNewSize.y];
+
+	for( i = 0; i < cNewSize.y; ++i )
+	{
+		m_pPrevBuffer[i] = new TextLine( cNewSize.x + 1, -1, 0 );
+	}
+
+	delete[]m_pabModifiedLines;
+	m_pabModifiedLines = new bool[cNewSize.y];
+	memset( m_pabModifiedLines, true, sizeof( bool ) * cNewSize.y );
+	m_bModified = true;
 	m_cCurCharMapSize = cNewSize;
 }
 
@@ -392,38 +426,29 @@ void TermView::FrameSized( const Point & cDelta )
 	Rect cBounds = GetBounds();
 
 	int nWidth  = std::max( 10,(int)((cBounds.Width() + 1.0f ) / m_cCharSize.x));
-	int nHeight = (int)((cBounds.Height() + 1.0f ) / m_cCharSize.y);
+	int nHeight = std::max( 1,(int)((cBounds.Height() + 1.0f ) / m_cCharSize.y));
 	IPoint cNewSize(nWidth,nHeight);
 
-
-	if( 0 == m_nScrollTop && m_nScrollBottom == m_cCurCharMapSize.y - 1 || -1 == m_nScrollBottom )
+	if( m_bIsSelRangeValid )
 	{
-		m_nScrollBottom = cNewSize.y - 1;
+		RemoveSelection();
+		m_bIsSelecting = m_bIsSelRangeValid = false;
 	}
-
-	g_bDontRender = true;
-	ExpandCharMap( cNewSize );
 	m_nScrollPos = 0;
-	g_bDontRender = false;
+	ExpandCharMap( cNewSize );
+	SetCsr( m_cCsrPos.x, m_cCsrPos.y, false );
 
-	g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
+	/* The program sets its scroll window again */
+	m_nScrollTop = 0;
+	m_nScrollBottom = cNewSize.y - 1;
 
-	struct winsize sWinSize;
+	g_pcPty->SetSize( cNewSize, IPoint( int ( cBounds.Width() ) + 1, int ( cBounds.Height() ) + 1 ) );
 
-	sWinSize.ws_col = m_cCurCharMapSize.x;
-	sWinSize.ws_row = m_cCurCharMapSize.y;
-	sWinSize.ws_xpixel = int ( cBounds.Width() ) + 1;
-	sWinSize.ws_ypixel = int ( cBounds.Height() ) + 1;
-
-	ioctl( g_nMasterPTY, TIOCSWINSZ, &sWinSize );
-	g_bDontRender = false;
-
-	RefreshDisplay( true );
+	RenderMargins();
+	RefreshDisplay();
 
 	/* Save new size to settings */
-	m_pcSettings->SetSize( IPoint( m_cCurCharMapSize.x, m_cCurCharMapSize.y ) );
-
-/*    printf("m_pcSettings "); m_pcSettings->Print();*/
+	m_pcSettings->SetSize( cNewSize );
 }
 
 
@@ -457,13 +482,10 @@ void TermView::Copy()
 		}
 		if( m_bIsSelRangeRect )
 		{
-			nMinX = cPnt1.x;
-			nMinX = cPnt2.x;
-
 			if( cPnt1.x < cPnt2.x )
 			{
 				nMinX = cPnt1.x;
-			nMaxX = cPnt2.x;
+				nMaxX = cPnt2.x;
 			}
 			else
 			{
@@ -508,13 +530,9 @@ void TermView::Copy()
 			nMaxX = pcLineBuf->m_nMaxLength - 1;
 		}
 
-		for( int x = nMaxX; x >= nMinX; --x )
+		while( nMaxX >= nMinX && isspace( pcLineBuf->m_pCharMap[nMaxX] ) )
 		{
-			if( !isspace( pcLineBuf->m_pCharMap[x] ) )
-			{
-				nMaxX = x;
-				break;
-			}
+			--nMaxX;
 		}
 		for( int q = nMinX; q < nMaxX + 1; q++ )
 		{
@@ -540,6 +558,7 @@ void TermView::Copy()
 
 	RemoveSelection();
 	m_bModified = true;
+	RefreshDisplay();
 
 	m_bIsSelecting = false;
 	m_bIsSelRangeValid = false;
@@ -553,19 +572,17 @@ void TermView::Copy()
 void TermView::Paste()
 {
 	const char *pzBuffer;
-	int nError;
 	Clipboard cClipboard;
 
 	cClipboard.Lock();
 	Message *pcData = cClipboard.GetData();
 
-	nError = pcData->FindString( "text/plain", &pzBuffer );
-	cClipboard.Unlock();
-
-	if( nError == 0 )
+	/* The text is gone after Unlock() */
+	if( pcData != NULL && pcData->FindString( "text/plain", &pzBuffer ) == 0 )
 	{
-		write( g_nMasterPTY, pzBuffer, strlen( pzBuffer ) );
+		g_pcPty->Write( pzBuffer, strlen( pzBuffer ) );
 	}
+	cClipboard.Unlock();
 }
 
 /**
@@ -582,21 +599,25 @@ void TermView::HandleMessage( Message * pcMsg )
 				WND_MODAL | WND_NOT_RESIZABLE, "That's fine", NULL );
 
 			about->CenterInWindow( GetWindow() );
-			about->Go( new Invoker() );
+			about->Go( new Invoker( 0 ) );
 		}
 		break;
 	case M_MENU_SETTINGS:
 		{
-			SettingsWindow *pcSettings = new SettingsWindow( Rect( 0, 0, 1, 1 ), m_pcSettings,
+			SettingsWindow *pcSettings = new SettingsWindow( Rect( 0, 0, 1, 1 ), *m_pcSettings, Messenger( this ),
 				"SettingsWindow",
 				"Settings...", WND_MODAL | WND_NOT_RESIZABLE );
 
 			pcSettings->CenterInWindow( GetWindow() );
 			pcSettings->Show();
+			pcSettings->MakeFocus();
 		}
 		break;
 	case M_REFRESH:
-		RefreshDisplay( true );
+		m_pcSettings->Set( pcMsg );
+		InvalidateAll();
+		RenderMargins();
+		RefreshDisplay();
 		break;
 	case M_MENU_COPY:
 		Copy();
@@ -625,9 +646,9 @@ void TermView::HandleMessage( Message * pcMsg )
  *
  ****************************************************************************/
 
-void TermView::MouseDown( const Point & cPosition, uint32 nButtons )
+void TermView::MouseDown( const Point & cPosition, uint32_t nButtons )
 {
-	bigtime_t nCurTime;
+	int64_t nCurTime;
 	Point nNewPosition;
 
 	MakeFocus( true );
@@ -641,11 +662,11 @@ void TermView::MouseDown( const Point & cPosition, uint32 nButtons )
 			m_bModified = true;
 		}
 
-		nCurTime = get_system_time();
+		nCurTime = get_milliseconds();
 
 		nNewPosition = cPosition - Point( 0, m_nScrollPos * m_cCharSize.y );
 
-		if( nNewPosition == m_cSelectStart && nCurTime - m_nLastClickTime < 500000 )
+		if( nNewPosition == m_cSelectStart && nCurTime - m_nLastClickTime < 500 )
 		{
 			/* User is performing a double click */
 			m_bIsSelectingWords = true;
@@ -665,17 +686,13 @@ void TermView::MouseDown( const Point & cPosition, uint32 nButtons )
 		m_cSelectEnd = m_cSelectStart;
 
 		m_nLastClickTime = nCurTime;
-		break;
-	case 2:
-		m_pcMenu->Open( ConvertToScreen( cPosition ) );
-		m_pcMenu->SetTargetForItems( this );
+		RefreshDisplay();
 		break;
 
 	default:
 		View::MouseDown( cPosition, nButtons );
 		break;
 	}
-	return;
 }
 
 /*****************************************************************************
@@ -692,7 +709,7 @@ void TermView::MouseDown( const Point & cPosition, uint32 nButtons )
  *
  ****************************************************************************/
 
-void TermView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData )
+void TermView::MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData )
 {
 	m_bIsSelecting = false;
 
@@ -717,7 +734,7 @@ void TermView::MouseUp( const Point & cPosition, uint32 nButtons, Message * pcDa
 			cBuffer += pzStr[j];
 		}
 		cBuffer += ' ';
-		write( g_nMasterPTY, cBuffer.c_str(), cBuffer.size(  ) );
+		g_pcPty->Write( cBuffer.c_str(), cBuffer.size(  ) );
 	}
 	if( i > 0 )
 	{
@@ -929,9 +946,6 @@ void TermView::RemoveSelection()
 		}
 		if( m_bIsSelRangeRect )
 		{
-			nMinX = cPnt1.x;
-			nMinX = cPnt2.x;
-
 			if( cPnt1.x < cPnt2.x )
 			{
 				nMinX = cPnt1.x;
@@ -984,7 +998,7 @@ void TermView::RemoveSelection()
 		{
 			pcLineBuf->m_pAttribMap[x] &= ~ATTR_SELECTED;
 		}
-		InvalidateLine( y + m_nScrollPos );
+		InvalidateLine( y );
 	}
 }
 
@@ -1007,9 +1021,6 @@ void TermView::HighlightSelection()
 		}
 		if( m_bIsSelRangeRect )
 		{
-			nMinX = cPnt1.x;
-			nMinX = cPnt2.x;
-
 			if( cPnt1.x < cPnt2.x )
 			{
 				nMinX = cPnt1.x;
@@ -1062,11 +1073,11 @@ void TermView::HighlightSelection()
 		{
 			pcLineBuf->m_pAttribMap[x] |= ATTR_SELECTED;
 		}
-		InvalidateLine( y + m_nScrollPos );
+		InvalidateLine( y );
 	}
 }
 
-void TermView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData )
+void TermView::MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData )
 {
 	if( nCode == MOUSE_ENTERED )
 	{
@@ -1099,6 +1110,7 @@ void TermView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Mes
 	m_cSelectEnd = cNewPos - Point( 0, m_nScrollPos * m_cCharSize.y );
 	HighlightSelection();
 	m_bModified = true;
+	RefreshDisplay();
 }
 
 /**
@@ -1109,7 +1121,39 @@ void TermView::MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Mes
  */
 void TermView::Paint( const Rect & cUpdateRect )
 {
-	RefreshDisplay( true );
+	int y1 = std::max( 0, ( int )( cUpdateRect.top / m_cCharSize.y ) );
+	int y2 = std::min( m_cCurCharMapSize.y - 1, ( int )( cUpdateRect.bottom / m_cCharSize.y ) );
+
+	RenderMargins();
+	for( int y = y1; y <= y2; ++y )
+	{
+		if( m_pabModifiedLines[y] )
+		{
+			/* Only cUpdateRect has the new state now: RefreshDisplay()
+			 * cannot tell what the rest of the line shows */
+			GetPrevLineBuf( y )->Clear( 0, TextLine::MAX, -1, 0 );
+		}
+		RenderLine( y, false );
+	}
+	Flush();
+}
+
+/**
+ * Fills what is right of and below the last characters
+ */
+void TermView::RenderMargins()
+{
+	Rect cBounds = GetBounds();
+
+	SetFgColor( GetAttrBgColor( g_nDefaultAttribs ) );
+	if( m_cCurCharMapSize.x * m_cCharSize.x < cBounds.Width() + 1.0f )
+	{
+		FillRect( Rect( m_cCurCharMapSize.x * m_cCharSize.x, 0, cBounds.right, cBounds.bottom ) );
+	}
+	if( m_cCurCharMapSize.y * m_cCharSize.y < cBounds.Height() + 1.0f )
+	{
+		FillRect( Rect( 0, m_cCurCharMapSize.y * m_cCharSize.y, cBounds.right, cBounds.bottom ) );
+	}
 }
 
 /**
@@ -1147,13 +1191,13 @@ void TermView::RenderCursor( int nAttribs )
  */
 void TermView::ClearLinePart( TextLine * pcLine, int x1, int x2, int y )
 {
-	int16 nLastAttrib = pcLine->m_pAttribMap[x1];
+	int16_t nLastAttrib = pcLine->m_pAttribMap[x1];
 	int nStartX = x1;
 	int x;
 
 	for( x = x1; x <= x2; ++x )
 	{
-		int16 nNextAttrib = pcLine->m_pAttribMap[x + 1];
+		int16_t nNextAttrib = pcLine->m_pAttribMap[x + 1];
 
 		bool bStateChange;
 
@@ -1198,12 +1242,11 @@ void TermView::ClearLinePart( TextLine * pcLine, int x1, int x2, int y )
  * of each of them
  *
  */
-void TermView::RenderLinePart( TextLine * pcLine, int x1, int x2, int y, int nAscender, bool bOnlyModified )
+void TermView::RenderLinePart( TextLine * pcLine, int x1, int x2, int y )
 {
-	int16 nLastAttrib;
+	int16_t nLastAttrib;
 	int nStartX = x1;
 	int x;
-	int nState = 0;
 
 	ClearLinePart( pcLine, x1, x2, y );
 
@@ -1213,11 +1256,9 @@ void TermView::RenderLinePart( TextLine * pcLine, int x1, int x2, int y, int nAs
 	}
 	nLastAttrib = pcLine->m_pAttribMap[x1];
 
-	nState = 1;
-
 	for( x = x1; x <= x2; ++x )
 	{
-		int16 nNextAttrib = pcLine->m_pAttribMap[x + 1];
+		int16_t nNextAttrib = pcLine->m_pAttribMap[x + 1];
 
 		if( nNextAttrib != nLastAttrib || x == x2 )
 		{
@@ -1235,9 +1276,9 @@ void TermView::RenderLinePart( TextLine * pcLine, int x1, int x2, int y, int nAs
 					SetBgColor( m_pcSettings->GetSelectedBackgroundColor() );
 				}
 				int nStrLen = x - nStartX + 1;
-				char zBuffer[nStrLen * 3];
+				char zBuffer[nStrLen * 4];
 
-				const int32 *pzString = &pcLine->m_pCharMap[nStartX];
+				const int32_t *pzString = &pcLine->m_pCharMap[nStartX];
 
 				{
 					int nUTF8Len = 0;
@@ -1279,7 +1320,7 @@ void TermView::RenderLinePart( TextLine * pcLine, int x1, int x2, int y, int nAs
  * This method calls RenderLinePart to get the real drawing done.
  *
  */
-void TermView::RenderLine( int y, int nAscender, bool bOnlyModified )
+void TermView::RenderLine( int y, bool bOnlyModified )
 {
 	int x;
 	int x1 = 0;
@@ -1289,18 +1330,12 @@ void TermView::RenderLine( int y, int nAscender, bool bOnlyModified )
 
 	if( NULL == pcLine )
 	{
-		dbprintf( "RenderLine(%d, %d, %d) failed to get line buffer\n", y, nAscender, bOnlyModified );
-		return;
-	}
-	if( NULL == pcPrevLine )
-	{
-		dbprintf( "RenderLine(%d, %d, %d) failed to get prev line buffer\n", y, nAscender, bOnlyModified );
 		return;
 	}
 
 	if( false == bOnlyModified )
 	{
-		RenderLinePart( pcLine, 0, m_cCurCharMapSize.x - 1, y, nAscender, false );
+		RenderLinePart( pcLine, 0, m_cCurCharMapSize.x - 1, y );
 	}
 	else
 	{
@@ -1309,16 +1344,16 @@ void TermView::RenderLine( int y, int nAscender, bool bOnlyModified )
 			switch ( nState )
 			{
 			case 0:
-				if( pcLine->m_pCharMap[x] != pcPrevLine->m_pCharMap[x] || pcLine->m_pAttribMap[x] != pcPrevLine->m_pAttribMap[x] )
+				if( x < m_cCurCharMapSize.x && ( pcLine->m_pCharMap[x] != pcPrevLine->m_pCharMap[x] || pcLine->m_pAttribMap[x] != pcPrevLine->m_pAttribMap[x] ) )
 				{
 					x1 = x;
 					nState = 1;
 				}
 				break;
 			case 1:
-				if( ( pcLine->m_pCharMap[x] == pcPrevLine->m_pCharMap[x] && pcLine->m_pAttribMap[x] == pcPrevLine->m_pAttribMap[x] ) || x == m_cCurCharMapSize.x - 1 )
+				if( x == m_cCurCharMapSize.x || ( pcLine->m_pCharMap[x] == pcPrevLine->m_pCharMap[x] && pcLine->m_pAttribMap[x] == pcPrevLine->m_pAttribMap[x] ) )
 				{
-					RenderLinePart( pcLine, x1, x - ( ( x == m_cCurCharMapSize.x - 1 ) ? 0 : 1 ), y, nAscender, false );
+					RenderLinePart( pcLine, x1, x - 1, y );
 					nState = 0;
 				}
 				break;
@@ -1334,72 +1369,67 @@ void TermView::RenderLine( int y, int nAscender, bool bOnlyModified )
 }
 
 /**
- * Redraw part or all display
+ * Draws what has changed since the last time
  *
- * This method calls RenderLine
- *
+ * Each change of the text, the cursor, the selection or the scroll position
+ * has this follow it. The caller holds the lock of the window.
  */
-void TermView::RefreshDisplay( bool bAll )
+void TermView::RefreshDisplay()
 {
-	int y;
+	IPoint cCsrPos( m_cCsrPos.x, m_cCsrPos.y + m_nScrollPos );
 
-	if( NULL == m_pBuffer )
+	if( !m_bModified || NULL == m_pBuffer )
 	{
-		dbprintf( "Refresh called with m_pBuffer == NULL!!\n" );
 		return;
 	}
 
-	if( m_bModified || bAll )
+	if( m_cLastCsrPos != cCsrPos )
 	{
-		Rect cBounds = GetBounds();
-
-		if( m_cCurCharMapSize.x * m_cCharSize.x < cBounds.Width() + 1.0f )
+		// Force rendering of char below old csr
+		if( m_cLastCsrPos.x >= 0 && m_cLastCsrPos.x < m_cCurCharMapSize.x && m_cLastCsrPos.y >= 0 && m_cLastCsrPos.y < m_cCurCharMapSize.y )
 		{
-			SetFgColor( GetAttrBgColor( m_nCurAttrib ) );
-
-			FillRect( Rect( m_cCurCharMapSize.x * m_cCharSize.x, 0, 1000000, 1000000 ) );
+			GetPrevLineBuf( m_cLastCsrPos.y )->m_pCharMap[m_cLastCsrPos.x] = -1;
+			m_pabModifiedLines[m_cLastCsrPos.y] = true;
 		}
-
-		if( m_cCurCharMapSize.y * m_cCharSize.y < cBounds.Height() + 1.0f )
-		{
-			SetFgColor( GetAttrBgColor( m_nCurAttrib ) );
-
-			FillRect( Rect( 0, m_cCurCharMapSize.y * m_cCharSize.y, 1000000, 1000000 ) );
-		}
-
-		if( m_cLastCsrPos != IPoint( m_cCsrPos.x, m_cCsrPos.y + m_nScrollPos ) )
-		{
-			// Force rendering of char below old csr
-			if( m_cLastCsrPos.x >= 0 && m_cLastCsrPos.x < m_cCurCharMapSize.x && m_cLastCsrPos.y >= 0 && m_cLastCsrPos.y < m_cCurCharMapSize.y )
-			{
-				GetPrevLineBuf( m_cLastCsrPos.y )->m_pCharMap[m_cLastCsrPos.x] = -1;
-			}
-			m_cLastCsrPos = IPoint( m_cCsrPos.x, m_cCsrPos.y + m_nScrollPos );
-		}
-
-		if( g_bDontRender )
-		{
-			dbprintf( "PANIC!!!!!!!!!!!!! RefreshDisplay() Called while g_bDontRender was true!!!!!!!!!!!!!!!\n" );
-			return;
-		}
-
-		Font *pcFont = GetFont();
-
-		if( NULL != pcFont )
-		{
-			for( y = 0; y < m_cCurCharMapSize.y; ++y )
-			{
-				if( bAll || m_pabModifiedLines[y] )
-				{
-					RenderLine( y, ( int )m_sFontHeight.ascender, !bAll );
-					// Preserve the dirty flag if from Paint() since the rendering might get clipped away
-					m_pabModifiedLines[y] = bAll;
-				}
-			}
-			Flush();
-		}
-		m_bModified = bAll;	// Preserve the dirty flag if from pain() since the rendering might get clipped
+		InvalidateLine( m_cCsrPos.y );
+		m_cLastCsrPos = cCsrPos;
 	}
+
+	for( int y = 0; y < m_cCurCharMapSize.y; ++y )
+	{
+		if( m_pabModifiedLines[y] )
+		{
+			RenderLine( y, true );
+			m_pabModifiedLines[y] = false;
+		}
+	}
+	UpdateScrollBar();
+	Flush();
+	m_bModified = false;
+}
+
+/**
+ * Shows the number of lines and the scroll position in the scroll bar
+ */
+void TermView::UpdateScrollBar()
+{
+	int nRows = m_cCurCharMapSize.y;
+	int nPos = m_nTotLineCnt - m_nScrollPos - nRows;
+
+	if( nRows != m_nBarRows || m_nTotLineCnt != m_nBarLines )
+	{
+		g_pcScrollBar->SetSteps( 2, nRows - 1 );
+		g_pcScrollBar->SetProportion( float ( nRows ) / float ( m_nTotLineCnt ) );
+		g_pcScrollBar->SetMinMax( 0, m_nTotLineCnt - nRows );
+	}
+	else if( nPos == m_nBarPos )
+	{
+		return;
+	}
+	g_pcScrollBar->SetValue( float ( nPos ), false );
+	m_nBarRows = nRows;
+	m_nBarLines = m_nTotLineCnt;
+	m_nBarPos = nPos;
 }
 
 
@@ -1437,8 +1467,9 @@ void TermView::Scroll( int nDeltaY, int y1, int y2 )
 
 					for( i = m_nTotLineCnt; i < m_nMaxLineCount; ++i )
 					{
-						m_pBuffer[i] = new TextLine( ' ', m_nCurAttrib );
+						m_pBuffer[i] = new TextLine( m_cCurCharMapSize.x + 1, ' ', m_nCurAttrib );
 					}
+					m_nTotLineCnt = m_nMaxLineCount;
 
 					for( i = 0; i < nSteps; ++i )
 					{
@@ -1458,25 +1489,18 @@ void TermView::Scroll( int nDeltaY, int y1, int y2 )
 				m_nTotLineCnt += nSteps;
 			}
 
-			if( NULL != g_pcScrollBar )
-			{
-				g_pcScrollBar->SetProportion( float ( m_cCurCharMapSize.y ) / float ( m_nTotLineCnt ) );
-
-				g_pcScrollBar->SetMinMax( 0, m_nTotLineCnt - m_cCurCharMapSize.y );
-				g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
-			}
 			int i;
 
 			for( i = 0; i < nSteps; ++i )
 			{
-				m_pBuffer[i] = new TextLine( ' ', m_nCurAttrib );
+				m_pBuffer[i] = new TextLine( m_cCurCharMapSize.x + 1, ' ', m_nCurAttrib );
 			}
 		}
 		else
 		{
 			// Scroll region
 
-			if( y2 > y1 )
+			if( y2 >= y1 )
 			{
 				int nBottomOffset = m_cCurCharMapSize.y - y2 - 1;
 				int i;
@@ -1503,7 +1527,7 @@ void TermView::Scroll( int nDeltaY, int y1, int y2 )
 	{
 		int nSteps = nDeltaY;
 
-		if( y2 > y1 )
+		if( y2 >= y1 )
 		{
 			int nBottomOffset = m_cCurCharMapSize.y - y2 - 1;
 			int i;
@@ -1544,19 +1568,21 @@ void TermView::MoveCsr( int x, int y, bool bScroll )
  */
 void TermView::SetCsr( int x, int y, bool bScroll )
 {
+	int nOldY = m_cCsrPos.y;
+
 	InvalidateLine( m_cCsrPos.y );
 	m_cCsrPos.x = x;
 	m_cCsrPos.y = y;
 	InvalidateLine( m_cCsrPos.y );
 
-
+	/* Only a cursor that leaves the scroll window moves the lines in it */
 	if( bScroll )
 	{
-		if( m_cCsrPos.y > m_nScrollBottom )
+		if( nOldY <= m_nScrollBottom && m_cCsrPos.y > m_nScrollBottom )
 		{
 			Scroll( m_nScrollBottom - m_cCsrPos.y, m_nScrollTop, m_nScrollBottom );
 		}
-		if( m_cCsrPos.y < m_nScrollTop )
+		if( nOldY >= m_nScrollTop && m_cCsrPos.y < m_nScrollTop )
 		{
 			Scroll( m_nScrollTop - m_cCsrPos.y, m_nScrollTop, m_nScrollBottom );
 		}
@@ -1575,168 +1601,98 @@ void TermView::SetCsr( int x, int y, bool bScroll )
 }
 
 /**
+ * The line drawing characters, which have the codes of letters. No font of
+ * the system has them: these stand for them.
+ */
+static int32_t GetGraphicsChar( int32_t nChar )
+{
+	switch ( nChar )
+	{
+	case 'j':	/* corners, crossings */
+	case 'k':
+	case 'l':
+	case 'm':
+	case 'n':
+	case 't':
+	case 'u':
+	case 'v':
+	case 'w':
+		return ( '+' );
+	case 'q':
+		return ( '-' );
+	case 'x':
+		return ( '|' );
+	case 'a':	/* checkerboard */
+		return ( '#' );
+	case 'f':	/* degree, plus or minus, middle dot */
+		return ( 0xb0 );
+	case 'g':
+		return ( 0xb1 );
+	case '~':
+		return ( 0xb7 );
+	}
+	return ( nChar );
+}
+
+/**
  *
  */
-void TermView::PutChar( int32 nChar )
+void TermView::PutChar( int32_t nChar )
 {
-	if( m_nCharSet == 0 || m_nCharSet == -1 )
+	switch ( nChar )
 	{
-		if( nChar < 32 && m_nCharSet != -1 )
-		{
-			switch ( nChar )
-			{
-			case 0x07:	/* BELL */
-				break;
-			case 0x08:	/* BACKSPACE    */
-				MoveCsr( -1, 0, false );
-				break;
-			case '\n':
-				MoveCsr( 0, 1, true );
-				break;
-			case '\r':
-				SetCsr( 0, m_cCsrPos.y, true );
-				break;
-			case '\t':
-				if( ( m_cCsrPos.x % 8 ) == 0 )
-				{
-					PutChar( ' ' );
-				}
-				while( m_cCsrPos.x % 8 )
-				{
-					PutChar( ' ' );
-				}
-				break;
-
-			case 14:
-				m_nCharSet = 1;
-			case 15:
-				// mc sends to many to bother prints them. Dont know what they are for yet :(
-				break;
-			default:
-				DEBUG( 2, "Unknown control code %ld\n", nChar );
-				break;
-			}
-		}
-		else
-		{
-			if( m_cCsrPos.x >= m_cCurCharMapSize.x )
-			{
-				SetCsr( 0, m_cCsrPos.y + 1, true );
-			}
-
-			if( m_cCsrPos.x < 0 || m_cCsrPos.x >= m_cCurCharMapSize.x || m_cCsrPos.y < 0 || m_cCsrPos.y >= m_cCurCharMapSize.y )
-			{
-				return;
-			}
-			TextLine *pcLineBuf = GetLineBuf( m_cCsrPos.y );
-
-			if( m_bInsertMode && m_cCsrPos.x < pcLineBuf->m_nMaxLength - 1 )
-			{
-				memmove( pcLineBuf->m_pCharMap + m_cCsrPos.x + 1, pcLineBuf->m_pCharMap + m_cCsrPos.x, ( pcLineBuf->m_nMaxLength - m_cCsrPos.x - 1 ) * sizeof( int32 ) );
-				memmove( pcLineBuf->m_pAttribMap + m_cCsrPos.x + 1, pcLineBuf->m_pAttribMap + m_cCsrPos.x, ( pcLineBuf->m_nMaxLength - m_cCsrPos.x - 1 ) * sizeof( int16 ) );
-			}
-			pcLineBuf->m_pCharMap[m_cCsrPos.x] = nChar;
-			pcLineBuf->m_pAttribMap[m_cCsrPos.x] = m_nCurAttrib;
-			InvalidateLine( m_cCsrPos.y );
-			m_cCsrPos.x++;
-			m_bModified = true;
-		}
+	case 0x07:	/* BELL */
+		return;
+	case 0x08:	/* BACKSPACE    */
+		MoveCsr( -1, 0, false );
+		return;
+	case '\n':
+		MoveCsr( 0, 1, true );
+		return;
+	case '\r':
+		SetCsr( 0, m_cCsrPos.y, true );
+		return;
+	case '\t':
+		SetCsr( ( m_cCsrPos.x / 8 + 1 ) * 8, m_cCsrPos.y, false );
+		return;
+	case 14:
+		m_nCharSet = 1;
+		return;
+	case 15:
+		m_nCharSet = 0;
+		return;
 	}
-	else
+	if( nChar >= 0 && nChar < 32 )
 	{
-		int nOldAttrib = m_nCurAttrib;
-
-		switch ( nChar )
-		{
-		case 0x07:	/* BELL */
-			break;
-		case 0x08:	/* BACKSPACE    */
-			MoveCsr( -1, 0, false );
-			break;
-		case '\n':
-			MoveCsr( 0, 1, true );
-			break;
-		case '\r':
-			SetCsr( 0, m_cCsrPos.y, true );
-			break;
-		case '\t':
-			if( ( m_cCsrPos.x % 8 ) == 0 )
-			{
-				PutChar( ' ' );
-			}
-			while( m_cCsrPos.x % 8 )
-			{
-				PutChar( ' ' );
-			}
-			break;
-
-		case 'j':
-			m_nCharSet = -1;
-			PutChar( 0x18 );
-			m_nCharSet = 1;
-			break;	// 0x2518 (RB)
-		case 'k':
-			m_nCharSet = -1;
-			PutChar( 0x10 );
-			m_nCharSet = 1;
-			break;	// 0x2510 (RT)
-		case 'l':
-			m_nCharSet = -1;
-			PutChar( 0x0c );
-			m_nCharSet = 1;
-			break;	// 0x250c (LT)
-		case 'm':
-			m_nCharSet = -1;
-			PutChar( 0x14 );
-			m_nCharSet = 1;
-			break;	// 0x2514 (LB)
-		case 't':
-			m_nCharSet = -1;
-			PutChar( 0x1c );
-			m_nCharSet = 1;
-			break;	// 0x251c (|-)
-		case 'u':
-			m_nCharSet = -1;
-			PutChar( 0x24 );
-			m_nCharSet = 1;
-			break;	// 0x2524 (-|)
-		case 'q':
-			m_nCharSet = -1;
-			PutChar( 0x00 );
-			m_nCharSet = 1;
-			break;	// 0x2500 (-)
-		case 'x':
-			m_nCharSet = -1;
-			PutChar( 0x02 );
-			m_nCharSet = 1;
-			break;	// 0x2502 (|)
-
-/*
-	    case 'j':	m_nCharSet = 0; PutChar( 188 ); m_nCharSet = 1; break; // 0x255d
-	    case 'k':	m_nCharSet = 0; PutChar( 187 ); m_nCharSet = 1; break; // 0x2557
-	    case 'l':	m_nCharSet = 0; PutChar( 201 ); m_nCharSet = 1; break; // 0x2554
-	    case 'm':	m_nCharSet = 0; PutChar( 200 ); m_nCharSet = 1; break; // 0x255a
-	    case 't':	m_nCharSet = 0; PutChar( 204 ); m_nCharSet = 1; break; // 0xs560
-	    case 'u':	m_nCharSet = 0; PutChar( 202 ); m_nCharSet = 1; break; // 0x2569
-	    case 'q':	m_nCharSet = 0; PutChar( 205 ); m_nCharSet = 1; break; // 0x2550
-	    case 'x':	m_nCharSet = 0; PutChar( 186 ); m_nCharSet = 1; break; // 0x2551
-	    */
-		case 14:
-			m_nCharSet = 1;
-			break;
-		case 15:
-			m_nCharSet = 0;
-			break;
-		default:
-			m_nCharSet = -1;
-			PutChar( nChar );
-			m_nCharSet = 1;
-			break;
-//              printf( "Unknown graphics char %d\n", nChar );
-			break;
-		}
-		m_nCurAttrib = nOldAttrib;
+		DEBUG( 2, "Unknown control code %d\n", nChar );
+		return;
 	}
+	if( m_nCharSet == 1 )
+	{
+		nChar = GetGraphicsChar( nChar );
+	}
+
+	if( m_cCsrPos.x >= m_cCurCharMapSize.x )
+	{
+		SetCsr( 0, m_cCsrPos.y + 1, true );
+	}
+
+	if( m_cCsrPos.x < 0 || m_cCsrPos.x >= m_cCurCharMapSize.x || m_cCsrPos.y < 0 || m_cCsrPos.y >= m_cCurCharMapSize.y )
+	{
+		return;
+	}
+	TextLine *pcLineBuf = GetLineBuf( m_cCsrPos.y );
+
+	if( m_bInsertMode && m_cCsrPos.x < pcLineBuf->m_nMaxLength - 1 )
+	{
+		memmove( pcLineBuf->m_pCharMap + m_cCsrPos.x + 1, pcLineBuf->m_pCharMap + m_cCsrPos.x, ( pcLineBuf->m_nMaxLength - m_cCsrPos.x - 1 ) * sizeof( int32_t ) );
+		memmove( pcLineBuf->m_pAttribMap + m_cCsrPos.x + 1, pcLineBuf->m_pAttribMap + m_cCsrPos.x, ( pcLineBuf->m_nMaxLength - m_cCsrPos.x - 1 ) * sizeof( int16_t ) );
+	}
+	pcLineBuf->m_pCharMap[m_cCsrPos.x] = nChar;
+	pcLineBuf->m_pAttribMap[m_cCsrPos.x] = m_nCurAttrib;
+	InvalidateLine( m_cCsrPos.y );
+	m_cCsrPos.x++;
+	m_bModified = true;
 }
 
 /**
@@ -1880,16 +1836,16 @@ void TermView::DeleteChars( int count )
 
 	if( len > 0 )
 	{
-		memmove( &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x], &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x + count], len * sizeof( int32 ) );
+		memmove( &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x], &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x + count], len * sizeof( int32_t ) );
 
-		memmove( &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x], &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x + count], len * sizeof( int16 ) );
+		memmove( &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x], &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x + count], len * sizeof( int16_t ) );
 
 	}
 
 	GetLineBuf( m_cCsrPos.y )->Clear( m_cCurCharMapSize.x - count, TextLine::MAX, ' ', m_nCurAttrib );
 
 /*    memset( &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCurCharMapSize.x -
-                count], ' ', count * sizeof( int32 ) );
+                count], ' ', count * sizeof( int32_t ) );
 
     int i;
 
@@ -1926,9 +1882,9 @@ void TermView::InsertChars( int count )
 
 	if( len > 0 )
 	{
-		memmove( &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x + count], &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x], len * sizeof( int32 ) );
+		memmove( &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x + count], &GetLineBuf( m_cCsrPos.y )->m_pCharMap[m_cCsrPos.x], len * sizeof( int32_t ) );
 
-		memmove( &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x + count], &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x], len * sizeof( int16 ) );
+		memmove( &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x + count], &GetLineBuf( m_cCsrPos.y )->m_pAttribMap[m_cCsrPos.x], len * sizeof( int16_t ) );
 
 	}
 
@@ -1938,14 +1894,35 @@ void TermView::InsertChars( int count )
 	m_bModified = true;
 }
 
-void TermView::DeleteLines( int nCount )
+/**
+ * Inserts lines at the cursor, or deletes them if nCount is negative. Those
+ * below it in the scroll window move, the cursor does not.
+ */
+void TermView::ScrollLines( int nCount )
 {
-	Scroll( -nCount, m_cCsrPos.y, m_nScrollBottom );
+	int y = m_cCsrPos.y;
+	int nMax = m_nScrollBottom - y + 1;
+
+	if( y >= m_nScrollTop && y <= m_nScrollBottom )
+	{
+		Scroll( std::max( -nMax, std::min( nCount, nMax ) ), y, m_nScrollBottom );
+		m_cCsrPos.y = y;
+	}
 }
 
-void TermView::InsertLines( int nCount )
+/**
+ * The state that a new terminal has
+ */
+void TermView::Reset()
 {
-	Scroll( nCount, m_cCsrPos.y, m_nScrollBottom );
+	m_nCurAttrib = g_nDefaultAttribs;
+	m_nCharSet = 0;
+	m_nCurrentBuffer = 0;
+	m_bInsertMode = false;
+	m_bAlternateCursorKeys = false;
+	SetScrollWindow( 0, 1000000 );
+	EraseScreen();
+	SetCsr( 0, 0, false );
 }
 
 /**
@@ -1999,348 +1976,280 @@ void TermView::ParseBraceEsc()
 {
 	int argv[16];
 	int argc = 0;
-	int nNumStart = 2;
-	int nDefault = 1;
+	int nNumber = 0;
+	char nFinal = m_zEscString[m_nEscStringSize - 1];
+	bool bPrivate = '?' == m_zEscString[2];
+	int nStart = bPrivate ? 3 : 2;
 	int i;
 
-	m_zEscString[m_nEscStringSize] = 0;
-
-	nNumStart = ( '?' == m_zEscString[2] ) ? 3 : 2;
-
-	for( i = nNumStart; i < m_nEscStringSize; ++i )
+	for( i = nStart; i < m_nEscStringSize - 1; ++i )
 	{
-		if( m_zEscString[i] == ';' || isdigit( m_zEscString[i] ) == false )
+		if( isdigit( m_zEscString[i] ) )
 		{
-			if( isdigit( m_zEscString[nNumStart] ) )
-			{
-				argv[argc++] = atoi( &m_zEscString[nNumStart] );
-				nNumStart = i + 1;
-			}
+			nNumber = std::min( nNumber * 10 + m_zEscString[i] - '0', 9999 );
 		}
-	}
-
-	if( argc > 0 )
-	{
-		nDefault = argv[0];
-	}
-
-	if( '?' == m_zEscString[2] )
-	{
-		switch ( m_zEscString[m_nEscStringSize - 1] )
+		else if( ';' == m_zEscString[i] )
 		{
-		case 'h':	// Set
-			if( 1 == argc )
+			if( argc < 15 )
 			{
-				switch ( argv[0] )
-				{
-				case 1:
-					m_bAlternateCursorKeys = true;
-					break;
-				case 5:
-					m_nCurAttrib |= ATTR_INVERSE;
-					break;
-				case 47:
-					DEBUG( 2, ( "Buffer 1 enabled\n" ) );
-					m_nCurrentBuffer = 1;
-					break;
-				default:
-					InvalideEsc();
-					m_nEscStringSize = 0;
-					break;
-				}
+				argv[argc++] = nNumber;
 			}
-			else
-			{
-				InvalideEsc();
-				m_nEscStringSize = 0;
-			}
-			break;
-		case 'l':	// Unset
-			if( 1 == argc )
-			{
-				switch ( argv[0] )
-				{
-				case 1:
-					m_bAlternateCursorKeys = false;
-					break;
-				case 5:
-					m_nCurAttrib &= ~ATTR_INVERSE;
-					break;
-				case 47:
-					m_nCurrentBuffer = 0;
-					DEBUG( 2, ( "Buffer 0 enabled\n" ) );
-					break;
-				default:
-					InvalideEsc();
-					m_nEscStringSize = 0;
-					break;
-				}
-			}
-			break;
+			nNumber = 0;
 		}
-		DEBUG( 3, "argc = %d, argv[0] = %d\n", argc, argv[0] );
-	}
-	else
-	{
-		switch ( m_zEscString[m_nEscStringSize - 1] )
+		else
 		{
-		case 'A':	// Move csr Up, no scroll.
-			MoveCsr( 0, -nDefault, false );
-			break;
-		case 'B':	// Move csr Down, no scroll.
-			MoveCsr( 0, nDefault, false );
-			break;
-		case 'C':	// Move csr Right n columns.
-			MoveCsr( nDefault, 0, false );
-			break;
-		case 'D':	// Move csr Left n columns.
-			MoveCsr( -nDefault, 0, false );
-			break;
-		case 'E':	// CR and down, no scroll.
-			SetCsr( 0, m_cCsrPos.y + nDefault, false );
-//              PutChar( '\r' );    // FIX ME FIX ME FIX ME Check if this will scroll
-//              MoveCsr( 0, nDefault );
-			break;
-		case 'F':	// CR and up, no scroll.
-			SetCsr( 0, m_cCsrPos.y - nDefault, false );
-//              PutChar( '\r' );
-//              MoveCsr( 0, -nDefault );
-			break;
-		case 'G':	// CR
-			PutChar( '\r' );
-			break;
-		case 'H':	// Move to row r, column c.
-			if( 0 == argc )
-			{
-				SetCsr( 0, 0, false );
-			}
-			else if( 1 == argc )
-			{
-				SetCsr( 0, argv[0] - 1, false );
-			}
-			else if( 2 == argc )
-			{
-				SetCsr( argv[1] - 1, argv[0] - 1, false );
-			}
-			else
-			{
-				dbprintf( "ESC[r;nH sendt width %d numbers!\n", argc );
-			}
-			break;
-		case 'I':	// Tab
-			PutChar( '\t' );
-			break;
-		case 'd':	// Move to row
-			SetCsr( 0, argc > 0 ? argv[0] - 1 : 0, false );
-			break;
-		case 'J':
-			if( 0 == argc || 0 == argv[0] )
-			{
-				EraseToEndOfLine();
-				EraseToBottom();
-			}
-			if( 1 == argc )
-			{
-				if( 1 == argv[0] )
-				{
-					EraseFromTopToCursor();
-				}
-				if( 2 == argv[0] )
-				{
-					EraseScreen();
-					SetCsr( 0, 0, false );
-				}
-			}
-			break;
-		case 'K':
-			if( 0 == argc || 0 == argv[0] )
-			{
-				EraseToEndOfLine();
-			}
-			if( 1 == argc )
-			{
-				switch ( argv[0] )
-				{
-				case 1:
-					EraseToCursor();
-					break;
-				case 2:
-					EraseLine();
-					break;
-				default:
-					InvalideEsc();
-					m_nEscStringSize = 0;
-				}
-			}
-			break;
-		case 'L':	// Inserts a blank line at cursor.
-			InsertLines( ( argc > 0 ) ? argv[0] : 1 );
-			break;
-		case 'P':
-			DeleteChars( ( 0 == argc ) ? 1 : argv[0] );
-			break;
-		case '@':
-			InsertChars( ( 0 == argc ) ? 1 : argv[0] );
-			break;
-		case '`':	// Moves cursor to column n.
-			SetCsr( nDefault, m_cCsrPos.y, false );
-			break;
-		case 'm':	// Set display characteristics
-			m_nCurAttrib = g_nDefaultAttribs;
-			for( i = 0; i < argc; ++i )
-			{
-				switch ( argv[i] )
-				{
-				case 0:
-					m_nCurAttrib = g_nDefaultAttribs;
-					break;
-				case 1:
-					m_nCurAttrib |= ATTR_BOLD;
-					break;
-				case 2:
-					m_nCurAttrib |= ATTR_DIM;
-					break;
-				case 4:
-					m_nCurAttrib |= ATTR_UNDERLINE;
-					break;
-				case 5:
-					m_nCurAttrib |= ATTR_BLINK;
-					break;
-				case 7:
-					m_nCurAttrib |= ATTR_INVERSE;
-					break;
-				case 8:
-					m_nCurAttrib |= ATTR_INVISIBLE;
-					break;
-				default:
-					if( argv[i] >= 30 && argv[i] <= 37 )
-					{
-						m_nCurAttrib = ( m_nCurAttrib & ~ATTR_FG_MASK ) | argv[i] - 30;
-					}
-					if( argv[i] >= 40 && argv[i] <= 47 )
-					{
-						m_nCurAttrib = ( m_nCurAttrib & ~ATTR_BG_MASK ) | ( ( argv[i] - 40 ) << 4 );
-					}
-					break;
-				}
-			}
-			break;
-		case 'j':
 			InvalideEsc();
 			m_nEscStringSize = 0;
-			break;
-		case 'k':
-			InvalideEsc();
-			m_nEscStringSize = 0;
-			break;
-		case 'h':
-			if( 1 == argc )
-			{
-				switch ( argv[0] )
-				{
-				case 4:	// Insert mode
-					m_bInsertMode = true;
-					break;
-				default:
-					InvalideEsc();
-					m_nEscStringSize = 0;
-					break;
-				}
-			}
-			else
-			{
-				InvalideEsc();
-				m_nEscStringSize = 0;
-			}
-			break;
-		case 'l':
-			if( 1 == argc )
-			{
-				switch ( argv[0] )
-				{
-				case 4:	// Replace mode
-					m_bInsertMode = false;
-					// Always in replace mode ( see "[4h" )
-					break;
-				default:
-					InvalideEsc();
-					m_nEscStringSize = 0;
-					break;
-				}
-			}
-			else
-			{
-				InvalideEsc();
-				m_nEscStringSize = 0;
-			}
-			break;
-		case 'M':
-			DeleteLines( ( argc > 0 ) ? argv[0] : 1 );
-			break;
-		case 'r':	// Define scrolling region
-			if( argc < 2 || argv[0] >= argv[1] )
-				SetScrollWindow( 0, 1000000 );
-			else
-				SetScrollWindow( argv[0] - 1, argv[1] - 1 );
-			break;
-		default:
-			InvalideEsc();
-			m_nEscStringSize = 0;
-			break;
+			return;
 		}
 	}
-}
-
-/**
- *
- */
-void TermView::ParseParanEsc()
-{
-	int argv[16];
-	int argc = 0;
-	int nNumStart = 2;
-	int i;
-
-	m_zEscString[m_nEscStringSize] = 0;
-
-	for( i = 2; i < m_nEscStringSize; ++i )
+	if( i > nStart )
 	{
-		if( m_zEscString[i] == ';' || isdigit( m_zEscString[i] ) == false )
+		argv[argc++] = nNumber;
+	}
+
+	/* For most of them no number, and 0, is 1 */
+	int nDefault = ( argc > 0 && argv[0] > 0 ) ? argv[0] : 1;
+
+	if( bPrivate )
+	{
+		if( nFinal == 'h' || nFinal == 'l' )
 		{
-			if( isdigit( m_zEscString[nNumStart] ) )
-			{
-				argv[argc++] = atoi( &m_zEscString[nNumStart] );
-				nNumStart = i + 1;
-			}
+			SetPrivateModes( argc, argv, nFinal == 'h' );
 		}
+		else
+		{
+			InvalideEsc();
+			m_nEscStringSize = 0;
+		}
+		return;
 	}
-	switch ( m_zEscString[m_nEscStringSize - 1] )
+
+	switch ( nFinal )
 	{
-	case 'A':		// British 
-	case 'B':		// North American ASCII set
-	case 'C':		// Finnish
-	case 'E':		// Danish or Norwegian
-	case 'H':		// Swedish
-	case 'K':		// German
-	case 'Q':		// French Canadian
-	case 'R':		// Flemish or French/Belgian
-	case 'Y':		// Italian
-	case 'Z':		// Spanish
-	case '0':		// Line Drawing
-	case '1':		// Alternative Character
-	case '2':		// Alternative Line drawing
-	case '4':		// Dutch
-	case '5':		// Finnish
-	case '6':		// Danish or Norwegian
-	case '7':		// Swedish
-	case '=':		// Swiss (French or German)
+	case 'A':	// Move csr Up, no scroll.
+		MoveCsr( 0, -nDefault, false );
+		break;
+	case 'B':	// Move csr Down, no scroll.
+		MoveCsr( 0, nDefault, false );
+		break;
+	case 'C':	// Move csr Right n columns.
+		MoveCsr( nDefault, 0, false );
+		break;
+	case 'D':	// Move csr Left n columns.
+		MoveCsr( -nDefault, 0, false );
+		break;
+	case 'E':	// CR and down, no scroll.
+		SetCsr( 0, m_cCsrPos.y + nDefault, false );
+		break;
+	case 'F':	// CR and up, no scroll.
+		SetCsr( 0, m_cCsrPos.y - nDefault, false );
+		break;
+	case 'G':	// Move to column c.
+	case '`':
+		SetCsr( nDefault - 1, m_cCsrPos.y, false );
+		break;
+	case 'H':	// Move to row r, column c.
+	case 'f':
+		SetCsr( argc > 1 ? argv[1] - 1 : 0, nDefault - 1, false );
+		break;
+	case 'I':	// Tab
+		PutChar( '\t' );
+		break;
+	case 'd':	// Move to row
+		SetCsr( m_cCsrPos.x, nDefault - 1, false );
+		break;
+	case 'J':
+		switch ( argc > 0 ? argv[0] : 0 )
+		{
+		case 0:
+			EraseToEndOfLine();
+			EraseToBottom();
+			break;
+		case 1:
+			EraseFromTopToCursor();
+			EraseToCursor();
+			break;
+		case 2:
+			EraseScreen();
+			break;
+		}
+		break;
+	case 'K':
+		switch ( argc > 0 ? argv[0] : 0 )
+		{
+		case 0:
+			EraseToEndOfLine();
+			break;
+		case 1:
+			EraseToCursor();
+			break;
+		case 2:
+			EraseLine();
+			break;
+		}
+		break;
+	case 'L':	// Inserts a blank line at cursor.
+		ScrollLines( nDefault );
+		break;
+	case 'M':
+		ScrollLines( -nDefault );
+		break;
+	case 'P':
+		DeleteChars( nDefault );
+		break;
+	case '@':
+		InsertChars( nDefault );
+		break;
+	case 'm':	// Set display characteristics
+		SetAttributes( argc, argv );
+		break;
+	case 'h':	// Insert mode
+	case 'l':	// Replace mode
+		if( nDefault == 4 )
+		{
+			m_bInsertMode = nFinal == 'h';
+		}
+		break;
+	case 'r':	// Define scrolling region
+		if( argc < 2 || argv[0] >= argv[1] )
+			SetScrollWindow( 0, 1000000 );
+		else
+			SetScrollWindow( argv[0] - 1, argv[1] - 1 );
 		break;
 	default:
 		InvalideEsc();
 		m_nEscStringSize = 0;
 		break;
 	}
+}
 
+/**
+ * The modes of "<ESC>[?1h"
+ */
+void TermView::SetPrivateModes( int nCount, const int *pnModes, bool bSet )
+{
+	for( int i = 0; i < nCount; ++i )
+	{
+		switch ( pnModes[i] )
+		{
+		case 1:
+			m_bAlternateCursorKeys = bSet;
+			break;
+		case 5:
+			m_nCurAttrib = bSet ? m_nCurAttrib | ATTR_INVERSE : m_nCurAttrib & ~ATTR_INVERSE;
+			break;
+		case 47:
+			DEBUG( 2, "Buffer %d enabled\n", bSet );
+			m_nCurrentBuffer = bSet;
+			break;
+		default:
+			DEBUG( 1, "Unknown private mode %d\n", pnModes[i] );
+			break;
+		}
+	}
+}
+
+/**
+ * Colors and style of the characters that follow
+ */
+void TermView::SetAttributes( int nCount, const int *pnCodes )
+{
+	/* Where the palette has the bright colors, in the order of the codes */
+	static const int anBright[] = { 0x8, 0xc, 0xa, 0xe, 0x9, 0xd, 0xb, 0xf };
+	static const int nReset = 0;
+
+	if( nCount == 0 )
+	{
+		pnCodes = &nReset;
+		nCount = 1;
+	}
+	for( int i = 0; i < nCount; ++i )
+	{
+		int nCode = pnCodes[i];
+
+		switch ( nCode )
+		{
+		case 0:
+			m_nCurAttrib = g_nDefaultAttribs;
+			break;
+		case 1:
+			m_nCurAttrib |= ATTR_BOLD;
+			break;
+		case 2:
+			m_nCurAttrib |= ATTR_DIM;
+			break;
+		case 4:
+			m_nCurAttrib |= ATTR_UNDERLINE;
+			break;
+		case 5:
+			m_nCurAttrib |= ATTR_BLINK;
+			break;
+		case 7:
+			m_nCurAttrib |= ATTR_INVERSE;
+			break;
+		case 8:
+			m_nCurAttrib |= ATTR_INVISIBLE;
+			break;
+		case 22:
+			m_nCurAttrib &= ~( ATTR_BOLD | ATTR_DIM );
+			break;
+		case 24:
+			m_nCurAttrib &= ~ATTR_UNDERLINE;
+			break;
+		case 25:
+			m_nCurAttrib &= ~ATTR_BLINK;
+			break;
+		case 27:
+			m_nCurAttrib &= ~ATTR_INVERSE;
+			break;
+		case 28:
+			m_nCurAttrib &= ~ATTR_INVISIBLE;
+			break;
+		case 38:	// One of 256 colors, or any: there are 16
+		case 48:
+			i += ( i + 1 < nCount && pnCodes[i + 1] == 2 ) ? 4 : 2;
+			break;
+		case 39:
+			m_nCurAttrib = ( m_nCurAttrib & ~ATTR_FG_MASK ) | ( g_nDefaultAttribs & ATTR_FG_MASK );
+			break;
+		case 49:
+			m_nCurAttrib = ( m_nCurAttrib & ~ATTR_BG_MASK ) | ( g_nDefaultAttribs & ATTR_BG_MASK );
+			break;
+		default:
+			if( nCode >= 30 && nCode <= 37 )
+			{
+				m_nCurAttrib = ( m_nCurAttrib & ~ATTR_FG_MASK ) | ( nCode - 30 );
+			}
+			else if( nCode >= 40 && nCode <= 47 )
+			{
+				m_nCurAttrib = ( m_nCurAttrib & ~ATTR_BG_MASK ) | ( ( nCode - 40 ) << 4 );
+			}
+			else if( nCode >= 90 && nCode <= 97 )
+			{
+				m_nCurAttrib = ( m_nCurAttrib & ~ATTR_FG_MASK ) | anBright[nCode - 90];
+			}
+			else if( nCode >= 100 && nCode <= 107 )
+			{
+				m_nCurAttrib = ( m_nCurAttrib & ~ATTR_BG_MASK ) | ( anBright[nCode - 100] << 4 );
+			}
+			break;
+		}
+	}
+}
+
+/**
+ * Takes the title from "<ESC>]0;title"
+ */
+void TermView::SetWindowTitle()
+{
+	const char *pzTitle = &m_zEscString[4];
+
+	if( ( m_zEscString[2] == '0' || m_zEscString[2] == '2' ) && m_zEscString[3] == ';' && m_cTitle != pzTitle )
+	{
+		m_cTitle = pzTitle;
+		GetWindow()->SetTitle( m_cTitle );
+	}
 }
 
 /**
@@ -2348,10 +2257,23 @@ void TermView::ParseParanEsc()
  */
 void TermView::AddEscCode( char nChar )
 {
+	static const int nMaxSize = sizeof( m_zEscString ) - 1;
+	bool bString = m_nEscStringSize > 1 && strchr( "]PX^_", m_zEscString[1] ) != NULL;
+
+	if( '\x1b' == nChar && !bString )
+	{
+		m_nEscStringSize = 0;	// The one before was not finished
+	}
+	if( m_nEscStringSize == nMaxSize )
+	{
+		// Too long: only its end counts now
+		m_zEscString[nMaxSize - 2] = m_zEscString[nMaxSize - 1];
+		m_nEscStringSize--;
+	}
 	m_zEscString[m_nEscStringSize] = nChar;
 	m_nEscStringSize++;
 
-	if( '\x1b' == nChar )
+	if( 1 == m_nEscStringSize )
 	{
 		return;
 	}
@@ -2360,53 +2282,43 @@ void TermView::AddEscCode( char nChar )
 	{
 		switch ( nChar )
 		{
+		case '[':	// These go on
+		case ']':
+		case 'P':
+		case 'X':
+		case '^':
+		case '_':
+		case '(':
+		case ')':
+		case '*':
+		case '+':
+		case '#':
+		case '%':
+		case ' ':
+			return;
 		case 'c':	// Resets terminal.
 			Reset();
-			PrintEscStr();
-			m_nEscStringSize = 0;
 			break;
 		case 'D':	// Down, scroll in region.
 			MoveCsr( 0, 1, true );
-			PrintEscStr();
-			m_nEscStringSize = 0;
 			break;
 		case 'E':	// CR and cursor down (with scroll)
 			SetCsr( 0, m_cCsrPos.y + 1, true );
-			PrintEscStr();
-			m_nEscStringSize = 0;
 			break;
 		case 'M':	// Up, scroll in region (see later).
 			MoveCsr( 0, -1, true );
-			PrintEscStr();
-			m_nEscStringSize = 0;
 			break;
 		case '7':	// Save position and attributes.
 			m_cSavedCsrPos = m_cCsrPos;
 			m_nSavedAttribs = m_nCurAttrib;
-			PrintEscStr();
-			m_nEscStringSize = 0;
 			break;
 		case '8':	// Restore position and attributes.
-			m_cCsrPos = m_cSavedCsrPos;
+			SetCsr( m_cSavedCsrPos.x, m_cSavedCsrPos.y, false );
 			m_nCurAttrib = m_nSavedAttribs;
-			PrintEscStr();
-			m_nEscStringSize = 0;
 			break;
 		case '<':
-			PrintEscStr();
-			m_nEscStringSize = 0;
-			break;
+		case '=':	// The modes of the key pad
 		case '>':
-			PrintEscStr();
-			m_nEscStringSize = 0;
-			break;
-		case '[':
-		case ']':
-		case '(':
-			break;
-		case ')':
-			PrintEscStr();
-			m_nEscStringSize = 0;
 			break;
 
 		default:
@@ -2414,122 +2326,74 @@ void TermView::AddEscCode( char nChar )
 			m_nEscStringSize = 0;
 		}
 	}
-	else
+	else if( bString )
 	{
-		switch ( m_zEscString[1] )
+		// Up to BEL or <ESC>\.
+		if( nChar == 7 )
 		{
-		case '[':
-			if( !( isdigit( nChar ) || nChar == ';' || nChar == '?' ) )
-			{
-				ParseBraceEsc();
-				PrintEscStr();
-				m_nEscStringSize = 0;
-			}
-			break;
-		case ']':
-			{
-				static char zWindowTitle[512];
-				static char zPrevWindowTitle[512];
-				static int nTitleLen = 0;
-
-				if( m_nEscStringSize == 3 )
-				{
-					if( nChar != '0' )
-					{
-						InvalideEsc();
-						m_nEscStringSize = 0;
-					}
-					break;
-				}
-				if( m_nEscStringSize == 4 )
-				{
-					if( nChar != ';' )
-					{
-						InvalideEsc();
-						m_nEscStringSize = 0;
-					}
-					break;
-				}
-				if( nChar != 7 )
-				{
-					if( nTitleLen < 512 - 1 )
-					{
-						zWindowTitle[nTitleLen++] = nChar;
-					}
-					else
-					{
-						zWindowTitle[511] = '\0';
-					}
-				}
-				else
-				{
-					Window *pcWnd = GetWindow();
-
-					zWindowTitle[nTitleLen++] = '\0';
-
-					if( pcWnd != NULL && strcmp( zWindowTitle, zPrevWindowTitle ) != 0 )
-					{
-						pcWnd->SetTitle( zWindowTitle );
-						strcpy( zPrevWindowTitle, zWindowTitle );
-					}
-					nTitleLen = 0;
-					PrintEscStr();
-					m_nEscStringSize = 0;
-				}
-				break;
-			}
-		case '(':
-			if( !( isdigit( nChar ) || nChar == ';' || nChar == '?' ) )
-			{
-				ParseParanEsc();
-				PrintEscStr();
-				m_nEscStringSize = 0;
-			}
-			break;
-		case '>':
-			m_nKeyPadMode = 0;
-			PrintEscStr();
-			m_nEscStringSize = 0;
-			break;
-		case '=':
-			m_nKeyPadMode = 1;
-			PrintEscStr();
-			m_nEscStringSize = 0;
-			break;
-		default:
-			InvalideEsc();
-			m_nEscStringSize = 0;
+			m_zEscString[m_nEscStringSize - 1] = '\0';
+		}
+		else if( nChar == '\\' && m_zEscString[m_nEscStringSize - 2] == '\x1b' )
+		{
+			m_zEscString[m_nEscStringSize - 2] = '\0';
+		}
+		else
+		{
+			return;
+		}
+		if( m_zEscString[1] == ']' )
+		{
+			SetWindowTitle();
 		}
 	}
-
-	if( m_nEscStringSize > 512 )
+	else if( m_zEscString[1] == '[' )
 	{
-		InvalideEsc();
-		m_nEscStringSize = 0;
+		if( nChar < 0x40 )
+		{
+			return;
+		}
+		ParseBraceEsc();
 	}
+	else if( m_zEscString[1] == '(' )
+	{
+		m_nCharSet = ( nChar == '0' ) ? 1 : 0;	// Line Drawing; the others are not known
+	}
+	PrintEscStr();
+	m_nEscStringSize = 0;
 }
 
 /**
  *
  */
-int TermView::Write( const char *zBuf, int nSize )
+void TermView::Write( const char *pBuffer, int nSize )
 {
-	for( int i = 0; i < nSize; )
-	{
-		DEBUG( 6, "%03d '%c'\n", zBuf[i], ( zBuf[i] < 32 ) ? '.' : zBuf[i] );
-		int nCharLen = utf8_char_length( zBuf[i] );
+	int i = 0;
 
-		if( m_nEscStringSize > 0 || '\x1b' == zBuf[i] )
+	m_cOutput.append( pBuffer, nSize );
+	nSize = m_cOutput.size();
+	while( i < nSize )
+	{
+		const char *pzChar = m_cOutput.data() + i;
+
+		DEBUG( 6, "%03d '%c'\n", *pzChar, ( *pzChar < 32 ) ? '.' : *pzChar );
+		if( m_nEscStringSize > 0 || '\x1b' == *pzChar )
 		{
-			AddEscCode( uint8 ( zBuf[i] ) );
+			AddEscCode( *pzChar );
+			i++;
 		}
 		else
 		{
-			PutChar( utf8_to_unicode( &zBuf[i] ) );
+			int nCharLen = utf8_char_length( *pzChar );
+
+			if( i + nCharLen > nSize )
+			{
+				break;
+			}
+			PutChar( utf8_to_unicode( pzChar ) );
+			i += nCharLen;
 		}
-		i += nCharLen;
 	}
-	return ( 0 );
+	m_cOutput.erase( 0, i );
 }
 
 /**
@@ -2537,26 +2401,24 @@ int TermView::Write( const char *zBuf, int nSize )
  */
 void TermView::ScrollBack( int nPos )
 {
-	m_nScrollPos = m_nTotLineCnt - nPos - m_cCurCharMapSize.y;
+	int nMax = m_nTotLineCnt - m_cCurCharMapSize.y;
+	int nScrollPos = std::max( 0, std::min( nMax - nPos, nMax ) );
 
-	if( m_nScrollPos < 0 )
+	if( nScrollPos != m_nScrollPos )
 	{
-		m_nScrollPos = 0;
+		m_nScrollPos = nScrollPos;
+		memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
+		m_bModified = true;
+		RefreshDisplay();
 	}
-	if( m_nScrollPos >= m_nTotLineCnt - m_cCurCharMapSize.y )
-	{
-		m_nScrollPos = m_nTotLineCnt - m_cCurCharMapSize.y;	// - 1;
-	}
-	memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
-	m_bModified = true;
 }
 
 /**
  *
  */
-void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
+void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers )
 {
-	uint32 nChar;
+	int nChar;
 
 	if( nQualifiers & QUAL_DEADKEY ) {
 		return;
@@ -2574,9 +2436,10 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 	{
 		bool bExpandSel = false;
 
-		if( m_bIsSelRangeValid && m_cSelectStart != m_cSelectEnd )
+		/* A double click selects a word, also if the mouse does not move */
+		if( m_bIsSelRangeValid && ( m_bIsSelectingWords || m_cSelectStart != m_cSelectEnd ) )
 		{
-			uint32 nButtons;
+			uint32_t nButtons;
 
 			GetMouse( NULL, &nButtons );
 			if( nButtons & 0x01 )
@@ -2600,7 +2463,6 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 			if( m_nScrollPos < m_nTotLineCnt - m_cCurCharMapSize.y )
 			{
 				m_nScrollPos++;
-				g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
 				memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
 				if( bExpandSel )
 				{
@@ -2623,7 +2485,6 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 			if( m_nScrollPos > 0 )
 			{
 				m_nScrollPos--;
-				g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
 				memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
 				if( bExpandSel )
 				{
@@ -2663,7 +2524,6 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 				}
 				m_nScrollPos = m_nTotLineCnt - m_cCurCharMapSize.y;
 			}
-			g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
 			memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
 			if( bExpandSel )
 			{
@@ -2700,7 +2560,6 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 				}
 				m_nScrollPos = 0;
 			}
-			g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
 			memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
 			if( bExpandSel )
 			{
@@ -2733,7 +2592,6 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 				HighlightSelection();
 			}
 			m_nScrollPos = m_nTotLineCnt - m_cCurCharMapSize.y;
-			g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
 			memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
 			m_bModified = true;
 			break;
@@ -2754,7 +2612,6 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 			}
 
 			m_nScrollPos = 0;
-			g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
 			memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
 			m_bModified = true;
 			break;
@@ -2766,7 +2623,7 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 		case VK_LEFT_ARROW:
 			break;
 		default:
-			write( g_nMasterPTY, pzString, utf8_char_length( pzString[0] ) );
+			g_pcPty->Write( pzString, utf8_char_length( pzString[0] ) );
 			break;
 		}
 	}
@@ -2775,7 +2632,6 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 		if( 0 != nChar && 0 != m_nScrollPos )
 		{
 			m_nScrollPos = 0;
-			g_pcScrollBar->SetValue( m_nTotLineCnt - m_nScrollPos - m_cCurCharMapSize.y );
 			memset( m_pabModifiedLines, true, sizeof( m_pabModifiedLines[0] ) * m_cCurCharMapSize.y );
 			m_bModified = true;
 		}
@@ -2787,75 +2643,70 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 		case VK_UP_ARROW:
 			if( m_bAlternateCursorKeys )
 			{
-				write( g_nMasterPTY, "\x1bOA", 3 );
+				g_pcPty->Write( "\x1bOA", 3 );
 			}
 			else
 			{
-				write( g_nMasterPTY, "\x1b[A", 3 );
+				g_pcPty->Write( "\x1b[A", 3 );
 			}
 			break;
 		case VK_DOWN_ARROW:
 			if( m_bAlternateCursorKeys )
 			{
-				write( g_nMasterPTY, "\x1bOB", 3 );
+				g_pcPty->Write( "\x1bOB", 3 );
 			}
 			else
 			{
-				write( g_nMasterPTY, "\x1b[B", 3 );
+				g_pcPty->Write( "\x1b[B", 3 );
 			}
 			break;
 		case VK_RIGHT_ARROW:
 			if( m_bAlternateCursorKeys )
 			{
-				write( g_nMasterPTY, "\x1bOC", 3 );
+				g_pcPty->Write( "\x1bOC", 3 );
 			}
 			else
 			{
-				write( g_nMasterPTY, "\x1b[C", 3 );
+				g_pcPty->Write( "\x1b[C", 3 );
 			}
 			break;
 		case VK_LEFT_ARROW:
 			if( m_bAlternateCursorKeys )
 			{
-				write( g_nMasterPTY, "\x1bOD", 3 );
+				g_pcPty->Write( "\x1bOD", 3 );
 			}
 			else
 			{
-				write( g_nMasterPTY, "\x1b[D", 3 );
+				g_pcPty->Write( "\x1b[D", 3 );
 			}
 			break;
 		case VK_END:
-			write( g_nMasterPTY, "\x05", 1 );
+			g_pcPty->Write( "\x05", 1 );
 			break;
 		case VK_PAGE_UP:
-			write( g_nMasterPTY, "\x1b[5~", 4 );
+			g_pcPty->Write( "\x1b[5~", 4 );
 			break;
 		case VK_PAGE_DOWN:
-			write( g_nMasterPTY, "\x1b[6~", 4 );
+			g_pcPty->Write( "\x1b[6~", 4 );
 			break;
 		case VK_DELETE:
-			write( g_nMasterPTY, "\x1b[3~", 4 );
+			g_pcPty->Write( "\x1b[3~", 4 );
 			break;
 		case VK_BACKSPACE:
-			write( g_nMasterPTY, "\x08", 1 );
+			g_pcPty->Write( "\x08", 1 );
 			break;
 		case VK_ENTER:
-			write( g_nMasterPTY, "\r", 1 );
+			g_pcPty->Write( "\r", 1 );
 			break;
 		case VK_INSERT:
-			write( g_nMasterPTY, "\x1b[2~", 4 );
+			g_pcPty->Write( "\x1b[2~", 4 );
 			break;
 		case VK_FUNCTION_KEY:
 			{
-				Looper *pcLooper = GetLooper();
+				Message *pcMsg = GetLooper()->GetCurrentMessage();
+				int32_t nKeyCode;
 
-				assert( pcLooper != NULL );
-				Message *pcMsg = pcLooper->GetCurrentMessage();
-
-				assert( pcMsg != NULL );
-				int32 nKeyCode;
-
-				if( pcMsg->FindInt32( "_raw_key", &nKeyCode ) != 0 )
+				if( pcMsg == NULL || pcMsg->FindInt32( "_raw_key", &nKeyCode ) != 0 )
 				{
 					return;
 				}
@@ -2863,40 +2714,40 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 				switch ( nKeyCode )
 				{
 				case 2:	// F1
-					write( g_nMasterPTY, "\x1b[11~", 5 );
+					g_pcPty->Write( "\x1b[11~", 5 );
 					break;
 				case 3:	// F2
-					write( g_nMasterPTY, "\x1b[12~", 5 );
+					g_pcPty->Write( "\x1b[12~", 5 );
 					break;
 				case 4:	// F3
-					write( g_nMasterPTY, "\x1b[13~", 5 );
+					g_pcPty->Write( "\x1b[13~", 5 );
 					break;
 				case 5:	// F4
-					write( g_nMasterPTY, "\x1b[14~", 5 );
+					g_pcPty->Write( "\x1b[14~", 5 );
 					break;
 				case 6:	// F5
-					write( g_nMasterPTY, "\x1b[15~", 5 );
+					g_pcPty->Write( "\x1b[15~", 5 );
 					break;
 				case 7:	// F6
-					write( g_nMasterPTY, "\x1b[17~", 5 );
+					g_pcPty->Write( "\x1b[17~", 5 );
 					break;
 				case 8:	// F7
-					write( g_nMasterPTY, "\x1b[18~", 5 );
+					g_pcPty->Write( "\x1b[18~", 5 );
 					break;
 				case 9:	// F8
-					write( g_nMasterPTY, "\x1b[19~", 5 );
+					g_pcPty->Write( "\x1b[19~", 5 );
 					break;
 				case 10:	// F9
-					write( g_nMasterPTY, "\x1b[20~", 5 );
+					g_pcPty->Write( "\x1b[20~", 5 );
 					break;
 				case 11:	// F10
-					write( g_nMasterPTY, "\x1b[21~", 5 );
+					g_pcPty->Write( "\x1b[21~", 5 );
 					break;
 				case 12:	// F11
-					write( g_nMasterPTY, "\x1b[23~", 5 );
+					g_pcPty->Write( "\x1b[23~", 5 );
 					break;
 				case 13:	// F12
-					write( g_nMasterPTY, "\x1b[24~", 5 );
+					g_pcPty->Write( "\x1b[24~", 5 );
 					break;
 
 
@@ -2904,11 +2755,10 @@ void TermView::KeyDown( const char *pzString, const char *pzRawString, uint32 nQ
 				break;
 			}
 		default:
-			write( g_nMasterPTY, pzString, utf8_char_length( pzString[0] ) );
+			g_pcPty->Write( pzString, utf8_char_length( pzString[0] ) );
 			break;
 		}
 	}
+
+	RefreshDisplay();
 }
-
-
-

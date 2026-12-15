@@ -33,7 +33,7 @@ struct sColor Colors[] = {
  * Index range is 0 - 15.
  *
  */
-Color32 TermSettings::GetPaletteColor( const uint8 index )
+Color32 TermSettings::GetPaletteColor( const uint8_t index )
 {
     if( index < 16 ) {
         return Color32 ( Colors[index].red, Colors[index].green,
@@ -51,9 +51,9 @@ Color32 TermSettings::GetPaletteColor( const uint8 index )
  * return zero (which is black).
  *
  */
-uint8 TermSettings::GetPaletteIndex( const Color32 &col )
+uint8_t TermSettings::GetPaletteIndex( const Color32 &col )
 {
-    uint8 i;
+    uint8_t i;
 
     for( i = 0; i < 16; i++ ) {
         if( col.red == Colors[i].red && col.green == Colors[i].green
@@ -171,6 +171,24 @@ void TermSettings::Save( bool bSavePositionOnly ) const
     pcSettings->Save();
 
     delete( pcSettings );
+}
+
+/**
+ * Takes what the settings window sends
+ *
+ */
+void TermSettings::Set( os::Message * pcMsg )
+{
+    bool bSave = false;
+
+    pcMsg->FindColor32( "normal_text", &m_cNormalTextColor );
+    pcMsg->FindColor32( "normal_background", &m_cNormalBackgroundColor );
+    pcMsg->FindColor32( "selected_text", &m_cSelectedTextColor );
+    pcMsg->FindColor32( "selected_background", &m_cSelectedBackgroundColor );
+    pcMsg->FindBool( "ibeam", &m_bIBeam );
+    if( pcMsg->FindBool( "save", &bSave ) == 0 && bSave ) {
+        Save();
+    }
 }
 
 void TermSettings::SetPosition( const IPoint & pos )

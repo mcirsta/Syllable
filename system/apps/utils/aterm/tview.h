@@ -20,10 +20,13 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <string>
+
 #include <gui/view.h>
 #include <gui/font.h>
 #include <gui/menu.h>
 
+#include "pty.h"
 #include "settings.h"
 
 
@@ -31,10 +34,13 @@
 
 using namespace os;
 
-extern ScrollBar *g_pcScrollBar;
+class TermView;
 
-extern int g_nMasterPTY;
-extern int g_nSlavePTY;
+extern Window *g_pcWindow;
+extern TermView *g_pcTermView;
+extern ScrollBar *g_pcScrollBar;
+extern Pty *g_pcPty;
+
 extern int g_nDebugLevel;
 
 #define	ATTR_FG_MASK	0x000f
@@ -61,23 +67,16 @@ class TextLine
 	{ MAX = 10000 };
 
       public:
-	  TextLine( int32 cChar = ' ', int nAttr = g_nDefaultAttribs );
+	  TextLine( int nLength, int32_t cChar = ' ', int nAttr = g_nDefaultAttribs );
 	 ~TextLine();
 
-	void Clear( int nStart = 0, int nEnd = MAX, int32 cChar = ' ', int nAttr = g_nDefaultAttribs );
+	void Clear( int nStart = 0, int nEnd = MAX, int32_t cChar = ' ', int nAttr = g_nDefaultAttribs );
+	void Expand( int nLength );
 
-	int m_nCurLength;
 	int m_nMaxLength;
 
-	int32 *m_pCharMap;
-	int16 *m_pAttribMap;
-};
-
-/**
- * Message codes
- */
-enum
-{
+	int32_t *m_pCharMap;
+	int16_t *m_pAttribMap;
 };
 
 /**
@@ -86,26 +85,26 @@ enum
 class TermView:public View
 {
       public:
-	TermView( const Rect & cFrame, TermSettings * pcSettings, const char *pzTitle, uint32 nResizeMask, uint32 nFlags );
+	TermView( const Rect & cFrame, TermSettings * pcSettings, const char *pzTitle, uint32_t nResizeMask, uint32_t nFlags );
 	 ~TermView();
 
 	// From View:
 	virtual void AttachedToWindow( void );
 	virtual void Paint( const Rect & cUpdateRect );
-	virtual void KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers );
-	virtual void MouseDown( const Point & cPosition, uint32 nButtons );
-	virtual void MouseUp( const Point & cPosition, uint32 nButtons, Message * pcData );
-	virtual void MouseMove( const Point & cNewPos, int nCode, uint32 nButtons, Message * pcData );
+	virtual void KeyDown( const char *pzString, const char *pzRawString, uint32_t nQualifiers );
+	virtual void MouseDown( const Point & cPosition, uint32_t nButtons );
+	virtual void MouseUp( const Point & cPosition, uint32_t nButtons, Message * pcData );
+	virtual void MouseMove( const Point & cNewPos, int nCode, uint32_t nButtons, Message * pcData );
 	void FrameSized( const Point & cDelta );
 	void HandleMessage( Message * pcMsg );
 
 	// From TermView:
 
-	int Write( const char *pBuffer, int nSize );
+	void Write( const char *pBuffer, int nSize );
 
 	void ScrollBack( int npos );
 
-	void RefreshDisplay( bool bAll );
+	void RefreshDisplay();
 	Point GetGlyphSize() const
 	{
 		return ( m_cCharSize );
@@ -130,9 +129,7 @@ class TermView:public View
 	void Paste();
 
 	void ExpandCharMap( IPoint cNewSize );
-	void Reset()
-	{
-	}
+	void Reset();
 
 	void Scroll( int nDeltaY, int y1, int y2 );
 
@@ -140,8 +137,7 @@ class TermView:public View
 	void PrintEscStr();
 	void MoveCsr( int x, int y, bool bScroll );
 	void SetCsr( int x, int y, bool bScroll );
-	void InsertLines( int nCount );
-	void DeleteLines( int nCount );
+	void ScrollLines( int nCount );
 
 	void DeleteChars( int nCount );
 	void InsertChars( int nCount );
@@ -150,7 +146,7 @@ class TermView:public View
 	void EraseToBottom();
 	void EraseScreen();
 
-	void PutChar( int32 nChar );
+	void PutChar( int32_t nChar );
 
 	void EraseToEndOfLine();
 	void EraseToCursor();
@@ -159,25 +155,29 @@ class TermView:public View
 	void SetScrollWindow( int y1, int y2 );
 
 	void ParseBraceEsc();
-	void ParseParanEsc();
+	void SetAttributes( int nCount, const int *pnCodes );
+	void SetPrivateModes( int nCount, const int *pnModes, bool bSet );
+	void SetWindowTitle();
 	void AddEscCode( char nChar );
 
 	void RenderCursor( int nAttrib );
 	void ClearLinePart( TextLine * pcLine, int x1, int x2, int y );
-	void RenderLinePart( TextLine * pcLine, int x1, int x2, int y, int nAscender, bool bOnlyModified );
-	void RenderLine( int y, int nAscender, bool bOnlyModified );
+	void RenderLinePart( TextLine * pcLine, int x1, int x2, int y );
+	void RenderLine( int y, bool bOnlyModified );
 
 
 	TextLine *GetLineBuf( int y, bool bWidthScroll = false ) const;
 	TextLine *GetPrevLineBuf( int y ) const;
 	void InvalidateLine( int y );
+	void InvalidateAll();
+	void RenderMargins();
+	void UpdateScrollBar();
 
 	TermSettings *m_pcSettings;
 
 	IPoint m_cSavedCsrPos;
 	int m_nSavedAttribs;
 
-	int m_nKeyPadMode;
 	int m_nCharSet;
 
 	int m_nCurrentBuffer;
@@ -188,21 +188,20 @@ class TermView:public View
 	int m_nScrollTop;
 	int m_nScrollBottom;
 
-	IPoint m_cMaxCharMapSize;
 	IPoint m_cCurCharMapSize;
 
 	Point m_cCharSize;
 	font_height m_sFontHeight;
 	char m_zEscString[512];
 	int m_nEscStringSize;
+	std::string m_cOutput;	/* the start of a character whose end was not read yet */
+	std::string m_cTitle;
 
 	bool *m_pabModifiedLines;
 	bool m_bModified;
 
 	TextLine **m_pBuffer;
 	TextLine **m_pPrevBuffer;
-
-	Menu *m_pcMenu;
 
 	int m_nMaxLineCount;
 	int m_nTotLineCnt;
@@ -213,12 +212,17 @@ class TermView:public View
 	bool m_bIsSelectingWords;
 	bool m_bIsSelRangeValid;
 	bool m_bIsSelRangeRect;	/* we are defining a rectangular selection */
-	bigtime_t m_nLastClickTime;	/* to determine if user is double-clicking... */
+	int64_t m_nLastClickTime;	/* to determine if user is double-clicking... */
 
 	bool m_bAlternateCursorKeys;
 	int m_nScrollPos;
 
-	int16 m_nCurAttrib;
+	/* What the scroll bar shows */
+	int m_nBarRows;
+	int m_nBarLines;
+	int m_nBarPos;
+
+	int16_t m_nCurAttrib;
 	bool m_bInsertMode;
 };
 

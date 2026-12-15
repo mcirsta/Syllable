@@ -4,6 +4,7 @@
 
 #include <gui/gfxtypes.h>
 #include <gui/point.h>
+#include <util/message.h>
 
 
 using namespace os;
@@ -11,10 +12,10 @@ using namespace os;
 
 struct sColor
 {
-    uint8 red;
-    uint8 green;
-    uint8 blue;
-    char *name;
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+    const char *name;
 };
 
 extern struct sColor Colors[];
@@ -23,8 +24,8 @@ extern struct sColor Colors[];
 class TermSettings
 {
   public:
-    static Color32 GetPaletteColor( const uint8 index );
-    static uint8 GetPaletteIndex( const Color32 &col );
+    static Color32 GetPaletteColor( const uint8_t index );
+    static uint8_t GetPaletteIndex( const Color32 &col );
 
       TermSettings();
 
@@ -33,6 +34,7 @@ class TermSettings
     void RevertToDefaults();
     void Load();
     void Save( bool bSavePositionOnly = false ) const;
+    void Set( os::Message * pcMsg );
 
     void SetPosition( const IPoint & pos );
     const IPoint & GetPosition() const;
