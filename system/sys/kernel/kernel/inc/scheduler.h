@@ -321,6 +321,7 @@ status_t  do_wakeup_thread( thread_id hThread, bool bWakeupSuspended );
 void wake_up_sleepers( bigtime_t nCurTime );
 int wake_up_queue( bool bLock, WaitQueue_s *psList, int nCode, bool bAll );
 int sleep_on_queue( WaitQueue_s **ppsList );
+bool signal_came_before_wait( void );
 
 thread_id fork_and_wait( SysCallRegs_s *psRegs, uint32 nStack );
 void end_exec_wait( Process_s *psProc );

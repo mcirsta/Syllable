@@ -1977,7 +1977,7 @@ static int vortex_start_xmit(PacketBuf_s *skb, struct device *dev)
 again:
 	flags = spinlock_disable(&vp->vortex_tx_lock);
 	if (test_and_set_bit(0, (void *)&dev->tbusy) != 0) {
-		if (spinunlock_and_suspend(vp->tx_sema, &vp->vortex_tx_lock, flags, TX_TIMEOUT ) < 0 ) {
+		if (spinunlock_and_suspend_ex(vp->tx_sema, &vp->vortex_tx_lock, flags, SEM_NOSIG, TX_TIMEOUT ) < 0 ) {
 			printk(KERN_ERR "%s: vortex_start_xmit() timed out\n",
 				   dev->name);
 		}
@@ -2064,7 +2064,7 @@ static int boomerang_start_xmit(PacketBuf_s *skb, struct device *dev)
 again:
     flags = spinlock_disable(&vp->lock);
 	if (test_and_set_bit(0, (void *)&dev->tbusy) != 0) {
-		if (spinunlock_and_suspend(vp->tx_sema, &vp->lock, flags, TX_TIMEOUT ) < 0 ) {
+		if (spinunlock_and_suspend_ex(vp->tx_sema, &vp->lock, flags, SEM_NOSIG, TX_TIMEOUT ) < 0 ) {
 			printk(KERN_ERR "%s: boomerang_start_xmit() timed out\n",
 				   dev->name);
 		}

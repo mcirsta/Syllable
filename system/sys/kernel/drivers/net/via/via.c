@@ -1229,7 +1229,7 @@ static int via_rhine_start_tx(PacketBuf_s *skb, struct device *dev)
 again:
 	flags = spinlock_disable( &np->lock );
 	if (test_and_set_bit(0, (void*)&dev->tbusy) != 0) {
-		if ( spinunlock_and_suspend( np->tx_sema, &np->lock, flags, 4000000LL ) < 0 ) {
+		if ( spinunlock_and_suspend_ex( np->tx_sema, &np->lock, flags, SEM_NOSIG, 4000000LL ) < 0 ) {
 			printk( "Error: via_wait_for_tx() timed out\n" );
 			return 1;
 		}
@@ -1719,7 +1719,7 @@ static status_t via_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pA
 			if ( psDev->run_timer ) {
 				psDev->run_timer = false;
 				wakeup_thread( psDev->timer_thread, true );
-				while( sys_wait_for_thread( psDev->timer_thread ) == -EINTR );
+				wait_for_thread( psDev->timer_thread );
 			}
 			via_rhine_close( psDev );
 			psDev->packet_queue = NULL;

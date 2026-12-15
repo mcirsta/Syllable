@@ -1,0 +1,7 @@
+TEST BEGIN
+a datagram: 0 of the killed children stayed
+a pipe: 0 of the killed children stayed
+the kernel's log: 0 of the killed children stayed
+a sleep: 0 of the killed children stayed
+exit status 0
+TEST END

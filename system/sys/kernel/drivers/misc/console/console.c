@@ -1244,7 +1244,7 @@ status_t device_uninit( int nDeviceID )
 			/* A signal ends the thread's wait for a key. It ends this
 			   wait too: the thread must be gone before the driver is. */
 			sys_kill( psKeyboard->kb_hThread, SIGTERM );
-			while ( sys_wait_for_thread( psKeyboard->kb_hThread ) == -EINTR );
+			wait_for_thread( psKeyboard->kb_hThread );
 			psKeyboard->kb_hThread = -1;
 		}
 		if ( psKeyboard->kb_nFile >= 0 )
@@ -1256,7 +1256,7 @@ status_t device_uninit( int nDeviceID )
 	if ( g_hKeyThread >= 0 )
 	{
 		unlock_semaphore( g_hKeyQueue );
-		while ( sys_wait_for_thread( g_hKeyThread ) == -EINTR );
+		wait_for_thread( g_hKeyThread );
 		g_hKeyThread = -1;
 	}
 	con_free();

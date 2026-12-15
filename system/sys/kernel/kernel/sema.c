@@ -1341,6 +1341,13 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 			}
 			
 			sched_lock();
+			if ( ( nFlags & SEM_NOSIG ) == 0 && signal_came_before_wait() )
+			{
+				sched_unlock();
+				nError = -EINTR;
+				wake_up_queue( true, psSema->ss_psWaitQueue, 0, false );
+				break;
+			}
 			sWaitNode.wq_hThread = hMyThread;
 			psMyThread->tr_hBlockSema = hSema;
 #ifdef SYLLABLE_DEBUG_CHECKS
@@ -1554,6 +1561,12 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 
 		sWaitNode.wq_hThread = hMyThread;
 		sched_lock();
+		if ( bIgnoreSignals == false && signal_came_before_wait() )
+		{
+			sched_unlock();
+			nError = -EINTR;
+			break;
+		}
 		psMyThread->tr_hBlockSema = hSema;
 #ifdef SYLLABLE_DEBUG_CHECKS
 		psMyThread->tr_nBlockStart = get_system_time();
@@ -1994,6 +2007,13 @@ static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 n
 	}
 
 	sched_lock();
+	if ( ( nFlags & SEM_NOSIG ) == 0 && signal_came_before_wait() )
+	{
+		sched_unlock();
+		spinunlock_enable( &g_sSemListSpinLock, nFlg );
+		nError = unlock_semaphore( hSema );
+		return ( ( nError != 0 ) ? nError : -EINTR );
+	}
 	if ( nTimeOut == INFINITE_TIMEOUT )
 	{
 		psThread->tr_nState = TS_WAIT;
@@ -2158,6 +2178,20 @@ status_t unlock_and_suspend_ex( sem_id hWaitQueue, sem_id hSema, uint32 nFlags, 
 
 status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 nCPUFlags, bigtime_t nTimeOut )
 {
+	return ( spinunlock_and_suspend_ex( hWaitQueue, psLock, nCPUFlags, 0, nTimeOut ) );
+}
+
+/** Release a spinlock and block on a wait-queue, through signals if so asked.
+ * \ingroup DriverAPI
+ * \par Description:
+ *	Same as spinunlock_and_suspend(), except that SEM_NOSIG in nFlags
+ *	keeps a signal from ending the wait: for a wait that is known to end
+ *	soon, in a caller that could only wait again.
+ * \sa spinunlock_and_suspend(), unlock_and_suspend_ex()
+ *****************************************************************************/
+
+status_t spinunlock_and_suspend_ex( sem_id hWaitQueue, SpinLock_s * psLock, uint32 nCPUFlags, uint32 nFlags, bigtime_t nTimeOut )
+{
 	Semaphore_s *psWaitQueue;
 	Thread_s *psThread = CURRENT_THREAD;
 	WaitQueue_s sWaitNode;
@@ -2169,6 +2203,7 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	debug_might_sleep( "spinunlock_and_suspend()", true );
 
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
+	sWaitNode.wq_bWoken = false;
 	sSleepNode.wq_hThread = psThread->tr_hThreadID;
 
 	// We just have to pray that the callee remembered to disable interrupts
@@ -2192,6 +2227,14 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 		goto error;
 	}
 	sched_lock();
+	if ( ( nFlags & SEM_NOSIG ) == 0 && signal_came_before_wait() )
+	{
+		sched_unlock();
+		spinunlock( &g_sSemListSpinLock );
+		spinunlock( psLock );
+		put_cpu_flags( nCPUFlags );
+		return ( -EINTR );
+	}
 	psThread->tr_hBlockSema = hWaitQueue;
 #ifdef SYLLABLE_DEBUG_CHECKS
 	psThread->tr_nBlockStart = get_system_time();
@@ -2231,15 +2274,29 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 
 	Schedule();
 
-	cli();
-	spinlock( &g_sSemListSpinLock );
+	for ( ;; )
+	{
+		cli();
+		spinlock( &g_sSemListSpinLock );
 
-	/* wake_up_sleepers() took the node off its list if the time ran out:
-	   the system time moves on at its ticks only, so it may still be the
-	   time the wait was to end */
-	sched_lock();
-	bTimedOut = ( nTimeOut != INFINITE_TIMEOUT && sSleepNode.wq_bIsMember == false );
-	sched_unlock();
+		/* wake_up_sleepers() took the node off its list if the time ran out:
+		   the system time moves on at its ticks only, so it may still be the
+		   time the wait was to end */
+		sched_lock();
+		bTimedOut = ( nTimeOut != INFINITE_TIMEOUT && sSleepNode.wq_bIsMember == false );
+		if ( ( nFlags & SEM_NOSIG ) == 0 || sWaitNode.wq_bWoken || bTimedOut )
+		{
+			sched_unlock();
+			break;
+		}
+		/* A signal woke us, and this wait is not ended by one. Both nodes
+		   are still on their lists. */
+		psThread->tr_nState = ( nTimeOut == INFINITE_TIMEOUT ) ? TS_WAIT : TS_SLEEP;
+		sched_unlock();
+		spinunlock( &g_sSemListSpinLock );
+		put_cpu_flags( nCPUFlags );
+		Schedule();
+	}
 	if ( INFINITE_TIMEOUT != nTimeOut )
 	{
 		remove_from_sleeplist( &sSleepNode );
@@ -2258,7 +2315,7 @@ status_t spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s * psLock, uint32 
 	spinunlock( &g_sSemListSpinLock );
 	put_cpu_flags( nCPUFlags );
 
-	if ( is_signal_pending() )
+	if ( ( nFlags & SEM_NOSIG ) == 0 && is_signal_pending() )
 	{
 		return ( -EINTR );
 	}
@@ -3582,6 +3639,13 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 			break;
 		}
 		sched_lock();
+		if ( ( nFlags & SEM_NOSIG ) == 0 && signal_came_before_wait() )
+		{
+			nError = -EINTR;
+			sched_unlock();
+			break;
+		}
+
 		/* Do we have a timeout at all? */
 		if ( INFINITE_TIMEOUT == nTimeOut )
 		{
@@ -3699,9 +3763,10 @@ status_t rwl_lock_read_ex( sem_id hSema, uint32 nFlags, bigtime_t nTimeOut )
 	return do_rwlock_lock( true, hSema, true, nFlags, nTimeOut );
 }
 
+/* These two wait through signals, as LOCK() does */
 status_t rwl_lock_read( sem_id hSema )
 {
-	return do_rwlock_lock( true, hSema, true, 0, INFINITE_TIMEOUT );
+	return do_rwlock_lock( true, hSema, true, SEM_NOSIG, INFINITE_TIMEOUT );
 }
 
 status_t rwl_lock_write_ex( sem_id hSema, uint32 nFlags, bigtime_t nTimeOut )
@@ -3711,7 +3776,7 @@ status_t rwl_lock_write_ex( sem_id hSema, uint32 nFlags, bigtime_t nTimeOut )
 
 status_t rwl_lock_write( sem_id hSema )
 {
-	return do_rwlock_lock( true, hSema, false, 0, INFINITE_TIMEOUT );
+	return do_rwlock_lock( true, hSema, false, SEM_NOSIG, INFINITE_TIMEOUT );
 }
 
 /**

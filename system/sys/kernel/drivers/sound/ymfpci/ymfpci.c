@@ -1285,7 +1285,7 @@ status_t ymfpci_open( void* pNode, uint32 nFlags, void **ppCookie )
 	if( NULL == device )
 		return -ENXIO;
 
-	lock_semaphore(device->open_sem, 0, INFINITE_TIMEOUT);
+	LOCK(device->open_sem);
 
 	if ((state = ymf_state_alloc(device)) == NULL) {
 		unlock_semaphore(device->open_sem);
@@ -1319,7 +1319,7 @@ status_t ymfpci_close( void* pNode, void* pCookie )
 	ymfpci_writeb(unit, YDSXGR_TIMERCTRL, 0);
 #endif
 
-	lock_semaphore(device->open_sem, 0, INFINITE_TIMEOUT);
+	LOCK(device->open_sem);
 
 	/*
 	 * XXX Solve the case of O_NONBLOCK close - don't deallocate here.

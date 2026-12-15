@@ -875,7 +875,7 @@ uint32 old_Delay( const uint32 nMicros )
  * \return 0 if the thread slept the whole timeout, -EINTR if it was woken up early.
  * \sa
  ****************************************************************************/
-status_t snooze( bigtime_t nTimeout )
+static status_t do_snooze( bigtime_t nTimeout, bool bSignals )
 {
 	Thread_s *psThread;
 	WaitQueue_s sWaitNode;
@@ -894,6 +894,12 @@ status_t snooze( bigtime_t nTimeout )
 	nFlg = cli();
 	sched_lock();
 
+	if ( bSignals && signal_came_before_wait() )
+	{
+		sched_unlock();
+		put_cpu_flags( nFlg );
+		return ( -EINTR );
+	}
 	psThread->tr_nState = TS_SLEEP;
 
 	add_to_sleeplist( false, &sWaitNode );
@@ -908,6 +914,14 @@ status_t snooze( bigtime_t nTimeout )
 	remove_from_sleeplist( &sWaitNode );
 
 	return ( ( sWaitNode.wq_nResumeTime > get_system_time() )? -EINTR : 0 );
+}
+
+/* For the kernel and the drivers, which wait for a device with it: a signal
+ * that came before does not keep the thread from sleeping.
+ */
+status_t snooze( bigtime_t nTimeout )
+{
+	return ( do_snooze( nTimeout, false ) );
 }
 
 /** Put the current thread to sleep
@@ -925,7 +939,7 @@ status_t snooze( bigtime_t nTimeout )
  ****************************************************************************/
 status_t sys_snooze( bigtime_t nTimeout )
 {
-	return ( snooze( nTimeout ) );
+	return ( do_snooze( nTimeout, true ) );
 }
 
 /** Set the scheduling priority of a thread
@@ -1042,6 +1056,23 @@ exit:
 
 
 
+
+/** Look for a signal that came before a wait
+ * \par Description:
+ * A signal that is sent to a running thread wakes nobody. A thread that goes to sleep in a wait that
+ * a signal ends must therefore look for one first, in one step with the change of its state.
+ * \par Note:
+ * A kernel thread never handles its signals, so one that it got stays pending. It ends the wait it
+ * comes in, but must not end every wait after that one.
+ * \par Locks Required:
+ * Scheduler lock
+ * \return true if the wait is to end with -EINTR before it starts
+ * \sa is_signal_pending(), send_signal()
+ ****************************************************************************/
+bool signal_came_before_wait( void )
+{
+	return ( is_signal_pending() && CURRENT_PROC->tc_psMemSeg != g_psKernelSeg );
+}
 
 /** Suspend the current thread
  * \par Description:
@@ -1547,7 +1578,7 @@ pid_t sys_waitpid( const pid_t hPid, int *const pnStatLoc, int const nOptions )
  * \return Return value of thread, or negative error code on failure
  * \sa
  ****************************************************************************/
-int sys_wait_for_thread( const thread_id hThread )
+static int do_wait_for_thread( const thread_id hThread, bool bSignals )
 {
 	Thread_s *psMyThread = CURRENT_THREAD;
 	int nFlg;
@@ -1563,6 +1594,12 @@ int sys_wait_for_thread( const thread_id hThread )
 	{
 		WaitQueue_s sWaitNode;
 
+		if ( bSignals && signal_came_before_wait() )
+		{
+			sched_unlock();
+			put_cpu_flags( nFlg );
+			return ( -EINTR );
+		}
 		sWaitNode.wq_hThread = psMyThread->tr_hThreadID;
 
 		psMyThread->tr_nState = TS_WAIT;
@@ -1591,6 +1628,30 @@ int sys_wait_for_thread( const thread_id hThread )
 
 	sched_unlock();
 	put_cpu_flags( nFlg );
+
+	return ( nResult );
+}
+
+int sys_wait_for_thread( const thread_id hThread )
+{
+	return ( do_wait_for_thread( hThread, true ) );
+}
+
+/** Wait for a thread to exit, through signals
+ * \par Description:
+ * For a driver that must not go before its thread has.
+ * \param hThread	ID of thread to wait for
+ * \return Return value of thread, or -ECHILD if it is gone
+ * \sa sys_wait_for_thread()
+ ****************************************************************************/
+int wait_for_thread( const thread_id hThread )
+{
+	int nResult;
+
+	do
+	{
+		nResult = do_wait_for_thread( hThread, false );
+	} while ( nResult == -EINTR );
 
 	return ( nResult );
 }

@@ -1244,7 +1244,7 @@ static int linux_clock_nanosleep( int nClock, int nFlags, struct linux_timespec6
 		return ( 0 );
 	}
 	nEnd = get_system_time() + nDelay;
-	if ( snooze( nDelay ) >= 0 )
+	if ( sys_snooze( nDelay ) >= 0 )
 	{
 		return ( 0 );
 	}

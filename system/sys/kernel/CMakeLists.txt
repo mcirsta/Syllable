@@ -721,6 +721,9 @@ if(SYLLABLE_USERLAND)
     set(MUSL_TEST_CPUS 4)
     add_musl_program_test(threads ${CMAKE_CURRENT_BINARY_DIR}/threads_test/threads)
     unset(MUSL_TEST_CPUS)
+    # children killed just as they go to sleep in a system call
+    # (kernel/schedule.c signal_came_before_wait())
+    add_musl_test(kill_wait)
     # two threads open a node of a driver that only the root has, the
     # second while the first loads the driver (kernel/vfs/dev.c);
     # driver_load_smp_test: the same on four processors

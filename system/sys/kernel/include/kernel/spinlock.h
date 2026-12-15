@@ -174,6 +174,7 @@ static inline void spinunlock_restoreflags( SpinLock_s* psLock )
 }
 
 status_t  spinunlock_and_suspend( sem_id hWaitQueue, SpinLock_s* psLock, uint32_t nCPUFlags, bigtime_t nTimeout );
+status_t  spinunlock_and_suspend_ex( sem_id hWaitQueue, SpinLock_s* psLock, uint32_t nCPUFlags, uint32_t nFlags, bigtime_t nTimeout );
 
 #define spinlock_cli( lock, flags ) flags = cli(); spinlock( lock )
 #define spinunlock_restore( lock, flags ) spinunlock( lock ); put_cpu_flags( flags )

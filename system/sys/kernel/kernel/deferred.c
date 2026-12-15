@@ -194,7 +194,7 @@ void delete_deferred_work( DeferredWork_s* psWork )
 	}
 	while ( g_psRunning == psWork )
 	{
-		spinunlock_and_suspend( g_hDeferredDone, &g_sDeferredLock, nFlags, INFINITE_TIMEOUT );
+		spinunlock_and_suspend_ex( g_hDeferredDone, &g_sDeferredLock, nFlags, SEM_NOSIG, INFINITE_TIMEOUT );
 		nFlags = spinlock_disable( &g_sDeferredLock );
 	}
 	spinunlock_enable( &g_sDeferredLock, nFlags );

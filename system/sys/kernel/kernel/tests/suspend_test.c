@@ -83,15 +83,28 @@ static void test_time( void )
 static volatile int g_nStep;
 static status_t g_anResult[5];
 static bigtime_t g_anTime[5];
+static bool g_bSpin;			/* spinunlock_and_suspend_ex() instead */
+static SpinLock_s g_sSpinLock = INIT_SPIN_LOCK( "suspend_test_signal_lock" );
 
 static void waiter_wait( int nStep, uint32 nFlags, bigtime_t nTimeOut )
 {
 	bigtime_t nStart;
 
-	LOCK( g_hMutex );
-	nStart = get_system_time();
-	g_nStep = nStep;
-	g_anResult[nStep] = unlock_and_suspend_ex( g_hQueue, g_hMutex, nFlags, nTimeOut );
+	if ( g_bSpin )
+	{
+		uint32 nFlg = spinlock_disable( &g_sSpinLock );
+
+		nStart = get_system_time();
+		g_nStep = nStep;
+		g_anResult[nStep] = spinunlock_and_suspend_ex( g_hQueue, &g_sSpinLock, nFlg, nFlags, nTimeOut );
+	}
+	else
+	{
+		LOCK( g_hMutex );
+		nStart = get_system_time();
+		g_nStep = nStep;
+		g_anResult[nStep] = unlock_and_suspend_ex( g_hQueue, g_hMutex, nFlags, nTimeOut );
+	}
 	g_anTime[nStep] = get_system_time() - nStart;
 }
 
@@ -117,10 +130,13 @@ static void await_step( int nStep )
 	snooze( 150000 );
 }
 
-static void test_signals( void )
+static void test_signals( bool bSpin )
 {
-	thread_id hWaiter = spawn_kernel_thread( "suspend_test", waiter, 0, 0, NULL );
+	thread_id hWaiter;
 
+	g_bSpin = bSpin;
+	g_nStep = 0;
+	hWaiter = spawn_kernel_thread( "suspend_test", waiter, 0, 0, NULL );
 	CHECK( hWaiter >= 0 );
 	if ( hWaiter < 0 )
 	{
@@ -171,7 +187,8 @@ status_t device_init( int nDeviceID )
 	g_hMutex = create_semaphore( "suspend_test_mutex", 1, 0 );
 	test_time();
 	test_spin_time();
-	test_signals();
+	test_signals( false );
+	test_signals( true );
 	delete_semaphore( g_hQueue );
 	delete_semaphore( g_hMutex );
 	if ( g_nFailed == 0 )

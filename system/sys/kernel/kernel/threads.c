@@ -449,6 +449,11 @@ status_t sys_send_data( const thread_id hThread, const uint32 nCode, void *const
 	{
 		WaitQueue_s sWaitNode;
 
+		if ( signal_came_before_wait() )
+		{
+			nError = -EINTR;
+			goto error;
+		}
 		psMyThread->tr_nState = TS_WAIT;
 		sWaitNode.wq_hThread = psMyThread->tr_hThreadID;
 		add_to_waitlist( false, &psThread->tr_psSendWaitQueue, &sWaitNode );

@@ -2734,7 +2734,7 @@ tulip_start_xmit(PacketBuf_s *skb, struct device *dev)
 again:
   flags = spinlock_disable( &tp->tx_spinlock);
   if (test_and_set_bit(0, (void*)&dev->tbusy) != 0) {
-    if ( spinunlock_and_suspend( tp->tx_sema, &tp->tx_spinlock, flags, 4000000LL ) < 0 ) {
+    if ( spinunlock_and_suspend_ex( tp->tx_sema, &tp->tx_spinlock, flags, SEM_NOSIG, 4000000LL ) < 0 ) {
       printk( "Error: tulip_wait_for_tx() timed out\n" );
       return 1;
     }

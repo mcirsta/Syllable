@@ -1788,7 +1788,7 @@ static int ne_send( void* pDev, const void* pBuffer, int nSize )
     
 //	spinunlock_restore( &psDev->n2_nPageLock, nFlags );
 
-	if ( spinunlock_and_suspend( psDev->n2_hTxSem, &psDev->n2_nPageLock, nFlags, 100000LL ) < 0 ) {
+	if ( spinunlock_and_suspend_ex( psDev->n2_hTxSem, &psDev->n2_nPageLock, nFlags, SEM_NOSIG, 100000LL ) < 0 ) {
 	    printk( "Error: ne_send() timed out\n" );
 	    spinlock_cli( &psDev->n2_nPageLock, nFlags );
 	    break;
@@ -1910,7 +1910,7 @@ status_t ne2_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArgs, bo
 	    release_irq( psDev->n2_nIrq, psDev->n2_nIRQHandle );
 	    psDev->n2_bStarted = false;
 	    UNLOCK( psDev->n2_hRxSemIrq );
-	    while ( sys_wait_for_thread( psDev->n2_hRxThread ) == -EINTR );
+	    wait_for_thread( psDev->n2_hRxThread );
 	    psDev->n2_hRxThread = -1;
 	    psDev->n2_psPktQueue = NULL;
 	    break;

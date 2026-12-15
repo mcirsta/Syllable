@@ -247,7 +247,7 @@ static int nfs_rpc( NfsVolume_s * psVolume, void *pMsg, int nMsgSize, void *pRep
 
 		for( j = 0; j < 10; ++j )
 		{
-			lock_semaphore( sNode.hSema, 0, 100000LL );	// Wait for a packet to arrive
+			lock_semaphore( sNode.hSema, SEM_NOSIG, 100000LL );	// Wait for a packet to arrive
 			if( sNode.bFinnished )
 			{
 				nError = sNode.nReplySize;

@@ -919,7 +919,7 @@ static int el3_send( void* pDev, const void* pBuffer, int nSize )
 //        spinunlock_restore( &psDev->el3_nPageLock, nFlags );
         
 //        Schedule();
-	if( spinunlock_and_suspend( psDev->el3_hTxSem, &psDev->el3_nPageLock, nFlags, 100000LL ) < 0 )
+	if( spinunlock_and_suspend_ex( psDev->el3_hTxSem, &psDev->el3_nPageLock, nFlags, SEM_NOSIG, 100000LL ) < 0 )
 	{
 	    printk( "Error: el3_send() timed out\n" );
 	    spinlock_cli( &psDev->el3_nPageLock, nFlags );
