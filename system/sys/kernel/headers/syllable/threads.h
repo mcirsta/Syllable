@@ -53,6 +53,7 @@ typedef struct {
 	uint32_t ti_stack_size;
 	void *ti_kernel_stack;
 	uint32_t ti_kernel_stack_size;
+	uint32_t ti_waits;		/* how often it has gone to sleep */
 } thread_info;
 
 /* __id is a thread's id, as gettid() gives it; -1 is the first thread

@@ -9,6 +9,7 @@ event code ok 1, event 2, data 0x1234, name "renamed"
 delete_node_monitor 0
 no event: timed out
 thread is mine 1, running 1
+waits counted 1, the same in getrusage 1
 no such thread: ESRCH
 PCI devices 1, host bridge 1
 exit status 0

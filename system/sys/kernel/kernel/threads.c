@@ -82,6 +82,7 @@ static status_t do_get_thread_info( thread_id hThread, thread_info * psInfo )
 
 	psInfo->ti_kernel_stack = psThread->tc_plKStack - psThread->tc_lKStackSize / 4 - 1;	/* lowest address of the kernel stack     */
 	psInfo->ti_kernel_stack_size = psThread->tc_lKStackSize;	/* Size (in bytes) of kernel stack     */
+	psInfo->ti_waits = psThread->tr_nWaits;
 	return ( 0 );
 }
 

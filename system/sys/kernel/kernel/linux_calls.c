@@ -1645,7 +1645,7 @@ static int sys_times( int32 *pnUserTimes )
 }
 
 /**
- * getrusage(): the times of the caller. The times of children that ended
+ * getrusage(): the times and waits of the caller. The times of children that ended
  * are not added up anywhere, so RUSAGE_CHILDREN reports zero.
  */
 static int sys_getrusage( int nWho, struct rusage *psUserUsage )
@@ -1662,6 +1662,7 @@ static int sys_getrusage( int nWho, struct rusage *psUserUsage )
 		sUsage.ru_utime.tv_usec = nUserTime % 1000000;
 		sUsage.ru_stime.tv_sec = psThread->tr_nSysTime / 1000000;
 		sUsage.ru_stime.tv_usec = psThread->tr_nSysTime % 1000000;
+		sUsage.ru_nvcsw = psThread->tr_nWaits;
 	}
 	else if ( nWho != LINUX_RUSAGE_CHILDREN )
 	{

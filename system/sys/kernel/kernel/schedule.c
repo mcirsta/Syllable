@@ -2098,6 +2098,10 @@ void DoSchedule( SysCallRegs_s* psRegs )
 				else
 					add_thread_to_ready( psPrev );
 			}
+			else
+			{
+				psPrev->tr_nWaits++;
+			}
 		}
 		psPrev->tr_nCurrentCPU = -1;
 	}

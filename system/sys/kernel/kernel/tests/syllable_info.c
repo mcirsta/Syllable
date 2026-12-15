@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -43,6 +44,8 @@ int main( void )
 	thread_info sThread;
 	PCI_Info_s sPci;
 	char zPath[256];
+	struct rusage sUsage;
+	uint32_t nWaits;
 	int nCount, nDir, nFile, nMonitor, i;
 	int bHostBridge = 0;
 	port_id hPort;
@@ -120,6 +123,16 @@ int main( void )
 		return 1;
 	}
 	printf( "thread is mine %d, running %d\n", sThread.ti_thread_id == gettid(), sThread.ti_state == TS_RUN );
+	/* each wait is counted, and getrusage() has the same count */
+	nWaits = sThread.ti_waits;
+	for ( i = 0; i < 5; ++i )
+	{
+		usleep( 2000 );
+	}
+	get_thread_info( gettid(), &sThread );
+	getrusage( RUSAGE_SELF, &sUsage );
+	nWaits = sThread.ti_waits - nWaits;
+	printf( "waits counted %d, the same in getrusage %d\n", nWaits >= 5 && nWaits < 50, sUsage.ru_nvcsw == sThread.ti_waits );
 	if ( get_thread_info( 99999, &sThread ) < 0 )
 	{
 		printf( "no such thread: %s\n", errno == ESRCH ? "ESRCH" : strerror( errno ) );

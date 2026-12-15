@@ -113,6 +113,7 @@ struct _Thread
 	int64 tr_nCPUTime;	/* Total micros of execution            */
 	int64 tr_nQuantum;	/* Maximum allowed micros of execution before preemption        */
 	int64 tr_nLaunchTime;
+	uint32 tr_nWaits;	/* How often it has gone to sleep       */
 
 	/* Registers */
 	int tr_nCR2;
