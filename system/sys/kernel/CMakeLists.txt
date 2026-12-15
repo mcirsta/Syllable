@@ -1021,7 +1021,8 @@ if(SYLLABLE_USERLAND)
     # of our GCC that it needs, zlib, libpng and FreeType, the time
     # zones in /usr/share/zoneinfo, and the application server,
     # /usr/bin/appserver, which nothing starts yet, with its display driver
-    # for the frame buffer in /usr/lib/appserver/video.
+    # for the frame buffer in /usr/lib/appserver/video, and its fonts in
+    # /usr/share/fonts.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
     # must behave as a terminal. The tests above boot a copy with their
@@ -1041,6 +1042,10 @@ if(SYLLABLE_USERLAND)
     endforeach()
     file(STRINGS ${SYLLABLE_TZDATA_SOURCE}/version tz_version)
     set(zoneinfo ${image_dir}/root/usr/share/zoneinfo)
+    # Syllable's own fonts, unchanged (owner), all in one directory as 0.6.7
+    # had them in /system/fonts: base/ and Bitstream Vera's .ttf files
+    set(fonts_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/fonts)
+    file(GLOB font_files ${fonts_dir}/base/*.ttf ${fonts_dir}/vera/*.ttf)
     add_custom_command(OUTPUT ${image_dir}/syllable.iso
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
@@ -1077,11 +1082,14 @@ if(SYLLABLE_USERLAND)
         COMMAND ${ZIC} -d ${zoneinfo} ${tz_files}
         COMMAND sh -c "{ echo '# version ${tz_version}'; sed -e 's/[[:space:]]*#.*//' -e '/^$/d' \"$@\"; } > ${zoneinfo}/tzdata.zi" tzdata ${tz_files}
         COMMAND ${CMAKE_COMMAND} -E copy ${SYLLABLE_TZDATA_SOURCE}/leapseconds ${zoneinfo}/leapseconds
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/fonts
+        COMMAND ${CMAKE_COMMAND} -E copy ${font_files} ${image_dir}/root/usr/share/fonts
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${tz_files} ${SYLLABLE_TZDATA_SOURCE}/version ${SYLLABLE_TZDATA_SOURCE}/leapseconds
+                ${font_files}
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8

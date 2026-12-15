@@ -41,10 +41,10 @@ endfunction()
 # 16 MB: the damage below is written where this layout has its blocks, and
 # the end of the volume must stay free. So the files are those of our image
 # without /usr/lib, whose C++ libraries are most of its size and change with
-# the compiler and the build type.
+# the compiler and the build type, and without the fonts in /usr/share/fonts.
 set(small ${WORK}/small)
 execute_process(COMMAND cp -a ${TREE} ${small})
-file(REMOVE_RECURSE ${small}/usr/lib)
+file(REMOVE_RECURSE ${small}/usr/lib ${small}/usr/share/fonts)
 execute_process(COMMAND du -sm ${small} OUTPUT_VARIABLE small_mb)
 string(REGEX MATCH "^[0-9]+" small_mb "${small_mb}")
 if(small_mb GREATER 8)
