@@ -80,15 +80,6 @@ Glyph *FontNode::GetGlyph( int nChar )
 status_t FontNode::SetFamilyAndStyle( const std::string & cFamily, const std::string & cStyle )
 {
 	g_cFontLock.Lock();
-	if( m_pcInstance != NULL )
-	{
-		if( m_pcFont == NULL )
-		{
-			fprintf( stderr, "Error: FontNode::SetFamilyAndStyle() FontNode have font-instance but no font\n" );
-		}
-		m_pcInstance->Release();
-		m_pcInstance = NULL;
-	}
 
 	font_properties sProp;
 
@@ -113,10 +104,17 @@ status_t FontNode::SetFamilyAndStyle( const std::string & cFamily, const std::st
 			return ( SetFamilyAndStyle( sProp.m_cFamily, sProp.m_cStyle ) );
 		}
 	}
-	m_pcFont = FontServer::GetInstance()->OpenFont( cFamily, cStyle );
 
-	if( NULL != m_pcFont )
+	SFont *pcFont = FontServer::GetInstance()->OpenFont( cFamily, cStyle );
+
+	/* Without the new font the node keeps the one it has */
+	if( NULL != pcFont )
 	{
+		if( m_pcInstance != NULL )
+		{
+			m_pcInstance->Release();
+		}
+		m_pcFont = pcFont;
 		if( m_pcFont->IsScalable() == false )
 		{
 			float vSize = float ( m_cProperties.m_nPointSize ) / 64.0f;
@@ -128,7 +126,7 @@ status_t FontNode::SetFamilyAndStyle( const std::string & cFamily, const std::st
 		g_cFontLock.Unlock();
 		return ( 0 );
 	}
-	fprintf( stderr, "Error : FontNode::SetFamilyAndStyle() failed to open font\n" );
+	fprintf( stderr, "Error : FontNode::SetFamilyAndStyle() failed to open font %s %s\n", cFamily.c_str(), cStyle.c_str() );
 	g_cFontLock.Unlock();
 	return ( -1 );
 }
@@ -155,9 +153,11 @@ status_t FontNode::_SetProperties( const FontProperty & cFP )
 
 			if( pcInstance != NULL )
 			{
+				/* This is the one that the node has if only flags change
+				 * that the glyphs do not depend on */
+				pcInstance->AddRef();
 				m_pcInstance->Release();
 				m_pcInstance = pcInstance;
-				m_pcInstance->AddRef();
 			}
 			else
 			{

@@ -48,7 +48,7 @@ AppserverConfig::AppserverConfig()
 
 	AddFontConfig( DEFAULT_FONT_REGULAR, os::font_properties( "Nimbus Sans L", "Regular", FPF_SYSTEM | FPF_SMOOTHED, 8.0f ) );
 	AddFontConfig( DEFAULT_FONT_BOLD, os::font_properties( "Nimbus Sans L", "Bold", FPF_SYSTEM | FPF_SMOOTHED, 8.0f ) );
-	AddFontConfig( DEFAULT_FONT_FIXED, os::font_properties( "Syllable-Console", "Regular", FPF_SYSTEM | FPF_MONOSPACED | FPF_SMOOTHED, 8.0f ) );
+	AddFontConfig( DEFAULT_FONT_FIXED, os::font_properties( "Bitstream Vera Sans Mono", "Roman", FPF_SYSTEM | FPF_MONOSPACED | FPF_SMOOTHED, 8.5f ) );
 	AddFontConfig( DEFAULT_FONT_WINDOW, os::font_properties( "Nimbus Sans L", "Regular", FPF_SYSTEM | FPF_SMOOTHED, 8.0f ) );
 	AddFontConfig( DEFAULT_FONT_TOOL_WINDOW, os::font_properties( "Nimbus Sans L", "Regular", FPF_SYSTEM | FPF_SMOOTHED, 7.0f ) );
 
