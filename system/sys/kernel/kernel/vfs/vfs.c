@@ -1876,35 +1876,6 @@ int sys_based_open( int nRootFD, const char *a_pzPath, int nFlags, ... )
 	return ( nError );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static int copy_fd( bool bKernel, File_s *psFile )
-{
-	int nFile;
-
-	LOCK_INODE_RO( psFile->f_psInode );
-	nFile = open_inode( bKernel, psFile->f_psInode, psFile->f_nType, psFile->f_nMode );
-	UNLOCK_INODE_RO( psFile->f_psInode );
-
-	if ( nFile >= 0 )
-	{
-		off_t nOrigPos = psFile->f_nPos;
-
-		psFile = get_fd( bKernel, nFile );
-		if ( psFile != NULL )
-		{
-			psFile->f_nPos = nOrigPos;
-			put_fd( psFile );
-		}
-	}
-	return ( nFile );
-}
-
 /** 
  * \par Description:
  * \par Note:
@@ -4693,9 +4664,6 @@ int sys_fcntl( int nFile, int nCmd, int nArg )
 	{
 	case F_DUPFD:
 		nError = new_fd( false, -1, nArg, psFile, false );
-		break;
-	case F_COPYFD:
-		nError = copy_fd( false, psFile );
 		break;
 	case F_GETFL:
 		nError = psFile->f_nMode;

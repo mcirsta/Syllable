@@ -1206,9 +1206,6 @@ int tty_ioctl( Tty_s *psTty, int nCmd, void *pBuf, bool bFromKernel )
 	case TCSETS:
 	case TCSETSW:
 	case TCSETSF:
-	case TCSETA:
-	case TCSETAW:
-	case TCSETAF:
 		{
 			struct termios sTermios;
 
@@ -1227,7 +1224,7 @@ int tty_ioctl( Tty_s *psTty, int nCmd, void *pBuf, bool bFromKernel )
 			if ( nError >= 0 )
 			{
 				psTty->t_sTermios = sTermios;
-				if ( nCmd == TCSETSF || nCmd == TCSETAF )
+				if ( nCmd == TCSETSF )
 				{
 					tty_flush_input( psTty );
 				}
@@ -1235,7 +1232,6 @@ int tty_ioctl( Tty_s *psTty, int nCmd, void *pBuf, bool bFromKernel )
 			break;
 		}
 	case TCGETS:
-	case TCGETA:
 		{
 			struct termios *psTermios = pBuf;
 

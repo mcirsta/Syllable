@@ -64,7 +64,6 @@
  * system initialisation.
  */
 static NetInterface_s *g_asNetInterfaces[MAX_NET_INTERFACES];
-static int g_nInterfaceCount = 0;
 static sem_id g_hIfListMutex = -1, g_hTryReleaseMutex = -1;
 
 /**
@@ -391,7 +390,6 @@ int add_net_interface( const char *pzName, NetInterfaceOps_s * psOps, void *pDri
 	g_asNetInterfaces[nResult] = psIf;
 	psIf->ni_nIndex = nResult;
 
-	++g_nInterfaceCount;
 
       exit:
 	RWL_UNLOCK_RW( g_hIfListMutex );
@@ -443,7 +441,6 @@ int del_net_interface( NetInterface_s *psIf )
 	{
 		g_asNetInterfaces[psIf->ni_nIndex] = NULL;
 		psIf->ni_nIndex = -1;
-		--g_nInterfaceCount;
 		nError = 0;
 	}
 
@@ -1220,20 +1217,6 @@ int netif_ioctl( int nCmd, void *pBuf )
 
 	switch ( nCmd )
 	{
-		/* Count interfaces */
-	case SIOCGIFCOUNT:
-		if ( ( nError = RWL_LOCK_RO( g_hIfListMutex ) ) < 0 )
-		{
-			kerndbg( KERN_FATAL, "netif_ioctl(): Unable to lock interface list.\n" );
-
-			return nError;
-		}
-
-		nError = g_nInterfaceCount;
-
-		RWL_UNLOCK_RO( g_hIfListMutex );
-		break;
-
 		/* Get interface list */
 	case SIOCGIFCONF:
 		nError = get_interface_list( ( struct ifconf * )pBuf );

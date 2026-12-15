@@ -83,7 +83,6 @@ void rt_release_interface( NetInterface_s* psIf );
 
 /* Routing socket ioctl()s */
 /* Return POSIX routing table structure */
-int get_route_table( struct rttable* psTable );
 
 typedef int route_walk_fn( const struct rtabentry* psEntry, int nInterface, void* pArg );
 int walk_route_table( route_walk_fn* pfEntry, void* pArg );

@@ -40,18 +40,18 @@ extern "C" {
 #endif
 
 /* Sharing types (must choose one and only one of these).  */
-#define MAP_SHARED	0x01 << 4		/* Share changes.  */
-#define MAP_PRIVATE	0x02 << 4		/* Changes are private.  */
+#define MAP_SHARED	0x01		/* Share changes.  */
+#define MAP_PRIVATE	0x02		/* Changes are private.  */
 #if defined(__USE_MISC)
-# define MAP_TYPE	0xf0			/* Mask for type of mapping.  */
+# define MAP_TYPE	0x0f			/* Mask for type of mapping.  */
 # define MAP_FLAGS(x)	(x & MAP_TYPE)
 #endif
 
 /* Other flags.  */
-#define MAP_FIXED		0x04 << 4		/* Interpret addr exactly.  */
+#define MAP_FIXED		0x10		/* Interpret addr exactly.  */
 #if defined(__USE_MISC)
 # define MAP_FILE		0
-# define MAP_ANONYMOUS	0x08 << 4		/* Don't use a file.  */
+# define MAP_ANONYMOUS	0x20		/* Don't use a file.  */
 # define MAP_ANON	MAP_ANONYMOUS
 #endif
 

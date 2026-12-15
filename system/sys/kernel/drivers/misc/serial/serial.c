@@ -185,7 +185,7 @@ status_t ser_open( void* pNode, uint32 nFlags, void **pCookie )
     tty_ioctl( psPort->sp_psTty, TCFLSH, (void*)TCIFLUSH, true );
 
       // Speed and character format
-    tty_ioctl( psPort->sp_psTty, TCGETA, &sTermios, true );
+    tty_ioctl( psPort->sp_psTty, TCGETS, &sTermios, true );
     ser_set_termios( psPort, &sTermios );
 
     nFlg = spinlock_disable( &g_sSPinLock );
@@ -219,12 +219,12 @@ static void ser_reset_termios( SerPort_s* psPort )
 {
     struct termios sTermios;
 
-    tty_ioctl( psPort->sp_psTty, TCGETA, &sTermios, true );
+    tty_ioctl( psPort->sp_psTty, TCGETS, &sTermios, true );
     sTermios.c_iflag = 0;
     sTermios.c_oflag = 0;
     sTermios.c_lflag = 0;
     sTermios.c_cflag = B1200 | CS7 | CSTOPB | CREAD | CLOCAL;
-    tty_ioctl( psPort->sp_psTty, TCSETA, &sTermios, true );
+    tty_ioctl( psPort->sp_psTty, TCSETS, &sTermios, true );
 }
 
 static status_t ser_close( void* pNode, void* pCookie )

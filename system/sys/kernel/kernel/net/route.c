@@ -924,62 +924,6 @@ int walk_route_table( route_walk_fn *pfEntry, void *pArg )
 	return nError;
 }
 
-typedef struct
-{
-	struct rtabentry *rc_psNext;	/* where the next one goes, in the program's memory */
-	int rc_nMaxCount;
-	int rc_nReturn;
-	int rc_nCount;
-} RouteCopy_s;
-
-static int copy_route_to_user( const struct rtabentry *psEntry, int nInterface, void *pArg )
-{
-	RouteCopy_s *psCopy = pArg;
-
-	++psCopy->rc_nCount;
-
-	if ( psCopy->rc_nReturn < psCopy->rc_nMaxCount )
-	{
-		if ( memcpy_to_user( psCopy->rc_psNext, psEntry, sizeof( *psEntry ) ) < 0 )
-			return -EFAULT;
-
-		++psCopy->rc_psNext;
-		++psCopy->rc_nReturn;
-	}
-	return 0;
-}
-
-/**
- * \par Description:
- * Creates a POSIX route table structure from the internal route list.
- * \par Note:
- * \par Warning:
- * \param
- * \return
- * \sa
- * \author	Kurt Skauen (kurt@atheos.cx)
- */
-int get_route_table( struct rttable *psTable )
-{
-	RouteCopy_s sCopy = { ( struct rtabentry * )( psTable + 1 ), 0, 0, 0 };
-	int nError;
-
-	if ( memcpy_from_user( &sCopy.rc_nMaxCount, &psTable->rtt_count, sizeof( sCopy.rc_nMaxCount ) ) < 0 )
-		return -EFAULT;
-
-	nError = walk_route_table( copy_route_to_user, &sCopy );
-
-	if ( nError > -1 )
-	{
-		nError = sCopy.rc_nCount;
-
-		if ( memcpy_to_user( &psTable->rtt_count, &sCopy.rc_nReturn, sizeof( sCopy.rc_nReturn ) ) < 0 )
-			nError = -EFAULT;
-	}
-
-	return nError;
-}
-
 /** 
  * \par Description:
  * Adds a route specified as a POSIX rtentry.

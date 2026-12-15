@@ -1111,19 +1111,6 @@ ssize_t do_recvmsg( bool bKernel, int nFile, struct msghdr *psMsg, int nFlags )
  * SEE ALSO:
  ****************************************************************************/
 
-/* The calls of the old interface never had anything along with the data. */
-ssize_t sys_recvmsg( int nFile, struct msghdr *psMsg, int nFlags )
-{
-	struct msghdr sMsg = *psMsg;
-	ssize_t nResult;
-
-	sMsg.msg_control = NULL;
-	sMsg.msg_controllen = 0;
-	nResult = do_recvmsg( false, nFile, &sMsg, nFlags );
-	psMsg->msg_namelen = sMsg.msg_namelen;
-	return ( nResult );
-}
-
 ssize_t recvmsg( int nFile, struct msghdr *psMsg, int nFlags )
 {
 	return ( do_recvmsg( true, nFile, psMsg, nFlags ) );
@@ -1135,15 +1122,6 @@ ssize_t recvmsg( int nFile, struct msghdr *psMsg, int nFlags )
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
-
-ssize_t sys_sendmsg( int nFile, const struct msghdr *psMsg, int nFlags )
-{
-	struct msghdr sMsg = *psMsg;
-
-	sMsg.msg_control = NULL;
-	sMsg.msg_controllen = 0;
-	return ( do_sendmsg( false, nFile, &sMsg, nFlags ) );
-}
 
 ssize_t sendmsg( int nFile, const struct msghdr *psMsg, int nFlags )
 {
@@ -1494,11 +1472,8 @@ int sk_ioctl( void *pVolume, void *pNode, void *pCookie, int nCmd, void *pBuf, b
 	case SIOCDELRT:
 		nError = ( is_root( false ) ) ? delete_route_entry( ( struct rtentry * )pBuf ) : -EPERM;
 		break;
-	case SIOCGETRTAB:
-		nError = get_route_table( ( struct rttable * )pBuf );
-		break;
 	default:
-		if ( nCmd >= SIO_FIRST_IF && nCmd <= SIO_LAST_IF )
+		if ( nCmd >= SIOC_FIRST_IF && nCmd <= SIOC_LAST_IF )
 		{
 			nError = netif_ioctl( nCmd, pBuf );
 		}

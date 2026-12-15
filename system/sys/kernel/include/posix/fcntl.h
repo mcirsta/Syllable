@@ -38,23 +38,28 @@ extern "C"{
 #define O_APPEND		 02000
 #define O_NONBLOCK		 04000
 #define O_NDELAY		O_NONBLOCK
-#define O_SYNC			010000
+#define O_DSYNC			010000
+#define O_SYNC			04010000
 #define O_FSYNC			O_SYNC
 #define O_ASYNC			020000
 #define FASYNC			O_ASYNC	/* fcntl, for BSD compatibility */
-#define O_DIRECTORY		040000	/* Only open if it's a directory			*/
-#define O_NOTRAVERSE	0100000	/* Don't resolv symlinks but open the link itself	*/
+#define O_DIRECT		040000
+#define O_LARGEFILE		0100000
+#define O_DIRECTORY		0200000	/* Only open if it's a directory			*/
+#define O_NOTRAVERSE	0400000	/* Don't resolv symlinks but open the link itself	*/
 #define O_NOFOLLOW		O_NOTRAVERSE
-#define O_DIRECT		0200000
+#define O_NOATIME		01000000
+#define O_CLOEXEC		02000000
+#define O_PATH			010000000
 
 #define F_DUPFD		0	/* dup						*/
 #define F_GETFD		1	/* get f_flags					*/
 #define F_SETFD		2	/* set f_flags					*/
 #define F_GETFL		3	/* more flags (cloexec)				*/
 #define F_SETFL		4	/* set file status flags			*/
-#define F_GETLK		5	/* get record locking info			*/
-#define F_SETLK		6	/* set record locking info (non-blocking)	*/
-#define F_SETLKW	7	/* set record locking info (blocking)		*/
+#define F_GETLK		12	/* get record locking info			*/
+#define F_SETLK		13	/* set record locking info (non-blocking)	*/
+#define F_SETLKW	14	/* set record locking info (blocking)		*/
 
 #define F_SETOWN	8	/* for sockets					*/
 #define F_GETOWN	9	/* for sockets					*/
@@ -62,7 +67,9 @@ extern "C"{
 # define F_SETSIG	10	/* set signal number to be sent			*/
 # define F_GETSIG	11	/* get signal number to be sent			*/
 
-#define F_COPYFD	12	/* reopen a file and return an independent FD	*/
+#define F_DUPFD_CLOEXEC	1030
+#define F_GETPIPE_SZ	1032
+
 /* for F_[GET|SET]FL */
 #define FD_CLOEXEC	1	/* If set the file will be closed during execve() */
 

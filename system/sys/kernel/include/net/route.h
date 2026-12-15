@@ -60,12 +60,6 @@ struct rtabentry
 	uint32		rt_irtt;	/* Initial RTT.  */
 };
 
-struct rttable
-{
-	int rtt_count;
-	/* array of struct rtabentry follows */
-};
-
 /* Route flags */
 #define RTF_UP			0x0001		/* Route usable.  */
 #define RTF_GATEWAY		0x0002		/* Destination is a gateway.  */

@@ -91,32 +91,9 @@ ssize_t sys_read_pos( int nFile, off_t nPos, void *pBuffer, size_t nLength );
 ssize_t sys_write_pos( int nFile, off_t nPos, const void *pBuffer, size_t nLength );
 int do_getdents( bool bKernel, int nFile, struct kernel_dirent *psDirEnt, int nBufSize );
 
-/* Values of Linux that differ from the ones the kernel uses inside. When the
-   old system calls are gone, the kernel's own values become these. */
+/* Values of Linux that only the calls here use */
 enum
 {
-	/* access mode, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, O_NONBLOCK, O_ASYNC */
-	LINUX_O_SAME = 03 | 0100 | 0200 | 0400 | 01000 | 02000 | 04000 | 020000,
-	LINUX_O_DSYNC = 010000,
-	LINUX_O_DIRECT = 040000,
-	LINUX_O_LARGEFILE = 0100000,
-	LINUX_O_DIRECTORY = 0200000,
-	LINUX_O_NOFOLLOW = 0400000,
-	LINUX_O_NOATIME = 01000000,
-	LINUX_O_CLOEXEC = 02000000,
-	LINUX_O_SYNC = 04000000 | LINUX_O_DSYNC,
-	LINUX_O_PATH = 010000000,
-
-	LINUX_MAP_SHARED = 0x01,
-	LINUX_MAP_PRIVATE = 0x02,
-	LINUX_MAP_FIXED = 0x10,
-	LINUX_MAP_ANONYMOUS = 0x20,
-
-	LINUX_F_GETLK64 = 12,
-	LINUX_F_SETLK64 = 13,
-	LINUX_F_SETLKW64 = 14,
-	LINUX_F_DUPFD_CLOEXEC = 1030,
-	LINUX_F_GETPIPE_SZ = 1032,
 	LINUX_AT_FDCWD = -100,
 	LINUX_AT_SYMLINK_NOFOLLOW = 0x100,
 	LINUX_AT_EMPTY_PATH = 0x1000,
@@ -285,7 +262,7 @@ static int sys_pipe2( int *pnFiles, int nFlags )
 	int nError;
 	int i;
 
-	if ( ( nFlags & ~( LINUX_O_CLOEXEC | O_NONBLOCK ) ) != 0 )
+	if ( ( nFlags & ~( O_CLOEXEC | O_NONBLOCK ) ) != 0 )
 	{
 		printk( "pipe2(): flags %x are not implemented\n", nFlags );
 		return ( -EINVAL );
@@ -297,7 +274,7 @@ static int sys_pipe2( int *pnFiles, int nFlags )
 	}
 	for ( i = 0; i < 2; ++i )
 	{
-		if ( nFlags & LINUX_O_CLOEXEC )
+		if ( nFlags & O_CLOEXEC )
 		{
 			sys_fcntl( anFiles[i], F_SETFD, FD_CLOEXEC );
 		}
@@ -322,12 +299,12 @@ static int sys_dup3( int nSrc, int nDst, int nFlags )
 {
 	int nFile;
 
-	if ( nSrc == nDst || ( nFlags & ~LINUX_O_CLOEXEC ) != 0 )
+	if ( nSrc == nDst || ( nFlags & ~O_CLOEXEC ) != 0 )
 	{
 		return ( -EINVAL );
 	}
 	nFile = sys_dup2( nSrc, nDst );
-	if ( nFile >= 0 && ( nFlags & LINUX_O_CLOEXEC ) )
+	if ( nFile >= 0 && ( nFlags & O_CLOEXEC ) )
 	{
 		sys_fcntl( nFile, F_SETFD, FD_CLOEXEC );
 	}
@@ -427,42 +404,25 @@ static int sys_linux_futex_time64( uint32 nAddress, int nOp, uint32 nValue, cons
 }
 
 /**
- * open(): the flags are translated, large files need no flag, and
- * O_CLOEXEC sets the close-on-exec flag of the new file. O_NOFOLLOW fails
- * with ELOOP on a symbolic link; with O_PATH it opens the link itself, as
- * Syllable's O_NOTRAVERSE does. O_PATH ignores the other flags, as on
- * Linux, but the file is opened for reading (open item 81).
+ * open(): large files need no flag, and O_CLOEXEC sets the close-on-exec
+ * flag of the new file. O_NOFOLLOW fails with ELOOP on a symbolic link;
+ * with O_PATH it opens the link itself, as Syllable's O_NOTRAVERSE does.
+ * O_PATH ignores the other flags, as on Linux, but the file is opened for
+ * reading (open item 81).
  */
 static int sys_linux_openat( int nDir, const char *pzPath, int nLinuxFlags, int nPerms )
 {
-	int nFlags = nLinuxFlags & LINUX_O_SAME;
+	int nFlags = nLinuxFlags & ~( O_LARGEFILE | O_NOATIME | O_CLOEXEC | O_PATH );
 	int nFile;
 
-	if ( nLinuxFlags & ~( LINUX_O_SAME | LINUX_O_SYNC | LINUX_O_DIRECT | LINUX_O_LARGEFILE | LINUX_O_DIRECTORY | LINUX_O_NOFOLLOW | LINUX_O_NOATIME | LINUX_O_CLOEXEC | LINUX_O_PATH ) )
+	if ( nLinuxFlags & ~( O_ACCMODE | O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_APPEND | O_NONBLOCK | O_ASYNC | O_SYNC | O_DIRECT | O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | O_NOATIME | O_CLOEXEC | O_PATH ) )
 	{
 		printk( "open(): flags %o are not implemented\n", nLinuxFlags );
 		return ( -EINVAL );
 	}
-	if ( nLinuxFlags & LINUX_O_PATH )
+	if ( nLinuxFlags & O_PATH )
 	{
-		nLinuxFlags &= LINUX_O_PATH | LINUX_O_DIRECTORY | LINUX_O_NOFOLLOW | LINUX_O_CLOEXEC;
-		nFlags = O_RDONLY;
-	}
-	if ( nLinuxFlags & LINUX_O_DSYNC )
-	{
-		nFlags |= O_SYNC;
-	}
-	if ( nLinuxFlags & LINUX_O_DIRECT )
-	{
-		nFlags |= O_DIRECT;
-	}
-	if ( nLinuxFlags & LINUX_O_DIRECTORY )
-	{
-		nFlags |= O_DIRECTORY;
-	}
-	if ( nLinuxFlags & LINUX_O_NOFOLLOW )
-	{
-		nFlags |= O_NOTRAVERSE;
+		nFlags = O_RDONLY | ( nLinuxFlags & ( O_DIRECTORY | O_NOFOLLOW ) );
 	}
 	if ( nDir == LINUX_AT_FDCWD )
 	{
@@ -472,7 +432,7 @@ static int sys_linux_openat( int nDir, const char *pzPath, int nLinuxFlags, int 
 	{
 		nFile = sys_based_open( nDir, pzPath, nFlags, nPerms );
 	}
-	if ( nFile >= 0 && ( nLinuxFlags & LINUX_O_NOFOLLOW ) && !( nLinuxFlags & LINUX_O_PATH ) )
+	if ( nFile >= 0 && ( nLinuxFlags & O_NOFOLLOW ) && !( nLinuxFlags & O_PATH ) )
 	{
 		File_s *psFile = get_fd( false, nFile );
 		bool bLink = psFile != NULL && psFile->f_nType == FDT_SYMLINK;
@@ -487,7 +447,7 @@ static int sys_linux_openat( int nDir, const char *pzPath, int nLinuxFlags, int 
 			return ( -ELOOP );
 		}
 	}
-	if ( nFile >= 0 && ( nLinuxFlags & LINUX_O_CLOEXEC ) )
+	if ( nFile >= 0 && ( nLinuxFlags & O_CLOEXEC ) )
 	{
 		sys_fcntl( nFile, F_SETFD, FD_CLOEXEC );
 	}
@@ -654,41 +614,22 @@ static int sys_fcntl64( int nFile, int nCmd, int nArg )
 	case F_DUPFD:
 	case F_GETFD:
 	case F_SETFD:
-	case F_SETFL:		/* O_APPEND and O_NONBLOCK, which have the values of Linux */
+	case F_SETFL:
+	case F_GETLK:
+	case F_SETLK:
+	case F_SETLKW:
 		return ( sys_fcntl( nFile, nCmd, nArg ) );
 	case F_GETFL:
 		nResult = sys_fcntl( nFile, F_GETFL, 0 );
-		if ( nResult >= 0 )
-		{
-			int nFlags = nResult;
-
-			nResult = ( nFlags & ( O_ACCMODE | O_APPEND | O_NONBLOCK | O_ASYNC ) ) | LINUX_O_LARGEFILE;
-			if ( nFlags & O_SYNC )
-			{
-				nResult |= LINUX_O_SYNC;
-			}
-			if ( nFlags & O_DIRECT )
-			{
-				nResult |= LINUX_O_DIRECT;
-			}
-			if ( nFlags & O_DIRECTORY )
-			{
-				nResult |= LINUX_O_DIRECTORY;
-			}
-			if ( nFlags & O_NOTRAVERSE )
-			{
-				nResult |= LINUX_O_NOFOLLOW;
-			}
-		}
-		return ( nResult );
-	case LINUX_F_DUPFD_CLOEXEC:
+		return ( ( nResult < 0 ) ? nResult : ( nResult | O_LARGEFILE ) );
+	case F_DUPFD_CLOEXEC:
 		nResult = sys_fcntl( nFile, F_DUPFD, nArg );
 		if ( nResult >= 0 )
 		{
 			sys_fcntl( nResult, F_SETFD, FD_CLOEXEC );
 		}
 		return ( nResult );
-	case LINUX_F_GETPIPE_SZ:	/* pipes have one size */
+	case F_GETPIPE_SZ:	/* pipes have one size */
 	{
 		struct stat sStat;
 
@@ -699,12 +640,6 @@ static int sys_fcntl64( int nFile, int nCmd, int nArg )
 		}
 		return ( nResult );
 	}
-	case LINUX_F_GETLK64:
-		return ( sys_fcntl( nFile, F_GETLK, nArg ) );
-	case LINUX_F_SETLK64:
-		return ( sys_fcntl( nFile, F_SETLK, nArg ) );
-	case LINUX_F_SETLKW64:
-		return ( sys_fcntl( nFile, F_SETLKW, nArg ) );
 	default:
 		printk( "fcntl64(): command %d is not implemented\n", nCmd );
 		return ( -EINVAL );
@@ -953,7 +888,7 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 	size_t nFileSize = 0;
 	status_t nError;
 
-	if ( ( nFlags & LINUX_MAP_SHARED ) && ( ( nFlags & LINUX_MAP_ANONYMOUS ) || ( nProtection & AREA_WRITE ) ) )
+	if ( ( nFlags & MAP_SHARED ) && ( ( nFlags & MAP_ANONYMOUS ) || ( nProtection & AREA_WRITE ) ) )
 	{
 		printk( "mmap2(): shared memory is not implemented (flags %x)\n", nFlags );
 		return ( -EINVAL );
@@ -963,7 +898,7 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 		return ( ( nSize == 0 ) ? -EINVAL : -ENOMEM );
 	}
 	nSize = ( nSize + PAGE_SIZE - 1 ) & PAGE_MASK;
-	if ( ( nFlags & LINUX_MAP_FIXED ) && linux_is_user_range( nAddress, nSize ) == false )
+	if ( ( nFlags & MAP_FIXED ) && linux_is_user_range( nAddress, nSize ) == false )
 	{
 		return ( ( nAddress & ~PAGE_MASK ) ? -EINVAL : -ENOMEM );
 	}
@@ -974,7 +909,7 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 	{
 		nProtection |= AREA_READ;
 	}
-	if ( ( nFlags & LINUX_MAP_ANONYMOUS ) == 0 )
+	if ( ( nFlags & MAP_ANONYMOUS ) == 0 )
 	{
 		struct stat sStat;
 		off_t nOffset = ( off_t )nPageOffset << PAGE_SHIFT;
@@ -1000,7 +935,7 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 			nFileSize = min( ( off_t )nSize, sStat.st_size - nOffset );
 		}
 	}
-	nError = map_memory( &nMapped, nSize, nProtection & AREA_FULL_ACCESS, ( nFlags & LINUX_MAP_FIXED ) != 0, psFile, ( off_t )nPageOffset << PAGE_SHIFT, nFileSize );
+	nError = map_memory( &nMapped, nSize, nProtection & AREA_FULL_ACCESS, ( nFlags & MAP_FIXED ) != 0, psFile, ( off_t )nPageOffset << PAGE_SHIFT, nFileSize );
 	if ( psFile != NULL )
 	{
 		put_fd( psFile );
@@ -1690,8 +1625,6 @@ int sys_getpeername( int nFile, struct sockaddr *psName, int *pnNameLen );
 int sys_setsockopt( int nFile, int nLevel, int nOptName, const void *pOptVal, int nOptLen );
 int sys_getsockopt( int nFile, int nLevel, int nOptName, void *pOptVal, int nOptLen );
 int sys_shutdown( int nFile, int nHow );
-ssize_t sys_recvmsg( int nFile, struct msghdr *psMsg, int nFlags );
-ssize_t sys_sendmsg( int nFile, const struct msghdr *psMsg, int nFlags );
 
 enum
 {
@@ -1717,19 +1650,9 @@ static void set_socket_flags( int nFile, int nFlags )
 	}
 }
 
-/* The calls that set up the network have numbers of their own in this
- * kernel, which the programs of the old interface use. Those of Linux are
- * turned into them here; the interface calls have the same last byte.
- */
+/* The calls of the disk devices have numbers of their own in this kernel */
 enum
 {
-	LINUX_SIOCADDRT = 0x890B,
-	LINUX_SIOCDELRT = 0x890C,
-	LINUX_SIOCGIFNAME = 0x8910,
-	LINUX_SIOCGIFCONF = 0x8912,
-	LINUX_SIOCGIFFLAGS = 0x8913,
-	LINUX_SIOCGIFINDEX = 0x8933,
-	LINUX_SIOCSIFTXQLEN = 0x8943,
 	LINUX_BLKRRPART = 0x125f,		/* _IO( 0x12, 95 ) */
 	LINUX_BLKGETSIZE64 = 0x80041272		/* _IOR( 0x12, 114, size_t ) */
 };
@@ -1738,21 +1661,6 @@ static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
 {
 	switch ( nCmd )
 	{
-	case LINUX_SIOCADDRT:
-		nCmd = SIOCADDRT;
-		break;
-	case LINUX_SIOCDELRT:
-		nCmd = SIOCDELRT;
-		break;
-	case LINUX_SIOCGIFCONF:
-		nCmd = SIOCGIFCONF;
-		break;
-	case LINUX_SIOCGIFNAME:
-		nCmd = SIOCGIFNAME;
-		break;
-	case LINUX_SIOCGIFINDEX:
-		nCmd = SIOCGIFINDEX;
-		break;
 	case LINUX_BLKRRPART:
 		nCmd = IOCTL_REREAD_PTABLE;
 		break;
@@ -1769,12 +1677,6 @@ static int sys_linux_ioctl( int nFile, int nCmd, void *pBuffer )
 			nValue = nSize;
 			return ( memcpy_to_user( pBuffer, &nValue, sizeof( nValue ) ) );
 		}
-	default:
-		if ( nCmd >= LINUX_SIOCGIFFLAGS && nCmd <= LINUX_SIOCSIFTXQLEN )
-		{
-			nCmd = SIO_FIRST_IF | ( nCmd & 0xff );
-		}
-		break;
 	}
 	return ( sys_ioctl( nFile, nCmd, pBuffer ) );
 }
@@ -1974,7 +1876,7 @@ static int sys_sendto( int nFile, const void *pBuffer, size_t nSize, int nLinuxF
 		sMsg.msg_name = anAddress;
 		sMsg.msg_namelen = nAddressSize;
 	}
-	return ( sys_sendmsg( nFile, &sMsg, nFlags ) );
+	return ( do_sendmsg( false, nFile, &sMsg, nFlags ) );
 }
 
 static int sys_recvfrom( int nFile, void *pBuffer, size_t nSize, int nLinuxFlags, void *pUserAddress, int *pnUserSize )
@@ -2002,7 +1904,7 @@ static int sys_recvfrom( int nFile, void *pBuffer, size_t nSize, int nLinuxFlags
 		sMsg.msg_name = anAddress;
 		sMsg.msg_namelen = sizeof( anAddress );
 	}
-	nResult = sys_recvmsg( nFile, &sMsg, nFlags );
+	nResult = do_recvmsg( false, nFile, &sMsg, nFlags );
 	if ( nResult >= 0 && pUserAddress != NULL )
 	{
 		/* a connection has no address to give with each message, and leaves the buffer alone */
@@ -2243,7 +2145,7 @@ static int sys_linux_setsockopt( int nFile, int nLevel, int nOptName, const void
 }
 
 /* select and poll. The time to wait is given in four ways; all become
- * microseconds. The old interface's select() is do_select() too.
+ * microseconds.
  */
 struct linux_pollfd
 {
