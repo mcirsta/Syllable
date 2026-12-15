@@ -60,6 +60,13 @@ suspend
   echo: nothing
   read: nothing
   signal: 20
+interrupt after a line and a half
+  echo: "one\r\ntwo"
+  read: nothing
+  signal: 2
+the next line
+  echo: "x\r\n"
+  read: "x\n"
 bytes waiting
   before the end of the line: 0
   after: 3
@@ -80,7 +87,15 @@ window size
   signal: 28
   size: 24 rows, 132 columns
 foreground group: set 0
+more lines than fit
+  taken: 1024, echo: 1280
+  in the end read: 3000, echo: 3750
+a line that does not fit
+  taken: 1500, echo: 1023
+  echo of erase and its end: "\x08 \x08\r\n"
+  read: 1023
 master closed
+  signal: 1
   read: I/O error
 status 0
 exit status 0

@@ -574,6 +574,7 @@ static int pty_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 {
 	PtyFileCookie_s *psCookie = pCookie;
 	FileNode_s *psNode = pNode;
+	size_t nMost;
 
 	if ( NULL == psNode || NULL == psNode->fn_psTty )
 	{
@@ -582,6 +583,16 @@ static int pty_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 	if ( IS_SLAVE( psNode ) )
 	{
 		return ( tty_write( psNode->fn_psTty, pBuf, nLen, psCookie->nFlags ) );
+	}
+	if ( psCookie->nFlags & O_NONBLOCK )
+	{
+		// The echo does not wait for space. Who can write the rest later
+		// has no more taken now than the echo has space for, with up to
+		// two characters for one.
+		LOCK( psNode->fn_hMutex );
+		nMost = ( PTY_BUFFER_SIZE - psNode->fn_nSize ) / 2;
+		UNLOCK( psNode->fn_hMutex );
+		nLen = min( nLen, max( nMost, 1 ) );
 	}
 	return ( tty_input( psNode->fn_psTty, pBuf, nLen, psCookie->nFlags ) );
 }

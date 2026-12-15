@@ -85,6 +85,78 @@ static void show_signal( void )
 	g_nSignal = 0;
 }
 
+/* Writes pText to the master as far as it goes, and takes the echo away
+ * after each write. Returns how much went, and in pnEcho the length of the
+ * echo. */
+static int fill( const char *pText, int nLen, int *pnEcho )
+{
+	char anEcho[4096];
+	int nDone = 0;
+	int nBytes;
+
+	*pnEcho = 0;
+	while ( nDone < nLen && ( nBytes = write( g_nMaster, pText + nDone, nLen - nDone ) ) > 0 )
+	{
+		nDone += nBytes;
+		while ( ( nBytes = read( g_nMaster, anEcho, sizeof( anEcho ) ) ) > 0 )
+		{
+			*pnEcho += nBytes;
+		}
+	}
+	return nDone;
+}
+
+/* More than the terminal holds, 1024 bytes */
+static void test_full( void )
+{
+	char anText[3000];
+	int nLeft = sizeof( anText );
+	int nEcho;
+	int nDone;
+	int nRead = 0;
+	int nBytes;
+	int i;
+
+	printf( "more lines than fit\n" );
+	for ( i = 0; i < nLeft; ++i )
+	{
+		anText[i] = ( i % 4 == 3 ) ? '\n' : 'a';
+	}
+	nDone = fill( anText, nLeft, &nEcho );
+	printf( "  taken: %d, echo: %d\n", nDone, nEcho );
+	while ( nLeft > 0 )
+	{
+		char anLine[16];
+
+		nBytes = read( g_nSlave, anLine, sizeof( anLine ) );
+		if ( nBytes < 0 )
+		{
+			nLeft -= nDone;
+			nDone = fill( anText + sizeof( anText ) - nLeft, nLeft, &nBytes );
+			nEcho += nBytes;
+			if ( nDone <= 0 )
+			{
+				break;
+			}
+			continue;
+		}
+		nRead += nBytes;
+	}
+	printf( "  in the end read: %d, echo: %d\n", nRead, nEcho );
+
+	printf( "a line that does not fit\n" );
+	memset( anText, 'a', sizeof( anText ) );
+	nDone = fill( anText, 1500, &nEcho );
+	printf( "  taken: %d, echo: %d\n", nDone, nEcho );
+	write( g_nMaster, "\x08\n", 2 );
+	show( "echo of erase and its end", g_nMaster );
+	for ( nRead = 0; ( nBytes = read( g_nSlave, anText, sizeof( anText ) ) ) > 0; )
+	{
+		nRead += nBytes;
+	}
+	printf( "  read: %d\n", nRead );
+}
+
 static int test( void )
 {
 	struct termios sTermios;
@@ -144,6 +216,9 @@ static int test( void )
 	show_signal();
 	type( "suspend", "\x1a" );
 	show_signal();
+	type( "interrupt after a line and a half", "one\ntwo\x03" );
+	show_signal();
+	type( "the next line", "x\n" );
 
 	printf( "bytes waiting\n" );
 	write( g_nMaster, "ab", 2 );
@@ -191,8 +266,12 @@ static int test( void )
 
 	printf( "foreground group: set %d\n", tcsetpgrp( g_nSlave, getpgrp() ) );
 
+	test_full();
+
 	printf( "master closed\n" );
+	signal( SIGHUP, handler );
 	close( g_nMaster );
+	show_signal();
 	show( "read", g_nSlave );
 	return 0;
 }

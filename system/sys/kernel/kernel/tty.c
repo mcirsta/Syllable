@@ -307,12 +307,16 @@ void tty_open( Tty_s *psTty, kdev_t nDevNum, ino_t nInode, int nMode )
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	The device is gone: reads end, and the leader of the session, which
+ *	is the shell, gets the signals that Linux sends it.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
 void tty_hangup( Tty_s *psTty )
 {
+	int nSession;
+
 	LOCK( psTty->t_hMutex );
 	psTty->t_bHangup = true;
 	wakeup_sem( psTty->t_hReadQueue, true );
@@ -320,6 +324,15 @@ void tty_hangup( Tty_s *psTty )
 	tty_notify_select( psTty->t_psFirstReadSelReq );
 	tty_notify_select( psTty->t_psFirstSpaceSelReq );
 	UNLOCK( psTty->t_hMutex );
+
+	LOCK( g_hCTTYMutex );
+	nSession = psTty->t_nSessionID;
+	UNLOCK( g_hCTTYMutex );
+	if ( nSession > 0 )
+	{
+		sys_kill( nSession, SIGHUP );
+		sys_kill( nSession, SIGCONT );
+	}
 }
 
 /*****************************************************************************
@@ -446,7 +459,10 @@ int tty_read( Tty_s *psTty, char *pzBuf, size_t nLen, int nFlags )
 /*****************************************************************************
  * NAME:
  * DESC:
- *	Puts one character into the input queue.
+ *	Puts one character into the input queue. Returns 1, or 0 if it is
+ *	thrown away: a line can be read when its end is there, so one that
+ *	fills the queue before that loses what follows. Its end still has a
+ *	place, and the keys that erase or send signals work.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
@@ -458,6 +474,11 @@ static int tty_queue_char( Tty_s *psTty, char nChar, int nFlags )
 	int nError;
 
 	LOCK( psTty->t_hMutex );
+	if ( ICanon && psTty->t_nNewLineCount == 0 && psTty->t_nSize >= TTY_BUFFER_SIZE - 1 && nChar != '\n' && nChar != psTermios->c_cc[ VEOF ] )
+	{
+		nError = 0;
+		goto error;
+	}
 	while ( psTty->t_nSize == TTY_BUFFER_SIZE )
 	{
 		if ( nFlags & O_NONBLOCK )
@@ -710,6 +731,29 @@ static void tty_echo_one_char( Tty_s *psTty, char nChar )
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	Sends the signal of a key to the foreground group. What was typed
+ *	before it is for nobody then.
+ * NOTE:
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void tty_signal_key( Tty_s *psTty, int nSignal )
+{
+	if ( ( psTty->t_sTermios.c_lflag & NOFLSH ) == 0 )
+	{
+		LOCK( psTty->t_hMutex );
+		tty_flush_input( psTty );
+		UNLOCK( psTty->t_hMutex );
+	}
+	if ( psTty->t_hPGroupID != -1 )
+	{
+		sys_kill( -psTty->t_hPGroupID, nSignal );
+	}
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
  *	Takes what was typed on the device: edits the line, echoes, sends
  *	the signals of the interrupt keys, and queues the rest for
  *	tty_read().
@@ -736,7 +780,7 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		if ( nChar == '\n' )
 		{
 			nError = tty_queue_char( psTty, ( INlToCr ) ? '\r' : '\n', nFlags );
-			if ( Echo || EchoNl )
+			if ( nError == 1 && ( Echo || EchoNl ) )
 			{
 				tty_output( psTty, "\n", 1, O_NONBLOCK, true );
 			}
@@ -765,19 +809,13 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		}
 		else if ( ISignals && nChar == psTermios->c_cc[ VINTR ] )
 		{
-			if ( psTty->t_hPGroupID != -1 )
-			{
-				sys_kill( -psTty->t_hPGroupID, SIGINT );
-			}
+			tty_signal_key( psTty, SIGINT );
 			nError = 1;
 			goto noecho;
 		}
 		else if ( ISignals && nChar == psTermios->c_cc[ VQUIT ] )
 		{
-			if ( psTty->t_hPGroupID != -1 )
-			{
-				sys_kill( -psTty->t_hPGroupID, SIGQUIT );
-			}
+			tty_signal_key( psTty, SIGQUIT );
 			nError = 1;
 			goto noecho;
 		}
@@ -842,10 +880,7 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		}
 		else if ( ISignals && nChar == psTermios->c_cc[ VSUSP ] )
 		{
-			if ( psTty->t_hPGroupID != -1 )
-			{
-				sys_kill( -psTty->t_hPGroupID, SIGTSTP );
-			}
+			tty_signal_key( psTty, SIGTSTP );
 			nError = 1;
 			goto noecho;
 		}
@@ -916,12 +951,16 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		nError = tty_queue_char( psTty, nChar, nFlags );
 
 	echo:
-		tty_echo_one_char( psTty, nChar );
+		// one that was not taken comes again
+		if ( nError == 1 )
+		{
+			tty_echo_one_char( psTty, nChar );
+		}
 
 	noecho:
 
 		kassertw( nError <= 1 );
-		if ( nError < 1 )
+		if ( nError < 0 )
 		{
 			if ( nBytesWritten == 0 )
 			{
