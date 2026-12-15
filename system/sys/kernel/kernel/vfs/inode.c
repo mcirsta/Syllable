@@ -617,6 +617,8 @@ static void clear_inode( Inode_s *psInode )
 	psInode->i_nFlags = 0;
 	psInode->i_bBusy = false;
 	psInode->i_bDeleted = false;
+	psInode->i_bModeKnown = false;
+	psInode->i_bAllMaySearch = false;
 }
 
 /*****************************************************************************
@@ -1770,6 +1772,29 @@ int sys_sync( void )
 	return ( nError );
 }
 
+/*
+ * Whether the files of a volume are on another machine, which may change
+ * their modes and owners.
+ */
+static bool is_shared( Volume_s *psVolume )
+{
+	fs_info *psInfo;
+	bool bShared = false;
+
+	if ( psVolume->v_psOperations->rfsstat == NULL )
+	{
+		return ( false );
+	}
+	psInfo = kmalloc( sizeof( *psInfo ), MEMF_KERNEL | MEMF_CLEAR );
+	if ( psInfo != NULL )
+	{
+		psVolume->v_psOperations->rfsstat( psVolume->v_pFSData, psInfo );
+		bShared = ( psInfo->fi_flags & FS_IS_SHARED ) != 0;
+		kfree( psInfo );
+	}
+	return ( bShared );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -1848,6 +1873,7 @@ static int do_mount( const char *pzDevName, const char *pzDirName, const char *p
 	}
 	strncpy( psVol->v_zDevicePath, pzDevName, sizeof( psVol->v_zDevicePath ) );
 	psVol->v_zDevicePath[sizeof( psVol->v_zDevicePath ) - 1] = '\0';
+	psVol->v_bModesChange = is_shared( psVol );
 
 	psDir->i_psMount = get_inode( psVol->v_nDevNum, psVol->v_nRootInode, false );
 	psVol->v_psMountPoint = psDir;

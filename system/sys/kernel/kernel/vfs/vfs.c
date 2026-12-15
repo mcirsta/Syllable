@@ -21,6 +21,7 @@
 #include <kernel/device.h>
 #include <kernel/time.h>
 #include <kernel/semaphore.h>
+#include <kernel/seqlock.h>
 #include <kernel/kdebug.h>
 #include <kernel/areas.h>
 #include <kernel/smp.h>
@@ -78,6 +79,72 @@ static int cfs_rstat( Inode_s *psInode, struct stat *psStat, bool bKernel )
 	return ( nError );
 }
 
+typedef struct
+{
+	mode_t nMode;
+	uid_t nUID;
+	gid_t nGID;
+} FileMode_s;
+
+/* The modes and the owners in the inodes. They are read for each directory of
+ * each path, and written when a file is first used and when they change.
+ */
+static SEQ_LOCK( g_sModeLock, "inode_modes" );
+
+/*
+ * The mode and the owner of a file. The file system is asked once, and again
+ * after cfs_wstat() changed them: asking it locks the volume, which costs
+ * more than all the rest of a check. Is the answer older than a change that
+ * was made meanwhile, i_nModeChanges tells, and it is not kept.
+ */
+static int get_mode( Inode_s *psInode, FileMode_s *psMode )
+{
+	struct stat sStat;
+	uint32 nChanges;
+	uint32 nSeq;
+	uint32 nFlg;
+	bool bKnown;
+	int nError;
+
+	do
+	{
+		nSeq = read_seqbegin( &g_sModeLock );
+		bKnown = psInode->i_bModeKnown;
+		nChanges = psInode->i_nModeChanges;
+		psMode->nMode = psInode->i_nMode;
+		psMode->nUID = psInode->i_nUID;
+		psMode->nGID = psInode->i_nGID;
+	} while ( read_seqretry( &g_sModeLock, nSeq ) );
+
+	if ( bKnown )
+	{
+		return ( 0 );
+	}
+	nError = cfs_rstat( psInode, &sStat, true );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	psMode->nMode = sStat.st_mode;
+	psMode->nUID = sStat.st_uid;
+	psMode->nGID = sStat.st_gid;
+
+	if ( psInode->i_psVolume->v_bModesChange == false )
+	{
+		nFlg = write_seqlock_disable( &g_sModeLock );
+		if ( psInode->i_nModeChanges == nChanges )
+		{
+			psInode->i_nMode = psMode->nMode;
+			psInode->i_nUID = psMode->nUID;
+			psInode->i_nGID = psMode->nGID;
+			psInode->i_bModeKnown = true;
+			psInode->i_bAllMaySearch = S_ISDIR( psMode->nMode ) && ( psMode->nMode & 0111 ) == 0111;
+		}
+		write_sequnlock_enable( &g_sModeLock, nFlg );
+	}
+	return ( 0 );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -96,6 +163,16 @@ static int cfs_wstat( Inode_s *psInode, struct stat *psStat, int nMask )
 		nError = psInode->i_psOperations->wstat( psInode->i_psVolume->v_pFSData, psInode->i_pFSData, psStat, nMask );
 	}
 	UNLOCK_INODE_RO( psInode );
+	/* also after an error: the file system may have done a part of it */
+	if ( nMask & ( WSTAT_MODE | WSTAT_UID | WSTAT_GID ) )
+	{
+		uint32 nFlg = write_seqlock_disable( &g_sModeLock );
+
+		psInode->i_nModeChanges++;
+		psInode->i_bModeKnown = false;
+		psInode->i_bAllMaySearch = false;
+		write_sequnlock_enable( &g_sModeLock, nFlg );
+	}
 	return ( nError );
 }
 
@@ -182,7 +259,7 @@ int check_access( Inode_s *psInode, int nMode, bool bEffective )
 	uid_t nUID = ( bEffective ) ? psProc->pr_nFSUID : psProc->pr_nUID;
 	gid_t nGID = ( bEffective ) ? psProc->pr_nFSGID : psProc->pr_nGID;
 	bool bRoot = nUID == 0 || g_sSysBase.ex_bSingleUserMode;
-	struct stat sStat;
+	FileMode_s sMode;
 	int nBits;
 	int nError;
 	int i;
@@ -191,31 +268,31 @@ int check_access( Inode_s *psInode, int nMode, bool bEffective )
 	{
 		return ( 0 );
 	}
-	nError = cfs_rstat( psInode, &sStat, true );
+	nError = get_mode( psInode, &sMode );
 	if ( nError < 0 )
 	{
 		return ( nError );
 	}
 	if ( bRoot )
 	{
-		return ( ( S_ISDIR( sStat.st_mode ) || ( sStat.st_mode & 0111 ) != 0 ) ? 0 : -EACCES );
+		return ( ( S_ISDIR( sMode.nMode ) || ( sMode.nMode & 0111 ) != 0 ) ? 0 : -EACCES );
 	}
-	nBits = sStat.st_mode & 7;
-	if ( nUID == sStat.st_uid )
+	nBits = sMode.nMode & 7;
+	if ( nUID == sMode.nUID )
 	{
-		nBits = ( sStat.st_mode >> 6 ) & 7;
+		nBits = ( sMode.nMode >> 6 ) & 7;
 	}
-	else if ( nGID == sStat.st_gid )
+	else if ( nGID == sMode.nGID )
 	{
-		nBits = ( sStat.st_mode >> 3 ) & 7;
+		nBits = ( sMode.nMode >> 3 ) & 7;
 	}
 	else
 	{
 		for ( i = 0; i < psProc->pr_nNumGroups; ++i )
 		{
-			if ( psProc->pr_anGroups[i] == sStat.st_gid )
+			if ( psProc->pr_anGroups[i] == sMode.nGID )
 			{
-				nBits = ( sStat.st_mode >> 3 ) & 7;
+				nBits = ( sMode.nMode >> 3 ) & 7;
 				break;
 			}
 		}
@@ -223,20 +300,40 @@ int check_access( Inode_s *psInode, int nMode, bool bEffective )
 	return ( ( ( nBits & nMode ) == nMode ) ? 0 : -EACCES );
 }
 
+/* search_dir() for a directory that not everyone may search, or whose mode is
+ * not known yet.
+ */
+static int check_search( Inode_s *psDir )
+{
+	FileMode_s sMode;
+	int nError;
+
+	if ( psDir->i_psVolume->v_bModesChange && is_root( true ) )
+	{
+		return ( 0 );	/* without asking a server for the mode */
+	}
+	nError = check_access( psDir, MAY_SEARCH, true );
+	if ( nError == -EACCES && get_mode( psDir, &sMode ) >= 0 && S_ISDIR( sMode.nMode ) == false )
+	{
+		nError = -ENOTDIR;
+	}
+	return ( nError );
+}
+
 /*
  * The inode of pzName in the directory psParent, for a caller that may
- * search it.
+ * search it. Most directories are open to everyone, so that it does not
+ * matter who the caller is; this is done for each directory of each path.
  */
 static int search_dir( Inode_s *psParent, const char *pzName, int nNameLen, Inode_s **ppsRes, bool bFollowMount )
 {
-	if ( is_root( true ) == false )
+	if ( psParent->i_bAllMaySearch == false )
 	{
-		struct stat sStat;
-		int nError = check_access( psParent, MAY_SEARCH, true );
+		int nError = check_search( psParent );
 
 		if ( nError < 0 )
 		{
-			return ( ( cfs_rstat( psParent, &sStat, true ) >= 0 && S_ISDIR( sStat.st_mode ) == false ) ? -ENOTDIR : nError );
+			return ( nError );
 		}
 	}
 	return ( cfs_locate_inode( psParent, pzName, nNameLen, ppsRes, bFollowMount ) );
@@ -270,34 +367,38 @@ static int check_create( Inode_s *psDir, const char *pzName, int nNameLen )
 static int check_remove( Inode_s *psDir, const char *pzName, int nNameLen, Inode_s *psNewDir )
 {
 	uid_t nUID = CURRENT_PROC->pr_nFSUID;
-	struct stat sDirStat;
-	struct stat sStat;
+	FileMode_s sDirMode;
+	FileMode_s sMode;
 	Inode_s *psInode;
+	int nAllowed;
 	int nError;
 
 	if ( is_root( true ) )
 	{
 		return ( 0 );
 	}
+	nAllowed = check_access( psDir, MAY_WRITE | MAY_SEARCH, true );
+	nError = get_mode( psDir, &sDirMode );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( nAllowed >= 0 && ( sDirMode.nMode & S_ISVTX ) == 0 && ( psNewDir == NULL || psNewDir == psDir ) )
+	{
+		return ( 0 );	/* whatever the name stands for */
+	}
+	/* a name that is not there gives ENOENT before anything else */
 	nError = search_dir( psDir, pzName, nNameLen, &psInode, false );
 	if ( nError < 0 )
 	{
 		return ( nError );
 	}
-	nError = check_access( psDir, MAY_WRITE, true );
-	if ( nError >= 0 )
-	{
-		nError = cfs_rstat( psDir, &sDirStat, true );
-	}
-	if ( nError >= 0 )
-	{
-		nError = cfs_rstat( psInode, &sStat, true );
-	}
-	if ( nError >= 0 && ( sDirStat.st_mode & S_ISVTX ) && nUID != sStat.st_uid && nUID != sDirStat.st_uid )
+	nError = ( nAllowed < 0 ) ? nAllowed : get_mode( psInode, &sMode );
+	if ( nError >= 0 && ( sDirMode.nMode & S_ISVTX ) && nUID != sMode.nUID && nUID != sDirMode.nUID )
 	{
 		nError = -EPERM;
 	}
-	if ( nError >= 0 && psNewDir != NULL && psNewDir != psDir && S_ISDIR( sStat.st_mode ) )
+	if ( nError >= 0 && psNewDir != NULL && psNewDir != psDir && S_ISDIR( sMode.nMode ) )
 	{
 		nError = check_access( psInode, MAY_WRITE, true );
 	}
@@ -311,15 +412,15 @@ static int check_remove( Inode_s *psDir, const char *pzName, int nNameLen, Inode
  */
 static int check_set_times( Inode_s *psInode, bool bNow )
 {
-	struct stat sStat;
+	FileMode_s sMode;
 	int nError;
 
 	if ( is_root( true ) )
 	{
 		return ( 0 );
 	}
-	nError = cfs_rstat( psInode, &sStat, true );
-	if ( nError < 0 || CURRENT_PROC->pr_nFSUID == sStat.st_uid )
+	nError = get_mode( psInode, &sMode );
+	if ( nError < 0 || CURRENT_PROC->pr_nFSUID == sMode.nUID )
 	{
 		return ( nError );
 	}

@@ -164,6 +164,8 @@ static FileNode_s *pty_create_node( FileNode_s *psParent, const char *pzName, in
 	memcpy( psNode->fn_zName, pzName, nNameLen );
 	psNode->fn_zName[nNameLen] = 0;
 	psNode->fn_nMode = nMode;
+	psNode->fn_nUID = getfsuid();
+	psNode->fn_nGID = getfsgid();
 
 	psNode->fn_psNextSibling = psParent->fn_psFirstChild;
 	psParent->fn_psFirstChild = psNode;
@@ -910,10 +912,6 @@ static int pty_create( void *pVolume, void *pParentNode, const char *pzName, int
 		nError = -ENOMEM;
 		goto error2;
 	}
-	psMasterNode->fn_nUID = getfsuid();
-	psMasterNode->fn_nGID = getfsgid();
-	psSlaveNode->fn_nUID = psMasterNode->fn_nUID;
-	psSlaveNode->fn_nGID = psMasterNode->fn_nGID;
 
 	psMasterNode->fn_pzBuffer = kmalloc( PTY_BUFFER_SIZE, MEMF_KERNEL | MEMF_LOCKED );
 

@@ -437,3 +437,18 @@ It showed two faults in the kernel:
 
 - A path that ends in a slash did not go through a link: `stat( "/root/" )` described the link, not the directory, and `lstat()` too; and a file could be opened by its name with a slash after it. Both are as on Linux now (`files_test`).
 - Programs for the old native interface could restart the machine, set the clock or write to the PCI bus for every user, as those calls ask for no right. Only root can start such a program now.
+
+**What the checks cost (2026-12-15).** The first version asked the file system for the mode of each directory of a path, which takes the lock of the volume: a lookup took a normal user 10 to 23% longer than before there were checks, and making a file in `/tmp` 31%. The kernel now keeps the mode and the owner in its inode, as Linux does, and forgets them when they change. A directory that everyone may search is marked, so that nobody has to be looked up for it. Counted in the instructions of the kernel, which do not depend on the speed of QEMU, and compared with the kernel before the checks:
+
+| | root | normal user |
+|---|---|---|
+| `stat()` and `open()` on AFS, 3 to 6 names | +0.2 to +0.6% | +0.2 to +0.7% |
+| the same in `/tmp`, 5 names | +0.7 to +1.2% | +0.6 to +1.5% |
+| the same through four directories with mode 0700, AFS | +0.6 to +0.7% | +0.7 to +0.8% |
+| the same through four directories with mode 0700, `/tmp` | +2.3 to +2.6% | +2.5 to +3.0% |
+| `access()` | −1.6 to −5.9% | −1.7 to −5.9% |
+| making and removing a file | −2.9 to −1.8% | −1.1 to +2.5% |
+
+A directory open to everyone costs 2 instructions, another one about 100, of some 2500 for each name of a path in memory; opening a file adds about 150 for a normal user. Most of a lookup is taking and giving back semaphores (item 169). A name without a path on AFS counts as +2.5%, but not for the checks: `kmalloc()` got a new page each time in one kernel and not in the other, by what else was in use. With the same files open both get one, and the counts differ by less than 1%.
+
+`permissions_test` changes the mode and the owner of a file and of its directory 1800 times while two other processes look at them, and has the last change count each time.

@@ -694,6 +694,7 @@ int init_fifo( void )
 	psKVolume->v_pFSData = NULL;
 	psKVolume->v_psOperations = &g_sOperations;
 	psKVolume->v_nRootInode = 0xdeadbeef;
+	psKVolume->v_bModesChange = true;	/* a named pipe has those of its file */
 
 	add_mount_point( psKVolume );
 	return ( 0 );

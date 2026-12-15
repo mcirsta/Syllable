@@ -87,6 +87,7 @@ struct _Volume
 	char v_zDevicePath[1024];
 	atomic_t v_nOpenCount;
 	bool v_bUnmounted;
+	bool v_bModesChange;	/* modes and owners change without cfs_wstat() */
 };
 
 typedef struct
@@ -147,6 +148,14 @@ struct _Inode
 	uint16 i_nFlags;
 	bool i_bBusy;		/* true during read_inode() and write_inode() */
 	bool i_bDeleted;
+
+	/* The mode and the owner, kept by get_mode() in vfs.c */
+	bool i_bModeKnown;
+	bool i_bAllMaySearch;	/* a directory, and known to be searchable for everyone */
+	mode_t i_nMode;
+	uid_t i_nUID;
+	gid_t i_nGID;
+	uint32 i_nModeChanges;
 };
 
 

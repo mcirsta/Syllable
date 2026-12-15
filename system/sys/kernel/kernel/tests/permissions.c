@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -419,6 +420,99 @@ static int be_user( void )
 	return ( 0 );
 }
 
+/* A child that is the user 1000. Returns 0 in the child, as fork() does. */
+static pid_t fork_user( void )
+{
+	pid_t hChild = fork();
+
+	if ( hChild == 0 && ( setgroups( 0, NULL ) < 0 || setgid( USER ) < 0 || setuid( USER ) < 0 ) )
+	{
+		_exit( 1 );
+	}
+	return ( hChild );
+}
+
+/* The kernel keeps the mode and the owner of a file that it has checked.
+ * Here they change all the time, while two processes have the kernel look at
+ * them, and a third one is asked after each change to read the file: the
+ * answer has to be that of the last change.
+ */
+static void change_modes( void )
+{
+	static const struct
+	{
+		const char *pzPath;
+		uid_t nUser;
+		mode_t nMode;
+		int nWanted;
+	} asSteps[] =
+	{
+		{ "turn", 0, 0700, EACCES },
+		{ "turn", 0, 0711, 0 },
+		{ "turn/file", 0, 0600, EACCES },
+		{ "turn/file", USER, 0600, 0 },
+		{ "turn/file", USER, 0, EACCES },
+		{ "turn/file", 0, 0644, 0 }
+	};
+	const int nSteps = sizeof( asSteps ) / sizeof( asSteps[0] );
+	pid_t ahChildren[3];
+	char zWhat[64];
+	int anAsk[2];
+	int anAnswer[2];
+	int nError;
+	int i;
+
+	make_dir( "turn", 0, 0, 0711 );
+	make_file( "turn/file", 0, 0, 0644 );
+	pipe( anAsk );
+	pipe( anAnswer );
+	for ( i = 0; i < 2; ++i )
+	{
+		ahChildren[i] = fork_user();
+		while ( ahChildren[i] == 0 )
+		{
+			access( "turn/file", R_OK );
+		}
+	}
+	ahChildren[2] = fork_user();
+	while ( ahChildren[2] == 0 )
+	{
+		char nByte;
+		int nFile;
+
+		if ( read( anAsk[0], &nByte, 1 ) != 1 )
+		{
+			_exit( 1 );
+		}
+		nFile = open( "turn/file", O_RDONLY );
+		nError = ( nFile < 0 ) ? errno : 0;
+		close( nFile );
+		write( anAnswer[1], &nError, sizeof( nError ) );
+	}
+	for ( i = 0; i < 300 * nSteps; ++i )
+	{
+		int nStep = i % nSteps;
+
+		if ( chown( asSteps[nStep].pzPath, asSteps[nStep].nUser, -1 ) < 0 || chmod( asSteps[nStep].pzPath, asSteps[nStep].nMode ) < 0 )
+		{
+			printf( "cannot change %s: %s\n", asSteps[nStep].pzPath, strerror( errno ) );
+			break;
+		}
+		nError = EPIPE;
+		write( anAsk[1], "", 1 );
+		read( anAnswer[0], &nError, sizeof( nError ) );
+		errno = nError;
+		snprintf( zWhat, sizeof( zWhat ), "round %d, step %d", i / nSteps, nStep );
+		check( zWhat, ( nError != 0 ) ? -1 : 0, asSteps[nStep].nWanted );
+	}
+	for ( i = 0; i < 3; ++i )
+	{
+		kill( ahChildren[i], SIGKILL );
+		waitpid( ahChildren[i], NULL, 0 );
+	}
+	report( "modes that change" );
+}
+
 int main( int argc, char **argv )
 {
 	struct stat sStat;
@@ -458,5 +552,6 @@ int main( int argc, char **argv )
 	check( "run", run_as_error( "./run_only" ), 0 );
 	check( "run what is no program", run_as_error( "./run_not" ), EACCES );
 	report( "the super user" );
+	change_modes();
 	return ( 0 );
 }
