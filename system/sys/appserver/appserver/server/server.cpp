@@ -1049,7 +1049,8 @@ void AppServer::CloseWindows( void *pData )
 				pcApp->PostUsrMessage( &cMsg );
 			}
 			SrvApplication::UnlockAppList();
-			usleep( 100000 );
+			/* until it is gone */
+			SrvApplication::WaitAppListChange();
 			goto restart;
 		}
 		pcApp = pcApp->GetNextApp();

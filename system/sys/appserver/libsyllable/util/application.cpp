@@ -111,16 +111,14 @@ Application::Application( const char *pzName ):Looper( pzName )
 
 Application::~Application()
 {
-	int timeout = 1000;
 	Lock();
 	
-	while( m->m_cWindows.size() > 0 && --timeout > 0 )
+	while( m->m_cWindows.size() > 0 )
 	{
 		Window* w = m->m_cWindows[0];
 		Unlock();
+		// Back when the window is gone; it calls RemoveWindow()
 		w->Terminate();
-		// Give the windows some time to get rid of themselves.
-		usleep( 10000 );	// Usually a context switch is enough
 		Lock();
 	}
 
@@ -131,13 +129,10 @@ Application::~Application()
 			cReq.AddString("app",GetName());
 			cReq.AddObject("key",m->m_cKeyEvents[i].GetShortcutKey());
 			Messenger( m->m_hServerPort ).SendMessage( &cReq );
-			usleep( 10000 );
 	}
 	
 	m->m_cKeyEvents.clear();
 		
-	// If all windows aren't gone in 10 secs, we'll simply let the AppServer take care of them
-	
 	if( send_msg( m->m_hSrvAppPort, M_QUIT, NULL, 0 ) < 0 )
 	{
 		fprintf( stderr, "Error: Application::~Application() failed to send M_QUIT request to server\n" );

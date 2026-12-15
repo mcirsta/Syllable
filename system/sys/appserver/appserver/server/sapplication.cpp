@@ -55,6 +55,30 @@ Locker SrvApplication::s_cAppListLock( "app_list" );
 std::vector < SrvApplication::Cursor * >SrvApplication::s_cCursorStack;
 bool SrvApplication::s_bBorderCursor = false;
 
+/* for WaitAppListChange() */
+static pthread_mutex_t g_sAppListChangeMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_sAppListChangeCond = PTHREAD_COND_INITIALIZER;
+static bool g_bAppListChanged = false;
+
+static void app_list_changed()
+{
+	pthread_mutex_lock( &g_sAppListChangeMutex );
+	g_bAppListChanged = true;
+	pthread_cond_signal( &g_sAppListChangeCond );
+	pthread_mutex_unlock( &g_sAppListChangeMutex );
+}
+
+void SrvApplication::WaitAppListChange()
+{
+	pthread_mutex_lock( &g_sAppListChangeMutex );
+	while( g_bAppListChanged == false )
+	{
+		pthread_cond_wait( &g_sAppListChangeCond, &g_sAppListChangeMutex );
+	}
+	g_bAppListChanged = false;
+	pthread_mutex_unlock( &g_sAppListChangeMutex );
+}
+
 //----------------------------------------------------------------------------
 // NAME:
 // DESC:
@@ -71,6 +95,7 @@ SrvApplication::SrvApplication( const char *pzName, proc_id hOwner, port_id hEve
 	m_pcNext = s_pcFirstApp;
 	s_pcFirstApp = this;
 	s_cAppListLock.Unlock();
+	app_list_changed();
 
 	m_pcAppTarget = new Messenger( hEventPort, -1, -1 );
 
@@ -139,6 +164,7 @@ SrvApplication::~SrvApplication()
 		}
 	}
 	s_cAppListLock.Unlock();
+	app_list_changed();
 
 	g_cLayerGate.Close();
 	bool bResetCursor = ( s_bBorderCursor == false && s_cCursorStack.size() > 0 && s_cCursorStack[s_cCursorStack.size(  ) - 1]->m_pcOwner == this );

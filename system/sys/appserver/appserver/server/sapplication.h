@@ -46,6 +46,9 @@ public:
 	SrvApplication*			GetNextApp() { return( m_pcNext ); }
 	static void 			LockAppList() { s_cAppListLock.Lock(); }
 	static void				UnlockAppList() { s_cAppListLock.Unlock(); }
+	/* Waits until an application has come or gone, if none has since the
+	 * last call returned. For one thread, which has not locked the list. */
+	static void				WaitAppListChange();
 	std::string  GetName()  { return( m_cName ); }
     void		 Lock() 	{ m_cLocker.Lock(); }
     void		 Unlock()	{ m_cLocker.Unlock(); }

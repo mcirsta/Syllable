@@ -2595,12 +2595,8 @@ float Menu::_GetColumnWidth( int nColumn )
  **************************************************************************/
 MenuWindow::MenuWindow( const Rect & cFrame, Menu * pcMenu ):Window( cFrame, "menu", "menu", WND_NO_BORDER | WND_SYSTEM )
 {
-	// If the machine is very loaded the previous window hosting the menu
-	// might still own it, so we must wait til it terminates.
-	while( pcMenu->GetWindow() != NULL )
-	{
-		usleep( 50000 );
-	}
+	// The window that had the menu before has let go of it: ShutDown()
+	// takes the menu out, whenever that window itself ends.
 	m_pcMenu = pcMenu;
 	AddChild( pcMenu );
 }
