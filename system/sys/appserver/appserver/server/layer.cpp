@@ -156,6 +156,9 @@ Layer::~Layer()
 		pcNext = pcChild->m_pcLowerSibling;
 		delete pcChild;
 	}
+	/* they are gone: DeleteRegions() goes through the children as well */
+	m_pcTopChild = NULL;
+	m_pcBottomChild = NULL;
 	g_pcLayers->Remove( m_hHandle );
 	DeleteRegions();
 
