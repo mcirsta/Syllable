@@ -3,8 +3,8 @@
  * processes_test: fork, execve, waiting for a child, and a pipe.
  *
  * The parent starts this program again as "child", with the child's standard
- * output on a pipe, and then starts a program of the released system, which
- * uses the old calls.
+ * output on a pipe, and then starts a program of the system that is linked
+ * with libc.so.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -41,7 +41,7 @@ int main( int argc, char **argv )
 	char zPid[16];
 	char zText[128];
 	char *apzChild[] = { argv[0], "child", zPid, NULL };
-	char *apzOld[] = { "/bin/echo", "old program", NULL };
+	char *apzEcho[] = { "/bin/echo", "another program", NULL };
 	int anPipe[2];
 	int nLength = 0;
 	int nBytes;
@@ -102,21 +102,21 @@ int main( int argc, char **argv )
 		return 1;
 	}
 
-	/* a program of the released system */
+	/* a program of the system */
 	fflush( stdout );
 	hChild = fork();
 	if ( hChild == 0 )
 	{
-		execve( apzOld[0], apzOld, environ );
+		execve( apzEcho[0], apzEcho, environ );
 		_exit( 99 );
 	}
-	if ( hChild < 0 || wait_for( "old", hChild ) != 0 )
+	if ( hChild < 0 || wait_for( "echo", hChild ) != 0 )
 	{
 		return 1;
 	}
 
 	/* a program that does not exist, and no child left to wait for */
-	execve( "/test/missing", apzOld, environ );
+	execve( "/test/missing", apzEcho, environ );
 	printf( "missing: %s\n", strerror( errno ) );
 	hChild = waitpid( -1, NULL, WNOHANG );
 	printf( "no child: %d %s\n", ( int )hChild, strerror( errno ) );

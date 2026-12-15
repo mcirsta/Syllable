@@ -1,0 +1,11 @@
+TEST BEGIN
+hello i82559er
+hello ne2k_pci
+hello pcnet
+hello rtl8139
+hello tulip
+stick: 55 aa
+es1370: 0
+head: xwrite: Invalid argument
+hda without a format: 1
+TEST END

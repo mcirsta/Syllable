@@ -1,0 +1,14 @@
+ACPI: Register driver ACPI Processor Driver
+USB UHCI at I/O
+OHCI: USB OHCI at membase
+EHCI: USB 2.0 enabled
+USB: Device claimed by USB hid driver
+USB: Device claimed by USB disk driver
+Create node: net/eth/rtl8139-0
+NE2000 found at
+pcnet32: PCnet/PCI II 79C970A
+EtherExpress Pro100 82559ER
+Create node: net/eth/tulip-0
+found es1370 at io
+es1370_release
+Codec mask 1

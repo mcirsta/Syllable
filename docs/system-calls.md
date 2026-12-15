@@ -8,7 +8,7 @@ more than one kind, so check which kind you are reading.
 |---|---|---|---|---|
 | **Linux's calls** | Linux's i386 numbers, 0 to 4095 | `kernel/linux_calls.c`, table `g_apLinuxCalls` | musl as upstream has it: `<sys/syscall.h>`, `SYS_*` | every program built with our musl |
 | **Syllable's own calls** | 4096 and up | `kernel/syllable_calls.c`, table `g_apSyllableCalls` | our musl fork: `src/syllable/`, numbers `SYS_syllable_*` in `src/syllable/syscall_syllable.h`, functions in `<syllable/...>` | programs built with our musl that need what Linux lacks |
-| **The old native interface** | Syllable 0.6.7's numbers (`include/atheos/syscall.h`) | `kernel/syscall.s`, its table, and the `sys_*` functions it names | the released glibc port | the programs of the released image only; it goes away once our own userland boots |
+| **The old native interface** | Syllable 0.6.7's numbers (`include/atheos/syscall.h`) | `kernel/syscall.s`, its table, and the `sys_*` functions it names | the released glibc port | the programs of the released image only, which no test starts since 2026-12-15; it is to be removed |
 
 A program built with our musl has the first two kinds. The kernel decides
 this when it starts the program: a program that `load_linux_program()`
@@ -82,8 +82,8 @@ of a thread is `prctl(PR_SET_NAME)` (`pthread_setname_np()`), its priority
 ## The old native interface
 
 These are Syllable 0.6.7's calls, at its own numbers, for the binaries of
-the released image that the tests still start. Nothing new goes into it,
-and it is removed with the released userland. Several of its calls have
+the released image. No test starts one since 2026-12-15, so nothing checks
+these calls any more. Nothing new goes into them, and they are to be removed. Several of its calls have
 the names of Syllable's own calls (`create_port`, `send_msg`) or of Linux's
 (`open`, `read`) at other numbers. The glibc 2.7 port in
 `system/apps/utils/Builder/packages/Syllable/glibc-2.7` shows how it was

@@ -445,9 +445,8 @@ add_test(NAME clock_test COMMAND ${CMAKE_COMMAND}
     -DCPUS=1
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/driver_test.cmake)
 
-# The drivers we build that the released system also has, with their paths
-# under /system/drivers. The two tests below load them as boot modules. The
-# kernel then uses them in place of the released files of the same path.
+# The drivers that the tests load as boot modules, with their paths under
+# /system/drivers.
 #
 # A boot module keeps running once the root is mounted. The file of the same
 # path on the root is loaded in its place when that file changes while the
@@ -551,55 +550,6 @@ add_test(NAME usb_queue_test COMMAND ${CMAKE_COMMAND}
     -DLOG=${CMAKE_CURRENT_BINARY_DIR}/usb_queue_test.log
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/usb_queue_test.cmake)
 
-# CD boot test: the released 0.6.7 installation CD with our kernel and the
-# drivers above. The CD image is not in the repository; the test exists when
-# SYLLABLE_CD is its path. It needs xorriso.
-set(SYLLABLE_CD "" CACHE FILEPATH "SyllableDesktop-0.6.7.i586.iso, for cd_boot_test")
-if(SYLLABLE_CD)
-    add_test(NAME cd_boot_test COMMAND ${CMAKE_COMMAND}
-        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        "-DMODULES=${RELEASE_MODULES}"
-        -DCD=${SYLLABLE_CD}
-        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cd_boot_test
-        -DSECONDS=90
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/cd_boot_test.cmake)
-endif()
-
-# Disk boot test: a disk image with an installed 0.6.7, with our kernel and
-# the drivers above. The image is not in the repository; the test exists when
-# SYLLABLE_DISK is its path.
-set(SYLLABLE_DISK "" CACHE FILEPATH "Disk image with an installed Syllable 0.6.7, for disk_boot_test")
-if(SYLLABLE_DISK)
-    add_test(NAME disk_boot_test COMMAND ${CMAKE_COMMAND}
-        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        "-DMODULES=${RELEASE_MODULES}"
-        -DDISK=${SYLLABLE_DISK}
-        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/disk_boot_test.log
-        -DSECONDS=150
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/disk_boot_test.cmake)
-    # The same boot with the USB, network and sound hardware that we have
-    # drivers for.
-    add_test(NAME disk_hardware_test COMMAND ${CMAKE_COMMAND}
-        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        "-DMODULES=${RELEASE_MODULES}"
-        -DDISK=${SYLLABLE_DISK}
-        -DLOG=${CMAKE_CURRENT_BINARY_DIR}/disk_hardware_test.log
-        -DHARDWARE=ON
-        -DSECONDS=170
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/disk_boot_test.cmake)
-    # Network test: the same image with five network cards; a script in the
-    # guest pings through each card. It needs xorriso, and the test hook in the
-    # image.
-    add_test(NAME network_test COMMAND ${CMAKE_COMMAND}
-        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
-        "-DMODULES=${RELEASE_MODULES}"
-        -DDISK=${SYLLABLE_DISK}
-        -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.sh
-        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/network_test
-        -DSECONDS=240
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/network_test.cmake)
-endif()
-
 # Programs linked against our musl (github.com/mcirsta/musl, installed
 # under MUSL_PREFIX) use the Linux-shaped system calls. They are built with
 # our GCC for i386-linux-musl (SYLLABLE_GCC_PREFIX, from
@@ -659,10 +609,8 @@ set(SYLLABLE_STRIP ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-strip)
 # MUSL_TEST_HARDWARE is more arguments for QEMU and MUSL_TEST_HOSTS a file
 # for /etc/hosts. MUSL_TEST_DRIVER is a driver that only the root has.
 # MUSL_TEST_INJECT is a host program that sends the guest frames
-# (musl_test.cmake).
-# With MUSL_TEST_RELEASED set the test runs on the released system instead
-# (SYLLABLE_DISK, from its test hook), for what needs programs of the
-# release; there is no such test without that disk.
+# (musl_test.cmake). <name>_test.kernel, if there is one, has lines that the
+# kernel log must have.
 function(add_musl_program_test name program)
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
     set(test ${name}_test)
@@ -675,17 +623,14 @@ function(add_musl_program_test name program)
     if(MUSL_TEST_EXPECT)
         set(expect ${MUSL_TEST_EXPECT})
     endif()
-    if(NOT MUSL_TEST_RELEASED)
-        set(where -DIMAGE_ROOT=${SYLLABLE_IMAGE_ROOT})
-    elseif(SYLLABLE_DISK)
-        set(where -DDISK=${SYLLABLE_DISK})
-    else()
-        return()
+    set(kernel_expect "")
+    if(EXISTS ${tests}/${expect}_test.kernel)
+        set(kernel_expect -DKERNEL_EXPECT=${tests}/${expect}_test.kernel)
     endif()
     add_test(NAME ${test} COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
         "-DMODULES=${RELEASE_MODULES}"
-        ${where} ${cpus}
+        -DIMAGE_ROOT=${SYLLABLE_IMAGE_ROOT} ${cpus} ${kernel_expect}
         -DSCRIPT=${tests}/${name}_test.sh
         -DEXPECT=${tests}/${expect}_test.expect
         -DPROGRAM=${program}
@@ -712,10 +657,7 @@ endfunction()
 if(SYLLABLE_USERLAND)
     add_musl_test(hello)
     add_musl_test(files)
-    # starts a program of the released system
-    set(MUSL_TEST_RELEASED yes)
     add_musl_test(processes)
-    unset(MUSL_TEST_RELEASED)
     add_musl_test(signals)
     add_musl_test(pty)
     add_musl_test(poll)
@@ -788,10 +730,25 @@ if(SYLLABLE_USERLAND)
     add_musl_test(internet)
     # dhcpc of the image, with QEMU's DHCP server
     add_musl_program_test(dhcp ${SYLLABLE_IMAGE_ROOT}/sbin/dhcpc)
+    unset(MUSL_TEST_HOSTS)
+    # hardware_test: the network cards, the USB controllers with a mouse and
+    # a stick, and the sound cards that QEMU has, all at once
+    set(MUSL_TEST_HARDWARE
+        -usb -device usb-ehci,id=ehci -device pci-ohci,id=ohci
+        -device usb-mouse,bus=usb-bus.0
+        -drive if=none,id=stick,file=${CMAKE_CURRENT_BINARY_DIR}/fat_names.img,format=raw,snapshot=on
+        -device usb-storage,bus=ehci.0,drive=stick
+        -audiodev none,id=audio -device ES1370,audiodev=audio
+        -device intel-hda -device hda-duplex,audiodev=audio)
+    foreach(card rtl8139 ne2k_pci pcnet i82559er tulip)
+        list(APPEND MUSL_TEST_HARDWARE -netdev
+            "user,id=${card},guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh ${card}"
+            -device ${card},netdev=${card})
+    endforeach()
+    add_musl_program_test(hardware ${SYLLABLE_IMAGE_ROOT}/bin/toybox)
+    unset(MUSL_TEST_HARDWARE)
     # frames whose lengths lie, sent from the host (kernel/net/): the guest
     # drops them and still answers ARP, a ping and a datagram
-    unset(MUSL_TEST_HARDWARE)
-    unset(MUSL_TEST_HOSTS)
     # its only network card is the injector's: rtl8139 takes one card
     set(MUSL_TEST_INJECT ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/net_input.py)
     add_musl_program_test(net_input ${SYLLABLE_IMAGE_ROOT}/bin/nc)
