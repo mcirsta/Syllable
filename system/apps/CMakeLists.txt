@@ -18,11 +18,13 @@ check_pie_supported()
 find_library(SYLLABLE_LIBRARY syllable REQUIRED)
 find_path(SYLLABLE_INCLUDE util/looper.h REQUIRED)
 
-# add_app(name dir SOURCES file... ICON file) builds the program in dir.
-# Its strings are resources/<name>.cd in English, whose header it includes
-# as "resources/<name>.h", and resources/<language>/<name>.cd.
+# add_app(name dir SOURCES file... ICON file [DESKTOP file]) builds the
+# program in dir. Its strings are resources/<name>.cd in English, whose
+# header it includes as "resources/<name>.h", and
+# resources/<language>/<name>.cd. ICON is its icon, of 48 by 48 pixels.
+# DESKTOP is the .desktop file that puts it in the menu of the dock, as on Linux.
 function(add_app name dir)
-    cmake_parse_arguments(APP "" "ICON" "SOURCES" ${ARGN})
+    cmake_parse_arguments(APP "" "ICON;DESKTOP" "SOURCES" ${ARGN})
     set(source ${CMAKE_CURRENT_SOURCE_DIR}/${dir})
     set(build ${CMAKE_CURRENT_BINARY_DIR}/${dir})
     list(TRANSFORM APP_SOURCES PREPEND ${source}/)
@@ -60,6 +62,10 @@ function(add_app name dir)
         COMMAND ${CMAKE_OBJCOPY} --add-section .aresources=${build}/${name}.res $<TARGET_FILE:${name}>
         VERBATIM)
     install(TARGETS ${name} RUNTIME DESTINATION bin)
+    if(APP_DESKTOP)
+        install(FILES ${source}/${APP_DESKTOP} DESTINATION share/applications)
+    endif()
 endfunction()
 
-add_app(aclock utils/aclock SOURCES main.cpp gui/clockview.cpp ICON icon48x48.png)
+add_app(aclock utils/aclock SOURCES main.cpp gui/clockview.cpp ICON icon48x48.png
+    DESKTOP aclock.desktop)

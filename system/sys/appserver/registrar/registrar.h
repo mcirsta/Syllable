@@ -20,33 +20,33 @@
 #ifndef _REGISTRAR_H_
 #define _REGISTRAR_H_
  
-#include <gui/window.h>
-#include <gui/tabview.h>
-#include <gui/stringview.h>
 #include <util/application.h>
 #include <util/message.h>
-#include <util/messenger.h>
-#include <util/looper.h>
 #include <util/string.h>
 #include <util/settings.h>
 #include <util/resources.h>
 #include <util/event.h>
-#include <atheos/msgport.h>
-#include <atheos/threads.h>
-#include <atheos/image.h>
-#include <atheos/areas.h>
-#include <atheos/time.h>
+#include <syllable/msgport.h>
+#include <syllable/threads.h>
 #include <storage/directory.h>
 #include <storage/file.h>
+#include <storage/path.h>
 #include <storage/symlink.h>
 #include <storage/registrar.h>
 #include <storage/nodemonitor.h>
-#include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <pwd.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
 #include <unistd.h>
-#include <iostream>
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
-#include <cassert>
 
 namespace os
 {
@@ -64,7 +64,7 @@ struct FileType
 struct RegistrarClient
 {
 	port_id m_hPort;
-	int64 m_nProcess;
+	int64_t m_nProcess;
 };
 
 struct RegistrarApp
@@ -84,18 +84,6 @@ struct RegistrarUser
 	bool m_bAppListValid;
 };
 
-class RegistrarMonitor : public os::NodeMonitor
-{
-public:
-	RegistrarMonitor( const os::String& cPath, uint32 nFlags, const os::Handler* pcHandler )
-	: os::NodeMonitor( cPath, nFlags, pcHandler )
-	{
-		m_cPath = cPath;
-	}
-	os::NodeMonitor* m_pcMonitor;
-	os::String m_cPath;
-};
-
 class Registrar : public Application
 {
 public:
@@ -105,12 +93,12 @@ public:
 	bool OkToQuit();
 	
 	void HandleMessage( Message* pcMessage );
-	thread_id Start();
+	void TimerTick( int nID );
 	
 	
 private:
 	void SaveDatabase( os::String zUser );
-	void LoadTypes( os::String zUser, port_id hPort, int64 nProcess );
+	void LoadTypes( os::String zUser, port_id hPort, int64_t nProcess );
 	RegistrarUser* GetUser( const os::String& zUser );
 	FileType* GetType( const os::String& zUser, const os::String& zMimeType );
 	void Login( Message* pcMessage );
@@ -128,12 +116,11 @@ private:
 	os::String GetAttribute( os::FSNode* pcNode, os::String zAttribute );
 	void GetTypeAndIcon( Message* pcMessage );
 	void GetAppList( Message* pcMessage );
-	void ScanAppPath( RegistrarUser* psUser, int nLevel, os::Path cPath, os::String cPrimaryLanguage );
 	void UpdateAppList( RegistrarUser* psUser, bool bForce );
 	void ProcessKilled( Message* pcMessage );
 	
 	std::vector<RegistrarUser> m_cUsers;
-	std::vector<RegistrarMonitor*> m_cMonitors;
+	os::NodeMonitor* m_pcAppMonitor;
 	os::Event* m_pcAppListEvent;
 };
 	
@@ -141,6 +128,3 @@ private:
 };
 
 #endif
-
-
-

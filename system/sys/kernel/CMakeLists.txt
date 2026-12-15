@@ -918,6 +918,14 @@ if(SYLLABLE_USERLAND)
         ${appserver_root} "${appserver_built}")
     add_dependencies(appserver libsyllable freetype)
 
+    # The registrar (../appserver/registrar), which knows the types of files
+    # and the applications, into registrar_root/bin; the image has it in
+    # /usr/bin.
+    set(registrar_root ${CMAKE_CURRENT_BINARY_DIR}/registrar-root)
+    add_syllable_project(registrar ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/registrar
+        ${registrar_root} ${registrar_root}/bin/registrar)
+    add_dependencies(registrar libsyllable)
+
     # libsyllable's translators (../translators), which read and write
     # pictures: plugins in lib/syllable/translators, in the image's /usr
     set(translator_files ${SYLLABLE_LIBS}/lib/syllable/translators/png)
@@ -942,10 +950,12 @@ if(SYLLABLE_USERLAND)
     add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres)
 
     # The applications (../../apps), into apps_root/bin; the image has them
-    # in /usr/bin.
+    # in /usr/bin, and in /usr/share/applications the .desktop files that put
+    # them in the menu of the dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
     set(app_files ${apps_root}/bin/aclock)
-    add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files}"
+    set(desktop_files ${apps_root}/share/applications/aclock.desktop)
+    add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${desktop_files}"
         -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
     add_dependencies(apps libsyllable resource_tools)
 endif()
@@ -1022,7 +1032,9 @@ if(SYLLABLE_USERLAND)
     # zones in /usr/share/zoneinfo, and the application server,
     # /usr/bin/appserver, which nothing starts yet, with its drivers for
     # the frame buffer, the keyboards and the mice in /usr/lib/appserver,
-    # and its fonts in /usr/share/fonts, the applications in /usr/bin, and
+    # and its fonts in /usr/share/fonts, the registrar and the applications
+    # in /usr/bin, with the applications' .desktop files in
+    # /usr/share/applications and icons in /usr/share/icons/syllable, and
     # libsyllable's translators in /usr/lib/syllable/translators.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
@@ -1047,6 +1059,10 @@ if(SYLLABLE_USERLAND)
     # had them in /system/fonts: base/ and Bitstream Vera's .ttf files
     set(fonts_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/fonts)
     file(GLOB font_files ${fonts_dir}/base/*.ttf ${fonts_dir}/vera/*.ttf)
+    # the icons that the registrar uses
+    set(icons_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/icons)
+    set(icon_files ${icons_dir}/file.png ${icons_dir}/folder.png ${icons_dir}/disk.png
+        ${icons_dir}/executable.png)
     set(appserver_commands)
     foreach(file ${appserver_files})
         list(APPEND appserver_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/${file} ${appserver_root}/${file})
@@ -1056,7 +1072,7 @@ if(SYLLABLE_USERLAND)
         get_filename_component(name ${file} NAME)
         list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/syllable/translators/${name} ${file})
     endforeach()
-    foreach(file ${app_files})
+    foreach(file ${app_files} ${registrar_root}/bin/registrar)
         get_filename_component(name ${file} NAME)
         list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/bin/${name} ${file})
     endforeach()
@@ -1101,6 +1117,10 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${SYLLABLE_TZDATA_SOURCE}/leapseconds ${zoneinfo}/leapseconds
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/fonts
         COMMAND ${CMAKE_COMMAND} -E copy ${font_files} ${image_dir}/root/usr/share/fonts
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/applications
+                ${image_dir}/root/usr/share/icons/syllable
+        COMMAND ${CMAKE_COMMAND} -E copy ${desktop_files} ${image_dir}/root/usr/share/applications
+        COMMAND ${CMAKE_COMMAND} -E copy ${icon_files} ${image_dir}/root/usr/share/icons/syllable
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
@@ -1111,7 +1131,8 @@ if(SYLLABLE_USERLAND)
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
-                ${appserver_built} ${translator_files} ${app_files}
+                ${appserver_built} ${translator_files} ${app_files} ${desktop_files}
+                ${registrar_root}/bin/registrar ${icon_files}
                 ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)

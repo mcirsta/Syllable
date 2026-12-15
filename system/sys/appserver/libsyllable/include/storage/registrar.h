@@ -34,6 +34,9 @@ namespace os {
 } // Fool Emacs autoindent
 #endif
 
+/** The directory of the icons that come with the system, with a '/' at its end. */
+#define SYLLABLE_ICONS "/usr/share/icons/syllable/"
+
 enum
 {
 	REGISTRAR_OK,

@@ -35,9 +35,23 @@
 #include <storage/registrar.h>
 #include <appserver/protocol.h>
 //#include <iostream>
+#include <signal.h>
 #include <unistd.h>
 
 using namespace os;
+
+/* Starts a program with one argument, or with none if pzFile is NULL. It gets
+ * what libsyllable changed for this process as it is for a new one. */
+static void run_program( const char* pzProgram, const char* pzFile )
+{
+	if( fork() == 0 )
+	{
+		signal( SIGCHLD, SIG_DFL );
+		setpriority( PRIO_PROCESS, 0, 0 );
+		execlp( pzProgram, pzProgram, pzFile, (char*)NULL );
+		_exit( 127 );
+	}
+}
 
 /** Returns the mimetype.
  * \par Description:
@@ -234,6 +248,11 @@ RegistrarManager::RegistrarManager() : Looper( "registrar_manager" )
 	
 	m->m_nRefCount = 0;
 	m->m_pzUser = getenv( "USER" );
+	if( m->m_pzUser == NULL )
+	{
+		fprintf( stderr, "There is no USER for the registrar\n" );
+		throw os::errno_exception( "There is no USER for the registrar" );
+	}
 	m->m_bSync = false;
 	m->m_bCloseAllOnQuit = false;
 	
@@ -468,7 +487,7 @@ status_t RegistrarManager::RegisterTypeIcon( String zMimeType, Path cIcon, bool 
 status_t RegistrarManager::RegisterTypeIconFromRes( String zMimeType, String zIconRes, bool bOverwrite )
 {
 	/* Build path */
-	os::String zPath = os::String( "/system/icons/filetypes/" ) + zIconRes;
+	os::String zPath = os::String( SYLLABLE_ICONS "filetypes/" ) + zIconRes;
 	
 	/* Lets see if the file already exists */
 	struct stat sStat;
@@ -790,7 +809,7 @@ status_t RegistrarManager::GetTypeAndIcon( String zFile, Point cIconSize, String
 				os::ResStream *pcStream = pcCol->GetResourceStream( zIcon.substr( 11, zIcon.Length() - 11 ) );
 				if( pcStream ) {
 					pcImage->Load( pcStream );
-					//std::cout<<zIcon.substr( 11, zIcon.Length() - 11 ).c_str()<<" loaded"<<std::endl;
+					delete( pcStream );
 				}
 				delete( pcCol );	
 			}
@@ -808,7 +827,7 @@ status_t RegistrarManager::GetTypeAndIcon( String zFile, Point cIconSize, String
 				//std::cout<<"EXCEPTION!"<<std::endl;
 			}
 		}
-		if( pcImage->GetSize() != cIconSize );
+		if( pcImage->GetSize() != cIconSize )
 			pcImage->SetSize( cIconSize );
 	}
 	
@@ -987,11 +1006,7 @@ public:
 						//std::cout<<zFile.c_str()<<std::endl;
 						
 						/* Execute */
-						if( fork() == 0 )
-						{
-							setpriority( PRIO_PROCESS, 0, 0 );
-							execlp( zHandler.c_str(), zHandler.c_str(), zFile.c_str(), NULL );
-						}
+						run_program( zHandler.c_str(), zFile.c_str() );
 						PostMessage( os::M_QUIT );
 					}
 				}
@@ -1051,11 +1066,7 @@ status_t RegistrarManager::Launch( Window* pcParentWindow, String zFile, bool bV
 		cMessage.FindString( "mimetype", &zMimeType );
 		if( zMimeType == "application/x-executable" )
 		{
-			if( fork() == 0 )
-			{
-				setpriority( PRIO_PROCESS, 0, 0 );
-				execlp( zFile.c_str(), zFile.c_str(), NULL, NULL );
-			}
+			run_program( zFile.c_str(), NULL );
 			delete( pcImage );
 			return( 0 );
 		}
@@ -1068,11 +1079,7 @@ status_t RegistrarManager::Launch( Window* pcParentWindow, String zFile, bool bV
 		if( !( zDefaultHandler == "" ) && lstat( zDefaultHandler.c_str(), &sStat ) >= 0 ) 
 		{
 			/* Execute */
-			if( fork() == 0 )
-			{
-				setpriority( PRIO_PROCESS, 0, 0 );
-				execlp( zDefaultHandler.c_str(), zDefaultHandler.c_str(), cPath.GetPath().c_str(), NULL );
-			}
+			run_program( zDefaultHandler.c_str(), cPath.GetPath().c_str() );
 			delete( pcImage );
 			return( 0 );
 		}
@@ -1098,8 +1105,9 @@ status_t RegistrarManager::Launch( Window* pcParentWindow, String zFile, bool bV
 
 /** Update the application list.
  * \par Description:
- * The registrar manages a list of installed applications in the /applications
- * folder. Using this method you can tell it to update this list.
+ * The registrar manages a list of the installed applications, which each have
+ * a .desktop file in /usr/share/applications. It follows changes by itself;
+ * using this method you can tell it to update this list at once.
  * \param bForce - Force the registrar to update the list.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
@@ -1117,7 +1125,8 @@ void RegistrarManager::UpdateAppList( bool bForce )
 
 /** Returns the application list.
  * \par Description:
- * Returns the list of applications in /applications.
+ * Returns the list of the applications that have a .desktop file in
+ * /usr/share/applications, by category and name.
  * \return The application list.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/

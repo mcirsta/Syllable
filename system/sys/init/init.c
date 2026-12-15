@@ -263,6 +263,7 @@ int main( int argc, char **argv )
 	clearenv();
 	setenv( "PATH", "/sbin:/bin:/usr/bin", 1 );
 	setenv( "HOME", "/root", 1 );
+	setenv( "USER", "root", 1 );
 	chdir( "/" );
 	start_log();
 	start_kernel_log();

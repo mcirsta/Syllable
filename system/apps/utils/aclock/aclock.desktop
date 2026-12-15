@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Clock
+Name[bg]=Часовник
+Name[da]=Ur
+Name[de]=Uhr
+Name[el]=Ρολόι
+Name[es]=Reloj
+Name[fr]=Horloge
+Name[hu]=Óra
+Name[nl]=Klok
+Name[pt_BR]=Relógio
+Name[ru]=Часы
+Name[sv]=Klocka
+Name[zh_CN]=时钟
+Exec=aclock
+Icon=aclock
+Categories=Utility;Clock;

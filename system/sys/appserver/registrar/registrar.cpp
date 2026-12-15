@@ -21,78 +21,58 @@
 
 using namespace os;
 
-class ProgressView : public os::View
+/* The places of the icons that come with the system */
+#define ICON( name ) SYLLABLE_ICONS name ".png"
+
+/* Where an application puts the file that describes it, as on Linux */
+static const char APPLICATIONS[] = "/usr/share/applications";
+
+/* Once nothing has changed there for this long, the list is out of date: a
+   file that is being written is not read half. */
+static const bigtime_t APPLICATIONS_QUIET = 500000;
+
+enum { APPLICATIONS_TIMER = 1 };
+
+/* The category in the menu for the categories in the files, the main ones of
+   the desktop menu specification; every other one is "Other". */
+static const struct
 {
-public:
-	ProgressView( os::Rect cFrame ) : View( cFrame, "progress_view" )
-	{
-		m_nProgress = 0;
-		SetEraseColor( os::get_default_color( os::COL_SHINE ) );
-	}
-	~ProgressView()
-	{
-	}
-	void Paint( const os::Rect& cUpdate )
-	{
-		float vX = m_nProgress - 6;
-			
-		SetFgColor( os::get_default_color( os::COL_SEL_WND_BORDER ) );
-			
-		os::Color32_s sDefaultColor = os::get_default_color( os::COL_SEL_WND_BORDER );
-		while( vX < GetBounds().Width() + 13 )
-		{
-			for( int i = -6; i < 7; i++ )
-			{
-				os::Color32_s sColor;
-				sColor.red = sDefaultColor.red + ( 255 - sDefaultColor.red ) * abs( i ) / 6;
-				sColor.blue = sDefaultColor.blue + ( 255 - sDefaultColor.blue ) * abs( i ) / 6;
-				sColor.green = sDefaultColor.green + ( 255 - sDefaultColor.green ) * abs( i ) / 6;
-				
-				SetFgColor( sColor );
-				FillRect( os::Rect( vX + i, 0, vX + i, GetBounds().Height() ) );
-			}
-			//EraseRect( os::Rect( vX + 5, 0, vX + 9, GetBounds().Height() ) );
-			vX += 13;
-		}
-	}
-	void AttachedToWindow()
-	{
-		GetWindow()->AddTimer( this, 0, 100000, false );
-	}
-	void DetachedFromWindow()
-	{
-		GetWindow()->RemoveTimer( this, 0 );
-	}
-	void TimerTick( int nID )
-	{
-		m_nProgress += 1;
-		m_nProgress %= 13;
-		Paint( GetBounds() );
-		Flush();
-	}
-private:
-	int m_nProgress;
+	const char* pzFile;
+	const char* pzMenu;
+} g_asCategories[] = {
+	{ "Settings", "Preferences" },
+	{ "Network", "Internet" },
+	{ "AudioVideo", "Media" },
+	{ "Audio", "Media" },
+	{ "Video", "Media" },
+	{ "Graphics", "Media" },
+	{ "Office", "Office" },
+	{ "Development", "Development" },
+	{ "Game", "Games" },
+	{ "System", "System Tools" },
 };
 
-class ProgressWindow : public os::Window
+/* The home directory of a user. */
+static os::String HomeOf( const os::String& zUser )
 {
-public:
-	ProgressWindow( os::String cMessage ) : os::Window( os::Rect( 0, 0, 200, 60 ), "window", "",os::WND_NO_BORDER )
-	{
-		os::StringView* pcStringView = new os::StringView( os::Rect( 10, 10, 190, 35 ), "string_view", cMessage, os::ALIGN_CENTER );
-		ProgressView* pcView = new ProgressView( os::Rect( 20, 40, 180, 50 ) );
-		AddChild( pcStringView );
-		AddChild( pcView );
-	}
-};
+	struct passwd* psUser = getpwnam( zUser.c_str() );
+	if( psUser != NULL )
+		return( psUser->pw_dir );
+	return( zUser == "root" ? os::String( "/root" ) : os::String( "/home/" ) + zUser );
+}
 
 Registrar::Registrar()
 			: Application( "registrar" )
 {
 	m_cUsers.clear();
+	m_pcAppMonitor = NULL;
 	
 	/* Load the database of root */
 	LoadTypes( "root", GetMsgPort(), -1 );
+	
+	/* Who sees the event asks for the list: the port has to be there before
+	   it. The messages wait until Run(). */
+	make_port_public( GetMsgPort() );
 	
 	/* Create application list event */
 	m_pcAppListEvent = os::Event::Register( "os/Registrar/AppList", "Called when the application list has changed", this,
@@ -102,22 +82,23 @@ Registrar::Registrar()
 Registrar::~Registrar()
 {
 	delete( m_pcAppListEvent );
+	delete( m_pcAppMonitor );
 }
 
 /* Save the database of one user */
 void Registrar::SaveDatabase( os::String zUser )
 {
 	
-	String zPath = "/home/";
-	zPath += zUser + String( "/Settings" );
+	String zPath = HomeOf( zUser ) + "/Settings";
 	struct stat sStat;
 	if( lstat( zPath.c_str(), &sStat ) < 0 )
-		mkdir( zPath.c_str(), 700 );
+		mkdir( zPath.c_str(), 0700 );
 	zPath += "/registrar";
 	File* pcFile = new File();
 	if( pcFile->SetTo( zPath, O_RDWR | O_CREAT ) < 0 )
 	{
-		dbprintf( "Error: Could not write to %s\n", zPath.c_str() );
+		fprintf( stderr, "Error: Could not write to %s\n", zPath.c_str() );
+		delete( pcFile );
 		return;
 	}
 	Settings* pcSettings = new Settings( pcFile );
@@ -152,7 +133,7 @@ void Registrar::SaveDatabase( os::String zUser )
 }
 
 /* Load filetype database for one user */
-void Registrar::LoadTypes( os::String zUser, port_id hPort, int64 nProcess )
+void Registrar::LoadTypes( os::String zUser, port_id hPort, int64_t nProcess )
 {
 	/* Check if the database is already loaded */
 	for( uint i = 0; i < m_cUsers.size(); i++ )
@@ -162,7 +143,7 @@ void Registrar::LoadTypes( os::String zUser, port_id hPort, int64 nProcess )
 			RegistrarClient sClient;
 			sClient.m_hPort = hPort;
 			sClient.m_nProcess = nProcess;
-			//dbprintf( "Database for user %s now has %i users (New user %i)\n", zUser.c_str(), 
+			//fprintf( stderr, "Database for user %s now has %i users (New user %i)\n", zUser.c_str(), 
 				//m_cUsers[i].m_cClients.size() + 1, (int)nProcess );
 			m_cUsers[i].m_cClients.push_back( sClient );
 			return;
@@ -187,25 +168,24 @@ void Registrar::LoadTypes( os::String zUser, port_id hPort, int64 nProcess )
 	
 	m_cUsers.push_back( cUser );
 	
-	String zPath = "/home/";
-	zPath += zUser + String( "/Settings/registrar" );
+	String zPath = HomeOf( zUser ) + "/Settings/registrar";
 	File* pcFile = new File();
 	if( pcFile->SetTo( zPath ) < 0 )
 	{
-		dbprintf( "Database for user %s not present\n", zUser.c_str() );
+		fprintf( stderr, "Database for user %s not present\n", zUser.c_str() );
 		return;
 	}
 	Settings* pcSettings = new Settings( pcFile );
 	if( pcSettings->Load() < 0 )
 	{
-		dbprintf( "Database for user %s invalid\n", zUser.c_str() );
+		fprintf( stderr, "Database for user %s invalid\n", zUser.c_str() );
 		return;
 	}
 	for( uint i = 0; i < m_cUsers.size(); i++ )
 	{
 		if( m_cUsers[i].m_zUser == zUser )
 		{
-			int32 nTypeCount = 	pcSettings->GetInt32( "type_count", 0 );
+			int32_t nTypeCount = 	pcSettings->GetInt32( "type_count", 0 );
 			//std::cout<<nTypeCount<<" types"<<std::endl;
 			for( int j = 0; j < nTypeCount; j++ )
 			{
@@ -220,7 +200,7 @@ void Registrar::LoadTypes( os::String zUser, port_id hPort, int64 nProcess )
 				cType.FindString( "icon", &cFileType.m_zIcon );
 				cType.FindString( "default_handler", &cFileType.m_zDefaultHandler );
 			
-				int32 nExtensionCount;
+				int32_t nExtensionCount;
 				cType.FindInt32( "extension_count", &nExtensionCount );
 				for( int k = 0; k < nExtensionCount; k++ )
 				{
@@ -228,7 +208,7 @@ void Registrar::LoadTypes( os::String zUser, port_id hPort, int64 nProcess )
 					cType.FindString( "extension", &zExt, k );
 					cFileType.m_cExtensions.push_back( zExt );
 				}
-				int32 nHandlerCount;
+				int32_t nHandlerCount;
 				cType.FindInt32( "handler_count", &nHandlerCount );
 				for( int k = 0; k < nHandlerCount; k++ )
 				{
@@ -247,7 +227,7 @@ void Registrar::LoadTypes( os::String zUser, port_id hPort, int64 nProcess )
 	delete( pcSettings );
 	
 	
-	//dbprintf( "Database for user %s loaded\n", zUser.c_str() );
+	//fprintf( stderr, "Database for user %s loaded\n", zUser.c_str() );
 	
 }
 
@@ -290,14 +270,15 @@ void Registrar::Login( Message* pcMessage )
 {
 	/* Extract parameters */
 	os::String zUser;
-	int64 nPort;
+	int64_t nPort;
 	port_id hPort;
-	int64 nProcess = -1;
+	int64_t nProcess = -1;
 	
 	if( pcMessage->FindString( "user", &zUser ) != 0 ||
 		pcMessage->FindInt64( "port", &nPort ) != 0 )
 	{
 		pcMessage->SendReply( REGISTRAR_ERROR );
+		return;
 	}
 	
 	pcMessage->FindInt64( "process", &nProcess );
@@ -316,7 +297,7 @@ void Registrar::Logout( Message* pcMessage )
 {
 	/* Extract parameters */
 	os::String zUser;
-	int64 nPort;
+	int64_t nPort;
 	port_id hPort;
 	bool bAll = false;
 	
@@ -347,16 +328,16 @@ void Registrar::Logout( Message* pcMessage )
 					//std::cout<<"Logout"<<std::endl;
 					SaveDatabase( zUser );
 					//if( bAll )
-					//	dbprintf( "Closing all clients of the database\n" );
+					//	fprintf( stderr, "Closing all clients of the database\n" );
 					m_cUsers[i].m_cClients.erase( m_cUsers[i].m_cClients.begin() + j );
-					//dbprintf( "Database for user %s now has %i users\n", zUser.c_str(), 
+					//fprintf( stderr, "Database for user %s now has %i users\n", zUser.c_str(), 
 					//m_cUsers[i].m_cClients.size() );
 					
 					if( m_cUsers[i].m_cClients.size() == 0 || bAll )
 					{
 						/* Remove user database */
 						m_cUsers.erase( m_cUsers.begin() + i );
-						//dbprintf( "Database for user %s unloaded\n", zUser.c_str() );
+						//fprintf( stderr, "Database for user %s unloaded\n", zUser.c_str() );
 					}
 					
 					return;
@@ -370,7 +351,7 @@ void Registrar::Logout( Message* pcMessage )
 /* Return the number of registered file types */
 void Registrar::GetTypeCount( Message* pcMessage )
 {
-	int32 nCount = 0;
+	int32_t nCount = 0;
 	os::String zUser;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
@@ -381,7 +362,7 @@ void Registrar::GetTypeCount( Message* pcMessage )
 	{
 		if( m_cUsers[i].m_zUser == zUser )
 		{
-			nCount += (int32)m_cUsers[i].m_cTypes.size();
+			nCount += (int32_t)m_cUsers[i].m_cTypes.size();
 			break;
 		}
 	}
@@ -398,11 +379,11 @@ void Registrar::GetTypeCount( Message* pcMessage )
 /* Return a requested type */
 void Registrar::GetType( Message* pcMessage )
 {
-	int64 nCount = 0;
+	int64_t nCount = 0;
 	os::String zUser;
 	bool bUseMimeType = false;
 	os::String zMimeType;
-	int32 nIndex;
+	int32_t nIndex;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
 		return;
@@ -486,7 +467,7 @@ void Registrar::RegisterType( Message* pcMessage )
 	bool bOverwrite;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterType() called without user\n" );
+		fprintf( stderr, "Registrar::RegisterType() called without user\n" );
 		return;
 	}
 	
@@ -494,7 +475,7 @@ void Registrar::RegisterType( Message* pcMessage )
 		pcMessage->FindString( "identifier", &zIdentifier ) != 0 ||
 		pcMessage->FindBool( "overwrite", &bOverwrite ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterType() Parameters missing\n" );
+		fprintf( stderr, "Registrar::RegisterType() Parameters missing\n" );
 	}
 	
 	//std::cout<<"Register "<<zMimeType.c_str()<<std::endl;
@@ -552,13 +533,13 @@ void Registrar::UnregisterType( Message* pcMessage )
 	os::String zMimeType;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::UnregisterType() called without user\n" );
+		fprintf( stderr, "Registrar::UnregisterType() called without user\n" );
 		return;
 	}
 	
 	if( pcMessage->FindString( "mimetype", &zMimeType ) != 0 )
 	{
-		dbprintf( "Registrar::UnregisterType() Parameters missing\n" );
+		fprintf( stderr, "Registrar::UnregisterType() Parameters missing\n" );
 	}
 	
 	//std::cout<<"Unregister "<<zMimeType.c_str()<<std::endl;
@@ -598,7 +579,7 @@ void Registrar::RegisterTypeIcon( Message* pcMessage )
 	bool bOverwrite;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterTypeIcon() called without user\n" );
+		fprintf( stderr, "Registrar::RegisterTypeIcon() called without user\n" );
 		return;
 	}
 	
@@ -606,7 +587,7 @@ void Registrar::RegisterTypeIcon( Message* pcMessage )
 		pcMessage->FindString( "icon", &zIcon ) != 0 ||
 		pcMessage->FindBool( "overwrite", &bOverwrite ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterTypeIcon() Parameters missing\n" );
+		fprintf( stderr, "Registrar::RegisterTypeIcon() Parameters missing\n" );
 	}
 	
 	//std::cout<<"Set icon "<<zIcon.c_str()<<" for "<<zMimeType.c_str()<<std::endl;
@@ -645,14 +626,14 @@ void Registrar::RegisterTypeHandler( Message* pcMessage )
 	os::String zHandler;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterTypeHandler() called without user\n" );
+		fprintf( stderr, "Registrar::RegisterTypeHandler() called without user\n" );
 		return;
 	}
 	
 	if( pcMessage->FindString( "mimetype", &zMimeType ) != 0 ||
 		pcMessage->FindString( "handler", &zHandler ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterTypeHandler() Parameters missing\n" );
+		fprintf( stderr, "Registrar::RegisterTypeHandler() Parameters missing\n" );
 	}
 	
 	//std::cout<<"Register "<<zHandler.c_str()<<" for "<<zMimeType.c_str()<<std::endl;
@@ -699,13 +680,13 @@ void Registrar::ClearTypeHandlers( Message* pcMessage )
 	os::String zMimeType;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::ClearTypeHandlers() called without user\n" );
+		fprintf( stderr, "Registrar::ClearTypeHandlers() called without user\n" );
 		return;
 	}
 	
 	if( pcMessage->FindString( "mimetype", &zMimeType ) != 0 )
 	{
-		dbprintf( "Registrar::ClearTypeHandlers() Parameters missing\n" );
+		fprintf( stderr, "Registrar::ClearTypeHandlers() Parameters missing\n" );
 	}
 	
 	//std::cout<<"Clear handlers for "<<zMimeType.c_str()<<std::endl;
@@ -735,14 +716,14 @@ void Registrar::RegisterTypeExtension( Message* pcMessage )
 	os::String zExtension;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterTypeExtension() called without user\n" );
+		fprintf( stderr, "Registrar::RegisterTypeExtension() called without user\n" );
 		return;
 	}
 	
 	if( pcMessage->FindString( "mimetype", &zMimeType ) != 0 ||
 		pcMessage->FindString( "extension", &zExtension ) != 0 )
 	{
-		dbprintf( "Registrar::RegisterTypeExtension() Parameters missing\n" );
+		fprintf( stderr, "Registrar::RegisterTypeExtension() Parameters missing\n" );
 	}
 	
 	//std::cout<<"Register extension "<<zExtension.c_str()<<" for "<<zMimeType.c_str()<<std::endl;
@@ -782,13 +763,13 @@ void Registrar::ClearTypeExtensions( Message* pcMessage )
 	os::String zMimeType;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::ClearTypeExtensions() called without user\n" );
+		fprintf( stderr, "Registrar::ClearTypeExtensions() called without user\n" );
 		return;
 	}
 	
 	if( pcMessage->FindString( "mimetype", &zMimeType ) != 0 )
 	{
-		dbprintf( "Registrar: Parameters missing\n" );
+		fprintf( stderr, "Registrar: Parameters missing\n" );
 	}
 	
 	//std::cout<<"Clear extensions for "<<zMimeType.c_str()<<std::endl;
@@ -819,14 +800,14 @@ void Registrar::SetDefaultHandler( Message* pcMessage )
 	os::String zHandler;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::SetDefaultHandler() called without user\n" );
+		fprintf( stderr, "Registrar::SetDefaultHandler() called without user\n" );
 		return;
 	}
 	
 	if( pcMessage->FindString( "mimetype", &zMimeType ) != 0 ||
 		pcMessage->FindString( "handler", &zHandler ) != 0 )
 	{
-		dbprintf( "Registrar::SetDefaultHandler() Parameters missing\n" );
+		fprintf( stderr, "Registrar::SetDefaultHandler() Parameters missing\n" );
 	}
 	
 	//std::cout<<"Set default handler "<<zHandler.c_str()<<" for "<<zMimeType.c_str()<<std::endl;
@@ -901,20 +882,22 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 	
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::GetTypeAndIcon() called without user\n" );
+		fprintf( stderr, "Registrar::GetTypeAndIcon() called without user\n" );
 		return;
 	}
 	
 	if( pcMessage->FindString( "path", &zPath ) != 0 ||
 		pcMessage->FindPoint( "icon_size", &cIconSize ) != 0 )
 	{
-		dbprintf( "Registrar: Parameters missing\n" );
+		fprintf( stderr, "Registrar: Parameters missing\n" );
+		pcMessage->SendReply( REGISTRAR_ERROR );
+		return;
 	}
 	
 	//std::cout<<"Path "<<zPath.c_str()<<std::endl;
 	
-	/* Open with O_NOTRAVERSE first to check for a link */
-	if( cNode.SetTo( zPath, O_RDONLY | O_NOTRAVERSE ) < 0 )
+	/* Open with O_NOFOLLOW first to check for a link */
+	if( cNode.SetTo( zPath, O_RDONLY | O_NONBLOCK | O_NOFOLLOW ) < 0 )
 	{
 		//std::cout<<"Could not set node!"<<std::endl;
 		pcMessage->SendReply( REGISTRAR_ERROR );
@@ -930,7 +913,7 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 		/* Defaults */
 		zName = "Invalid link";
 		zMimeType = "application/x-broken-link";
-		zIcon = "/system/icons/file.png";
+		zIcon = ICON( "file" );
 		
 		try
 		{
@@ -940,7 +923,7 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 			{
 				bLink = true; /* Avoid that the name gets overwritten */
 				zName = os::String( "Broken link to " ) + cTarget.GetPath();
-				if( cNode.SetTo( cTarget.GetPath(), O_RDONLY ) >= 0 )
+				if( cNode.SetTo( cTarget.GetPath(), O_RDONLY | O_NONBLOCK ) >= 0 )
 				{
 					zName = os::String( "Link to " ) + cTarget.GetPath();
 					
@@ -948,7 +931,7 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 					{
 						/* Link to the root directory */
 						zName = "Mounted disks";
-						zIcon = "/system/icons/disk.png";
+						zIcon = ICON( "disk" );
 						zMimeType = "application/x-disks";
 						cReply.AddString( "mimetype", zMimeType );
 						cReply.AddString( "identifier", zName );
@@ -967,8 +950,8 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 		}	
 	} 
 	
-	/* Open without O_NOTRAVERSE */
-	if( !bBrokenLink && cNode.SetTo( zPath, O_RDONLY ) < 0 )
+	/* Open without O_NOFOLLOW */
+	if( !bBrokenLink && cNode.SetTo( zPath, O_RDONLY | O_NONBLOCK ) < 0 )
 	{
 		pcMessage->SendReply( REGISTRAR_ERROR );
 		return;
@@ -989,7 +972,7 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 		if( !bLink )
 			zName = "Directory";
 		zMimeType = "application/x-directory";
-		zIcon = "/system/icons/folder.png";
+		zIcon = ICON( "folder" );
 		goto no_database;
 	} else if( !bBrokenLink && ( ( ( cNode.GetMode() & ( S_IXUSR|S_IXGRP|S_IXOTH ) && zAttributeMimeType == "" ) ) 
 		|| zAttributeMimeType == "application/x-executable" ) )
@@ -999,14 +982,14 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 		if( !bLink )
 			zName = "Executable";
 		zMimeType = "application/x-executable";
-		zIcon = "/system/icons/executable.png";
+		zIcon = ICON( "executable" );
 		goto no_database;
 	} else if( !bBrokenLink )
 	{
 		if( !bLink )
 			zName = "Unknown file";
 		zMimeType = "application/x-file";
-		zIcon = "/system/icons/file.png";
+		zIcon = ICON( "file" );
 		if( !( zAttributeMimeType == "" ) )
 		{
 			/* Use attribute */
@@ -1173,7 +1156,7 @@ void Registrar::GetAppList( Message* pcMessage )
 	os::String zUser;
 	if( pcMessage->FindString( "user", &zUser ) != 0 )
 	{
-		dbprintf( "Registrar::GetAppList() called without user\n" );
+		fprintf( stderr, "Registrar::GetAppList() called without user\n" );
 		pcMessage->SendReply( REGISTRAR_ERROR );		
 		return;
 	}
@@ -1181,12 +1164,15 @@ void Registrar::GetAppList( Message* pcMessage )
 
 	RegistrarUser* psUser = GetUser( zUser );
 	if( psUser == NULL )
+	{
 		pcMessage->SendReply( REGISTRAR_ERROR );
+		return;
+	}
 	
 	UpdateAppList( psUser, false );
 	
 	os::Message cReply( REGISTRAR_OK );
-	cReply.AddInt32( "count", (int32)psUser->m_cApps.size() );
+	cReply.AddInt32( "count", (int32_t)psUser->m_cApps.size() );
 	for( uint i = 0; i < psUser->m_cApps.size(); i++ )
 	{
 		cReply.AddString( "name", psUser->m_cApps[i].zName );
@@ -1198,143 +1184,105 @@ void Registrar::GetAppList( Message* pcMessage )
 }
 
 
-/* Scan one path for applications */
-void Registrar::ScanAppPath( RegistrarUser* psUser, int nLevel, os::Path cPath, os::String cPrimaryLanguage )
+/* How well the language of a key, as in Name[pt_BR], fits the one of the user,
+   which is written "pt-br": 2 if it is that one, 1 if it is the same language
+   of no country, 0 if it is another one. */
+static int LanguageFits( const std::string& zKey, const os::String& zUser )
 {
-	
-	/* Check if the directory is valid */
-	os::Directory* pcDir = NULL;
-	try
-	{
-		pcDir = new os::Directory( cPath.GetPath() );
-	} catch( ... ) {
-		return;
-	}
-	if( !pcDir->IsValid() )
-	{
-		delete( pcDir );
-		return;
-	}
-	
-	/* Add node monitor if necessary */
-	bool bFound = false;
-	for( uint i = 0; i < m_cMonitors.size(); i++ )
-	{
-		if( m_cMonitors[i]->m_cPath == cPath )
-		{
-			bFound = true;
-			break;
-		}
-	}
-	if( !bFound )
-	{
-		RegistrarMonitor* pcMonitor = new RegistrarMonitor( cPath, NWATCH_ALL, this );
-		m_cMonitors.push_back( pcMonitor );	
-	}
-	/* Iterate through the directory */
-	os::String zFile;
-	
-	while( pcDir->GetNextEntry( &zFile ) == 1 )
-	{
-		if( zFile == os::String( "." ) ||
-			zFile == os::String( ".." ) )
-			continue;
-		os::Path cFilePath = cPath;
-		
-		/* We do not want any plugins */
-		if( os::String( zFile ).Lower() == "plugins" || os::String( zFile ).Lower() == "lib" )
-			continue;
-			
-		
-		cFilePath.Append( zFile.c_str() );
-		
-		os::Image* pcItemIcon = NULL;
-		
-		/* Get icon */
-		os::FSNode cFileNode;
-		if( cFileNode.SetTo( cFilePath ) != 0 )
-		{
-			continue;
-		}
-		
-		if( cFileNode.IsDir() )
-		{
-			cFileNode.Unset();
-			if( nLevel < 5 )
-				ScanAppPath( psUser, nLevel + 1, cFilePath, cPrimaryLanguage );
-			continue;
-		}
-		
-		/* Set default category */
-		os::String zCategory = "Other";
-		if( cPath.GetLeaf() == "Preferences" )
-			zCategory = "Preferences";
-		
-		
-		/* Check if this is an executable and read the category attribute */
-		cFileNode.RewindAttrdir();
-		os::String zAttrib;
+	std::string zWanted = zUser.const_str();
+	for( char& c : zWanted )
+		if( c == '-' )
+			c = '_';
+	if( strcasecmp( zKey.c_str(), zWanted.c_str() ) == 0 )
+		return( 2 );
+	if( strcasecmp( zKey.c_str(), zWanted.substr( 0, zWanted.find( '_' ) ).c_str() ) == 0 )
+		return( 1 );
+	return( 0 );
+}
 
-		bool bExecAttribFound = false;
-		bool bCategoryAttribFound = false;
-		while( cFileNode.GetNextAttrName( &zAttrib ) == 1 )
+/* The full path of the program in an Exec key, "" if there is none. What
+   follows the program is left out. */
+static std::string ProgramOf( const std::string& zExec )
+{
+	std::string zProgram;
+	if( zExec[0] == '"' )
+		zProgram = zExec.substr( 1, zExec.find( '"', 1 ) - 1 );
+	else
+		zProgram = zExec.substr( 0, zExec.find( ' ' ) );
+	if( zProgram.empty() )
+		return( "" );
+	if( zProgram[0] == '/' )
+		return( access( zProgram.c_str(), X_OK ) == 0 ? zProgram : "" );
+	for( const char* pzDir : { "/usr/bin/", "/bin/" } )
+		if( access( ( pzDir + zProgram ).c_str(), X_OK ) == 0 )
+			return( pzDir + zProgram );
+	return( "" );
+}
+
+/* Reads the .desktop file of an application. Returns false if it gives
+   nothing for the menu: no application, one that does not want to be seen, or
+   one whose program is not there. */
+static bool ReadDesktopFile( const os::String& zPath, const os::String& zLanguage, RegistrarApp* psApp )
+{
+	std::ifstream cFile( zPath.c_str() );
+	std::string zLine;
+	std::string zProgram;
+	bool bOurs = false;
+	bool bApplication = false;
+	int nNameFits = -1;
+
+	psApp->zCategory = "Other";
+	while( std::getline( cFile, zLine ) )
+	{
+		if( !zLine.empty() && zLine.back() == '\r' )
+			zLine.pop_back();
+		if( zLine[0] == '[' )
 		{
-			if( zAttrib == "os::MimeType" || zAttrib == "os::Category" )
-			{
-				char zBuffer[PATH_MAX];
-				memset( zBuffer, 0, PATH_MAX );
-				if( cFileNode.ReadAttr( zAttrib, ATTR_TYPE_STRING, zBuffer, 0, PATH_MAX ) > 0 )
-				{
-					if( os::String( zBuffer ) == "application/x-executable" ) {
-						bExecAttribFound = true;
-					} else {
-						zCategory = zBuffer;
-						bCategoryAttribFound = true;
+			/* Other groups describe further actions */
+			bOurs = zLine == "[Desktop Entry]";
+			continue;
+		}
+		size_t nEqual = zLine.find( '=' );
+		if( !bOurs || zLine[0] == '#' || nEqual == std::string::npos )
+			continue;
+		std::string zKey = zLine.substr( 0, zLine.find_last_not_of( " \t", nEqual - 1 ) + 1 );
+		size_t nValue = zLine.find_first_not_of( " \t", nEqual + 1 );
+		std::string zValue = nValue == std::string::npos ? "" : zLine.substr( nValue );
+
+		if( zKey == "Type" )
+			bApplication = zValue == "Application";
+		else if( ( zKey == "NoDisplay" || zKey == "Hidden" ) && zValue == "true" )
+			return( false );
+		else if( zKey == "Exec" )
+			zProgram = ProgramOf( zValue );
+		else if( zKey == "Categories" )
+		{
+			/* The first one that has a place in the menu */
+			std::istringstream cList( zValue );
+			std::string zCategory;
+			bool bFound = false;
+			while( !bFound && std::getline( cList, zCategory, ';' ) )
+				for( const auto& sCategory : g_asCategories )
+					if( zCategory == sCategory.pzFile )
+					{
+						psApp->zCategory = sCategory.pzMenu;
+						bFound = true;
 					}
-				}
+		}
+		else if( zKey.compare( 0, 4, "Name" ) == 0 && ( zKey.length() == 4 || zKey[4] == '[' ) )
+		{
+			int nFits = 0;
+			if( zKey.length() > 4 && ( nFits = LanguageFits( zKey.substr( 5, zKey.find( ']' ) - 5 ), zLanguage ) ) == 0 )
+				continue;
+			if( nFits > nNameFits )
+			{
+				psApp->zName = zValue;
+				nNameFits = nFits;
 			}
 		}
-
-		if( !bExecAttribFound && !(	cFileNode.GetMode() & ( S_IXUSR|S_IXGRP|S_IXOTH ) ) || zCategory == "Ignore" )
-		{
-			cFileNode.Unset();
-			continue;
-		}
-		
-		RegistrarApp cApp;
-		cApp.zPath = cFilePath;
-		cApp.zName = zFile;
-		cApp.zCategory = zCategory;
-		
-		/* Try to get application name from the catalog */
-		if( !cPrimaryLanguage.empty() )
-		{
-			try
-			{
-				os::File cResFile( cFilePath );
-				os::Resources cRes( &cResFile );
-				for( int i = 0 ; i < cRes.GetResourceCount() ; ++i )
-				{
-					os::String cCatalogName = cRes.GetResourceName( i );
-					if( strstr( cCatalogName.c_str(), ".catalog" ) != 0 && strstr( cCatalogName.c_str(), "/" ) == 0)
-					{
-						os::ResStream* pcSrc = cRes.GetResourceStream( ( cPrimaryLanguage + "/" + cCatalogName ) );
-						if( pcSrc != NULL )
-						{
-							os::Catalog c;
-							c.Load( pcSrc );
-							cApp.zName = c.GetString( 0, cPath.GetLeaf() );
-							delete( pcSrc );
-						}
-						break;
-					}
-				}
-			} catch( ... ) { }
-		}
-		
-		psUser->m_cApps.push_back( cApp );
-		
-	}	
+	}
+	psApp->zPath = zProgram;
+	return( bApplication && nNameFits >= 0 && !zProgram.empty() );
 }
 
 
@@ -1343,51 +1291,55 @@ void Registrar::UpdateAppList( RegistrarUser* psUser, bool bForce )
 {
 	if( psUser->m_bAppListValid && !bForce )
 		return;
-		
-	/* Delete monitors */
-	for( uint i = 0; i < m_cMonitors.size(); ++i )
-	{
-		delete( m_cMonitors[i] );
-	}
-	m_cMonitors.clear();
-	
 
-	/* We would like to know the users primary language, so we can get the application-names */
-	os::String cPrimaryLanguage;
+	/* The names are in the language of the user */
+	os::String zLanguage;
 	try {
-		os::Settings* pcSettings = new os::Settings( new os::File( os::String( "/home/" ) + psUser->m_zUser + os::String( "/Settings/System/Locale" ) ) );
+		os::Settings* pcSettings = new os::Settings( new os::File( HomeOf( psUser->m_zUser ) + "/Settings/System/Locale" ) );
 		pcSettings->Load();
-		cPrimaryLanguage = pcSettings->GetString("LANG","",0);
+		zLanguage = pcSettings->GetString("LANG","",0);
 		delete( pcSettings );
 	} catch(...) { }
 
-	
-	/* Create progress window */
-	ProgressWindow* pcWindow = new ProgressWindow( "Updating application database...\n" );
-	pcWindow->CenterInScreen();
-	pcWindow->Show();
-		
-	/* Clear list */
 	psUser->m_cApps.clear();
-	
-	/* Scan */
-	ScanAppPath( psUser, 0, os::Path( "/applications" ), cPrimaryLanguage );
-	ScanAppPath( psUser, 0, os::Path( "/resources/index/applications" ), cPrimaryLanguage );
-	
-	pcWindow->PostMessage( os::M_QUIT );
-	
-	
 	psUser->m_bAppListValid = true;
+
+	try
+	{
+		/* Watched first: what changes while it is read is seen */
+		if( m_pcAppMonitor == NULL )
+			m_pcAppMonitor = new os::NodeMonitor( APPLICATIONS, NWATCH_DIR, this );
+
+		os::Directory cDir( APPLICATIONS );
+		os::String zFile;
+		while( cDir.GetNextEntry( &zFile ) == 1 )
+		{
+			const std::string& zName = zFile.const_str();
+			RegistrarApp cApp;
+			if( zName.length() > 8 && zName.compare( zName.length() - 8, 8, ".desktop" ) == 0
+				&& ReadDesktopFile( os::String( APPLICATIONS ) + "/" + zFile, zLanguage, &cApp ) )
+				psUser->m_cApps.push_back( cApp );
+		}
+	} catch( ... )
+	{
+		/* Without the directory there are no applications */
+		fprintf( stderr, "Registrar: cannot read %s\n", APPLICATIONS );
+		psUser->m_bAppListValid = false;
+	}
+
+	std::sort( psUser->m_cApps.begin(), psUser->m_cApps.end(), []( const RegistrarApp& a, const RegistrarApp& b ) {
+		return( a.zCategory != b.zCategory ? a.zCategory < b.zCategory : a.zName < b.zName );
+	} );
 }
 
 /* Called when a process is killed. Check the database users and calls */
 void Registrar::ProcessKilled( Message* pcMessage )
 {
-	int64 nProcess;
+	int64_t nProcess;
 	
 	
 	if( pcMessage->FindInt64( "process", &nProcess ) != 0 ) {
-		dbprintf( "Registrar::ProcessKilled() called without process\n" );
+		fprintf( stderr, "Registrar::ProcessKilled() called without process\n" );
 		return;
 	}
 	
@@ -1399,7 +1351,7 @@ void Registrar::ProcessKilled( Message* pcMessage )
 			RegistrarClient sClient = m_cUsers[i].m_cClients[j];
 			if( sClient.m_nProcess == nProcess )
 			{
-				dbprintf( "Process %i forgot to close the database for user %s\n", (int)nProcess, m_cUsers[i].m_zUser.c_str() );
+				fprintf( stderr, "Process %i forgot to close the database for user %s\n", (int)nProcess, m_cUsers[i].m_zUser.c_str() );
 				
 				
 				os::Message cKillMsg( REGISTRAR_LOGOUT );
@@ -1470,7 +1422,7 @@ void Registrar::HandleMessage( Message* pcMessage )
 			os::String zUser;
 			if( pcMessage->FindString( "user", &zUser ) != 0 )
 			{
-				dbprintf( "Registrar::UpdateAppList() called without user\n" );
+				fprintf( stderr, "Registrar::UpdateAppList() called without user\n" );
 				if( pcMessage->IsSourceWaiting() )
 					pcMessage->SendReply( REGISTRAR_ERROR );
 				break;
@@ -1479,10 +1431,8 @@ void Registrar::HandleMessage( Message* pcMessage )
 			RegistrarUser* psUser = GetUser( zUser );
 			if( psUser == NULL ) {
 				if( pcMessage->IsSourceWaiting() )
-				{			
 					pcMessage->SendReply( REGISTRAR_ERROR );
-					break;
-				}
+				break;
 			}
 
 			pcMessage->FindBool( "force", &bForce );
@@ -1495,23 +1445,9 @@ void Registrar::HandleMessage( Message* pcMessage )
 			ProcessKilled( pcMessage );
 		break;
 		case os::M_NODE_MONITOR:
-		{
-			/* Delete monitors and invalidate the application lists */
-			for( uint i = 0; i < m_cUsers.size(); i++ )
-			{
-				m_cUsers[i].m_bAppListValid = false;
-			}
-			for( uint i = 0; i < m_cMonitors.size(); ++i )
-			{
-				delete( m_cMonitors[i] );
-			}
-			m_cMonitors.clear();
-			/* Send event */
-			os::Message cDummy;
-			m_pcAppListEvent->PostEvent( &cDummy );
-	
-			break;
-		}
+			/* Starts the timer again if it runs */
+			AddTimer( this, APPLICATIONS_TIMER, APPLICATIONS_QUIET, true );
+		break;
 		default:
 			Looper::HandleMessage( pcMessage );
 		break;
@@ -1519,13 +1455,20 @@ void Registrar::HandleMessage( Message* pcMessage )
 }
 
 
-thread_id Registrar::Start()
+/* The applications have changed: the list is read again when it is asked for. */
+void Registrar::TimerTick( int nID )
 {
-	make_port_public( GetMsgPort() );
-	dbprintf( "Registrar running at port %i\n", GetMsgPort() );
-	
-	return( Application::Run() );
+	if( nID != APPLICATIONS_TIMER )
+	{
+		Application::TimerTick( nID );
+		return;
+	}
+	for( uint i = 0; i < m_cUsers.size(); i++ )
+		m_cUsers[i].m_bAppListValid = false;
+	os::Message cDummy;
+	m_pcAppListEvent->PostEvent( &cDummy );
 }
+
 
 bool Registrar::OkToQuit()
 {
@@ -1534,9 +1477,7 @@ bool Registrar::OkToQuit()
 
 int main()
 {
-	while( 1 ) 
-	{
-		Registrar* pcServer = new Registrar();
-		pcServer->Start();
-	}
+	Registrar* pcServer = new Registrar();
+	pcServer->Run();
+	return( 0 );
 }
