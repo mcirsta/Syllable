@@ -35,7 +35,29 @@ inline void __const_udelay( unsigned long xloops )
 
 void __udelay( unsigned long usecs )
 {
-	__const_udelay( usecs * 0x000010c7 );	/* 2**32 / 1000000 (rounded up) */
+	uint64 nWait;
+	uint64 nGone = 0;
+	uint32 nLast;
+
+	if ( pm_timer_present() == false )
+	{
+		__const_udelay( usecs * 0x000010c7 );	/* 2**32 / 1000000 (rounded up) */
+		return;
+	}
+
+	/* The ACPI PM timer keeps the time also when the loop's calibration
+	 * was disturbed: on a busy host it can come out 30 times too low, and
+	 * the delays as much too short. Two counts more: the division rounds
+	 * down, and the count that runs now has partly gone by. */
+	nLast = pm_timer_read();
+	nWait = ( uint64 )usecs * PM_TIMER_FREQ / 1000000 + 2;
+	while ( nGone < nWait )
+	{
+		uint32 nSince = pm_timer_since( nLast );
+
+		nGone += nSince;
+		nLast += nSince;
+	}
 }
 
 void __ndelay( unsigned long nsecs )

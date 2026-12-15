@@ -39,8 +39,8 @@ status_t device_init( int nDeviceID )
 	udelay( 5000 );
 	nGone = get_system_time() - nStart;
 	printk( "clock_test: %d us went by in 200 ms with interrupts off\n", ( int )nGone );
-	/* far from 200 ms both ways: udelay() keeps time only as well as the
-	   emulator runs as fast as when it was calibrated */
+	/* far from 200 ms both ways: without the PM timer udelay() keeps time
+	   only as well as the emulator runs as fast as when it was calibrated */
 	CHECK( nGone >= 100000 );
 	CHECK( nGone < 2000000 );
 
