@@ -6,6 +6,7 @@
 #include <kernel/kdebug.h>
 #include <kernel/string.h>
 #include <kernel/semaphore.h>
+#include <kernel/signal.h>
 #include "audio.h"
 #include <macros.h>
 
@@ -28,7 +29,7 @@ void generic_stream_free( GenericStream_s* psStream )
 	delete_semaphore( psStream->hWakeup );
 }
 
-size_t generic_stream_write( GenericStream_s* psStream, void* pBuffer, size_t nSize )
+ssize_t generic_stream_write( GenericStream_s* psStream, void* pBuffer, size_t nSize )
 {
 	uint8* pSource = pBuffer;
 	size_t nBytesCopied = 0;
@@ -44,6 +45,8 @@ again:
 		//printk("Sleep...\n");
 		sleep_on_sem( psStream->hWakeup, INFINITE_TIMEOUT );
 		nAvailableFrags = atomic_read( &psStream->nAvailableFrags );
+		if( nAvailableFrags == 0 && is_signal_pending() )
+			return( nBytesCopied > 0 ? nBytesCopied : -EINTR );
 	}
 	
 	/* Copy data into the buffer */
@@ -90,7 +93,7 @@ again:
 	return( nBytesCopied );
 }
 
-size_t generic_stream_read( GenericStream_s* psStream, void* pBuffer, size_t nSize )
+ssize_t generic_stream_read( GenericStream_s* psStream, void* pBuffer, size_t nSize )
 {
 	uint8* pTarget = pBuffer;
 	size_t nBytesCopied = 0;
@@ -111,6 +114,8 @@ again:
 		//printk("Sleep...\n");
 		sleep_on_sem( psStream->hWakeup, INFINITE_TIMEOUT );
 		nAvailableFrags = atomic_read( &psStream->nAvailableFrags );
+		if( nAvailableFrags == 0 && is_signal_pending() )
+			return( nBytesCopied > 0 ? nBytesCopied : -EINTR );
 	}
 	
 	/* Copy data into the buffer */

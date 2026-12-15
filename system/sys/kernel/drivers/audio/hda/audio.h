@@ -26,8 +26,8 @@ typedef struct
 
 void generic_stream_init( GenericStream_s* psStream, bool bRecord );
 void generic_stream_free( GenericStream_s* psStream );
-size_t generic_stream_read( GenericStream_s* psStream, void* pBuffer, size_t nSize );
-size_t generic_stream_write( GenericStream_s* psStream, void* pBuffer, size_t nLen );
+ssize_t generic_stream_read( GenericStream_s* psStream, void* pBuffer, size_t nSize );
+ssize_t generic_stream_write( GenericStream_s* psStream, void* pBuffer, size_t nLen );
 void generic_stream_fragment_processed( GenericStream_s* psStream );
 uint32 generic_stream_get_delay( GenericStream_s* psStream );
 void generic_stream_clear( GenericStream_s* psStream );

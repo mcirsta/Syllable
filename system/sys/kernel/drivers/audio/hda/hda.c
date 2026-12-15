@@ -446,7 +446,7 @@ status_t hda_open( void *pNode, uint32 nFlags, void **pCookie )
 	
 	
 	/* Check what open mode is requested */
-	if( nFlags & O_RDWR )
+	if( nFlags & ( O_WRONLY | O_RDWR ) )
 	{
 		/* This means that the application wants to read/write from the device
 		and not just use the ioctl commands for the mixer */
@@ -506,7 +506,8 @@ status_t hda_close( void *pNode, void *pCookie )
 int	hda_read( void* pNode, void* pCookie, off_t nPosition, void* pBuffer, size_t nSize )
 {
 	HDAStream_s* psStream = pNode;
-	if( !psStream->bIsRecord || !psStream->bIsLocked )
+	/* Opened for the mixer only, or no format set yet: there is no buffer */
+	if( !psStream->bIsRecord || (int)pCookie != 1 || psStream->hBufArea < 0 )
 		return( -EINVAL );
 	return( generic_stream_read( &psStream->sGeneric, (void*)pBuffer, nSize ) );
 }
@@ -514,6 +515,8 @@ int	hda_read( void* pNode, void* pCookie, off_t nPosition, void* pBuffer, size_t
 int	hda_write( void* pNode, void* pCookie, off_t nPosition, const void* pBuffer, size_t nSize )
 {
 	HDAStream_s* psStream = pNode;
+	if( (int)pCookie != 1 || psStream->hBufArea < 0 )
+		return( -EINVAL );
 	return( generic_stream_write( &psStream->sGeneric, (void*)pBuffer, nSize ) );
 }
 
