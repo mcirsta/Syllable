@@ -10,8 +10,8 @@ This is a design, and nothing of it is built. Nothing here is measured
 either: no benchmark of version 1 exists yet (step 1 below). What it says of
 version 1 was read in `system/sys/kernel/fs/afs`; what it says of BFS, ext4
 and F2FS is from memory and was not checked against their sources. Each
-choice that is the owner's is marked **Decision**, with a recommendation, and
-listed again at the end. Open item 163 follows this document.
+choice that was the owner's is marked **Decision** and listed again at the
+end; the owner took all five as recommended on 2026-12-15. Open item 163 follows this document.
 
 Version 1 stays as it is for milestone 1, which changes no behaviour.
 
@@ -267,9 +267,11 @@ After milestone 1. **Decision 5:** when: straight after milestone 1, or
 after the desktop runs (recommended: steps 1 and 2 soon, since they are
 cheap and tell us how much there is to gain; the rest after the desktop).
 
-## Decisions wanted
+## Decisions
 
-| | Question | Recommended |
+All five decided by the owner, 2026-12-15, as recommended.
+
+| | Question | Decided |
 |---|---|---|
 | 1 | Default block size | 4 KiB |
 | 2 | Large files: longer runs, or a tree of extents | Longer runs; the tree later if the numbers ask for it |
