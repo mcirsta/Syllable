@@ -12,6 +12,8 @@ lock: 0 unlock: 0
 relative: size 5
 not a directory: -1 Not a directory
 append on creation: size 4 abcd
+longer: 0 read 6 abcd 0 0
+shorter: 0 read 2 O_TRUNC: size 0
 mkdirat: 0 file 1
 symlinkat: 0 readlinkat: sub/file
 O_NOFOLLOW: link -1 Symbolic link loop file 1 O_PATH: 1 readlinkat: 8 sub/file link 1 of a file: -1 No such file or directory

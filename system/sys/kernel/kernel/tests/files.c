@@ -382,6 +382,21 @@ int main( int argc, char **argv )
 	i = read( nFile, zLine, sizeof( zLine ) - 1 );
 	printf( "append on creation: size %ld %s\n", ( long )sStat.st_size, zLine );
 	close( nFile );
+
+	/* other sizes: longer with zeroes, shorter, and empty by O_TRUNC */
+	nFile = open( "/tmp/files_test", O_RDWR );
+	i = ftruncate( nFile, 6 );
+	memset( zLine, 'x', sizeof( zLine ) );
+	printf( "longer: %d read %d", i, ( int )read( nFile, zLine, sizeof( zLine ) ) );
+	printf( " %.4s %d %d\n", zLine, zLine[4], zLine[5] );
+	close( nFile );
+	i = truncate( "/tmp/files_test", 2 );
+	nFile = open( "/tmp/files_test", O_RDONLY );
+	printf( "shorter: %d read %d", i, ( int )read( nFile, zLine, sizeof( zLine ) ) );
+	close( nFile );
+	close( open( "/tmp/files_test", O_WRONLY | O_TRUNC ) );
+	stat( "/tmp/files_test", &sStat );
+	printf( " O_TRUNC: size %ld\n", ( long )sStat.st_size );
 	unlink( "/tmp/files_test" );
 
 	relative_calls();

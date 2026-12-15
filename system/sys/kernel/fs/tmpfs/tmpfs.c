@@ -975,6 +975,54 @@ static int tfs_wstat( void *pVolume, void *pNode, const struct stat *psStat, uin
 	return ( 0 );
 }
 
+/** Change the size of a tmpfs file
+ * \par Description:
+ * Cut the given file, or make it longer with zeroes.
+ * \param pVolume	tmpfs Volume
+ * \param pNode		Inode of the file
+ * \param nSize		Its new size
+ * \return 0 on success, negative error code on failure
+ * \sa tfs_open
+ ****************************************************************************/
+static int tfs_truncate( void *pVolume, void *pNode, off_t nSize )
+{
+	TmpFSVolume_s *psVolume = pVolume;
+	TmpFSInode_s *psNode = pNode;
+	void *pBuffer = NULL;
+	int nError = 0;
+
+	if( S_ISREG( psNode->ti_nMode ) == false )
+	{
+		return ( S_ISDIR( psNode->ti_nMode ) ? -EISDIR : -EINVAL );
+	}
+	if( nSize < 0 || nSize > TFS_MAX_FILESIZE )
+	{
+		return ( ( nSize < 0 ) ? -EINVAL : -EFBIG );
+	}
+
+	TFS_INODE_LOCK( psNode );
+	if( nSize != psNode->ti_nSize )
+	{
+		if( nSize > 0 )
+		{
+			pBuffer = kmalloc( nSize, MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
+			if( pBuffer == NULL )
+			{
+				nError = -ENOMEM;
+				goto error;
+			}
+			memcpy( pBuffer, psNode->ti_pBuffer, min( nSize, ( off_t )psNode->ti_nSize ) );
+		}
+		kfree( psNode->ti_pBuffer );
+		psVolume->tv_nFSSize += nSize - psNode->ti_nSize;
+		psNode->ti_pBuffer = pBuffer;
+		psNode->ti_nSize = nSize;
+	}
+error:
+	TFS_INODE_UNLOCK( psNode );
+	return ( nError );
+}
+
 /** Open a tmpfs file
  * \par Description:
  * Open the given file.  This allocates a cookie that stores open state, currenly only the open
@@ -1009,6 +1057,10 @@ static int tfs_open( void *pVolume, void *pNode, int nMode, void **ppCookie )
 	psCookie->tc_nMode = nMode;
 	*ppCookie = psCookie;
 
+	if( ( nMode & O_TRUNC ) != 0 && S_ISREG( psNode->ti_nMode ) == true )
+	{
+		tfs_truncate( psVolume, psNode, 0 );
+	}
 	if( S_ISDIR( psNode->ti_nMode ) == true )
 	{ // This is a directory.  Set up a walk
 		TFS_VOLUME_LOCK( psVolume );
@@ -2457,7 +2509,8 @@ static FSOperations_s g_sOperations = {
 	tfs_remove_index,	///< op_remove_index
 	NULL,			///< op_rename_index
 	tfs_stat_index,		///< op_stat_index
-	NULL			///< op_get_file_blocks
+	NULL,			///< op_get_file_blocks
+	tfs_truncate		///< op_truncate
 };
 
 
