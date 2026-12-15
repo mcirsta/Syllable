@@ -934,20 +934,33 @@ if(SYLLABLE_USERLAND)
     add_dependencies(translators libsyllable libpng)
 
     # catcomp and mkres make the resources of the applications: their
-    # strings and icons. Static with musl, as the afs tools below: the same
+    # strings and icons; keymapconv makes a keymap of the application server
+    # from its text. Static with musl, as the afs tools below: the same
     # programs run on the build host and on Syllable.
     set(resource_tools ${CMAKE_CURRENT_BINARY_DIR}/resource-tools)
-    foreach(tool catalog/catcomp rescopy/mkres)
+    foreach(tool catalog/catcomp rescopy/mkres keymapconv/keymapconv)
         get_filename_component(name ${tool} NAME)
         set(source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/${tool}.cpp)
         add_custom_command(OUTPUT ${resource_tools}/${name}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${resource_tools}
             COMMAND ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ -static ${SYLLABLE_OPT} -Wall
+                    -I${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable/include
+                    -I${CMAKE_CURRENT_SOURCE_DIR}/headers
                     -o ${resource_tools}/${name} ${source}
             DEPENDS ${source} ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
             VERBATIM)
     endforeach()
-    add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres)
+    # The default one of other/keymaps; the others are for the program that
+    # chooses one
+    set(keymap ${resource_tools}/keymaps/American)
+    set(keymap_source ${CMAKE_CURRENT_SOURCE_DIR}/../../other/keymaps/American.map)
+    add_custom_command(OUTPUT ${keymap}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${resource_tools}/keymaps
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${keymap}
+        COMMAND ${resource_tools}/keymapconv ${keymap_source} ${keymap}
+        DEPENDS ${resource_tools}/keymapconv ${keymap_source}
+        VERBATIM)
+    add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres ${keymap})
 
     # The applications (../../apps), into apps_root/bin; the image has them
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
@@ -1033,7 +1046,8 @@ if(SYLLABLE_USERLAND)
     # zones in /usr/share/zoneinfo, and the application server,
     # /usr/bin/appserver, which nothing starts yet, with its drivers for
     # the frame buffer, the keyboards and the mice in /usr/lib/appserver,
-    # and its fonts in /usr/share/fonts, the registrar and the applications
+    # its fonts in /usr/share/fonts and its keymap in /usr/share/keymaps,
+    # the registrar and the applications
     # in /usr/bin, with the applications' .desktop files in
     # /usr/share/applications and icons in /usr/share/icons/syllable, and
     # libsyllable's translators in /usr/lib/syllable/translators.
@@ -1124,6 +1138,8 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${SYLLABLE_TZDATA_SOURCE}/leapseconds ${zoneinfo}/leapseconds
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/fonts
         COMMAND ${CMAKE_COMMAND} -E copy ${font_files} ${image_dir}/root/usr/share/fonts
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/keymaps
+        COMMAND ${CMAKE_COMMAND} -E copy ${keymap} ${image_dir}/root/usr/share/keymaps
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/applications
                 ${image_dir}/root/usr/share/icons/syllable/Dock
         COMMAND ${CMAKE_COMMAND} -E copy ${desktop_files} ${image_dir}/root/usr/share/applications
@@ -1134,7 +1150,7 @@ if(SYLLABLE_USERLAND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${tz_files} ${SYLLABLE_TZDATA_SOURCE}/version ${SYLLABLE_TZDATA_SOURCE}/leapseconds
-                ${font_files}
+                ${font_files} ${keymap}
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8

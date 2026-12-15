@@ -9,7 +9,7 @@
 
 #include <appserver/keymap.h>
 
-char *qualstrings[] = { "n", "s", "c", "o", "os", "C", "Cs", "Co", "Cos", NULL };
+static const char *const qualstrings[] = { "n", "s", "c", "o", "os", "C", "Cs", "Co", "Cos", NULL };
 
 int parse_number( const char* pzString )
 {
@@ -35,9 +35,9 @@ int parse_number( const char* pzString )
     return( nValue );
 }
 
-uint32 count_dead_keys( FILE* hFile )
+uint32_t count_dead_keys( FILE* hFile )
 {
-    uint32 dead = 0;
+    uint32_t dead = 0;
 
     for (;;)
     {
@@ -239,6 +239,7 @@ int load_ascii_keymap( FILE* hFile, keymap* psKeymap )
 	    	if( !found ) {
 			fprintf( stderr, "Error: Unknown constant '%s' at line %d\n", zBuf, nLine );
 			fprintf( stderr, "%s\n", zLineBuf );
+			return( -1 );
 		}
 	    	psKeymap->m_sDeadKey[ nDeadKeyIndex ].m_nQualifier = i ;
 	    	psKeymap->m_sDeadKey[ nDeadKeyIndex ].m_nKey = parse_number( zSource );
@@ -247,6 +248,7 @@ int load_ascii_keymap( FILE* hFile, keymap* psKeymap )
 	    } else {
 		fprintf( stderr, "Error: Syntax error at line %d\n", nLine );
 		fprintf( stderr, "%s\n", zLineBuf );
+		return( -1 );
 	    }
 	    continue;
 	}
@@ -282,12 +284,12 @@ int load_ascii_keymap( FILE* hFile, keymap* psKeymap )
     return( 0 );
 }
 
-void write_key( FILE* hFile, int32 key )
+void write_key( FILE* hFile, int32_t key )
 {
     if ( key > 0x20 && key < 0x7f ) {
 	fprintf( hFile, " '%c'       ", (int)key );
     } else {
-	fprintf( hFile, " 0x%-8lx", key );
+	fprintf( hFile, " 0x%-8x", key );
     }
 }
 
@@ -343,7 +345,7 @@ int write_ascii_keymap( FILE* hFile, keymap* psKeymap )
 	    } else if (  psKeymap->m_anMap[i][j] > 0x20 && psKeymap->m_anMap[i][j] < 0x7f ) {
 		fprintf( hFile, " '%c'       ", (int)psKeymap->m_anMap[i][j] );
 	    } else {
-		fprintf( hFile, " 0x%-8lx", psKeymap->m_anMap[i][j] );
+		fprintf( hFile, " 0x%-8x", psKeymap->m_anMap[i][j] );
 	    }
 	}
 	fprintf( hFile, "\n" );
@@ -357,7 +359,7 @@ int write_ascii_keymap( FILE* hFile, keymap* psKeymap )
     fprintf( hFile, "# result is the character to display when the key sequence is encountered\n" );
     fprintf( hFile, "#\n#       qual raw   second     = result\n\n");
 
-    for ( int i = 0 ; i < psKeymap->m_nNumDeadKeys ; ++i ) {   	
+    for ( uint32_t i = 0 ; i < psKeymap->m_nNumDeadKeys ; ++i ) {   	
 	fprintf( hFile, "DeadKey %4s 0x%02x ", qualstrings[psKeymap->m_sDeadKey[i].m_nQualifier % 9], psKeymap->m_sDeadKey[i].m_nRawKey );
 	write_key( hFile, psKeymap->m_sDeadKey[i].m_nKey );
 	fprintf( hFile, "=" );
@@ -385,10 +387,10 @@ int ascii_to_bin( const char* pzDst, const char* pzSrc )
 	return( - 1 );
     }
 
-    uint32 nDeadKeys = count_dead_keys( hSrcFile );
-    uint32 nSize = sizeof( keymap ) + sizeof( deadkey ) * nDeadKeys;
+    uint32_t nDeadKeys = count_dead_keys( hSrcFile );
+    uint32_t nSize = sizeof( keymap ) + sizeof( deadkey ) * nDeadKeys;
     
-    printf( "DeadKey count: %d\n", nDeadKeys );
+    printf( "DeadKey count: %u\n", nDeadKeys );
 
     keymap *psKeymap = (keymap *)malloc( nSize );
     int nError = load_ascii_keymap( hSrcFile, psKeymap );
@@ -493,8 +495,8 @@ int main( int argc, char** argv )
 	fprintf( stderr, "Error: Failed to open source '%s': %s\n", argv[1], strerror( errno ) );
 	exit( 1 );
     }
-    uint32 anBuffer[2];
-    if ( fread( anBuffer, sizeof(uint32), 2, hSrcFile ) != 2 ) {
+    uint32_t anBuffer[2];
+    if ( fread( anBuffer, sizeof(uint32_t), 2, hSrcFile ) != 2 ) {
 	fprintf( stderr, "Error: failed to read '%s': %s\n", argv[1], strerror( errno ) );
 	fclose( hSrcFile );
 	exit(1);
@@ -508,7 +510,7 @@ int main( int argc, char** argv )
 	    }
     	} else {
 	    if ( anBuffer[1] != CURRENT_KEYMAP_VERSION ) {
-		fprintf( stderr, "Error: Source keymap have unknown version %ld\n", anBuffer[1] );
+		fprintf( stderr, "Error: Source keymap have unknown version %u\n", anBuffer[1] );
 		exit( 1 );
 	    }
 	    if ( bin_to_ascii( argv[2], argv[1] ) != 0 ) {
