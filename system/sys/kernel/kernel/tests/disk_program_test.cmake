@@ -1,26 +1,28 @@
 # A program on the system started from the disk that starts by itself
 # (DISK), for what only that system has: the screen that Limine left in a
 # graphics mode, which QEMU's -kernel does not set, and QEMU's monitor.
-# PROGRAM is put on a copy of the disk's root (AFSCP) as /NAME, where NAME
-# is its file name, and the shell on the serial port runs it as TALK, a
-# script for image_talk.sh, says. QEMU_ARGS are added to QEMU's command,
+# PROGRAM, if given, is put on a copy of the disk's root (AFSCP) as /NAME,
+# where NAME is its file name, and the shell on the serial port runs what
+# TALK, a script for image_talk.sh, says. QEMU_ARGS are added to QEMU's command,
 # and TALK_ENV (NAME=VALUE) to TALK's environment.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 set(tests ${CMAKE_CURRENT_LIST_DIR})
 set(failure "[Pp]anic|Lock order:|KASAN: end of report|Sleep check:|Watchdog:|Assertion failure|general protection fault|in the kernel: the thread|Invalid pagefault|already claimed|Killed by signal|Unimplemented system call")
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/run)
-get_filename_component(name ${PROGRAM} NAME)
 
 execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/disk.img RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not copy ${DISK}")
 endif()
 # the root starts 17 MiB into the disk
-execute_process(COMMAND ${AFSCP} -o 17825792 ${WORK}/disk.img put ${PROGRAM} /${name}
-    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
-if(NOT result EQUAL 0)
-    message(FATAL_ERROR "afscp could not put the program on the disk:\n${output}")
+if(DEFINED PROGRAM)
+    get_filename_component(name ${PROGRAM} NAME)
+    execute_process(COMMAND ${AFSCP} -o 17825792 ${WORK}/disk.img put ${PROGRAM} /${name}
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "afscp could not put the program on the disk:\n${output}")
+    endif()
 endif()
 separate_arguments(qemu_args UNIX_COMMAND "${QEMU_ARGS}")
 execute_process(
