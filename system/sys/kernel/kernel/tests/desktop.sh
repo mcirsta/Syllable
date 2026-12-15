@@ -1,6 +1,6 @@
 # For the talks with the application server (talk_window.sh, talk_aclock.sh,
-# talk_dock.sh): what starts it, moves QEMU's mouse on its screen and looks
-# at the pictures of it.
+# talk_dock.sh): what starts it, moves QEMU's mouse on its screen, looks at
+# the pictures of it and counts what it does.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
 # server makes each move half as long again (the default speed)
@@ -48,16 +48,39 @@ click()
 	sleep 0.3
 }
 
-# wait_gone FILE: waits until nothing but the pointer is on the screen
-wait_gone()
+# shows NAME: takes a picture
+shows()
 {
 	[ -n "$failed" ] && return 1
-	for i in 1 2 3 4 5
+	picture="$work/$1.ppm"
+	lit "$picture" > /dev/null
+}
+
+# sees CHECK...: whether the command CHECK likes the last picture, or one
+# that is taken again in its place: how long something takes to come depends
+# on the machine
+sees()
+{
+	pictures=$((25 * ${SYLLABLE_TEST_TIME_SCALE:-1}))
+	until "$@"
 	do
-		n=$(lit "$1")
-		[ "$n" -gt 0 ] && [ "$n" -lt 2000 ] && return 0
+		[ $pictures -gt 0 ] || return 1
+		pictures=$((pictures - 1))
+		lit "$picture" > /dev/null
 	done
-	failed="the window is still on the screen: $n bytes lit"
+}
+
+# wait_gone NAME: waits until nothing but the pointer is on the screen
+wait_gone()
+{
+	shows "$1" || return 1
+	sees empty || failed="the window is still on the screen: $n bytes lit"
+}
+
+empty()
+{
+	n=$(tail -c +20 "$picture" | tr -d '\000' | wc -c)
+	[ "$n" -gt 0 ] && [ "$n" -lt 2000 ]
 }
 
 # start_server: starts the application server, back when it has its mice
@@ -84,16 +107,17 @@ part()
 		}'
 }
 
-# waits PROGRAM: prints what desk counted for PROGRAM last
-waits()
+# idle SECONDS MOST PROGRAM...: desk counts how often each program goes to
+# sleep in SECONDS, until it is no more than MOST times
+idle()
 {
-	tr -d '\r' < "$out" | sed -n "s/.*$1: [0-9]* threads, waits //p" | tail -n 1
-}
-
-# no more than MOST waits for PROGRAM
-at_most()
-{
-	[ -n "$failed" ] && return 1
-	n=$(waits "$1")
-	[ -n "$n" ] && [ "$n" -le "$2" ] || failed="$1 went to sleep \"$n\" times, more than $2"
+	say "/boot/desk idle $*; echo counted\$((1+1))\\n"
+	expect "counted2" 90 || return 1
+	most=$2
+	shift 2
+	for program
+	do
+		n=$(tr -d '\r' < "$out" | sed -n "s/.*$program: \([0-9]* threads, waits [0-9]*\)$/\1/p" | tail -n 1)
+		[ "${n%% *}" != 0 ] && [ "${n##* }" -le $most ] || failed="$program does not get idle: $n, more than $most"
+	done
 }

@@ -16,37 +16,46 @@ second="64 4 24 24"
 # with two.
 one="5 105 80 25"
 two="5 145 80 20"
+# This one has the menu in any case, and not the title of Syllable's icon,
+# which comes first on a slow machine
+open="5 52 60 40"
 
-# shows NAME: takes a picture
-shows()
+# looks WHAT PLACE: whether the place in the last picture is dark (all
+# black), bright, as it was at first (bare), or not (icon)
+looks()
 {
-	[ -n "$failed" ] && return 1
-	picture="$work/$1.ppm"
-	lit "$picture" > /dev/null
-}
-
-# is WHAT PLACE WHERE: in the last picture, the place is dark (all black),
-# bright, as it was at first (bare), or not (icon)
-is()
-{
-	[ -n "$failed" ] && return 1
 	case $1 in
 	dark)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" = 0 ] ;;
 	bright)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" -gt 200 ] ;;
 	bare)	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
 	icon)	[ "$(part "$picture" "$2" | cksum)" != "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
-	esac || failed="$3 ($1) in $picture"
+	esac
 }
 
-# clock WHAT: whether the ring of red dots of the clock's face can be seen
-clock()
+# is WHAT PLACE WRONG: waits until the place looks so; WRONG says what is
+# wrong if it does not
+is()
 {
 	[ -n "$failed" ] && return 1
+	sees looks "$1" "$2" || failed="$3 ($1) in $picture"
+}
+
+# ring WHAT: whether the ring of red dots of the clock's face is in the last
+# picture
+ring()
+{
 	n=$(part "$picture" "580 352 120 110" | grep -c "^ff 00 00$")
 	case $1 in
 	seen)	[ "$n" -ge 8 ] ;;
 	hidden)	[ "$n" = 0 ] ;;
-	esac || failed="the clock is not $1, $n red dots in $picture"
+	esac
+}
+
+# clock WHAT: waits until the clock's face is seen, or hidden
+clock()
+{
+	[ -n "$failed" ] && return 1
+	sees ring $1 || failed="the clock is not $1, $n red dots in $picture"
 }
 
 # push X Y: clicks there
@@ -54,7 +63,37 @@ push()
 {
 	point $1 $2
 	click
-	sleep 1
+}
+
+# dock: takes the picture of the dock with nothing in it
+dock()
+{
+	shows dock
+	is bright "0 0 1280 31" "no dock"
+	is bright "$first" "no dock"
+	is bright "$second" "no dock"
+}
+
+# menu NAME WHAT PLACE WHAT PLACE: opens the dock's menu, and again until
+# both places look so: the dock gets the applications when the registrar has
+# them, and a menu stays as it is while it is open
+menu()
+{
+	[ -n "$failed" ] && return 1
+	opened=$((10 * ${SYLLABLE_TEST_TIME_SCALE:-1}))
+	while :
+	do
+		push 14 14
+		shows $1
+		is bright "$open" "no menu"
+		looks "$2" "$3" && looks "$4" "$5" && return 0
+		[ -z "$failed" ] && [ $opened -gt 0 ] || break
+		opened=$((opened - 1))
+		push 600 100
+		shows $1
+		is dark "$open" "the menu does not close"
+	done
+	failed=${failed:-"the menu is not as it should be in $picture"}
 }
 
 # The first session has 65 applications in 8 categories, and the registrar
@@ -65,41 +104,31 @@ say 'for c in Settings Network Audio Office Development Game System Other; do fo
 say 'cd /; echo made$((1+1))\n'
 expect "made2" 60
 say 'Dock & dock=$!\n'
-sleep 4
-shows dock
-is bright "0 0 1280 31" "no dock"
+dock
 say 'registrar &\n'
-sleep 5
 
 # It ends with the menu and a category open: their windows have to end
 # without it. (With few applications a mistake there can go unseen, as the
 # memory of the menu is not given back.)
-push 14 14
+menu full bright "5 260 80 30" bright "$open"
 push 60 46
-shows full
-is bright "5 260 80 30" "no eight categories"
 is bright "140 240 80 30" "no eight applications in the category"
 say '/boot/desk logout; wait $dock; echo dock ended $?\n'
 expect "dock ended 0" 20
-wait_gone "$work/logout.ppm"
+wait_gone logout
 say 'rm /usr/share/applications/*[1-8].desktop; ls /usr/share/applications; echo only$((1+1))\n'
 expect "only2"
 
 # The next one finds the registrar there.
 say 'Dock &\n'
-sleep 4
-shows dock
-is bright "0 0 1280 31" "no dock"
-
-push 14 14
-shows menu
-is bright "$one" "no application in the menu"
-is dark "$two" "more than one category in the menu"
+dock
+menu menu bright "$one" dark "$two"
 
 # Other, Clock
 push 60 46
+shows other
+is bright "110 36 60 20" "no application in the category"
 push 140 46
-sleep 4
 shows started
 clock seen
 is icon "$first" "no icon for the clock"
@@ -108,31 +137,26 @@ is dark "5 40 80 90" "the menu is still open"
 
 # the title below the icon while the pointer is on it
 point 46 16
-sleep 1
 shows title
 is bright "36 33 26 12" "no title below the icon"
 point 46 200
-sleep 1
 shows away
 is dark "36 33 26 12" "the title is still below the icon"
 
 # the window goes away and comes back with a click on its icon
 say '/boot/desk minimize; echo small$((1+1))\n'
 expect "small2"
-sleep 1
 shows minimized
 clock hidden
 is icon "$first" "no icon for the minimized clock"
 push 46 16
 point 46 200
-sleep 1
 shows back
 clock seen
 
 # the window of About is in front of it, until a click on the clock's icon
-push 14 14
+menu again bright "$one" dark "$two"
 push 50 88
-sleep 1
 shows about
 clock hidden
 is icon "$second" "no icon for the window of About"
@@ -140,16 +164,15 @@ push 46 16
 shows front
 clock seen
 push 76 16
+shows behind
+clock hidden
 push 784 437
 shows closed
 clock seen
 is bare "$second" "the icon of About is still there"
 
 # With nothing to do only the clock, once a second, does something.
-say '/boot/desk waits 5 Dock registrar; echo idle$((1+1))\n'
-expect "idle2" 40
-at_most Dock 2
-at_most registrar 2
+idle 5 2 Dock registrar
 
 # New .desktop files: one for the menu, one that does not want to be there
 # and one without its program. While the menu is open it stays as it is.
@@ -159,35 +182,31 @@ say 'sed "s/Settings/Office/; s/^Type.*/&\\nNoDisplay=true/" second.desktop > hi
 say 'sed "s/Settings/Game/; s/aclock/nothing/" second.desktop > nothing.desktop\n'
 say 'ls; cd /; echo added$((1+1))\n'
 expect "added2"
-sleep 2
-push 14 14
-shows more
-is bright "$two" "the new application is not in the menu"
-is dark "5 177 80 20" "an application too many in the menu"
+menu more bright "$two" dark "5 177 80 20"
 say 'rm /usr/share/applications/second.desktop; echo removed$((1+1))\n'
 expect "removed2"
 sleep 2
 shows open
 is bright "$two" "the open menu has changed"
 push 600 100
-push 14 14
-shows fewer
-is bright "$one" "the menu has lost its application"
-is dark "$two" "the removed application is still in the menu"
+shows shut
+is dark "$open" "the menu does not close"
+menu fewer bright "$one" dark "$two"
 push 600 100
+shows shut
+is dark "$open" "the menu does not close"
 
 # the close button; what the menu started leaves nothing behind
 push 584 331
 shows ended
 is bare "$first" "the icon of the clock is still there"
-say '/boot/desk waits 1 aclock; echo ended$((1+1))\n'
-expect "aclock: 0 threads" 40
-expect "ended2"
+say 'while /boot/desk waits 1 aclock; do :; done; echo ended$((1+1))\n'
+expect "ended2" 40
 
 # Quit, Shutdown
-push 14 14
+menu last bright "$one" dark "$two"
 push 50 120
-sleep 1
 shows quit
+is bright "560 370 100 40" "no window to quit"
 push 622 427
 cut=1

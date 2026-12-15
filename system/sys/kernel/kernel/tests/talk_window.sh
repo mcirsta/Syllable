@@ -15,27 +15,45 @@ place()
 	tr -d '\r' < "$out" | sed -n "s/.*$1 at //p" | tail -n 1
 }
 
-# dark FILE X Y: prints how many pixels of the picture FILE are dark, as
-# text is, in the 200 by 16 pixels around X,Y
+# dark X Y: prints how many pixels of the last picture are dark, as text is,
+# in the 200 by 16 pixels around X,Y
 dark()
 {
-	width=$(sed -n 2p "$1" | cut -d ' ' -f 1)
-	tail -n +4 "$1" | od -An -v -tx1 -w3 | awk -v w="$width" -v x="$2" -v y="$3" \
+	width=$(sed -n 2p "$picture" | cut -d ' ' -f 1)
+	tail -n +4 "$picture" | od -An -v -tx1 -w3 | awk -v w="$width" -v x="$1" -v y="$2" \
 		'{ i = NR - 1; r = int( i / w ); if ( r >= y + 8 ) exit; if ( r >= y - 8 && i % w >= x - 100 && i % w < x + 100 && /^ [0-3]. [0-3]. [0-3]./ ) n++ } END { print n + 0 }'
+}
+
+# text LEAST X Y: whether something is written around X,Y, which takes more
+# dark pixels than LEAST; without the window all 3200 are dark
+text()
+{
+	n=$(dark $2 $3)
+	[ "$n" -gt $1 ] && [ "$n" -lt 1600 ]
+}
+
+# blank X Y: whether nothing is written there
+blank()
+{
+	n=$(dark $1 $2)
+	[ "$n" = 0 ]
+}
+
+# much: whether much of the last picture is not black, as with a window
+much()
+{
+	n=$(tail -c +20 "$picture" | tr -d '\000' | wc -c)
+	[ "$n" -gt 50000 ]
 }
 
 start_server
 
 say '/boot/window &\n'
 expect "shown" 40
-sleep 2
-if [ -z "$failed" ]
+if shows window
 then
-	lit "$work/window.ppm" > /dev/null
-	n=$(dark "$work/window.ppm" $(place text))
-	[ "$n" -gt 50 ] || failed="no text in the window: $n pixels"
-	n=$(dark "$work/window.ppm" $(place field))
-	[ "$n" -eq 0 ] || failed="the text field is not empty: $n pixels"
+	sees text 50 $(place text) || failed="no text in the window: $n pixels"
+	sees blank $(place field) || failed="the text field is not empty: $n pixels"
 fi
 
 # the first click gives the field the keyboard
@@ -43,12 +61,10 @@ point $(place field)
 click
 press "abc"
 point $(place button)
-if [ -z "$failed" ]
+if shows typed
 then
-	lit "$work/typed.ppm" > /dev/null
 	x=$(place field)
-	n=$(dark "$work/typed.ppm" $((${x% *} - 49)) ${x#* })
-	[ "$n" -gt 20 ] || failed="what was typed is not in the text field: $n pixels"
+	sees text 20 $((${x% *} - 49)) ${x#* } || failed="what was typed is not in the text field: $n pixels"
 fi
 click
 expect "pressed: abc"
@@ -70,19 +86,18 @@ point $((${corner% *} + 90 + 4)) $((${corner#* } + 60 - 9))
 click
 expect "closed"
 expect "end"
-wait_gone "$work/closed.ppm"
+wait_gone closed
 
 # a program that is killed cannot say goodbye: the kernel tells the server
-say '/boot/window > /boot/second.log & until grep -q shown /boot/second.log; do sleep 0.2; done; sleep 2; echo again$((1+1))\n'
+say '/boot/window > /boot/second.log & until grep -q shown /boot/second.log; do sleep 0.2; done; echo again$((1+1))\n'
 expect "again2" 40
-if [ -z "$failed" ]
+if shows again
 then
-	n=$(lit "$work/again.ppm")
-	[ "$n" -gt 50000 ] || failed="the second window is not on the screen: $n bytes lit"
+	sees much || failed="the second window is not on the screen: $n bytes lit"
 fi
 say 'kill -9 $!; wait $!; echo killed$((1+1))\n'
 expect "killed2"
-wait_gone "$work/killed.ppm"
+wait_gone killed
 say 'kill -0 %%1 && echo alive$((1+1)); cat /boot/appserver.log; echo log$((2+2))\n'
 expect "alive2"
 expect "log4"

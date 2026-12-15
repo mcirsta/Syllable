@@ -3,6 +3,10 @@
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
  *	time, which is how often something woke them
+ *   desk idle SECONDS MOST PROGRAM...
+ *	does so again until each program runs and went to sleep no more than
+ *	MOST times, for a minute: one that has just started first reads its
+ *	files, and how long that takes depends on the machine
  *   desk icon PROGRAM
  *	reads the icon in the program's file, which takes the server and a
  *	translator, and prints its size and how many of its pixels are not
@@ -55,8 +59,10 @@ static ThreadMap all_threads()
 	return ( cThreads );
 }
 
+/* Returns the most that one of the programs has, -1 if one does not run. */
 static int waits( int nSeconds, char **ppzNames )
 {
+	int nMost = 0;
 	ThreadMap cBefore = all_threads();
 
 	sleep( nSeconds );
@@ -85,8 +91,30 @@ static int waits( int nSeconds, char **ppzNames )
 			}
 		}
 		printf( "%s: %d threads, waits %d\n", *ppzNames, nThreads, nWaits );
+		if ( nThreads == 0 || nMost < 0 )
+		{
+			nMost = -1;
+		}
+		else if ( nWaits > nMost )
+		{
+			nMost = nWaits;
+		}
 	}
-	return ( 0 );
+	return ( nMost );
+}
+
+static int idle( int nSeconds, int nMost, char **ppzNames )
+{
+	for ( int nSpent = 0; nSpent < 60; nSpent += nSeconds )
+	{
+		int nWaits = waits( nSeconds, ppzNames );
+
+		if ( nWaits >= 0 && nWaits <= nMost )
+		{
+			return ( 0 );
+		}
+	}
+	return ( 1 );
 }
 
 static int icon( const char *pzProgram )
@@ -177,7 +205,11 @@ int main( int argc, char **argv )
 {
 	if ( argc >= 4 && strcmp( argv[1], "waits" ) == 0 )
 	{
-		return ( waits( atoi( argv[2] ), argv + 3 ) );
+		return ( waits( atoi( argv[2] ), argv + 3 ) < 0 );
+	}
+	if ( argc >= 5 && strcmp( argv[1], "idle" ) == 0 && atoi( argv[2] ) > 0 )
+	{
+		return ( idle( atoi( argv[2] ), atoi( argv[3] ), argv + 4 ) );
 	}
 	if ( argc == 3 && strcmp( argv[1], "icon" ) == 0 )
 	{
