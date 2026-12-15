@@ -765,7 +765,7 @@ static int rtl8169_set_speed(struct net_device *dev, uint8 autoneg, uint16 speed
 		delete_timer( tp->timer );
 
 		tp->timer = create_timer();
-		start_timer(tp->timer, (timer_callback *) &rtl8169_phy_timer, dev, (jiffies + RTL8169_PHY_TIMEOUT)*100, true );
+		start_timer(tp->timer, (timer_callback *) &rtl8169_phy_timer, dev, ( bigtime_t )RTL8169_PHY_TIMEOUT * ( 1000000 / HZ ), true );
 	}
 
 	return ret;
@@ -1009,7 +1009,7 @@ static inline void rtl8169_request_timer(struct net_device *dev)
 		return;
 
 	tp->timer = create_timer();
-	start_timer(tp->timer, (timer_callback *) &rtl8169_phy_timer, dev, (jiffies + RTL8169_PHY_TIMEOUT)*10, true );
+	start_timer(tp->timer, (timer_callback *) &rtl8169_phy_timer, dev, ( bigtime_t )RTL8169_PHY_TIMEOUT * ( 1000000 / HZ ), true );
 }
 
 #if 0

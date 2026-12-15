@@ -509,7 +509,7 @@ rio_open (struct net_device *dev)
 	}
 
 	np->timer = create_timer();
-	start_timer(np->timer, (timer_callback*)rio_timer, dev, jiffies + 1, true );
+	start_timer(np->timer, (timer_callback*)rio_timer, dev, 1 * ( 1000000 / HZ ), true );
 
 	/* Start Tx/Rx */
 	writel (readl (ioaddr + MACCtrl) | StatsEnable | RxEnable | TxEnable,
@@ -576,7 +576,7 @@ rio_timer (void *data)
 
 	delete_timer(np->timer);
 	np->timer = create_timer();
-	start_timer(np->timer, (timer_callback*)rio_timer, dev, jiffies + next_tick, true );
+	start_timer(np->timer, (timer_callback*)rio_timer, dev, ( bigtime_t )next_tick * ( 1000000 / HZ ), true );
 }
 
 static void

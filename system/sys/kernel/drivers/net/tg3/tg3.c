@@ -3490,7 +3490,7 @@ static void tg3_reset_task(struct tg3 *tp)
 		/* start_timer() moves the timer, as Linux's mod_timer() does;
 		   delete_timer() here, with tp->lock held, would wait for a
 		   tg3_timer() that waits for the lock on another processor */
-		start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, jiffies + 1, true );
+		start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, 1 * ( 1000000 / HZ ), true );
 	}
 
 out:
@@ -5737,7 +5737,7 @@ static void tg3_timer(void *data)
 	spin_unlock(&tp->lock);
 
 restart_timer:
-	start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, (jiffies + tp->timer_offset), true );
+	start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, ( bigtime_t )tp->timer_offset * ( 1000000 / HZ ), true );
 }
 
 static int tg3_request_irq(struct tg3 *tp)
@@ -6005,7 +6005,7 @@ static int tg3_open(struct net_device *dev)
 
 	tg3_full_lock(tp, 0);
 
-	start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, (jiffies + tp->timer_offset), true );
+	start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, ( bigtime_t )tp->timer_offset * ( 1000000 / HZ ), true );
 	tp->tg3_flags |= TG3_FLAG_INIT_COMPLETE;
 	tg3_enable_ints(tp);
 
@@ -8450,7 +8450,7 @@ status_t device_suspend( int nDeviceID, int nDeviceHandle, void* pPrivateData )
 			goto out;
 
 		tp->timer = create_timer();
-		start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, (jiffies + tp->timer_offset), true );
+		start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, ( bigtime_t )tp->timer_offset * ( 1000000 / HZ ), true );
 
 		tg3_netif_start(tp);
 
@@ -8484,7 +8484,7 @@ status_t device_resume( int nDeviceID, int nDeviceHandle, void* pPrivateData )
 		goto out;
 
 	tp->timer = create_timer();
-	start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, (jiffies + tp->timer_offset), true );
+	start_timer(tp->timer, (timer_callback *) &tg3_timer, tp, ( bigtime_t )tp->timer_offset * ( 1000000 / HZ ), true );
 
 	tg3_netif_start(tp);
 
