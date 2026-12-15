@@ -1,0 +1,65 @@
+# The applications: programs with windows, linked with libsyllable.so.8.
+# Their own CMake project, built as the application server is.
+#
+# A program's icon and its strings are resources in the program itself, in
+# the section .aresources, which os::Resources reads. CATCOMP and MKRES are
+# the tools of the build host that make them (utils/catalog/catcomp.cpp,
+# utils/rescopy/mkres.cpp).
+cmake_minimum_required(VERSION 3.20)
+project(apps CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_EXTENSIONS ON)
+# position-independent programs, as the system's other dynamic ones
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+include(CheckPIESupported)
+check_pie_supported()
+
+find_library(SYLLABLE_LIBRARY syllable REQUIRED)
+find_path(SYLLABLE_INCLUDE util/looper.h REQUIRED)
+
+# add_app(name dir SOURCES file... ICON file) builds the program in dir.
+# Its strings are resources/<name>.cd in English, whose header it includes
+# as "resources/<name>.h", and resources/<language>/<name>.cd.
+function(add_app name dir)
+    cmake_parse_arguments(APP "" "ICON" "SOURCES" ${ARGN})
+    set(source ${CMAKE_CURRENT_SOURCE_DIR}/${dir})
+    set(build ${CMAKE_CURRENT_BINARY_DIR}/${dir})
+    list(TRANSFORM APP_SOURCES PREPEND ${source}/)
+    set(resources icon48x48.png=${source}/${APP_ICON})
+    set(resource_files ${source}/${APP_ICON})
+    file(GLOB catalogs CONFIGURE_DEPENDS RELATIVE ${source}/resources
+        ${source}/resources/${name}.cd ${source}/resources/*/${name}.cd)
+    foreach(catalog ${catalogs})
+        string(REGEX REPLACE "cd$" "catalog" made ${catalog})
+        get_filename_component(directory ${build}/resources/${catalog} DIRECTORY)
+        file(MAKE_DIRECTORY ${directory})
+        set(header)
+        set(header_option)
+        if(catalog STREQUAL "${name}.cd")
+            set(header ${build}/resources/${name}.h)
+            set(header_option -h ${header})
+        endif()
+        add_custom_command(OUTPUT ${build}/resources/${made} ${header}
+            COMMAND ${CATCOMP} ${header_option} -o ${build}/resources/${made} ${source}/resources/${catalog}
+            DEPENDS ${CATCOMP} ${source}/resources/${catalog}
+            VERBATIM)
+        list(APPEND resources ${made}=${build}/resources/${made})
+        list(APPEND resource_files ${build}/resources/${made} ${header})
+    endforeach()
+    add_custom_command(OUTPUT ${build}/${name}.res
+        COMMAND ${MKRES} ${build}/${name}.res ${resources}
+        DEPENDS ${MKRES} ${resource_files}
+        VERBATIM)
+    add_executable(${name} ${APP_SOURCES} ${build}/${name}.res)
+    target_compile_options(${name} PRIVATE -Wall)
+    target_include_directories(${name} PRIVATE ${build} ${SYLLABLE_INCLUDE})
+    target_link_libraries(${name} PRIVATE ${SYLLABLE_LIBRARY})
+    set_target_properties(${name} PROPERTIES LINK_DEPENDS ${build}/${name}.res)
+    add_custom_command(TARGET ${name} POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} --add-section .aresources=${build}/${name}.res $<TARGET_FILE:${name}>
+        VERBATIM)
+    install(TARGETS ${name} RUNTIME DESTINATION bin)
+endfunction()
+
+add_app(aclock utils/aclock SOURCES main.cpp gui/clockview.cpp ICON icon48x48.png)

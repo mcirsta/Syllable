@@ -1,0 +1,153 @@
+/* For aclock_test: what its talk needs of the desktop that no program of
+ * the system has yet.
+ *   desk waits SECONDS PROGRAM...
+ *	prints how often the threads of each program went to sleep in that
+ *	time, which is how often something woke them
+ *   desk icon PROGRAM
+ *	reads the icon in the program's file, which takes the server and a
+ *	translator, and prints its size and how many of its pixels are not
+ *	transparent
+ *   desk off
+ *	has the application server close the applications and turn the
+ *	system off
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <map>
+
+#include <syllable/msgport.h>
+#include <syllable/threads.h>
+
+#include <appserver/protocol.h>
+#include <gui/bitmap.h>
+#include <gui/image.h>
+#include <storage/file.h>
+#include <util/application.h>
+#include <util/message.h>
+#include <util/messenger.h>
+#include <util/resources.h>
+
+enum { MAX_THREAD_ID = 4000 };
+
+typedef std::map<thread_id, thread_info> ThreadMap;
+
+static ThreadMap all_threads()
+{
+	ThreadMap cThreads;
+
+	for ( thread_id hThread = 0; hThread < MAX_THREAD_ID; ++hThread )
+	{
+		thread_info sInfo;
+
+		if ( get_thread_info( hThread, &sInfo ) >= 0 )
+		{
+			cThreads[hThread] = sInfo;
+		}
+	}
+	return ( cThreads );
+}
+
+static int waits( int nSeconds, char **ppzNames )
+{
+	ThreadMap cBefore = all_threads();
+
+	sleep( nSeconds );
+	ThreadMap cAfter = all_threads();
+
+	for ( ; *ppzNames != NULL; ++ppzNames )
+	{
+		int nThreads = 0;
+		int nWaits = 0;
+
+		for ( ThreadMap::iterator i = cAfter.begin(); i != cAfter.end(); ++i )
+		{
+			const thread_info &sInfo = i->second;
+
+			if ( strcmp( sInfo.ti_process_name, *ppzNames ) != 0 )
+			{
+				continue;
+			}
+			int nNew = sInfo.ti_waits - ( cBefore.count( i->first ) ? cBefore[i->first].ti_waits : 0 );
+
+			nThreads++;
+			nWaits += nNew;
+			if ( nNew > 0 )
+			{
+				printf( "  %s %s: %d\n", *ppzNames, sInfo.ti_thread_name, nNew );
+			}
+		}
+		printf( "%s: %d threads, waits %d\n", *ppzNames, nThreads, nWaits );
+	}
+	return ( 0 );
+}
+
+static int icon( const char *pzProgram )
+{
+	new os::Application( "application/x-vnd.syllable-desk" );
+	os::File cFile( pzProgram );
+	os::Resources cResources( &cFile );
+	os::ResStream *pcStream = cResources.GetResourceStream( "icon48x48.png" );
+
+	if ( pcStream == NULL )
+	{
+		printf( "%s has no icon\n", pzProgram );
+		return ( 1 );
+	}
+	os::BitmapImage cImage( pcStream );
+	os::Bitmap *pcBitmap = cImage.LockBitmap();
+
+	if ( pcBitmap == NULL || pcBitmap->GetColorSpace() != os::CS_RGB32 )
+	{
+		printf( "the icon of %s cannot be read\n", pzProgram );
+		return ( 1 );
+	}
+	int nWidth = ( int )pcBitmap->GetBounds().Width() + 1;
+	int nHeight = ( int )pcBitmap->GetBounds().Height() + 1;
+	int nSeen = 0;
+
+	for ( int y = 0; y < nHeight; ++y )
+	{
+		uint32_t *pnRow = ( uint32_t * )( pcBitmap->LockRaster() + y * pcBitmap->GetBytesPerRow() );
+
+		for ( int x = 0; x < nWidth; ++x )
+		{
+			nSeen += ( pnRow[x] >> 24 ) != 0;
+		}
+	}
+	printf( "icon %d x %d, %d pixels seen\n", nWidth, nHeight, nSeen );
+	return ( 0 );
+}
+
+static int off()
+{
+	os::Message cMsg( os::DR_CLOSE_WINDOWS );
+
+	cMsg.AddInt32( "action", 1 );
+	if ( os::Messenger( get_app_server_port() ).SendMessage( &cMsg ) < 0 )
+	{
+		perror( "desk: the application server" );
+		return ( 1 );
+	}
+	return ( 0 );
+}
+
+int main( int argc, char **argv )
+{
+	if ( argc >= 4 && strcmp( argv[1], "waits" ) == 0 )
+	{
+		return ( waits( atoi( argv[2] ), argv + 3 ) );
+	}
+	if ( argc == 3 && strcmp( argv[1], "icon" ) == 0 )
+	{
+		return ( icon( argv[2] ) );
+	}
+	if ( argc == 2 && strcmp( argv[1], "off" ) == 0 )
+	{
+		return ( off() );
+	}
+	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | icon PROGRAM | off\n" );
+	return ( 2 );
+}

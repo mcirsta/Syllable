@@ -19,7 +19,9 @@
 
 #include <gui/font.h>
 #include "clockview.h"
-#include <macros.h>
+#include <algorithm>
+#include <math.h>
+#include <sys/time.h>
 
 ClockView::ClockView( Rect cFrame, Color32_s sColor, bool bShowSeconds, bool bDigital  ) : LayoutView( cFrame, "my_view" )
 {
@@ -52,8 +54,26 @@ void ClockView::FrameSized( const Point& cDelta )
    Invalidate(true);
 }
 
+/* The next tick comes when the time that is shown changes: at the next
+ * second, or at the next minute when the seconds are not shown. */
+void ClockView::startTimer()
+{
+    struct timeval sNow;
+    bigtime_t nWait;
+
+    gettimeofday( &sNow, NULL );
+    nWait = 1000000 - sNow.tv_usec;
+    if( !m_bShowSec )
+    {
+        nWait += ( 59 - sNow.tv_sec % 60 ) * 1000000LL;
+    }
+    GetWindow()->AddTimer( this, 0, nWait, true );
+}
+
 void ClockView::TimerTick( int nID )
 {   
+    startTimer();
+
     // long nCurSysTime = get_real_time() / 1000000;
 	time_t sTime;
     int h, m, s;
@@ -103,6 +123,10 @@ void ClockView::TimerTick( int nID )
 void ClockView::showSeconds( bool bShow )
 {
     m_bShowSec = bShow;
+    if( !m_bIsFirst )
+    {
+        TimerTick( 0 );                             // The timer has another time to wait.
+    }
     Invalidate( true );                             // Force full refresh.
 }
 
@@ -138,7 +162,7 @@ void ClockView::draw( const Rect& cUpdateRect )
     if( m_bIsFirst )
     {
        m_bIsFirst = false;
-       GetWindow()->AddTimer( this, 0, 5000, false );
+       TimerTick( 0 );
     }
     if( m_nHour < 0 )  return;                      // Not initialised yet.
 

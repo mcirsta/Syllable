@@ -20,7 +20,7 @@
 
 #include <gui/window.h>
 #include <gui/layoutview.h>
-#include <atheos/time.h>
+#include <time.h>
 #include <strings.h>
 #include <stdio.h>
 
@@ -30,6 +30,7 @@ using namespace os;
 class ClockView : public LayoutView
 {
     void draw( const Rect& cUpdateRect);
+    void startTimer();
     bool m_bIsFirst;                            // Initialisation flag.
     int m_nHour, m_nMin, m_nSec;                // Previous time shown.
     bool m_bShowSec;                            // Whether to show seconds moving.

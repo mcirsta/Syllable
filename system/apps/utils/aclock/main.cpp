@@ -19,12 +19,19 @@
 
 #include "mywindow.h"
 #include "resources/aclock.h"
-#include <gui/imagebutton.h>
+#include <gui/image.h>
+#include <util/image.h>
+#include <util/resources.h>
 
 // ---------------------------------------------------------------------------
 
 MyWindow::MyWindow( const Rect& cFrame) : Window( cFrame, "main_window", MSG_MAINWND_TITLE, WND_NO_ZOOM_BUT )
 {
+    // What the settings do not have
+    sColor = Color32_s( 255, 255, 255, 255 );
+    bDigital = false;
+    bSec = true;
+
     settings = new Settings();
     settings->Load();
 
@@ -82,7 +89,7 @@ MyWindow::MyWindow( const Rect& cFrame) : Window( cFrame, "main_window", MSG_MAI
     AddChild( m_pcDisplay );
 
 	// Set Icon
-	os::Resources cCol( get_image_id() );
+	os::Resources cCol( this_image() );
 	os::ResStream *pcStream = cCol.GetResourceStream( "icon48x48.png" );
 	os::BitmapImage *pcIcon = new os::BitmapImage( pcStream );
 	SetIcon( pcIcon->LockBitmap() );

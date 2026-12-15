@@ -983,6 +983,14 @@ if(SYLLABLE_USERLAND)
             VERBATIM)
     endforeach()
     add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres)
+
+    # The applications (../../apps), into apps_root/bin; the image has them
+    # in /usr/bin.
+    set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
+    set(app_files ${apps_root}/bin/aclock)
+    add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files}"
+        -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
+    add_dependencies(apps libsyllable resource_tools)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
@@ -1057,7 +1065,7 @@ if(SYLLABLE_USERLAND)
     # zones in /usr/share/zoneinfo, and the application server,
     # /usr/bin/appserver, which nothing starts yet, with its drivers for
     # the frame buffer, the keyboards and the mice in /usr/lib/appserver,
-    # and its fonts in /usr/share/fonts, and
+    # and its fonts in /usr/share/fonts, the applications in /usr/bin, and
     # libsyllable's translators in /usr/lib/syllable/translators.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
@@ -1090,6 +1098,10 @@ if(SYLLABLE_USERLAND)
     foreach(file ${translator_files})
         get_filename_component(name ${file} NAME)
         list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/syllable/translators/${name} ${file})
+    endforeach()
+    foreach(file ${app_files})
+        get_filename_component(name ${file} NAME)
+        list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/bin/${name} ${file})
     endforeach()
     add_custom_command(OUTPUT ${image_dir}/syllable.iso
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${image_dir}/root
@@ -1142,7 +1154,7 @@ if(SYLLABLE_USERLAND)
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
-                ${appserver_built} ${translator_files}
+                ${appserver_built} ${translator_files} ${app_files}
                 ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
@@ -1318,7 +1330,7 @@ if(SYLLABLE_USERLAND)
             -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
         # programs in C++, linked with the image's libsyllable.so.8
-        foreach(name window)
+        foreach(name window desk)
             set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             add_custom_command(OUTPUT ${program}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
@@ -1331,6 +1343,9 @@ if(SYLLABLE_USERLAND)
         endforeach()
         # a program with a window on that server
         add_disk_program_test(window_test window window)
+        # the clock, the first application; desk counts how often it and the
+        # server wake up
+        add_disk_program_test(aclock_test desk aclock)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)
