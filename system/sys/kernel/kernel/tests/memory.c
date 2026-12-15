@@ -1,5 +1,5 @@
 /*
- * Run by memory_test: mmap, munmap and mprotect of the Linux-shaped system
+ * Run by memory_test: mmap, munmap and mprotect of the Linux system
  * calls on parts of a mapping, MAP_FIXED, and a mapped file.
  *
  * Whether a page can be read or written is asked of the kernel, by giving

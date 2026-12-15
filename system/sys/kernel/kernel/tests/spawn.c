@@ -1,5 +1,5 @@
 /*
- * Test program for the Linux-shaped system calls, built against musl:
+ * Test program for the Linux system calls, built against musl:
  * starting programs with posix_spawn(), system(), popen() and vfork().
  * musl makes the first three with clone(), which gives a new process
  * while the caller waits until that process has started its program.

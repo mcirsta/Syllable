@@ -15,7 +15,7 @@ typedef int port_id;		/* a message port */
 typedef int area_id;		/* an area of memory */
 typedef int proc_id;		/* a process */
 typedef int thread_id;		/* a thread: its id is Linux's thread id */
-typedef int sem_id;		/* a semaphore of the old interface */
+typedef int sem_id;		/* a semaphore of the kernel */
 typedef int64_t bigtime_t;	/* a time in microseconds */
 typedef uint32_t flags_t;
 

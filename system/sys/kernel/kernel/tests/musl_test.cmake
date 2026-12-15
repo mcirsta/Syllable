@@ -1,5 +1,5 @@
 # Runs SCRIPT in a guest. The script runs PROGRAM, linked against our musl,
-# which uses the Linux-shaped system calls. The output must contain the text
+# which uses the Linux system calls. The output must contain the text
 # of the file EXPECT. The files in the list EXTRA, if any, are put beside
 # the program, in /test. HARDWARE, if set, is more arguments for QEMU, and
 # HOSTS a file that becomes /etc/hosts. DRIVER, if set, is a driver that

@@ -390,7 +390,7 @@ static LocalEnd_s *local_alloc_end( bool bBuffer )
 
 static void local_get_cred( LocalCred_s *psCred )
 {
-	/* the process id that getpid() of the Linux-shaped calls gives */
+	/* the process id that getpid() of the Linux calls gives */
 	psCred->lc_nProcess = CURRENT_PROC->pr_hFirstThread;
 	psCred->lc_nUser = sys_geteuid();
 	psCred->lc_nGroup = sys_getegid();

@@ -1,5 +1,5 @@
 /*
- * The third program for the Linux-shaped system calls, run by
+ * The third program for the Linux system calls, run by
  * processes_test: fork, execve, waiting for a child, and a pipe.
  *
  * The parent starts this program again as "child", with the child's standard

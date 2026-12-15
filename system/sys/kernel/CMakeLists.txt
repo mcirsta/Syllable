@@ -551,7 +551,7 @@ add_test(NAME usb_queue_test COMMAND ${CMAKE_COMMAND}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/usb_queue_test.cmake)
 
 # Programs linked against our musl (github.com/mcirsta/musl, installed
-# under MUSL_PREFIX) use the Linux-shaped system calls. They are built with
+# under MUSL_PREFIX) use the Linux system calls. They are built with
 # our GCC for i386-linux-musl (SYLLABLE_GCC_PREFIX, from
 # tools/build-gcc.sh), which was built against that musl. They are tested on
 # an image of our own, which needs bash and toybox (SYLLABLE_BASH_SOURCE

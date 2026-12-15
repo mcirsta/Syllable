@@ -51,8 +51,8 @@ echo "glob:" *
 rm other.txt 2>/dev/null || /bin/rm other.txt
 cd / && rmdir "$dir" && [[ ! -e $dir ]] && echo "cleanup: yes"
 
-# programs of the released system
-echo "external: $( /bin/echo old program )"
+# other programs
+echo "external: $( /bin/echo a program )"
 /bin/false
 echo "status: $?"
 

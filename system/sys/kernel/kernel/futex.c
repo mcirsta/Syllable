@@ -18,7 +18,7 @@
  */
 
 /*
- * Futexes of the Linux-shaped system calls: a thread waits on a word of
+ * Futexes of the Linux system calls: a thread waits on a word of
  * its memory until another thread of the same process wakes it. The C
  * library builds its locks and conditions on this.
  *

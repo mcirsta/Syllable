@@ -1,6 +1,6 @@
 /*
  *  The Syllable kernel
- *  Loading of programs that use the Linux-shaped system calls
+ *  Loading of programs that use the Linux system calls
  *
  *  This program is free software; you can redistribute it and/or
  *  modify it under the terms of version 2 of the GNU Library

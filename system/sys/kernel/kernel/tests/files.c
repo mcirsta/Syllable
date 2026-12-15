@@ -1,5 +1,5 @@
 /*
- * The second program for the Linux-shaped system calls, run by files_test:
+ * The second program for the Linux system calls, run by files_test:
  * memory from the heap, reading and writing files, file information, the
  * calls that take a directory to start from, access() and a directory
  * listing.

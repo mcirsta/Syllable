@@ -23,5 +23,5 @@ Everything runs in Arch WSL (`~/syllable` source, `~/build-kernel` build tree, N
 - `kerndbg()` output is compiled out unless the target defines `__ENABLE_DEBUG__`; `printk()` always prints.
 - The log prefix is `cpu:process::thread`. A fault with `SUPER` is in kernel mode.
 - Boot modules under `dev/` are stopped and started again from disk after the root file system is mounted, so every such driver runs `device_uninit()` and `device_init()` twice in the tests.
-- A program for the Linux-shaped calls that uses a missing call logs `Unimplemented system call N` (Linux i386 number).
+- A program for the Linux calls that uses a missing call logs `Unimplemented system call N` (Linux i386 number).
 - A bug in Syllable code gets a proper fix, not a test workaround (owner's rule).

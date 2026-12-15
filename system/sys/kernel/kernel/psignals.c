@@ -156,7 +156,7 @@ int get_signal_mode( int nSigNum )
 }
 
 /*
- * Signal frames of the Linux-shaped calls. They are those of Linux for i386:
+ * Signal frames of the Linux calls. They are those of Linux for i386:
  * the handler finds the return address, the signal number and, with
  * SA_SIGINFO, pointers to a siginfo_t and a ucontext_t. The return address
  * is the restorer of the C library, which calls sigreturn() or
@@ -204,7 +204,7 @@ static uint32 signal_stack( Thread_s *psThread, SysCallRegs_s *psRegs, SigAction
 	return ( psRegs->oldesp );
 }
 
-/** sigaltstack() of the Linux-shaped calls. */
+/** sigaltstack() of the Linux calls. */
 int sys_linux_sigaltstack( SysCallRegs_s *psRegs )
 {
 	Thread_s *psThread = CURRENT_THREAD;

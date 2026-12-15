@@ -194,7 +194,7 @@ static int copy_strings_to_stack( ArgCopy_s *psNode, uint32 **ppnVector, char **
 }
 
 /**
- * Builds the start-up stack of a program that uses the Linux-shaped system
+ * Builds the start-up stack of a program that uses the Linux system
  * calls: the argument count, the argument pointers, NULL, the environment
  * pointers, NULL and the auxiliary vector, with the strings above them.
  * pzPath is the path the program was started by, as execve() was given it

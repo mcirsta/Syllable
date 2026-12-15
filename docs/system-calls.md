@@ -1,22 +1,22 @@
-# System calls: three kinds
+# System calls: two kinds
 
-The kernel has three kinds of system calls. They differ in their numbers,
-in where they live and in who uses them. Calls of the same name exist in
-more than one kind, so check which kind you are reading.
+The kernel has two kinds of system calls. They differ in their numbers, in
+where they live and in who uses them.
 
 | Kind | Numbers | Kernel | C library | Used by |
 |---|---|---|---|---|
 | **Linux's calls** | Linux's i386 numbers, 0 to 4095 | `kernel/linux_calls.c`, table `g_apLinuxCalls` | musl as upstream has it: `<sys/syscall.h>`, `SYS_*` | every program built with our musl |
 | **Syllable's own calls** | 4096 and up | `kernel/syllable_calls.c`, table `g_apSyllableCalls` | our musl fork: `src/syllable/`, numbers `SYS_syllable_*` in `src/syllable/syscall_syllable.h`, functions in `<syllable/...>` | programs built with our musl that need what Linux lacks |
-| **The old native interface** | Syllable 0.6.7's numbers (`include/atheos/syscall.h`) | `kernel/syscall.s`, its table, and the `sys_*` functions it names | the released glibc port | the programs of the released image only, which no test starts since 2026-12-15 and only the super user can start; it is to be removed |
 
-A program built with our musl has the first two kinds. The kernel decides
-this when it starts the program: a program that `load_linux_program()`
-can map gets `pr_bLinuxCalls`, in `sys_execve()`, and from then on a call number is looked up as follows
-(`get_linux_call()`): the bits from 12 up choose the table, 0 for Linux's
-and 1 for Syllable's, and the 12 bits below give the place in it. A
-program of the released system has only the old interface, whose numbers
-mean other things.
+Every program has both. A call number is looked up as follows
+(`get_system_call()`): the bits from 12 up choose the table, 0 for Linux's
+and 1 for Syllable's, and the 12 bits below give the place in it.
+
+The calls of Syllable 0.6.7, with numbers of their own, are gone since
+2026-12-15 (owner: completely), and the programs of its release do not
+start. What only they could reach went too: semaphores and messages between
+threads for programs, `ptrace`, asynchronous I/O, `chroot` and the modes of
+the VESA BIOS. The kernel's own code calls its functions directly.
 
 ## Linux's calls
 
@@ -29,8 +29,7 @@ the kernel translates. Nothing that is not a Linux call goes in this table.
 
 These are what Syllable has and Linux does not: file systems
 (`initialize_fs`), attribute types and indexes, message ports and areas.
-Each keeps the name, the arguments and the meaning it had in Syllable, and
-most of them are the same kernel function that the old interface calls.
+Each keeps the name, the arguments and the meaning it had in Syllable.
 There is no wrapper library: the musl fork has each one as a bare system
 call, one file each, built into `libc` like the rest of musl.
 
@@ -71,20 +70,9 @@ included, so it is for the super user only, as Linux's `/dev/mem` is.
 `<syllable/messages.h>` has the codes of the messages, `M_NODE_MONITOR`
 for one, which libsyllable uses too. `<syllable/types.h>` has the types they share (`port_id`, `area_id`,
 `status_t`, `bigtime_t` and the others), with their old names.
-`open-items.md` (item 82) lists what the old interface has that is not yet
-here.
+`open-items.md` (item 82) lists what is not here.
 
-Where Linux has a call for what an old Syllable call did, the new
-interface has Linux's instead, and libsyllable is ported to it: the name
+Where Linux has a call for what a call of Syllable 0.6.7 did, there is only
+Linux's, and libsyllable is ported to it: the name
 of a thread is `prctl(PR_SET_NAME)` (`pthread_setname_np()`), its priority
 `setpriority()`, and turning the machine off `reboot()`.
-
-## The old native interface
-
-These are Syllable 0.6.7's calls, at its own numbers, for the binaries of
-the released image. No test starts one since 2026-12-15, so nothing checks
-these calls any more. Nothing new goes into them, and they are to be removed. Several of its calls have
-the names of Syllable's own calls (`create_port`, `send_msg`) or of Linux's
-(`open`, `read`) at other numbers. The glibc 2.7 port in
-`system/apps/utils/Builder/packages/Syllable/glibc-2.7` shows how it was
-used.

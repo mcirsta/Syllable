@@ -1,5 +1,5 @@
 /*
- * The first program for the Linux-shaped system calls: linked statically
+ * The first program for the Linux system calls: linked statically
  * against our musl and run by hello_test. It shows that the arguments, the
  * environment, the output and the exit status arrive.
  */

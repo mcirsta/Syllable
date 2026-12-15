@@ -1,5 +1,5 @@
 /*
- * The fourth program for the Linux-shaped system calls, run by signals_test:
+ * The fourth program for the Linux system calls, run by signals_test:
  * handlers with and without SA_SIGINFO, the signal mask, sigsuspend, a memory
  * fault that is caught, an alternate stack, a child that a signal ends, and
  * what a program started with execve inherits.

@@ -16,7 +16,7 @@ file tests: yes
 mapfile: 2 more
 glob: other.txt
 cleanup: yes
-external: old program
+external: a program
 status: 1
 wait: 5
 trap: USR1

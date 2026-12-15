@@ -1,5 +1,5 @@
 /*
- * Run by poll_test: select, pselect, poll and ppoll of the Linux-shaped
+ * Run by poll_test: select, pselect, poll and ppoll of the Linux
  * system calls, on a pipe, on a pseudo terminal, with a time limit and
  * with a signal.
  */

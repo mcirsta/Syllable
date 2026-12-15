@@ -301,9 +301,7 @@ int vsnprintf( char *buf, size_t size, const char *fmt, va_list args )
 
 		case 'n':
 			/* Nothing is stored, as in Linux since 3.13: no kernel
-			   code uses it, and a format that comes from a program
-			   (sys_DebugPrint()) could write where it liked with
-			   it. Its argument is taken. */
+			   code uses it. Its argument is taken. */
 			if ( qualifier == 'l' )
 				( void )va_arg( args, long * );
 			else if ( qualifier == 'L' )

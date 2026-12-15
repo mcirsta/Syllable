@@ -1,5 +1,5 @@
 /*
- * Test program for the Linux-shaped system calls, built against musl:
+ * Test program for the Linux system calls, built against musl:
  * sockets. A connection and datagrams over the loopback address, the
  * addresses the kernel reports, options, and the cases that must fail.
  */

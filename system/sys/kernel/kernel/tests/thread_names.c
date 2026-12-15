@@ -1,6 +1,6 @@
 /* Linux's calls for the name and the priority of a thread: prctl(),
  * pthread_setname_np(), setpriority() and getpriority(), which take the place
- * of the old interface's rename_thread() and set_thread_priority(). The
+ * of Syllable 0.6.7's rename_thread() and set_thread_priority(). The
  * kernel's view is read back with get_thread_info(). Runs on our own image.
  */
 #define _GNU_SOURCE

@@ -679,7 +679,7 @@ int sys_stat_index( const char *pzVolume, const char *pzName, struct index_info 
 	return ( nError );
 }
 
-/** The names of the indexes of a volume, for the Linux-shaped calls
+/** The names of the indexes of a volume, for the Linux calls
  * \par Description:
  * Writes the name of each index of the volume that pzVolume is on to
  * pzList, each with its zero, as Linux's listxattr() does the names of
