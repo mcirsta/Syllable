@@ -8,7 +8,7 @@ more than one kind, so check which kind you are reading.
 |---|---|---|---|---|
 | **Linux's calls** | Linux's i386 numbers, 0 to 4095 | `kernel/linux_calls.c`, table `g_apLinuxCalls` | musl as upstream has it: `<sys/syscall.h>`, `SYS_*` | every program built with our musl |
 | **Syllable's own calls** | 4096 and up | `kernel/syllable_calls.c`, table `g_apSyllableCalls` | our musl fork: `src/syllable/`, numbers `SYS_syllable_*` in `src/syllable/syscall_syllable.h`, functions in `<syllable/...>` | programs built with our musl that need what Linux lacks |
-| **The old native interface** | Syllable 0.6.7's numbers (`include/atheos/syscall.h`) | `kernel/syscall.s`, its table, and the `sys_*` functions it names | the released glibc port | the programs of the released image only, which no test starts since 2026-12-15; it is to be removed |
+| **The old native interface** | Syllable 0.6.7's numbers (`include/atheos/syscall.h`) | `kernel/syscall.s`, its table, and the `sys_*` functions it names | the released glibc port | the programs of the released image only, which no test starts since 2026-12-15 and only the super user can start; it is to be removed |
 
 A program built with our musl has the first two kinds. The kernel decides
 this when it starts the program: a program that `load_linux_program()`

@@ -454,13 +454,15 @@ int sys_execve( SysCallRegs_s *psRegs )
 	nTime5 = read_pentium_clock();
 #endif
 	/* A Linux program is mapped by its program headers. Anything else
-	 * goes to the loader of the old interface.
+	 * goes to the loader of the old interface, for the super user only:
+	 * its calls let every program restart the machine, set the clock or
+	 * write to the devices on the PCI bus.
 	 */
 	nError = load_linux_program( pzPath, &sProgram );
 	bLinux = ( nError == 0 );
 	if ( nError == 1 )
 	{
-		nError = load_image_inst( psProc->pr_psImageContext, pzPath, NULL, IM_APP_SPACE, &psImageInst, pzLibraryPath );
+		nError = is_root( false ) ? load_image_inst( psProc->pr_psImageContext, pzPath, NULL, IM_APP_SPACE, &psImageInst, pzLibraryPath ) : -ENOEXEC;
 	}
 
 #ifdef __PROFILE_EXEC
