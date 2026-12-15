@@ -453,6 +453,7 @@ static void t21142_timer(unsigned long data);
 static void mxic_timer(unsigned long data);
 static void pnic_timer(unsigned long data);
 static void comet_timer(unsigned long data);
+static void tulip_run_timer(struct device *dev, int next_tick);
 
 enum tbl_flag {
   HAS_MII=1, HAS_MEDIA_TABLE=2, CSR12_IN_SROM=4, ALWAYS_CHECK_MII=8,
@@ -1781,15 +1782,7 @@ tulip_open(struct device *dev)
            dev->name, inl(ioaddr + CSR0), inl(ioaddr + CSR5),
            inl(ioaddr + CSR6));
 
-#ifndef __ATHEOS__	
-  /* Set the timer to switch to check for link beat and perhaps switch
-     to an alternate media type. */
-  init_timer(&tp->timer);
-  tp->timer.expires = RUN_AT(next_tick);
-  tp->timer.data = (unsigned long)dev;
-  tp->timer.function = tulip_tbl[tp->chip_id].media_timer;
-  add_timer(&tp->timer);
-#endif	
+  tulip_run_timer(dev, next_tick);
 
   return 0;
 }
@@ -2054,6 +2047,18 @@ static int check_duplex(struct device *dev)
   return 0;
 }
 
+/* Sets the chip's media timer to run once, next_tick jiffies from now, as
+   Linux's add_timer() does: each media timer says when it is to run again.
+   start_timer() moves a timer that is already set. */
+static void tulip_run_timer(struct device *dev, int next_tick)
+{
+  struct tulip_private *tp = (struct tulip_private *)dev->priv;
+
+  if (dev->run_timer)
+    start_timer(dev->timer, (timer_callback*)tulip_tbl[tp->chip_id].media_timer,
+                (void*)dev, (bigtime_t)next_tick * (1000000 / HZ), true);
+}
+
 static void tulip_timer(unsigned long data)
 {
   struct device *dev = (struct device *)data;
@@ -2209,10 +2214,7 @@ static void tulip_timer(unsigned long data)
   }
   break;
   }
-#ifndef __ATHEOS__	
-  tp->timer.expires = RUN_AT(next_tick);
-  add_timer(&tp->timer);
-#endif	
+  tulip_run_timer(dev, next_tick);
 }
 
 /* Handle the 21143 uniquely: do autoselect with NWay, not the EEPROM list
@@ -2287,10 +2289,7 @@ static void t21142_timer(unsigned long data)
     tulip_tx_timeout(dev);
   }
 	
-#ifndef __ATHEOS__
-  tp->timer.expires = RUN_AT(next_tick);
-  add_timer(&tp->timer);
-#endif	
+  tulip_run_timer(dev, next_tick);
 }
 
 static void t21142_start_nway(struct device *dev)
@@ -2445,10 +2444,7 @@ static void mxic_timer(unsigned long data)
            inl(ioaddr + CSR12));
   }
   if (next_tick) {
-#ifndef __ATHEOS__	    
-    tp->timer.expires = RUN_AT(next_tick);
-    add_timer(&tp->timer);
-#endif		
+    tulip_run_timer(dev, next_tick);
   }
 }
 
@@ -2568,10 +2564,7 @@ static void pnic_timer(unsigned long data)
       }
     }
   }
-#ifndef __ATHEOS__	
-  tp->timer.expires = RUN_AT(next_tick);
-  add_timer(&tp->timer);
-#endif	
+  tulip_run_timer(dev, next_tick);
 }
 
 static void comet_timer(unsigned long data)
@@ -2585,10 +2578,7 @@ static void comet_timer(unsigned long data)
     printk(KERN_DEBUG "%s: Comet link status %4.4x partner capability "
            "%4.4x.\n",
            dev->name, inl(ioaddr + 0xB8), inl(ioaddr + 0xC8));
-#ifndef __ATHEOS__	
-  tp->timer.expires = RUN_AT(next_tick);
-  add_timer(&tp->timer);
-#endif	
+  tulip_run_timer(dev, next_tick);
 }
 
 static void tulip_tx_timeout(struct device *dev)
@@ -3581,12 +3571,11 @@ static status_t tulip_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* 
     {
     case SIOC_ETH_START:
       {
-	struct tulip_private *tp = (struct tulip_private*) psDev->priv;
         psDev->packet_queue = pArgs;
-        tulip_open( psDev );
+        /* tulip_open() sets the media timer */
+        psDev->timer = create_timer();
         psDev->run_timer = true;
-		 psDev->timer = create_timer();
-		 start_timer( psDev->timer, (timer_callback*)tulip_tbl[tp->chip_id].media_timer, (void*)psDev, 60, false );
+        tulip_open( psDev );
         break;
       }
     case SIOC_ETH_STOP:
