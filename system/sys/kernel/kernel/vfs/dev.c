@@ -652,7 +652,8 @@ static int load_device( Device_s *psDevice )
  * SEE ALSO:
  ****************************************************************************/
 
-static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBase )
+/* pzPath is the directory's path in a buffer of nPathSize bytes. */
+static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathSize )
 {
 	int nDir;
 	struct kernel_dirent sDirEnt;
@@ -705,11 +706,19 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBa
 		}
 		if( strcmp( sDirEnt.d_name, "graphics" ) == 0 && g_bDisableGFXDrivers == true )
 			continue;
+		/* room for the name, and for the '/' after it when the entry is
+		   a directory that is scanned later */
+		if ( nPathLen + strlen( sDirEnt.d_name ) + 2 > nPathSize )
+		{
+			printk( "Error: scan_driver_dir() name too long: %s%s\n", pzPath, sDirEnt.d_name );
+			continue;
+		}
 		strcat( pzPath, sDirEnt.d_name );
 		nError = stat( pzPath, &sStat );
 		if ( nError < 0 )
 		{
 			printk( "Error: scan_driver_dir() failed to stat %s\n", pzPath );
+			pzPath[nPathLen] = '\0';	// Remove leaf name
 			continue;
 		}
 		if ( S_ISDIR( sStat.st_mode ) )
@@ -769,6 +778,9 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathBa
 	close( nDir );
       out:
 	LOCK( g_hMutex );
+	/* the pause before the next scan counts from the end of this one: a
+	   scan that took longer than the pause was started again at once */
+	psParentNode->fn_nLastScanTime = get_system_time();
 	end_loading( &psParentNode->fn_hScanner );
 	UNLOCK( g_hMutex );
 }
@@ -953,7 +965,7 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 		UNLOCK( g_hMutex );
 		if ( psDevice == NULL || device_is_current( psDevice ) == false )
 		{
-			scan_driver_dir( psParentNode, zPath, strlen( zPath ) );
+			scan_driver_dir( psParentNode, zPath, sizeof( zPath ) );
 		}
 	}
 
@@ -1744,7 +1756,7 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 			/* Check if already loaded */
 			if ( psDevice == NULL || device_is_current( psDevice ) == false )
 			{
-				scan_driver_dir( psNode, zPath, strlen( zPath ) );
+				scan_driver_dir( psNode, zPath, sizeof( zPath ) );
 			}
 		}
 
