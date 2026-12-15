@@ -1021,11 +1021,16 @@ void AppServer::Run( void )
  * \par		Description:
  *		Called after receiving a DR_CLOSE_WINDOWS message. The method
  *		will close all windows. It will run in its own thread.
+ *
+ *		The dock and then the desktop end last, when every other program
+ *		is gone: the end of the dock is the end of the session, which init
+ *		answers with a new one.
  * \author Arno Klenke
  *****************************************************************************/
 void AppServer::CloseWindows( void *pData )
 {
 	int* pnAction = (int*)pData;
+	bool bCloseDock = false;
 	
 	restart:
 	SrvApplication::LockAppList();
@@ -1034,18 +1039,18 @@ void AppServer::CloseWindows( void *pData )
 	/* Close all applications */
 	while( pcApp )
 	{
+		bool bIsDock = pcApp->GetName() == "application/syllable-Dock";
 		if( !( pcApp->GetName() == "application/syllable-Desktop" ||
 			   pcApp->GetName() == "media_server" ||
 			   pcApp->GetName() == "registrar" ||
-			   pcApp->GetName() == "application/x-vnd.syllable-login_application" ) )
+			   pcApp->GetName() == "application/x-vnd.syllable-login_application" ||
+			   ( bIsDock && !bCloseDock ) ) )
 		{
 			if( !pcApp->IsClosing() )
 			{
 				fprintf( stderr, "Closing %s ... \n", pcApp->GetName().c_str() );
 				pcApp->SetClosing( true );
-				os::Message cMsg( os::M_QUIT );
-				if( pcApp->GetName() == "application/syllable-Dock" )
-					cMsg.SetCode( os::M_TERMINATE );
+				os::Message cMsg( bIsDock ? os::M_TERMINATE : os::M_QUIT );
 				pcApp->PostUsrMessage( &cMsg );
 			}
 			SrvApplication::UnlockAppList();
@@ -1054,6 +1059,12 @@ void AppServer::CloseWindows( void *pData )
 			goto restart;
 		}
 		pcApp = pcApp->GetNextApp();
+	}
+	if( !bCloseDock )
+	{
+		SrvApplication::UnlockAppList();
+		bCloseDock = true;
+		goto restart;
 	}
 	
 	/* Close the desktop */
