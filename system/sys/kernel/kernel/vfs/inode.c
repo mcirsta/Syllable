@@ -2081,6 +2081,11 @@ int sys_unmount( const char *pzPath, bool bForce )
 		goto error4;
 	}
 
+	/* The volume counts as open until the end of this function. The inodes
+	 * that a forced unmount leaves in use may all be released while the
+	 * driver unmounts, and put_inode() deletes the volume with the last. */
+	atomic_inc( &psVol->v_nOpenCount );
+
 	flush_volume_inodes( psVol );
 	kassertw( atomic_read( &psMountPnt->i_nCount ) == 1 );
 
@@ -2092,7 +2097,7 @@ int sys_unmount( const char *pzPath, bool bForce )
 
 	if ( bHasOpenFiles )
 	{
-		printk( "Force-unmount filesystem while %d files are open\n", atomic_read( &psVol->v_nOpenCount ) );
+		printk( "Force-unmount filesystem while %d files are open\n", atomic_read( &psVol->v_nOpenCount ) - 1 );
 	}
 
 	nError = psVol->v_psOperations->unmount( psVol->v_pFSData );
@@ -2113,7 +2118,11 @@ int sys_unmount( const char *pzPath, bool bForce )
 
 	atomic_dec( &psInode->i_nCount );	// release the mount point
 	put_inode( psInode );	// reverse the get_inode() above.
-	if ( atomic_read( &psVol->v_nOpenCount ) == 0 )
+
+	/* Under the lock that put_inode() counts the volume's inodes down
+	 * under: if any is left, the last of them deletes the volume. */
+	LOCK( g_hInodeHashSem );
+	if ( atomic_dec_and_test( &psVol->v_nOpenCount ) )
 	{
 		delete_semaphore( psVol->v_hMutex );
 		kfree( psVol );
@@ -2122,6 +2131,7 @@ int sys_unmount( const char *pzPath, bool bForce )
 	{
 		unlock_semaphore_ex( psVol->v_hMutex, VOLUME_MUTEX_COUNT );
 	}
+	UNLOCK( g_hInodeHashSem );
 	return ( 0 );
       error4:
 	UNLOCK_INODE_RW( psMountPnt );

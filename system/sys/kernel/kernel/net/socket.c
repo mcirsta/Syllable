@@ -1276,10 +1276,9 @@ static int sk_close( void *pVolume, void *pNode, void *pCookie )
 	Socket_s *psSocket = pNode;
 	int nError;
 
-	atomic_dec( &psSocket->sk_nOpenCount );
-	kassertw( atomic_read( &psSocket->sk_nOpenCount ) >= 0 );
-
-	if ( atomic_read( &psSocket->sk_nOpenCount ) == 0 && psSocket->sk_psOps->close != NULL )
+	/* counted down and tested in one step: of two closes at once only one
+	 * may find the count at zero */
+	if ( atomic_dec_and_test( &psSocket->sk_nOpenCount ) && psSocket->sk_psOps->close != NULL )
 	{
 		nError = psSocket->sk_psOps->close( psSocket );
 	}

@@ -1,0 +1,8 @@
+TEST BEGIN
+unmount with a file open: Resource busy
+forced unmount: done
+read of the file: fails
+the file after it: as written
+left a directory at the time of a forced unmount: 40 times
+exit status 0
+TEST END

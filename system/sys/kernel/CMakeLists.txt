@@ -768,6 +768,10 @@ if(SYLLABLE_USERLAND)
     set(MUSL_TEST_HARDWARE -drive
         file=${CMAKE_CURRENT_BINARY_DIR}/fat_names.img,format=raw,if=ide,index=3,snapshot=on)
     add_musl_program_test(fat_names ${SYLLABLE_IMAGE_ROOT}/bin/ls)
+    # force_unmount_test: on the same disk, a forced unmount with a file
+    # open, and with a current directory in the volume that is left while
+    # the driver unmounts (kernel/vfs/inode.c sys_unmount())
+    add_musl_test(force_unmount)
     unset(MUSL_TEST_HARDWARE)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
