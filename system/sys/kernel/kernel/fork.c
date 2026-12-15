@@ -453,7 +453,7 @@ thread_id create_init_proc( const char *Name )
 		
 		psRegs->ds = DS_KERNEL;
 		psRegs->es = DS_KERNEL;
-		psRegs->fs = DS_KERNEL;
+		psRegs->fs = FS_PROCESSOR;
 		psRegs->gs = DS_KERNEL;
 		psRegs->eip = (uint32)system_init;
 		psRegs->cs = CS_KERNEL;
@@ -507,7 +507,7 @@ thread_id create_idle_thread( const char *Name )
 		
 	psRegs->ds = DS_KERNEL;
 	psRegs->es = DS_KERNEL;
-	psRegs->fs = DS_KERNEL;
+	psRegs->fs = FS_PROCESSOR;
 	psRegs->gs = DS_KERNEL;
 	psRegs->eip = (uint32)idle_loop;
 	psRegs->cs = CS_KERNEL;

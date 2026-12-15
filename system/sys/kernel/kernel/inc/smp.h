@@ -29,13 +29,15 @@
 
 /* Each processor has a GDT of its own, as on Linux, so that the descriptor of
  * thread-local storage (GS_TLS) can be that of the thread it runs. Entries: 0
- * null, 1 to 4 the code and data descriptors, 6 thread-local storage, from 8
- * the TSS of every processor, then the double fault's TSS (kasan.c). */
+ * null, 1 to 4 the code and data descriptors, 6 thread-local storage, 7 the
+ * processor's own data (FS_PROCESSOR), from 8 the TSS of every processor, then
+ * the double fault's TSS (kasan.c). */
 #define GDT_ENTRY_COUNT		( 8 + MAX_CPU_COUNT + 1 )
 
 typedef struct
 {
 	struct i3Desc pi_asGDT[GDT_ENTRY_COUNT] __attribute__ ( ( aligned( 8 ) ) );
+	int pi_nNumber;	/* its place in g_asProcessorDescs */
 	int pi_nAcpiId;
 	char pi_anVendorID[16];
 	char pi_zName[255];
@@ -79,6 +81,22 @@ typedef struct
 /* This is the number of bits of precision for pi_nDelayCount.  Each bit takes on average 1.5 / INT_FREQ
    seconds.  This is a little better than 1%. */
 #define LPS_PREC 8;
+
+/* In the kernel %fs has FS_PROCESSOR, whose base in each processor's GDT is how far its
+ * ProcessorInfo_s is from the first one, as Linux has it for its per-processor data. Every way
+ * into the kernel loads it (syscall.s), and load_processor_gdt() when a processor starts. Until
+ * init_descriptors() %fs is flat and gives the first one. */
+#define READ_PROCESSOR_FIELD( field )	\
+({	\
+	__typeof__( g_asProcessorDescs[0].field ) __nValue;	\
+	__asm__ __volatile__( "movl %%fs:%1,%0" : "=r"( __nValue ) : "m"( g_asProcessorDescs[0].field ) );	\
+	__nValue;	\
+})
+
+static inline int get_processor_id( void )
+{
+	return( READ_PROCESSOR_FIELD( pi_nNumber ) );
+}
 
 static inline volatile ProcessorInfo_s* get_processor( void )
 {

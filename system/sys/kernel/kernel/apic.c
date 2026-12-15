@@ -32,10 +32,8 @@
 #include <inc/mpc.h>
 #include <inc/acpi.h>
 
-/* Ensure get_processor_id() works on non-smp machines.  Will be set to the virtual address of local APIC later
-   if this is a SMP machine. */
-static uint32 g_nFakeCPUID = 0;
-vuint32 g_nApicAddr = ( (uint32)&g_nFakeCPUID ) - APIC_ID;
+/* The virtual address of the local APIC, once init_apic() has mapped it */
+vuint32 g_nApicAddr = 0;
 
 static vuint32 g_nApicBase = APIC_DEFAULT_PHYS_BASE;
 bool g_bAPICPresent = false;
@@ -302,12 +300,6 @@ static int smp_read_acpi_madt( void )
 
 static void smp_init_default_config( int nConfig )
 {
-	/* We need to know what the local APIC id of the boot CPU is! */
-
-	/* NOTE: The MMU is still disabled. */
-	g_nBootCPU = GET_APIC_LOGICAL_ID( g_nApicBase + APIC_ID );
-	g_nFakeCPUID = SET_APIC_LOGICAL_ID( g_nBootCPU );
-
 	/* 2 CPUs, numbered 0 & 1. */
 	g_asProcessorDescs[0].pi_bIsPresent = true;
 	g_asProcessorDescs[1].pi_bIsPresent = true;
@@ -773,8 +765,6 @@ int init_apic( bool bScanACPI )
 	if( bFound )
 	{
 		/* Map the APIC registers */
-		/* g_nApicAddr must stay valid until the registers are mapped:
-		   get_processor_id() reads through it. */
 		void *pApicAddr = NULL;
 		area_id hApicArea = create_area( "apic_registers", &pApicAddr, PAGE_SIZE, PAGE_SIZE, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
 		if( hApicArea < 0 )
@@ -794,7 +784,7 @@ int init_apic( bool bScanACPI )
 		bFound = test_local_apic();
 		if( bFound == false )
 		{
-			g_nApicAddr = ( (uint32)&g_nFakeCPUID ) - APIC_ID;
+			g_nApicAddr = 0;
 			delete_area( hApicArea );
 
 			kerndbg( KERN_WARNING, "Local APIC test failed!\n" );
@@ -804,16 +794,17 @@ int init_apic( bool bScanACPI )
 			/* At this point the AP processors havn't been started, so we must be running on the
 			   boot CPU.  By default it is assumed the boot CPU is #0, but it may not be. */
 
-			int nCPU = get_processor_id();
+			int nCPU = apic_get_processor_id();
 			if( g_nBootCPU != nCPU )
 			{
 				g_nBootCPU = nCPU;	/* g_asProcessorDescs is the same for every processor at this point: see init_cpuid() */
 				g_anLogicToRealID[0] = nCPU;
 			}
-		}
 
-		/* g_nBootCPU is now valid no matter which CPU we booted on, so we can load its GDT and task register */
-		load_processor_gdt( g_nBootCPU );
+			/* g_nBootCPU is now valid no matter which CPU we booted on, so we can load its GDT and task
+			   register. Without an APIC init_smp() loads the task register, which can be done only once. */
+			load_processor_gdt( g_nBootCPU );
+		}
 
 		/* This may be useful information */
 		printk( "Boot from CPU #%d.\n", g_nBootCPU );

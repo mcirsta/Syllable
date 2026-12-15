@@ -65,6 +65,9 @@ static const uint16_t DS_USER		= 0x23;	/* User (Ring 3) data segment */
   /* Thread-local storage (Ring 3): entry 6, as on Linux, in each processor's GDT */
 static const uint16_t GS_TLS		= 0x33;
 
+  /* The processor's own data (Ring 0): %fs has it in the kernel, see get_processor_id() */
+static const uint16_t FS_PROCESSOR	= 0x38;
+
 
 /**** END OF VM86 STUFF ***************************************/
 

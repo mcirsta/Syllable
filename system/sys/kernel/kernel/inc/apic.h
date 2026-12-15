@@ -149,8 +149,9 @@ static __inline__ void apic_wait_icr_idle( void )
 		/* EMPTY */;
 }
 
-/* A whole 32-bit read: the APIC gives 0 for a byte read, which GCC makes of a plain one. */
-static inline int get_processor_id( void )
+/* The processor's number as its APIC has it, for before get_processor_id() knows it.
+   A whole 32-bit read: the APIC gives 0 for a byte read, which GCC makes of a plain one. */
+static inline int apic_get_processor_id( void )
 {
 	return GET_APIC_LOGICAL_ID( apic_read( APIC_ID ) );
 }

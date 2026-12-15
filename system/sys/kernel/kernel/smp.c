@@ -365,9 +365,11 @@ static void ap_start( void )
 	int nCPU;
 	bool bAPIC;
 
-	nCPU = get_processor_id();
+	/* First of all: without its GDT the processor has no number (get_processor_id()) */
+	nCPU = apic_get_processor_id();
+	load_processor_gdt( nCPU );
+	__asm__ __volatile__( "mov %0,%%ds;mov %0,%%es;mov %0,%%gs;mov %0,%%ss;"::"r" ( 0x18 ) );
 	kerndbg( KERN_DEBUG, "CPU #%d in ap_entry_proc()\n", nCPU );
-	
 
 	/* Workaround for lazy bios'es that forget to enable the cache on AP processors.
 	   Also set NE and MP flags and clear EM flag for x87 native mode */
@@ -387,9 +389,6 @@ static void ap_start( void )
 	sIDT.Base = (uint32)g_sSysBase.ex_IDT;
 	sIDT.Limit = 0x7ff;
 	SetIDT( &sIDT );
-
-	load_processor_gdt( nCPU );
-	__asm__ __volatile__( "mov %0,%%ds;mov %0,%%es;mov %0,%%fs;mov %0,%%gs;mov %0,%%ss;"::"r" ( 0x18 ) );
 
 	/* Ensure our APIC is working correctly */
 	bAPIC = test_local_apic();
@@ -684,13 +683,8 @@ void shutdown_processor( void )
 
 Thread_s *get_current_thread( void )
 {
-	Thread_s *psThread;
-	uint32 nFlags = cli();
-
-	psThread = get_processor()->pi_psCurrentThread;
-
-	put_cpu_flags( nFlags );
-	return( psThread );
+	/* One instruction, so the thread cannot be moved to another processor inside it */
+	return( READ_PROCESSOR_FIELD( pi_psCurrentThread ) );
 }
 
 Thread_s *get_idle_thread( void )

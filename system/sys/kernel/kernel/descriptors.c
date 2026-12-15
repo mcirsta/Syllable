@@ -186,7 +186,8 @@ uint8 get_gdt_desc_access( uint16 desc )
  * \par Description:
  * Called on the processor itself: on the boot processor once init_apic()
  * knows its number, on another when it starts.
- * \param nCPU	The processor, as get_processor_id() gives it
+ * From then on get_processor_id() gives its number.
+ * \param nCPU	The processor's number
  ****************************************************************************/
 void load_processor_gdt( int nCPU )
 {
@@ -195,6 +196,7 @@ void load_processor_gdt( int nCPU )
 	sGDT.Base = ( uint32 )g_asProcessorDescs[nCPU].pi_asGDT;
 	sGDT.Limit = sizeof( g_asProcessorDescs[nCPU].pi_asGDT ) - 1;
 	SetGDT( &sGDT );
+	__asm__ __volatile__( "mov %0,%%fs"::"r"( ( uint32 )FS_PROCESSOR ) );
 	SetTR( ( 8 + nCPU ) << 3 );
 }
 
@@ -431,6 +433,15 @@ void init_descriptors()
 	set_gdt_desc_base( GS_TLS, 0x00000000 );
 	set_gdt_desc_limit( GS_TLS, 0xffffffff );
 	set_gdt_desc_access( GS_TLS, 0xf2 );
+
+	/* The processor's own data: the base is how far it is from the first one's */
+	for ( i = 0; i < MAX_CPU_COUNT; i++ )
+	{
+		g_asProcessorDescs[i].pi_nNumber = i;
+		set_cpu_gdt_desc_base( i, FS_PROCESSOR, i * sizeof( ProcessorInfo_s ) );
+	}
+	set_gdt_desc_limit( FS_PROCESSOR, 0xffffffff );
+	set_gdt_desc_access( FS_PROCESSOR, 0x92 );
 	
 	/* Initialize the TSS descriptors for every CPU */
 	for ( i = 0; i < MAX_CPU_COUNT; i++ )
@@ -443,7 +454,7 @@ void init_descriptors()
 		psTSS->ss = DS_KERNEL;
 		psTSS->ds = DS_KERNEL;
 		psTSS->es = DS_KERNEL;
-		psTSS->fs = DS_KERNEL;
+		psTSS->fs = FS_PROCESSOR;
 		psTSS->gs = DS_KERNEL;
 		psTSS->eflags = 0x203246;
 
@@ -459,11 +470,12 @@ void init_descriptors()
 
 	
 	/* Until init_apic() knows the boot processor's number, it uses the first
-	 * GDT: they are all the same so far. */
+	 * GDT and is number 0. */
 	IDT.Base = ( uint32 )g_asProcessorDescs[0].pi_asGDT;
 	IDT.Limit = sizeof( g_asProcessorDescs[0].pi_asGDT ) - 1;
 	SetGDT( &IDT );
-	__asm__ volatile ( "mov %0,%%ds;mov %0,%%es;mov %0,%%fs;mov %0,%%gs;mov %0,%%ss;"::"r" ( 0x18 ) );
+	__asm__ volatile ( "mov %0,%%ds;mov %0,%%es;mov %0,%%gs;mov %0,%%ss;"::"r" ( 0x18 ) );
+	__asm__ volatile ( "mov %0,%%fs"::"r"( ( uint32 )FS_PROCESSOR ) );
 }
  
  

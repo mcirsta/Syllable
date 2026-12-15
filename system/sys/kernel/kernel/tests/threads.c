@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -241,6 +242,39 @@ static void *keep_gs( void *pArg )
 	return ( void * )nWrong;
 }
 
+static unsigned short read_fs( void )
+{
+	unsigned short nFS;
+
+	__asm__ __volatile__( "mov %%fs,%0" : "=r" ( nFS ) );
+	return nFS;
+}
+
+/* The kernel uses %fs itself: a program's must be as it was after a system
+   call, a page fault, and a sleep that may move the thread. */
+static int lost_fs( void )
+{
+	int nLost = 0;
+	int i;
+
+	for ( i = 0; i < 100; ++i )
+	{
+		unsigned short nFS;
+		volatile char *pPage = mmap( NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+
+		/* the descriptor of %gs, so that it differs from what the kernel starts a program with */
+		__asm__ __volatile__( "mov %%gs,%0\n\tmov %0,%%fs" : "=r" ( nFS ) );
+		getppid();
+		nLost += read_fs() != nFS;
+		*pPage = 1;
+		nLost += read_fs() != nFS;
+		nap( 1 );
+		nLost += read_fs() != nFS;
+		munmap( ( void * )pPage, 4096 );
+	}
+	return nLost;
+}
+
 int main( void )
 {
 	pthread_t ahThreads[8];
@@ -392,6 +426,9 @@ int main( void )
 		nap( 50 );
 		printf( "  ran: %s\n", ( nResult == 0 ) ? "yes" : strerror( nResult ) );
 	}
+
+	printf( "%%fs after calls, page faults and sleeps\n" );
+	printf( "  lost: %d\n", lost_fs() );
 
 	printf( "%%gs kept and loaded again\n" );
 	nSum = 0;

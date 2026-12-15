@@ -1404,7 +1404,7 @@ static void init_double_fault( void )
 		psTSS->ss = DS_KERNEL;
 		psTSS->ds = DS_KERNEL;
 		psTSS->es = DS_KERNEL;
-		psTSS->fs = DS_KERNEL;
+		psTSS->fs = FS_PROCESSOR;
 		psTSS->gs = DS_KERNEL;
 		psTSS->IOMapBase = 104;	/* past the limit: no I/O map */
 		set_cpu_gdt_desc_base( i, nSelector, ( uint32 )psTSS );

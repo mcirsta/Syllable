@@ -96,7 +96,6 @@ void init_elf_loader( void );
 void idle_loop( void );
 
 extern void SysCallEntry( void );
-extern void probe( void );
 extern void exc0( void );
 extern void exc1( void );
 extern void exc2( void );
@@ -323,7 +322,6 @@ static void init_interrupt_table( void )
 	set_interrupt_gate( 0x2f, irqf );
 
 	set_trap_gate( 0x80, SysCallEntry );
-	set_trap_gate( 0x81, probe );
 }
 
 int get_boot_module_count( void )

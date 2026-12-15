@@ -25,7 +25,6 @@
 #define _C_SYM( sym ) sym	
 	
 	.global _C_SYM( SysCallEntry )
-	.global	_C_SYM( probe )
 	.global	_C_SYM( ret_from_sys_call )
 	.global	_C_SYM( exit_from_sys_call )
 	.global _C_SYM( Schedule )
@@ -83,6 +82,7 @@
 #define	USER_CS		0x13
 #define	KERNEL_CS	0x08
 #define	KERNEL_DS	0x18
+#define	FS_PROCESSOR	0x38	/* inc/intel.h */
 
 
 CF_MASK		= 0x00000001
@@ -116,12 +116,10 @@ VM_MASK		= 0x00020000
 
 
 
-#	push  %gs;		
-#	push  %fs;		
 #define	ENTER_SYSCALL		\
 	cld;			\
 	push  %gs;		\
-	push  $0;		\
+	push  %fs;		\
 	push  %es;		\
 	push  %ds;		\
 	pushl %eax;		\
@@ -141,9 +139,9 @@ VM_MASK		= 0x00020000
 	cmpw  %dx,%cx;		\
 	je    2f;		\
 	mov   %dx,%es;		\
-2:;
-/*	mov %dx,%fs; 
-	mov %dx,%gs;*/
+2:				\
+	movl  $FS_PROCESSOR,%edx;	\
+	mov   %dx,%fs;
 
 #define EXIT_SYSCALL	\
 	popl %ebx;	\
@@ -167,10 +165,9 @@ VM_MASK		= 0x00020000
 3:			\
 	addl $4,%esp;	\
 4:			\
-	addl $4 + 8,%esp;   \
+	pop  %fs;	\
+	addl $8,%esp;	/* %gs and orig_eax */	\
 	iret
-#	pop %fs; \
-#	pop  %gs;	\
 
 
 
@@ -245,47 +242,6 @@ _C_SYM( TSIHand ):
 
 
 	
-_C_SYM( probe ):
-	pushl	%eax
-	cld;
-	push %gs;
-	push %fs;
-	push %es;
-	push %ds;
-	pushl %eax;
-	pushl %ebp;
-	pushl %edi;
-	pushl %esi;
-	pushl %edx;
-	pushl %ecx;
-	pushl %ebx;
-	movl $0x23,%edx;
-	mov %dx,%ds;
-	mov %dx,%es;
-	
-
-#	cmpw	$USER_CS, CS(%esp)
-#	jne	no_sig_check
-	movl	%esp,%edx
-	pushl	%edx		# push pointer to stack frame
-	call	_C_SYM( handle_signals )
-	addl	$4,%esp
-#no_sig_check:
-		
-	popl %ebx;
-	popl %ecx;
-	popl %edx;
-	popl %esi;
-	popl %edi;
-	popl %ebp;
-	popl %eax;
-	pop %ds;
-	pop %es;
-	pop %fs;
-	pop %gs;
-	addl $4,%esp;
-	iret
-		
 _C_SYM( SysCallEntry ):
 	pushl	%eax
 	ENTER_SYSCALL
@@ -525,8 +481,8 @@ error_code:
 	movl	$0x23,%edx
 	mov	%dx,%ds
 	mov	%dx,%es
+	movl	$FS_PROCESSOR,%edx
 	mov	%dx,%fs
-#	mov	%dx,%gs
 	
 #	movl	%db6,%edx
 #	movl	%edx,dbgreg6(%eax)  # save current hardware debugging status
@@ -600,8 +556,8 @@ exc:
 	movl	$0x23,%edx
 	mov	%dx,%ds
 	mov	%dx,%es
+	movl	$FS_PROCESSOR,%edx
 	mov	%dx,%fs
-#	mov	%dx,%gs
 	
 #	movl	%db6,%edx
 #	movl	%edx,dbgreg6(%eax)  # save current hardware debugging status

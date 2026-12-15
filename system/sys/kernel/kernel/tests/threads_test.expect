@@ -22,6 +22,8 @@ signals
   handled by: the other thread
 a detached thread
   ran: yes
+%fs after calls, page faults and sleeps
+  lost: 0
 %gs kept and loaded again
   its own thread each time: yes
 the end

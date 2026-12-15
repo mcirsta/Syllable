@@ -593,7 +593,7 @@ thread_id spawn_kernel_thread( const char *const pzName, void *const pfEntry, co
 		
 	psRegs->ds = DS_USER;
 	psRegs->es = DS_USER;
-	psRegs->fs = DS_USER;
+	psRegs->fs = FS_PROCESSOR;
 	psRegs->gs = DS_USER;
 	psRegs->eip = (uint32)pfEntry;
 	psRegs->cs = CS_KERNEL;
