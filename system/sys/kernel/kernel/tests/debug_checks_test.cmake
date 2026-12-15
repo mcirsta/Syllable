@@ -6,7 +6,7 @@ set(CPUS 2)
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
 file(REMOVE ${LOG})
 execute_process(
-    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} "debug_checks_test: (passed|[0-9]+ checks failed)" 40 ${LOG}
+    COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/run_qemu.sh ${LOG} "debug_checks_test: passed" 20 ${LOG}
         ${QEMU} -kernel ${KERNEL}
         -initrd "${MODULES}"
         -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true debug_lockup=2 debug_hung_wait=3"
