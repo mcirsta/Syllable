@@ -315,13 +315,14 @@ static void calibrate_apic_timer( int nProcessor )
 static void ap_start( void ) __attribute__(( noinline, noreturn ));
 
 /* Waits up to 5 s for an application processor to answer. Interrupts are
-   off, so the clock does not run: the ACPI PM timer measures the time when
-   there is one, as the delay loop's calibration can be far off on a busy
-   host (30 times too fast on CI, where the boot processor gave up on the
-   last one) */
+   off, so the clock does not run: the ACPI PM timer measures the time, or
+   this processor's cycle counter when there is none. The delay loop's
+   calibration can be far off on a busy host (30 and 43 times too fast on
+   CI, where the boot processor gave up on others that were starting) */
 static void wait_for_processor( int nProcessor )
 {
-	int nTimeout;
+	uint64 nStart;
+	uint64 nCycles;
 
 	if( pm_timer_present() )
 	{
@@ -340,12 +341,10 @@ static void wait_for_processor( int nProcessor )
 		}
 		return;
 	}
-	for( nTimeout = 0; nTimeout < 50000; nTimeout++ )
-	{
-		if( g_asProcessorDescs[nProcessor].pi_bIsRunning )
-			break;		/* It's alive */
-		udelay( 100 );	/* Wait 5s total for a response */
-	}
+	nStart = read_pentium_clock();
+	nCycles = 5 * g_asProcessorDescs[get_processor_id()].pi_nCoreSpeed;
+	while( !g_asProcessorDescs[nProcessor].pi_bIsRunning && read_pentium_clock() - nStart < nCycles )
+		udelay( 10 );
 }
 
 /* Entry point into the kernel from the 16bit trampoline for aux. processors.
