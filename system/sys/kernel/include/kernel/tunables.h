@@ -45,9 +45,10 @@
 #define	AREA_LAST_KERNEL_ADDRESS	0x7fffffff
 #endif
 
-/* User program address space is currently upper 2GB. */
+/* User program address space is currently upper 2GB, without the last page:
+ * the address just behind the end of an area would be 0 there. */
 #define	AREA_FIRST_USER_ADDRESS		0x80000000
-#define AREA_LAST_USER_ADDRESS		0xffffffff
+#define AREA_LAST_USER_ADDRESS		0xffffefff
 
 /* Dual 8259A configuration has 16 interrupts, an I/O APIC 24 (irq.h) */
 #define	IRQ_COUNT	24

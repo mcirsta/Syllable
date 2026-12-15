@@ -943,7 +943,7 @@ static ssize_t sys_pwritev2( int nFile, const struct iovec *psVector, int nCount
 /* True for a range of whole pages in the memory of programs */
 static bool linux_is_user_range( uint32 nAddress, uint32 nSize )
 {
-	return ( ( nAddress & ~PAGE_MASK ) == 0 && nAddress >= AREA_FIRST_USER_ADDRESS && nAddress + ( nSize - 1 ) >= nAddress );
+	return ( ( nAddress & ~PAGE_MASK ) == 0 && nAddress >= AREA_FIRST_USER_ADDRESS && nAddress + ( nSize - 1 ) >= nAddress && nAddress + ( nSize - 1 ) <= AREA_LAST_USER_ADDRESS );
 }
 
 /**

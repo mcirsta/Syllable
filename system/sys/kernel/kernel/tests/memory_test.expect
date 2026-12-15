@@ -22,6 +22,7 @@ a fixed address
   then: rw rw rw rw rw rw rw rw
   holds: aa 00 00 00 00 ff gg hh
   not on a page: Invalid argument
+  the last page before 4 GB: Out of memory
   mapped with no access: --
   then read and write: ok
   written: Z

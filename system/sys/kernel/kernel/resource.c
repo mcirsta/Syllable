@@ -140,7 +140,7 @@ void dump_resource(Resource_s * psRes)
 
 void init_resource_manager(void)
 {
-    g_sIOMemResource.rc_nEnd = g_sSysBase.sb_nLastUserAddress;        
+    g_sIOMemResource.rc_nEnd = 0xffffffff;	// Physical addresses
     g_hResourceLock = CREATE_RWLOCK("resource_lock");
 
    	boot_reserve_io_region(0x0000, 0x001f, "DMA1");

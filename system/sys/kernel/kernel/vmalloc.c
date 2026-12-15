@@ -353,6 +353,10 @@ static uint32 do_find_unmapped_area( MemContext_s *psCtx, int nAllocMode, uint32
 		printk( "find_unmapped_area() : invalid range %08x - %08x\n", nStart, nEnd );
 		return ( -1 );
 	}
+	if ( ( nAllocMode & AREA_KERNEL ) == 0 && nEnd > AREA_LAST_USER_ADDRESS )
+	{
+		return ( -1 );
+	}
 
 
 	if ( psCtx->mc_nAreaCount == 0 )

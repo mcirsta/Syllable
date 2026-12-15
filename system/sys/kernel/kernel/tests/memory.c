@@ -241,6 +241,8 @@ int main( int argc, char **argv )
 	contents( "holds", pMemory, 8 );
 	pOther = mmap( pMemory + PAGE + 1, PAGE, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0 );
 	printf( "  not on a page: %s\n", ( pOther == MAP_FAILED ) ? strerror( errno ) : "mapped" );
+	pOther = mmap( ( void * )-PAGE, PAGE, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0 );
+	printf( "  the last page before 4 GB: %s\n", ( pOther == MAP_FAILED ) ? strerror( errno ) : "mapped" );
 	pOther = mmap( NULL, PAGE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
 	show( "mapped with no access", pOther, 1 );
 	printf( "  then read and write: %s\n", result( mprotect( pOther, PAGE, PROT_READ | PROT_WRITE ) ) );

@@ -68,7 +68,7 @@ struct SystemBase
 	bool ex_bSingleUserMode;
 
 	/* Start and end of the user address-space. This is normally
-	 * 0x80000000 -> 0xffffffff but can be configured by kernel-parameters
+	 * 0x80000000 -> 0xffffefff but can be configured by kernel-parameters
 	 * to workaround shortcomings in some virtual machines (VMWare) where
 	 * some addresses are used by the VM and can't be used by the OS.
 	 */
