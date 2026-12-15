@@ -337,71 +337,6 @@ void sys_dbprintf( const char *fmt, ... )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_DebugPrint( const char *fmt, char **pzArgs )
-{
-	if ( SysBase )
-	{
-		Thread_s *psThread = CURRENT_THREAD;
-		char zFmt[512];
-		char zBuffer[1024];
-		char *apzArgs[13];
-		uint32 nFlg;
-		int nProcessor;
-		int nLen;
-
-		/* The format and its arguments are the caller's memory. They are
-		   copied, so that a wrong address is an error and not a fault in
-		   the kernel, and the text is cut at the buffers' sizes however
-		   long the caller makes it. A page fault on them may read a
-		   file, which sleeps: interrupts are on. */
-		nLen = strncpy_from_user( zFmt, fmt, sizeof( zFmt ) - 1 );
-		if ( nLen < 0 )
-		{
-			return ( nLen );
-		}
-		zFmt[nLen] = '\0';
-		nLen = memcpy_from_user( apzArgs, pzArgs, sizeof( apzArgs ) );
-		if ( nLen < 0 )
-		{
-			return ( nLen );
-		}
-
-		/* Interrupts are off only to read the processor number */
-		nFlg = cli();
-		nProcessor = get_processor_id();
-		put_cpu_flags( nFlg );
-		if ( NULL != psThread )
-		{
-			Process_s *psProc;
-
-			if ( ( psProc = CURRENT_PROC ) )
-			{
-				nLen = snprintf( zBuffer, sizeof( zBuffer ), "%d:%s::%s : ", nProcessor, psProc->tc_zName, psThread->tr_zName );
-			}
-			else
-			{
-				nLen = snprintf( zBuffer, sizeof( zBuffer ), "%d:%s : ", nProcessor, psThread->tr_zName );
-			}
-		}
-		else
-		{
-			nLen = snprintf( zBuffer, sizeof( zBuffer ), "%d : ", nProcessor );
-		}
-		/* the names are OS_NAME_LENGTH at most: nLen is far below the size */
-		snprintf( zBuffer + nLen, sizeof( zBuffer ) - nLen, zFmt, apzArgs[0], apzArgs[1], apzArgs[2], apzArgs[3], apzArgs[4], apzArgs[5], apzArgs[6], apzArgs[7], apzArgs[8], apzArgs[9], apzArgs[10], apzArgs[11], apzArgs[12] );
-
-		debug_write( zBuffer, strlen( zBuffer ) );
-	}
-	return ( 0 );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 void panic( const char *pzFmt, ... )
 {
 	static char zBuf[2048];
@@ -437,22 +372,6 @@ void panic( const char *pzFmt, ... )
 	smp_stop_others();
 	debug_panic_loop();
 }
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-uint32 sys_GetToken( void )
-{
-	static uint32 nToken = 0;
-
-	return ( nToken++ );
-}
-
-
 
 /*****************************************************************************
  * NAME:

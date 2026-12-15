@@ -138,8 +138,6 @@ status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bo
 status_t unmap_memory( uintptr_t nAddress, size_t nSize );
 status_t protect_memory( uintptr_t nAddress, size_t nSize, flags_t nProtection );
 
-area_id clone_from_inactive_ctx( MemArea_s *psArea, uintptr_t nOffset, size_t nLength );
-status_t update_inactive_ctx( MemArea_s *psOriginalArea, area_id hCloneArea, uintptr_t nOffset );
 
 
 int load_area_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess );

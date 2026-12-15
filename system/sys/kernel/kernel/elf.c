@@ -2126,11 +2126,6 @@ int find_module_by_address( const void *pAddress )
 	return ( do_find_module_by_address( psCtx, ( uint32 )pAddress ) );
 }
 
-int sys_find_module_by_address( const void *pAddress )
-{
-	return ( do_find_module_by_address( CURRENT_PROC->pr_psImageContext, ( uint32 )pAddress ) );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -2212,84 +2207,6 @@ int get_symbol_by_address( int nLibrary, const char *pAddress, char *pzName, int
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_load_library( const char *a_pzPath, uint32 nFlags, const char *pzSearchPath )
-{
-	ImageContext_s *psCtx = CURRENT_PROC->pr_psImageContext;
-	ElfImageInst_s *psInst;
-	char *pzPath;
-	int nError;
-
-	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
-	if ( nError < 0 )
-	{
-		return ( nError );
-	}
-	LOCK( psCtx->ic_hLock );
-	nError = load_image_inst( psCtx, pzPath, NULL, IM_ADDON_SPACE, &psInst, pzSearchPath );
-
-	kfree( pzPath );
-
-	if ( nError >= 0 )
-	{
-		atomic_inc( &psInst->ii_nAppOpenCount );
-		nError = psInst->ii_nHandle;
-	}
-	UNLOCK( psCtx->ic_hLock );
-	return ( nError );
-}
-
-int sys_old_load_library( const char *pzPath, uint32 nFlags )
-{
-	printk( "Warning: Obsolete version of load_library() called. Upgrade GLIBC\n" );
-	return ( sys_load_library( pzPath, nFlags, NULL ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_unload_library( int nLibrary )
-{
-	ImageContext_s *psCtx = CURRENT_PROC->pr_psImageContext;
-	ElfImageInst_s *psInst;
-	int nError = 0;
-
-	if ( nLibrary < 0 || nLibrary >= MAX_IMAGE_COUNT )
-	{
-		return ( -EINVAL );
-	}
-	LOCK( psCtx->ic_hLock );
-
-	psInst = psCtx->ic_psInstances[nLibrary];
-
-	if ( psInst == NULL )
-	{
-		nError = -EINVAL;	// FIXME: Should may return someting like EBADF instead?
-		goto error;
-	}
-	if ( atomic_read( &psInst->ii_nAppOpenCount ) == 0 )
-	{
-		printk( "sys_unload_library() attempt to unload non load_library() loaded image %s\n", psInst->ii_psImage->im_zName );
-		nError = -EINVAL;
-		goto error;
-	}
-	atomic_dec( &psInst->ii_nAppOpenCount );
-	close_image_inst( psCtx, psInst );
-      error:
-	UNLOCK( psCtx->ic_hLock );
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int do_get_symbol_address( ImageContext_s * psCtx, int nLibrary, const char *pzName, int nIndex, void **pPtr )
 {
 	ElfImageInst_s *psInst;
@@ -2333,18 +2250,6 @@ int do_get_symbol_address( ImageContext_s * psCtx, int nLibrary, const char *pzN
       error:
 	UNLOCK( psCtx->ic_hLock );
 	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_get_symbol_address( int nLibrary, const char *pzName, int nIndex, void **pPtr )
-{
-	return ( do_get_symbol_address( CURRENT_PROC->pr_psImageContext, nLibrary, pzName, nIndex, pPtr ) );
 }
 
 /*****************************************************************************
@@ -2598,18 +2503,6 @@ int get_image_info( bool bKernel, int nImage, int nSubImage, image_info * psInfo
 
       error:
 	UNLOCK( psCtx->ic_hLock );
-	return ( nError );
-}
-
-int sys_get_image_info( int nImage, int nSubImage, image_info * psInfo )
-{
-	int nError;
-
-	if ( verify_mem_area( psInfo, sizeof( *psInfo ), true ) < 0 )
-	{
-		return ( -EFAULT );
-	}
-	nError = get_image_info( false, nImage, nSubImage, psInfo );
 	return ( nError );
 }
 

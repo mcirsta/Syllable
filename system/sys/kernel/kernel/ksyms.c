@@ -29,7 +29,6 @@
 #include <kernel/socket.h>
 #include <kernel/time.h>
 #include <kernel/device.h>
-#include <kernel/tld.h>
 #include <kernel/msgport.h>
 #include <kernel/ctype.h>
 #include <kernel/dma.h>
@@ -253,7 +252,6 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( sleep_on_sem ),
 	KSYMBOL( wakeup_sem ),
 	KSYMBOL( reset_semaphore ),
-	KSYMBOL( get_semaphore_info ),
 	KSYMBOL( get_semaphore_count ),
 	KSYMBOL( get_semaphore_owner ),
 	KSYMBOL( is_semaphore_locked ),
@@ -267,12 +265,7 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( rwl_count_all_readers ),
 	KSYMBOL( rwl_count_writers ),
 	KSYMBOL( rwl_count_all_writers ),
-	
-	// TLD functions
-	KSYMBOL( alloc_tld ),
-	KSYMBOL( free_tld ),
-	KSYMBOL( get_tld_addr ),
-	
+		
 	// Memory functions:
 	KSYMBOL( kmalloc ),
 	KSYMBOL( __kfree ),

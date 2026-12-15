@@ -39,7 +39,6 @@ typedef struct
 #define SEM_RECURSIVE       0x0001	/* Allow same thread to lock semaphore multiple times */
 #define SEM_WARN_DBL_LOCK   0x0002	/* Warn if a thread takes the semaphore twice */
 #define SEM_WARN_DBL_UNLOCK 0x0004	/* Warn if the count gets higher than 1 */
-#define SEM_GLOBAL          0x0008	/* Alloc the semaphore in the global namespace */
 
 #define SEM_STYLE_MASK      0x00f0
 #define SEMSTYLE_COUNTING   0x0000  /* Ordinary counting semaphore */
@@ -70,9 +69,6 @@ status_t  unlock_and_suspend_ex( sem_id hWaitQueue, sem_id hSema, uint32 nFlags,
 
 int 	  get_semaphore_count( sem_id hSema );
 thread_id get_semaphore_owner( sem_id hSema );
-
-status_t  get_semaphore_info( sem_id hSema, proc_id hOwner, sem_info* psInfo );
-status_t  get_next_semaphore_info( sem_info* psInfo );
 
 int	is_semaphore_locked( sem_id hSema );
 

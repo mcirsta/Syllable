@@ -136,90 +136,9 @@ bigtime_t get_idle_time( int nProcessor )
 }
 
 //****************************************************************************/
-/** Returns the time elapsed since last system boot, in microseconds.
- * \ingroup Syscalls
- * \param pRes a pointer to the bigtime_t in which to store the system time.
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-int sys_get_raw_system_time( bigtime_t *pRes )
-{
-	int nError = 0;
-
-	if ( nError >= 0 )
-	{
-//    nError = validate_area( pRes, sizeof( bigtime_t ), TRUE );
-
-//    if ( 0 == nError ) {
-		*pRes = get_system_time();
-//    }
-	}
-	return ( nError );
-}
-
 //****************************************************************************/
-/** Returns the number of microseconds since 1970-01-01.
- * \ingroup Syscalls
- * \param pRes a pointer to the bigtime_t in which to store the current time.
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-int sys_get_raw_real_time( bigtime_t *pRes )
-{
-	int nError = 0;
-
-	if ( nError >= 0 )
-	{
-//    nError = validate_area( pRes, sizeof( bigtime_t ), TRUE );
-
-//    if ( 0 == nError ) {
-		*pRes = get_real_time();
-//    }
-	}
-	return ( nError );
-}
-
 //****************************************************************************/
-/** Returns the total idle time for the given CPU, in microseconds.
- * \ingroup Syscalls
- * \param pRes a pointer to the bigtime_t in which to store the CPU idle time.
- * \param nProcessor the processor for which to return the idle time.
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-int sys_get_raw_idle_time( bigtime_t *pRes, int nProcessor )
-{
-	int nError = 0;
-
-	if ( nError >= 0 )
-	{
-//    nError = validate_area( pRes, sizeof( bigtime_t ), TRUE );
-
-//    if ( 0 == nError ) {
-		*pRes = get_idle_time( nProcessor );
-//    }
-	}
-	return ( nError );
-}
-
 //****************************************************************************/
-/** Sets the system clock to a new time.  Does not set the RTC.
- * \ingroup Syscalls
- * \param nTimeLow the low 32 bits of the new system time, in microseconds since 1970-01-01.
- * \param nTimeHigh the high 32 bits of the new system time
- * \return Always returns 0.
- * \attention Missing check for sufficient privileges to set the system clock.
- * \author Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-int sys_set_real_time( uint32 nTimeLow, uint32 nTimeHigh )
-{
-	uint32 nFlags;
-	bigtime_t nTime = ((bigtime_t)nTimeHigh << 32 ) | nTimeLow;
-
-	nFlags = write_seqlock_disable( &g_sTimerSeqLock );
-	g_sSysBase.ex_nBootTime += nTime - g_sSysBase.ex_nRealTime;
-	g_sSysBase.ex_nRealTime = nTime;
-	write_sequnlock_enable( &g_sTimerSeqLock, nFlags );
-	return ( 0 );
-}
-
 //****************************************************************************/
 /** Starts PIT timer 1 and sets the latch value to trigger an interrupt at a
  *  frequency of INT_FREQ Hz.

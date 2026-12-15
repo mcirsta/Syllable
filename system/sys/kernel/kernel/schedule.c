@@ -803,57 +803,6 @@ void delete_timer( ktimer_t hTimer )
 	kfree( psNode );
 }
 
-uint32 old_Delay( const uint32 nMicros )
-{
-#if 0
-	Thread_s *psThread;
-	WaitQueue_s sWaitNode;
-	int nFlg;
-	uint64 nRestTime;
-	bigtime_t nCurTime = get_system_time();
-
-	psThread = CURRENT_THREAD;
-
-	kassertw( NULL != psThread );
-
-	printk( "Whiiiii some dude called Delay()!\n" );
-
-	sWaitNode.wq_nResumeTime = nCurTime + ( ( uint64 )nMicros );
-	sWaitNode.wq_hThread = psThread->tr_hThreadID;
-
-	nFlg = cli();
-	sched_lock();
-
-	psThread->tr_nState = TS_SLEEP;
-
-	add_to_sleeplist( &sWaitNode );
-
-	sched_unlock();
-	put_cpu_flags( nFlg );
-
-      /*** NOTE: To get good real-time performance, we must reprogram the PIT timer here	***/
-
-	Schedule();
-
-	nFlg = cli();
-	sched_lock();
-
-	remove_from_sleeplist( &sWaitNode );
-
-	sched_unlock();
-	put_cpu_flags( nFlg );
-
-	nRestTime = sWaitNode.wq_nResumeTime - nCurTime;
-
-	if ( nRestTime < 0 )
-	{
-		nRestTime = 0;
-	}
-	return ( ( uint32 )nRestTime );
-#endif
-	return ( -ENOSYS );
-}
-
 /** Put the current thread to sleep for some time
  * \par Description:
  * Put the current thread to sleep for the given number of ticks.  Create a sleeping wait queue, and
@@ -980,27 +929,6 @@ status_t set_thread_priority( const thread_id hThread, const int nPriority )
 	Schedule();
 	return ( nOldPri );
 }
-
-/** Set the priority of a thread
- * \par Description:
- * Syscall entry for set_thread_priority.  Set the priority of the given thread to the given value.
- * \par Note:
- * \par Locks Required:
- * None
- * \par Locks Taken:
- * None
- * \par Warning:
- * Schedules
- * \param hThread	ID of thread.  If -1, use current thread.
- * \param nPriority	New priority of thread
- * \return old priority of thread
- * \sa
- ****************************************************************************/
-int sys_set_thread_priority( const thread_id hThread, const int nPriority )
-{
-	return ( set_thread_priority( hThread, nPriority ) );
-}
-
 
 /** Set the target cpu of one thread
  * \par Description:

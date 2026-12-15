@@ -368,11 +368,6 @@ int add_net_interface( const char *pzName, NetInterfaceOps_s * psOps, void *pDri
 
 	/* Create the interface lock */
 	psIf->ni_hMutex = CREATE_RWLOCK( "interface instance mutex" );
-	if ( ( psIf->ni_hMutex & SEMTYPE_KERNEL ) == 0 )
-	{
-		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Created non-kernel semaphore!\n" );
-	}
-
 	if ( psIf->ni_hMutex < 0 )
 	{
 		kerndbg( KERN_DEBUG, "add_net_interface(): Unable to create instance mutex.\n" );

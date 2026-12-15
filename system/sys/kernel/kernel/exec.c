@@ -417,7 +417,6 @@ int sys_execve( SysCallRegs_s *psRegs )
 			SETBIT( psProc->pr_psIoContext->ic_panCloseOnExec, i, false );
 		}
 	}
-	exec_free_semaphores( psProc );
 
 	psThread->tr_nFlags = 0;	// clear FPU usage flags
 	psThread->tr_nUStackSize = MAIN_THREAD_STACK_SIZE;

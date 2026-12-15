@@ -59,7 +59,7 @@ add_library(kernel_objs OBJECT
     debug.c timer.c process.c threads.c sema.c msgport.c memory.c
     smp.c apic.c ioapic.c udelay.c fault.c exec.c linux_calls.c syllable_calls.c pci.c pgroup.c ${KMALLOC_SOURCE} swap.c dma.c
     elf.c timecalc.c virt86.c irq.c array.c schedule.c psignals.c ${MMAN_SOURCE}
-    areas.c dma_map.c deferred.c vmalloc.c pagefault.c bcache.c bcalloc.c vesa_gfx.c random.c
+    areas.c dma_map.c deferred.c vmalloc.c pagefault.c bcache.c bcalloc.c random.c
     devices.c config.c save_i387.c resource.c version.c
     lib/ct_flags.c lib/ct_upper.c lib/ct_lower.c lib/vsprintf.c lib/string.c
     lib/strstr.c lib/qsort.c lib/gcc34_memcpy.c lib/strlcpy.c lib/strlcat.c

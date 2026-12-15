@@ -22,7 +22,6 @@
 
 #include <kernel/types.h>
 #include <kernel/areas.h>
-#include <kernel/tld.h>
 #include <kernel/filesystem.h>
 #include <kernel/signal.h>
 #include <kernel/dlist.h>
@@ -127,7 +126,7 @@ struct _Thread
 
       /*** Stack pointers, and sizes	***/
 
-	uint8 *tr_pThreadData;	/* Pointer to this thread's TLD area                    */
+	uint8 *tr_pThreadData;	/* Base of the GS segment, set_thread_area()            */
 	void *tr_pUserStack;	/* Pointer to the lowest address of the user stack      */
 	uint32 tr_nUStackSize;	/* Number of bytes in user stack                        */
 	area_id tr_nStackArea;
@@ -138,15 +137,6 @@ struct _Thread
 	void *tc_pKStackBlock;	/* What kasan_free_stack() takes                        */
 #endif
 
-
-	void *tr_pData;		/* Data sendt by som other thread                       */
-	uint32 tr_nCode;	/* Code assosiated with tr_pData                        */
-	uint32 tr_nCurDataSize;	/* Number of bytes in tr_pData                          */
-	uint32 tr_nMaxDataSize;
-
-	thread_id tr_hDataSender;	/* ID of the thread that delivered last data package, or -1 if there is no data */
-	sem_id tr_hRecvSem;	/* Released each time we receive data */
-	WaitQueue_s *tr_psSendWaitQueue;	/* Threads waiting for us to fetch the receive buffer */
 	WaitQueue_s *tr_psTermWaitList;	/* Threads waiting for us to die */
 
 	int tr_hBlockSema;	/* The semaphore we wait's for, or -1   */
@@ -228,16 +218,10 @@ struct _Process
 	area_id pr_nHeapArea;
 	uint32 pr_nBrk;	/* End of the heap as brk() set it, 0 before the first call */
 
-	Semaphore_s *pr_psFirstSema;
-	Semaphore_s *pr_psLastSema;
-	int pr_nSemaCount;
 	MsgPort_s *pr_psFirstPort;
 	MsgPort_s *pr_psLastPort;
 	int pr_nPortCount;
 	IoContext_s *pr_psIoContext;
-	SemContext_s *pr_psSemContext;
-	sem_id pr_hSem;
-	uint32 pr_anTLDBitmap[TLD_SIZE / ( sizeof( int ) * 32 )];
 	bool pr_bUsedPriv;	/* The process has taken advantage of being root */
 	bool pr_bCanDump;
 	sem_id pr_hExecWait;	/* fork_and_wait() of the parent waits on it, or -1 */

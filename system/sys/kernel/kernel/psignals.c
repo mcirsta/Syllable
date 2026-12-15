@@ -1376,66 +1376,6 @@ int sys_sigaction( int nSigNum, const struct libc_sigaction *__restrict psAction
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_sigaddset( sigset_t *const pSet, const int nSigNum )
-{
-	return sigaddset( pSet, nSigNum );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_sigdelset( sigset_t *const pSet, const int nSigNum )
-{
-	return sigdelset( pSet, nSigNum );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_sigemptyset( sigset_t *const pSet )
-{
-	return sigemptyset( pSet );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_sigfillset( sigset_t *const pSet )
-{
-	return sigfillset( pSet );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_sigismember( const sigset_t *pSet, int nSigNum )
-{
-	return sigismember( pSet, nSigNum );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int sys_sigpending( libc_sigset_t *pSet )
 {
 	Thread_s *psThread = CURRENT_THREAD;
@@ -1557,25 +1497,3 @@ int do_sigsuspend( sigset_t sMask )
 	return ( -ERESTARTNOHAND );
 }
 
-int sys_sigsuspend( unsigned long int nSetHigh, unsigned long int nSetMid,
-		    unsigned long int nSetLow )
-{
-	sigset_t sMask;
-
-	sMask.__val[0] = nSetLow;
-	sMask.__val[1] = nSetMid;
-	return ( do_sigsuspend( sMask ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_sigaltstack( const stack_t *__restrict ss, stack_t *__restrict oss )
-{
-	printk( "sys_sigaltstack( %p, %p ) stub called\n", ss, oss );
-	return ( -ENOSYS );
-}

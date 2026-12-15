@@ -218,49 +218,6 @@ int sys_close_attrdir( int nFile )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_rewind_attrdir( int nFile )
-{
-	File_s *psFile;
-	Inode_s *psInode;
-	int nError;
-
-	psFile = get_fd( false, nFile );
-
-	if ( NULL == psFile )
-	{
-		return ( -EBADF );
-	}
-
-	if ( psFile->f_nType != FDT_ATTR_DIR )
-	{
-		put_fd( psFile );
-		return ( -EINVAL );
-	}
-
-	psInode = psFile->f_psInode;
-
-	LOCK_INODE_RO( psInode );
-	if ( NULL == psInode->i_psOperations->rewind_attrdir )
-	{
-		UNLOCK_INODE_RO( psInode );
-		put_fd( psFile );
-		return ( -ENOSYS );
-	}
-	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
-	nError = psInode->i_psOperations->rewind_attrdir( psInode->i_psVolume->v_pFSData, psInode->i_pFSData, psFile->f_pFSCookie );
-	UNLOCK_INODE_RO( psInode );
-	put_fd( psFile );
-
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int sys_read_attrdir( int nFile, struct kernel_dirent *psBuffer, int nCount )
 {
 	File_s *psFile;
@@ -584,51 +541,6 @@ int sys_open_indexdir( const char *pzVolume )
 	return ( nError );
 }
 
-static int do_rewind_indexdir( bool bKernel, int nDir )
-{
-	File_s *psFile;
-	Inode_s *psInode;
-	int nError;
-
-	psFile = get_fd( bKernel, nDir );
-
-	if ( NULL == psFile )
-	{
-		return ( -ENOENT );
-	}
-
-	psInode = psFile->f_psInode;
-
-	LOCK_INODE_RO( psInode );
-
-	if ( psFile->f_nType != FDT_INDEX_DIR )
-	{
-		nError = -ENOTDIR;
-		goto error;
-	}
-
-	if ( NULL == psInode->i_psOperations->rewind_indexdir )
-	{
-		printk( "Error: do_rewind_indexdir() Filesystem %p does not support rewind_indexdir\n", psInode->i_psOperations );
-		nError = -EACCES;
-		goto error;
-	}
-
-	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
-	nError = psInode->i_psOperations->rewind_indexdir( psInode->i_psVolume->v_pFSData, psFile->f_pFSCookie );
-      error:
-	UNLOCK_INODE_RO( psInode );
-	put_fd( psFile );
-
-	return ( nError );
-}
-
-int sys_rewind_indexdir( int nDir )
-{
-	return ( do_rewind_indexdir( false, nDir ) );
-}
-
-
 static int do_read_indexdir( bool bKernel, int nFile, struct kernel_dirent *psDirEnt, int nBufSize )
 {
 	File_s *psFile;
@@ -672,18 +584,6 @@ static int do_read_indexdir( bool bKernel, int nFile, struct kernel_dirent *psDi
 	return ( nError );
 }
 
-
-int sys_read_indexdir( int nDir, struct kernel_dirent *psBuffer, size_t nBufferSize )
-{
-	int nError;
-
-	if ( verify_mem_area( psBuffer, nBufferSize, true ) < 0 )
-	{
-		return ( -EFAULT );
-	}
-	nError = do_read_indexdir( false, nDir, psBuffer, nBufferSize );
-	return ( nError );
-}
 
 int sys_create_index( const char *pzVolume, const char *pzName, int nType, int nFlags )
 {

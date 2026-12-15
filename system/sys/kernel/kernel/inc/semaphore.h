@@ -41,10 +41,7 @@ struct _Semaphore
 	uint32 ss_nFlags;
 	WaitQueue_s *ss_psWaitQueue;
 	thread_id ss_hHolder;	/* Last thread holding the semaphore            */
-	proc_id ss_hOwner;	/* The process that created the semaphore       */
 	int ss_nDeadLockDetectRun;
-	Semaphore_s *ss_psNext;	/* Next in process */
-	Semaphore_s *ss_psPrev;	/* Previous in process */
 #ifdef __LOCK_ORDER_CHECK__
 	int ss_nLockClass;	/* For lockorder.c, 0: not checked */
 #endif
@@ -80,30 +77,10 @@ struct _RWLock
 	RWWaiter_s *rw_psWaiters;
 };
 
-typedef struct
-{
-	Semaphore_s **sc_apsSemaphores;
-	uint32 *sc_pnAllocMap;
-	int sc_nAllocCount;
-	int sc_nMaxCount;
-	int sc_nLastID;
-} SemContext_s;
-
 void init_semaphores( void );
-SemContext_s *create_semaphore_context( void );
-SemContext_s *clone_semaphore_context( SemContext_s * psOrig, proc_id hNewOwner );
 void release_thread_semaphores( thread_id hThread );
-void update_semaphore_context( SemContext_s * psCtx, proc_id hOwner );
-void exit_free_semaphores( Process_s *psProc );
-void exec_free_semaphores( Process_s *psProc );
 
-Semaphore_s *get_semaphore_by_handle( proc_id hProcess, sem_id hSema );
-
-static const uint32_t SEM_TYPE_MASK	= 0xff000000;
-static const uint32_t SEM_ID_MASK	= 0x00ffffff;
-static const uint32_t SEMTYPE_USER	= 0x00000000;
-static const uint32_t SEMTYPE_GLOBAL	= 0x01000000;
-static const uint32_t SEMTYPE_KERNEL	= 0x02000000;
+Semaphore_s *get_semaphore_by_handle( sem_id hSema );
 
 #ifdef __cplusplus
 }

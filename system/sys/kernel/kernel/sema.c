@@ -43,8 +43,15 @@
 #define DEBUG_LIMIT KERNEL_DEBUG_SEMA
 #endif
 
-static MultiArray_s g_sSemaphores;
-static SemContext_s *g_psKernelSemContext = NULL;
+/* All semaphores, by their id */
+static struct
+{
+	Semaphore_s **st_apsSemaphores;
+	uint32 *st_pnAllocMap;
+	int st_nAllocCount;
+	int st_nMaxCount;
+	int st_nLastID;
+} g_sSemaphores = { .st_nAllocCount = 1, .st_nLastID = 1 };	/* 0 is no id */
 
 #ifdef __DETECT_DEADLOCK
 static int g_nDeadLockDetectRun = 1;
@@ -61,290 +68,83 @@ SPIN_LOCK( g_sSemListSpinLock, "semlist_slock" );
 void dump_semaphore( Semaphore_s *psSema, bool bShort );
 
 /**
- * Create a new (empty) semaphore context.
- * This is called during the creation of the first process (init) only.
- * Thereafter, process semaphore contexts are created by cloning the
- * existing process context using clone_semaphore_context().  At
- * exec() time, the process semaphore context is cleared, not created
- * again.
- *
- * \return Returns a new semaphore context with an empty allocation map.
- */
-SemContext_s *create_semaphore_context( void )
-{
-	SemContext_s *psCtx;
-
-	psCtx = kmalloc( sizeof( SemContext_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
-	if ( psCtx != NULL )
-	{
-		psCtx->sc_nLastID = 1;
-		psCtx->sc_nAllocCount = 1;
-	}
-	return ( psCtx );
-}
-
-/**
  * \par Description:
- * Clones a semaphore or reader-writer lock.
+ * Makes the table of semaphores larger.
  */
-static Semaphore_s *clone_semaphore( Semaphore_s *psSema, proc_id hNewOwner )
+static status_t expand_sem_table( void )
 {
-	Semaphore_s *psClone = NULL;
-
-	switch ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) )
-	{
-	case SEMSTYLE_COUNTING:
-		psClone = kmalloc( sizeof( Semaphore_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_NOBLOCK );
-		break;
-	case SEMSTYLE_RWLOCK:
-		psClone = kmalloc( sizeof( RWLock_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_NOBLOCK );
-		break;
-	default:
-		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Asked to clone unknown semaphore style.\n" );
-		break;
-	}
-
-	if ( psClone == NULL )
-		return ( NULL );
-
-	/* Copy semaphore fields */
-	memcpy( psClone->ss_zName, psSema->ss_zName, OS_NAME_LENGTH );
-	psClone->ss_hSemaID = psSema->ss_hSemaID;
-	psClone->ss_lNestCount = psSema->ss_lNestCount;
-	psClone->ss_nFlags = psSema->ss_nFlags;
-
-	/* No one holds cloned semaphore. */
-	psClone->ss_hHolder = -1;
-	psClone->ss_hOwner = hNewOwner;
-
-	/* Don't clone the extra fields for a R-W lock. */
-
-	/* Increment global semaphore count */
-	atomic_inc( &g_sSysBase.ex_nSemaphoreCount );
-
-	return ( psClone );
-}
-
-/**
- * \par Description:
- * Copy the current semaphore context (containing process semaphores) for use
- * in a new process.
- *
- * This function is called by sys_Fork() as part of process forking.
- * All semaphore ownership information is lost at this time, as the old thread
- * ids will not make sense in the new process.
- */
-SemContext_s *clone_semaphore_context( SemContext_s * psOrig, proc_id hNewOwner )
-{
-	SemContext_s *psCtx;
-	uint32 nFlg;
-	int nError;
-
-	psCtx = kmalloc( sizeof( SemContext_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
-	if ( psCtx == NULL )
-	{
-		return ( NULL );
-	}
-
-      retry:
-	nFlg = spinlock_disable( &g_sSemListSpinLock );
-
-	psCtx->sc_nLastID = psOrig->sc_nLastID;
-	psCtx->sc_nAllocCount = psOrig->sc_nAllocCount;
-	psCtx->sc_nMaxCount = psOrig->sc_nMaxCount;
-
-	nError = 0;
-	if ( psCtx->sc_nMaxCount > 0 )
-	{
-		uint8 *pAllocMap = kmalloc( psCtx->sc_nMaxCount * 4 + psCtx->sc_nMaxCount / 8,
-			MEMF_KERNEL | MEMF_CLEAR | MEMF_NOBLOCK );
-		int i;
-
-		if ( pAllocMap == NULL )
-		{
-			nError = -ENOMEM;
-			goto error;
-		}
-		memcpy( pAllocMap + psOrig->sc_nMaxCount * 4, psOrig->sc_pnAllocMap, psOrig->sc_nMaxCount / 8 );
-		psCtx->sc_apsSemaphores = ( Semaphore_s ** )pAllocMap;
-		psCtx->sc_pnAllocMap = ( uint32 * )( pAllocMap + psCtx->sc_nMaxCount * 4 );
-
-		for ( i = 0; i < psCtx->sc_nMaxCount; ++i )
-		{
-			if ( psOrig->sc_apsSemaphores[i] != NULL )
-			{
-				psCtx->sc_apsSemaphores[i] = clone_semaphore( psOrig->sc_apsSemaphores[i], hNewOwner );
-				if ( psCtx->sc_apsSemaphores[i] == NULL )
-				{
-					nError = -ENOMEM;
-					break;
-				}
-			}
-		}
-	}
-      error:
-	spinunlock_enable( &g_sSemListSpinLock, nFlg );
-
-	if ( nError < 0 )
-	{
-		if ( psCtx->sc_apsSemaphores != NULL )
-		{
-			int i;
-
-			for ( i = 0; i < psCtx->sc_nMaxCount; ++i )
-			{
-				if ( psCtx->sc_apsSemaphores[i] != NULL )
-				{
-					kfree( psCtx->sc_apsSemaphores[i] );
-					atomic_dec( &g_sSysBase.ex_nSemaphoreCount );
-				}
-			}
-			kfree( psCtx->sc_apsSemaphores );
-			psCtx->sc_apsSemaphores = NULL;
-		}
-		if ( nError == -ENOMEM )
-		{
-			shrink_caches( 65536 );
-			goto retry;
-		}
-		else
-		{
-			kfree( psCtx );
-			return ( NULL );
-		}
-	}
-
-	return ( psCtx );
-}
-
-void update_semaphore_context( SemContext_s * psCtx, proc_id hOwner )
-{
-	int i;
-
-	for ( i = 0; i < psCtx->sc_nMaxCount; ++i )
-	{
-		if ( psCtx->sc_apsSemaphores[i] != NULL )
-		{
-			psCtx->sc_apsSemaphores[i]->ss_hOwner = hOwner;
-		}
-	}
-}
-
-/**
- * \par Description:
- * Expands the allocation map used for accessing per-process semaphores.
- */
-static status_t expand_sem_context( SemContext_s * psCtx )
-{
-	int nNewCount = ( psCtx->sc_nMaxCount == 0 ) ? 256 : ( psCtx->sc_nMaxCount << 1 );
+	int nNewCount = ( g_sSemaphores.st_nMaxCount == 0 ) ? 256 : ( g_sSemaphores.st_nMaxCount << 1 );
 	uint8 *pAllocMap = kmalloc( nNewCount * 4 + nNewCount / 8, MEMF_KERNEL | MEMF_CLEAR | MEMF_NOBLOCK );
 
 	if ( pAllocMap == NULL )
 	{
 		return ( -ENOMEM );
 	}
-	if ( psCtx->sc_nMaxCount != 0 )
+	if ( g_sSemaphores.st_nMaxCount != 0 )
 	{
-		memcpy( pAllocMap, psCtx->sc_apsSemaphores, psCtx->sc_nMaxCount * 4 );
-		memcpy( pAllocMap + nNewCount * 4, psCtx->sc_pnAllocMap, psCtx->sc_nMaxCount / 8 );
-		kfree( psCtx->sc_apsSemaphores );
+		memcpy( pAllocMap, g_sSemaphores.st_apsSemaphores, g_sSemaphores.st_nMaxCount * 4 );
+		memcpy( pAllocMap + nNewCount * 4, g_sSemaphores.st_pnAllocMap, g_sSemaphores.st_nMaxCount / 8 );
+		kfree( g_sSemaphores.st_apsSemaphores );
 	}
-	psCtx->sc_apsSemaphores = ( Semaphore_s ** )pAllocMap;
-	psCtx->sc_pnAllocMap = ( uint32 * )( pAllocMap + nNewCount * 4 );
-	psCtx->sc_nMaxCount = nNewCount;
+	g_sSemaphores.st_apsSemaphores = ( Semaphore_s ** )pAllocMap;
+	g_sSemaphores.st_pnAllocMap = ( uint32 * )( pAllocMap + nNewCount * 4 );
+	g_sSemaphores.st_nMaxCount = nNewCount;
 	return ( 0 );
 }
 
 /**
  * \par Description:
- * Inserts a new semaphore into the global semaphore array (if bGlobal), the
- * kernel semaphore context (if bKernel), or the current process semaphore
- * context (otherwise).
+ * Inserts a new semaphore into the table.
  *
  * This function may only be called while the semaphore list lock is held.
  *
- * \return The new semaphore id is returned, combined with the appropriate
- * type bits.  If an error occurs the result will be a negated errno error
- * code.
+ * \return The new semaphore id, or a negated errno error code.
  */
-static sem_id add_semaphore( bool bKernel, Semaphore_s *psSema, bool bGlobal )
+static sem_id add_semaphore( Semaphore_s *psSema )
 {
-	SemContext_s *psCtx;
 	sem_id hHandle;
 
-	if ( bGlobal )
+	if ( g_sSemaphores.st_nAllocCount * 2 > g_sSemaphores.st_nMaxCount )
 	{
-		hHandle = MArray_Insert( &g_sSemaphores, psSema, true );
-		if ( hHandle < 0 )
-		{
-			return ( hHandle );
-		}
-		else
-		{
-			return ( hHandle | SEMTYPE_GLOBAL );
-		}
+		expand_sem_table();
 	}
 
-	psCtx = ( bKernel ) ? g_psKernelSemContext : CURRENT_PROC->pr_psSemContext;
-
-	if ( psCtx->sc_nAllocCount * 2 > psCtx->sc_nMaxCount )
-	{
-		expand_sem_context( psCtx );
-	}
-
-	if ( psCtx->sc_nAllocCount == psCtx->sc_nMaxCount )
+	if ( g_sSemaphores.st_nAllocCount >= g_sSemaphores.st_nMaxCount )
 	{
 		return ( -ENOMEM );
 	}
-	while ( GETBIT( psCtx->sc_pnAllocMap, psCtx->sc_nLastID ) )
+	while ( GETBIT( g_sSemaphores.st_pnAllocMap, g_sSemaphores.st_nLastID ) )
 	{
-		if ( ++psCtx->sc_nLastID >= psCtx->sc_nMaxCount )
+		if ( ++g_sSemaphores.st_nLastID >= g_sSemaphores.st_nMaxCount )
 		{
-			psCtx->sc_nLastID = 1;
+			g_sSemaphores.st_nLastID = 1;
 		}
 	}
-	hHandle = psCtx->sc_nLastID++;
-	if ( psCtx->sc_nLastID >= psCtx->sc_nMaxCount )
+	hHandle = g_sSemaphores.st_nLastID++;
+	if ( g_sSemaphores.st_nLastID >= g_sSemaphores.st_nMaxCount )
 	{
-		psCtx->sc_nLastID = 1;
+		g_sSemaphores.st_nLastID = 1;
 	}
-	SETBIT( psCtx->sc_pnAllocMap, hHandle, true );
-	psCtx->sc_apsSemaphores[hHandle] = psSema;
-	psCtx->sc_nAllocCount++;
+	SETBIT( g_sSemaphores.st_pnAllocMap, hHandle, true );
+	g_sSemaphores.st_apsSemaphores[hHandle] = psSema;
+	g_sSemaphores.st_nAllocCount++;
 
-	if ( hHandle == 0 )
-	{
-		panic( "add_semaphore() got semaphore handle equal 0\n" );
-	}
-	if ( hHandle >= 0 && bKernel )
-	{
-		hHandle |= SEMTYPE_KERNEL;
-	}
 	return ( hHandle );
 }
 
 /**
  * \par Description:
- * Removes a semaphore from its context (global, kernel or process).
+ * Removes a semaphore from the table.
  */
 static void remove_semaphore( sem_id hSema )
 {
-	if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_GLOBAL )
+	g_sSemaphores.st_apsSemaphores[hSema] = NULL;
+	SETBIT( g_sSemaphores.st_pnAllocMap, hSema, false );
+	g_sSemaphores.st_nAllocCount--;
+	if ( g_sSemaphores.st_nAllocCount < 1 )
 	{
-		MArray_Remove( &g_sSemaphores, hSema & SEM_ID_MASK );
-	}
-	else
-	{
-		SemContext_s *psCtx = ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_KERNEL ) ? g_psKernelSemContext : CURRENT_PROC->pr_psSemContext;
-
-		psCtx->sc_apsSemaphores[hSema & SEM_ID_MASK] = NULL;
-		SETBIT( psCtx->sc_pnAllocMap, hSema & SEM_ID_MASK, false );
-		psCtx->sc_nAllocCount--;
-		if ( psCtx->sc_nAllocCount < 1 )
-		{
-			printk( "Panic: remove_semaphore() sc_nAllocCount = %d (to low)\n", psCtx->sc_nAllocCount );
-			psCtx->sc_nAllocCount = 1;
-		}
+		printk( "Panic: remove_semaphore() st_nAllocCount = %d (to low)\n", g_sSemaphores.st_nAllocCount );
+		g_sSemaphores.st_nAllocCount = 1;
 	}
 }
 
@@ -355,49 +155,14 @@ static void remove_semaphore( sem_id hSema )
  * is held.  The pointer returned is only valid while that lock
  * is still held.
  */
-Semaphore_s *get_semaphore_by_handle( proc_id hProcess, sem_id hSema )
+Semaphore_s *get_semaphore_by_handle( sem_id hSema )
 {
-	if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_GLOBAL )
+	if ( hSema >= 0 && hSema < g_sSemaphores.st_nMaxCount )
 	{
-		return ( MArray_GetObj( &g_sSemaphores, hSema & SEM_ID_MASK ) );
+		return ( g_sSemaphores.st_apsSemaphores[hSema] );
 	}
-	else
-	{
-		SemContext_s *psCtx;
-
-		if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_KERNEL )
-		{
-			psCtx = g_psKernelSemContext;
-		}
-		else if ( hProcess == -1 )
-		{
-			psCtx = CURRENT_PROC->pr_psSemContext;
-		}
-		else
-		{
-			Process_s *psProc = get_proc_by_handle( hProcess );
-
-			if ( psProc == NULL )
-			{
-				return ( NULL );
-			}
-			else
-			{
-				psCtx = psProc->pr_psSemContext;
-			}
-		}
-		hSema &= SEM_ID_MASK;
-		if ( hSema >= 0 && hSema < psCtx->sc_nMaxCount )
-		{
-			return ( psCtx->sc_apsSemaphores[hSema] );
-		}
-		else
-		{
-			return ( NULL );
-		}
-	}
+	return ( NULL );
 }
-
 
 /* The holder a lock is taken for: the thread, or -1, no thread, for the
  * boot code, which runs before the first thread is scheduled and has no
@@ -477,7 +242,8 @@ static inline thread_id current_holder_id( Thread_s *psThread )
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-static sem_id do_create_semaphore( bool bKernel, const char *pzName, int nCount, uint32 nFlags )
+
+sem_id create_semaphore( const char *pzName, int nCount, uint32 nFlags )
 {
 	Semaphore_s *psSema;
 	int nFlg;
@@ -507,26 +273,24 @@ static sem_id do_create_semaphore( bool bKernel, const char *pzName, int nCount,
 	strncpy( psSema->ss_zName, pzName, OS_NAME_LENGTH );
 	psSema->ss_zName[OS_NAME_LENGTH - 1] = '\0';
 	psSema->ss_nFlags = nFlags;
-	psSema->ss_hOwner = ( bKernel ) ? -1 : CURRENT_PROC->tc_hProcID;
 #ifdef SYLLABLE_DEBUG_CHECKS
-	psSema->ss_bIsLock = bKernel && ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1;
+	psSema->ss_bIsLock = ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1;
 #endif
 #ifdef __LOCK_ORDER_CHECK__
-	if ( bKernel && ( ( ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1 ) || ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK ) )
+	if ( ( ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING && nCount == 1 ) || ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
 	{
 		psSema->ss_nLockClass = lockorder_class( psSema->ss_zName );
 	}
 #endif
 
-	/* Try to insert into the appropriate semaphore context */
       again:
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema->ss_hSemaID = add_semaphore( bKernel, psSema, ( nFlags & SEM_GLOBAL ) != 0 );
+	psSema->ss_hSemaID = add_semaphore( psSema );
 
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 
-	/* If there was not enough memory to expand the current context,
+	/* If there was not enough memory to expand the table,
 	 * shrink caches and try again.
 	 */
 	if ( psSema->ss_hSemaID == -ENOMEM )
@@ -550,75 +314,34 @@ static sem_id do_create_semaphore( bool bKernel, const char *pzName, int nCount,
 	return ( -ENOMEM );
 }
 
-/**
+/** Delete a kernel semaphore.
+ * \ingroup DriverAPI
+ * \ingroup SysCalls
  * \par Description:
- * Creates a semaphore for kernel space.
- * This function only creates counting semaphores.
- * \sa create_rwlock()
- */
-sem_id create_semaphore( const char *pzName, int nCount, uint32 nFlags )
-{
-	return ( do_create_semaphore( true, pzName, nCount, nFlags ) );
-}
+ *	Delete a semaphore previously created with create_semaphore().
+ *	Resources consumed by the semaphore will be released and
+ *	all threads currently blocked on the semaphore will be waked
+ *	up and the blocking function will return an error code.
+ * \param hSema
+ *	Semaphore handle returned by a previous call to create_semaphore()
+ * \return
+ *	On success 0 is returned.
+ *	\if document_driver_api
+ *	On error a negative error code is returned.
+ *	\endif
+ *	\if document_syscalls
+ *	On error -1 is returned "errno" will receive the error code.
+ *	\endif
+ * \sa	create_semaphore(), lock_semaphore(), lock_semaphore_ex(),
+ *	unlock_semaphore(), unlock_semaphore_ex(), sleep_on_sem(),
+ *	wakeup_sem(), unlock_and_suspend()
+ *	\if document_driver_api
+ *	,spinunlock_and_suspend()
+ *	\endif
+ * \author	Kurt Skauen (kurt@atheos.cx)
+ *****************************************************************************/
 
-/**
- * \par Description:
- * System call that creates a semaphore for userspace.
- * Global semaphores created by a process are inserted into a list
- * to make it easier to iterate over all process global semaphores 
- * at exit and exec.
- */
-sem_id sys_create_semaphore( const char *pzName, int nCount, int nFlags )
-{
-	sem_id hSema;
-	char zName[OS_NAME_LENGTH];
-	int nError;
-
-	nError = strncpy_from_user( zName, pzName, OS_NAME_LENGTH );
-
-	if ( nError < 0 )
-	{
-		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Failed to copy name\n" );
-		return ( nError );
-	}
-
-	zName[OS_NAME_LENGTH - 1] = '\0';
-	hSema = do_create_semaphore( false, zName, nCount, nFlags );
-
-	if ( hSema >= 0 && ( nFlags & SEM_GLOBAL ) != 0 )
-	{
-		Process_s *psProc = CURRENT_PROC;
-		Semaphore_s *psSema;
-		int nFlg = spinlock_disable( &g_sSemListSpinLock );
-
-		psSema = get_semaphore_by_handle( -1, hSema );
-
-		if ( psSema != NULL )
-		{
-			if ( psProc->pr_psLastSema != NULL )
-			{
-				psProc->pr_psLastSema->ss_psNext = psSema;
-			}
-			if ( psProc->pr_psFirstSema == NULL )
-			{
-				psProc->pr_psFirstSema = psSema;
-			}
-			psSema->ss_psNext = NULL;
-			psSema->ss_psPrev = psProc->pr_psLastSema;
-			psProc->pr_psLastSema = psSema;
-			psProc->pr_nSemaCount++;
-		}
-		spinunlock_enable( &g_sSemListSpinLock, nFlg );
-	}
-
-	return ( hSema );
-}
-
-/**
- * \par Description:
- * Removes a semaphore and disposes of the associated memory.
- */
-static status_t do_delete_semaphore( sem_id hSema )
+status_t delete_semaphore( sem_id hSema )
 {
 	Semaphore_s *psSema;
 	int nFlg;
@@ -630,7 +353,7 @@ static status_t do_delete_semaphore( sem_id hSema )
 	}
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema != NULL )
 	{
 #ifdef __LOCK_ORDER_CHECK__
@@ -721,211 +444,6 @@ static status_t do_delete_semaphore( sem_id hSema )
 	{
 		return ( -EINVAL );
 	}
-}
-
-/** Delete a kernel semaphore.
- * \ingroup DriverAPI
- * \ingroup SysCalls
- * \par Description:
- *	Delete a semaphore previously created with create_semaphore().
- *	Resources consumed by the semaphore will be released and
- *	all threads currently blocked on the semaphore will be waked
- *	up and the blocking function will return an error code.
- * \param hSema
- *	Semaphore handle returned by a previous call to create_semaphore()
- * \return
- *	On success 0 is returned.
- *	\if document_driver_api
- *	On error a negative error code is returned.
- *	\endif
- *	\if document_syscalls
- *	On error -1 is returned "errno" will receive the error code.
- *	\endif
- * \sa	create_semaphore(), lock_semaphore(), lock_semaphore_ex(),
- *	unlock_semaphore(), unlock_semaphore_ex(), sleep_on_sem(),
- *	wakeup_sem(), unlock_and_suspend()
- *	\if document_driver_api
- *	,spinunlock_and_suspend()
- *	\endif
- * \author	Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-status_t delete_semaphore( sem_id hSema )
-{
-	return ( do_delete_semaphore( hSema ) );
-}
-
-/**
- * \par Description:
- * Remove the global semaphore psSema from the process semaphore list.
- */
-static void unlink_sema( Process_s *psProc, Semaphore_s *psSema )
-{
-	kassertw( psProc->tc_hProcID == psSema->ss_hOwner );
-//    psSema->ss_hOwner = -1;
-
-	if ( NULL != psSema->ss_psNext )
-	{
-		psSema->ss_psNext->ss_psPrev = psSema->ss_psPrev;
-	}
-	if ( NULL != psSema->ss_psPrev )
-	{
-		psSema->ss_psPrev->ss_psNext = psSema->ss_psNext;
-	}
-
-	if ( psProc->pr_psFirstSema == psSema )
-	{
-		psProc->pr_psFirstSema = psSema->ss_psNext;
-	}
-	if ( psProc->pr_psLastSema == psSema )
-	{
-		psProc->pr_psLastSema = psSema->ss_psPrev;
-	}
-
-	psSema->ss_psNext = NULL;
-	psSema->ss_psPrev = NULL;
-	psProc->pr_nSemaCount--;
-
-	if ( psProc->pr_nSemaCount < 0 )
-	{
-		panic( "sys_delete_semaphore() proc %s got sem-count of %d\n", psProc->tc_zName, psProc->pr_nSemaCount );
-	}
-}
-
-/**
- * \par Description:
- * System call to delete a semaphore.
- */
-status_t sys_delete_semaphore( sem_id hSema )
-{
-	Process_s *psProc = CURRENT_PROC;
-	Semaphore_s *psSema;
-	int nFlg;
-
-	if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_KERNEL )
-	{
-		printk( "sys_delete_semaphore() attempt to delete kernel semaphore\n" );
-		return ( -EINVAL );
-	}
-
-	nFlg = spinlock_disable( &g_sSemListSpinLock );
-
-	psSema = get_semaphore_by_handle( -1, hSema );
-
-	if ( psSema == NULL )
-	{
-		printk( "Error : attempt to delete invalid semaphore %d\n", hSema );
-		spinunlock_enable( &g_sSemListSpinLock, nFlg );
-		return ( -EINVAL );
-	}
-
-	if ( psProc->tc_hProcID != psSema->ss_hOwner )
-	{
-		printk( "Error: sys_delete_semaphore() attempt to delete semaphore %s not owned by us\n", psSema->ss_zName );
-		spinunlock_enable( &g_sSemListSpinLock, nFlg );
-		return ( -EPERM );
-	}
-	if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_GLOBAL )
-	{
-		unlink_sema( psProc, psSema );
-	}
-	spinunlock_enable( &g_sSemListSpinLock, nFlg );
-
-	return ( do_delete_semaphore( hSema ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void exit_free_semaphores( Process_s *psProc )
-{
-	int i;
-
-	while ( psProc->pr_psFirstSema != NULL )
-	{
-		int nFlg;
-		Semaphore_s *psSema;
-		sem_id hSema;
-
-		nFlg = spinlock_disable( &g_sSemListSpinLock );
-		psSema = psProc->pr_psFirstSema;
-		hSema = psSema->ss_hSemaID;
-		unlink_sema( psProc, psSema );
-
-		spinunlock_enable( &g_sSemListSpinLock, nFlg );
-
-		do_delete_semaphore( hSema );
-	}
-	for ( i = 0; i < psProc->pr_psSemContext->sc_nMaxCount / 32; ++i )
-	{
-		if ( psProc->pr_psSemContext->sc_pnAllocMap[i] != 0 )
-		{
-			int j;
-			uint32 nMask;
-
-			for ( j = 0, nMask = 1; j < 32; ++j, nMask <<= 1 )
-			{
-				if ( ( psProc->pr_psSemContext->sc_pnAllocMap[i] & nMask ) != 0 )
-				{
-					do_delete_semaphore( i * 32 + j );
-				}
-			}
-		}
-	}
-	kfree( psProc->pr_psSemContext->sc_apsSemaphores );
-	kfree( psProc->pr_psSemContext );
-	psProc->pr_psSemContext = NULL;
-}
-
-void exec_free_semaphores( Process_s *psProc )
-{
-	int i;
-
-	while ( psProc->pr_psFirstSema != NULL )
-	{
-		int nFlg;
-		Semaphore_s *psSema;
-		sem_id hSema;
-
-		nFlg = spinlock_disable( &g_sSemListSpinLock );
-		psSema = psProc->pr_psFirstSema;
-		hSema = psSema->ss_hSemaID;
-		unlink_sema( psProc, psSema );
-
-		spinunlock_enable( &g_sSemListSpinLock, nFlg );
-
-		do_delete_semaphore( hSema );
-	}
-	for ( i = 0; i < psProc->pr_psSemContext->sc_nMaxCount / 32; ++i )
-	{
-		if ( psProc->pr_psSemContext->sc_pnAllocMap[i] != 0 )
-		{
-			int j;
-			uint32 nMask;
-
-			for ( j = 0, nMask = 1; j < 32; ++j, nMask <<= 1 )
-			{
-				if ( ( psProc->pr_psSemContext->sc_pnAllocMap[i] & nMask ) != 0 )
-				{
-					do_delete_semaphore( i * 32 + j );
-				}
-			}
-		}
-	}
-	if ( psProc->pr_psSemContext->sc_nMaxCount > 0 )
-	{
-		kfree( psProc->pr_psSemContext->sc_apsSemaphores );
-	}
-
-	psProc->pr_psSemContext->sc_apsSemaphores = NULL;
-	psProc->pr_psSemContext->sc_pnAllocMap = NULL;
-	psProc->pr_psSemContext->sc_nMaxCount = 0;
-	psProc->pr_psSemContext->sc_nAllocCount = 1;
-	psProc->pr_psSemContext->sc_nLastID = 1;
 }
 
 /*****************************************************************************
@@ -1104,23 +622,22 @@ static void add_sem_to_thread( Thread_s *psThread, sem_id hSema )
  */
 void release_thread_semaphores( thread_id hThreadId )
 {
-	SemContext_s *psCtx = g_psKernelSemContext;
 	Semaphore_s *psSema;
 	RWLock_s *psRWLock;
 	int nFlg;
 	int i;
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
-	for ( i = 0; i < psCtx->sc_nMaxCount / 32; ++i )
+	for ( i = 0; i < g_sSemaphores.st_nMaxCount / 32; ++i )
 	{
-		if ( psCtx->sc_pnAllocMap[i] != 0 )
+		if ( g_sSemaphores.st_pnAllocMap[i] != 0 )
 		{
 			int j;
 			uint32 nMask;
 
 			for ( j = 0, nMask = 1; j < 32; ++j, nMask <<= 1 )
 			{
-				if ( ( psSema = psCtx->sc_apsSemaphores[i * 32 + j] ) == NULL )
+				if ( ( psSema = g_sSemaphores.st_apsSemaphores[i * 32 + j] ) == NULL )
 					continue;
 
 				if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
@@ -1236,7 +753,7 @@ static void lockorder_want_sema( sem_id hSema )
 	int nFlg;
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema != NULL && ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING )
 	{
 		nClass = psSema->ss_nLockClass;
@@ -1246,7 +763,87 @@ static void lockorder_want_sema( sem_id hSema )
 }
 #endif
 
-static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
+/** Acquire a semaphore.
+ * \ingroup DriverAPI
+ * \ingroup SysCalls
+ * \par Description:
+ *	Acquire a semaphore. lock_semaphore_ex() will decrease the
+ *	semaphore's nesting counter with "nCount".
+ *
+ *	If the timeout is larger than 0 and the nesting counter
+ *	becomes negative the calling thread will be blocked.
+ *	The thread will then stay blocked until one of the
+ *	following conditions are met:
+ *
+ *		- Another thread release the semaphore and cause
+ *		  the nesting counter to become positive again
+ *		  and the function returns successfully.
+ *		- The timeout runs out and the function returns
+ *		  with an ETIME error.
+ *		- The calling threads catch a signal and the
+ *		  function return the EINTR error code.
+ *
+ *	If the timeout is 0 lock_semaphore_ex() will never block, but
+ *	instead returns immediatly with ETIME if the semaphore can
+ *	not be acquired. If the timeout is INFINITE_TIMEOUT the thread
+ *	will be blocked until it can be successfully acquired or a
+ *	signal is caught.
+ *
+ * \if document_driver_api
+ * \par Warning:
+ *	Since lock_semaphore_ex() called with a non-0 timeout might
+ *	block it must never be called from a interrupt
+ *	handler. Non-atomic resources accessed from interrupt handlers
+ *	must be protected with spinlocks.
+ * \endif
+ * \param hSema
+ *	Semaphore handle to lock.
+ * \param nCount
+ *	Positive value that should be subtracted from the current
+ *	nesting counter.
+ * \param nFlags
+ * \if document_syscalls
+ *	No flags currently defined
+ * \endif
+ * \if document_driver_api
+ *		- SEM_NOSIG Ignore signals while blocking on the semaphore.
+ *			    Only set this flag on semaphores that are known
+ *			    to be released realtively soon. Otherwhise the
+ *			    caller should handle the EINTR error and exit
+ *			    from the kernel as soon as possible if a signal
+ *			    is caught.
+ * \endif
+ * \param nTimeOut
+ *	Maximum number of micro seconds to wait for the semaphore to
+ *	be released. If the timeout is 0 lock_semaphore_ex() will
+ *	never return, and if it is INFINITE_TIMEOUT it will block
+ *	until the semaphore can be acquired or a signel is caught.
+ * \return
+ *	On success 0 is returned.
+ *	\if document_driver_api
+ *	On error a negative error code is returned.
+ *	\endif
+ *	\if document_syscalls
+ *	On error -1 is returned "errno" will receive the error code.
+ *	\endif
+ *
+ * \par Error codes:
+ *	- \b ETIME  the semaphore could not be acquired before the timeout expiered.
+ *	- \b EINTR  a signal was caught before the semaphore could be acquired.
+ *	- \b EINVAL hSema was not a valid semaphore handle, or the semaphore
+ *		    was deleted while we blocked.
+ *
+ * \sa	unlock_semaphore_ex(), lock_semaphore(), unlock_semaphore_ex(),
+ *	create_semaphore(),  delete_semaphore(), unlock_semaphore(),
+ *	unlock_semaphore_ex(), sleep_on_sem(), wakeup_sem(),
+ *	unlock_and_suspend()
+ *	\if document_driver_api
+ *	spinunlock_and_suspend()
+ *	\endif
+ * \author	Kurt Skauen (kurt@atheos.cx)
+ *****************************************************************************/
+
+status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
 {
 	Thread_s *psMyThread = CURRENT_THREAD;
 	thread_id hMyThread = current_holder_id( psMyThread );
@@ -1274,7 +871,7 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 
 	if ( atomic_read(&g_sSemListSpinLock.sl_nNest) != 1 )
 	{
-		printk( "Panic: do_lock_semaphore_ex() spinlock nest count is %d, dumping call-stack...\n", atomic_read(&g_sSemListSpinLock.sl_nNest) );
+		printk( "Panic: lock_semaphore_ex() spinlock nest count is %d, dumping call-stack...\n", atomic_read(&g_sSemListSpinLock.sl_nNest) );
 		bDumpStack = true;
 	}
 
@@ -1286,11 +883,11 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 
 		nError = 0;
 
-		psSema = get_semaphore_by_handle( -1, hSema );
+		psSema = get_semaphore_by_handle( hSema );
 
 		if ( NULL == psSema )
 		{
-			printk( "Error : do_lock_semaphore_ex( %d ) called with invalid semaphore id!!\n", hSema );
+			printk( "Error : lock_semaphore_ex( %d ) called with invalid semaphore id!!\n", hSema );
 			bDumpStack = true;
 			nError = -EINVAL;
 			break;
@@ -1398,11 +995,11 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 
 	      /*** We must make sure nobody deleted the semaphore while we snoozed! ***/
 
-			psSema = get_semaphore_by_handle( -1, hSema );
+			psSema = get_semaphore_by_handle( hSema );
 
 			if ( NULL == psSema )
 			{
-				printk( "Error : do_lock_semaphore_ex( %d ) semaphore deleted while we snoozed!!\n", hSema );
+				printk( "Error : lock_semaphore_ex( %d ) semaphore deleted while we snoozed!!\n", hSema );
 				nError = -EINVAL;
 				break;
 			}
@@ -1432,91 +1029,6 @@ static status_t do_lock_semaphore_ex( bool bKernel, sem_id hSema, int nCount, ui
 	return ( nError );
 }
 
-/** Acquire a semaphore.
- * \ingroup DriverAPI
- * \ingroup SysCalls
- * \par Description:
- *	Acquire a semaphore. lock_semaphore_ex() will decrease the
- *	semaphore's nesting counter with "nCount".
- *
- *	If the timeout is larger than 0 and the nesting counter
- *	becomes negative the calling thread will be blocked.
- *	The thread will then stay blocked until one of the
- *	following conditions are met:
- *
- *		- Another thread release the semaphore and cause
- *		  the nesting counter to become positive again
- *		  and the function returns successfully.
- *		- The timeout runs out and the function returns
- *		  with an ETIME error.
- *		- The calling threads catch a signal and the
- *		  function return the EINTR error code.
- *
- *	If the timeout is 0 lock_semaphore_ex() will never block, but
- *	instead returns immediatly with ETIME if the semaphore can
- *	not be acquired. If the timeout is INFINITE_TIMEOUT the thread
- *	will be blocked until it can be successfully acquired or a
- *	signal is caught.
- *
- * \if document_driver_api
- * \par Warning:
- *	Since lock_semaphore_ex() called with a non-0 timeout might
- *	block it must never be called from a interrupt
- *	handler. Non-atomic resources accessed from interrupt handlers
- *	must be protected with spinlocks.
- * \endif
- * \param hSema
- *	Semaphore handle to lock.
- * \param nCount
- *	Positive value that should be subtracted from the current
- *	nesting counter.
- * \param nFlags
- * \if document_syscalls
- *	No flags currently defined
- * \endif
- * \if document_driver_api
- *		- SEM_NOSIG Ignore signals while blocking on the semaphore.
- *			    Only set this flag on semaphores that are known
- *			    to be released realtively soon. Otherwhise the
- *			    caller should handle the EINTR error and exit
- *			    from the kernel as soon as possible if a signal
- *			    is caught.
- * \endif
- * \param nTimeOut
- *	Maximum number of micro seconds to wait for the semaphore to
- *	be released. If the timeout is 0 lock_semaphore_ex() will
- *	never return, and if it is INFINITE_TIMEOUT it will block
- *	until the semaphore can be acquired or a signel is caught.
- * \return
- *	On success 0 is returned.
- *	\if document_driver_api
- *	On error a negative error code is returned.
- *	\endif
- *	\if document_syscalls
- *	On error -1 is returned "errno" will receive the error code.
- *	\endif
- *
- * \par Error codes:
- *	- \b ETIME  the semaphore could not be acquired before the timeout expiered.
- *	- \b EINTR  a signal was caught before the semaphore could be acquired.
- *	- \b EINVAL hSema was not a valid semaphore handle, or the semaphore
- *		    was deleted while we blocked.
- *
- * \sa	unlock_semaphore_ex(), lock_semaphore(), unlock_semaphore_ex(),
- *	create_semaphore(),  delete_semaphore(), unlock_semaphore(),
- *	unlock_semaphore_ex(), sleep_on_sem(), wakeup_sem(),
- *	unlock_and_suspend()
- *	\if document_driver_api
- *	spinunlock_and_suspend()
- *	\endif
- * \author	Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
-{
-	return ( do_lock_semaphore_ex( true, hSema, nCount, nFlags, nTimeOut ) );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -1544,7 +1056,7 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 #endif
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 
 	if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) != SEMSTYLE_COUNTING )
 	{
@@ -1584,7 +1096,7 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 
 	  /*** We must make sure nobody deleted the semaphore while we snoozed! ***/
 
-		psSema = get_semaphore_by_handle( -1, hSema );
+		psSema = get_semaphore_by_handle( hSema );
 
 		if ( NULL == psSema )
 		{
@@ -1640,7 +1152,7 @@ status_t unlock_mutex( sem_id hSema )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema == NULL )
 	{
 		spinunlock_enable( &g_sSemListSpinLock, nFlg );
@@ -1722,64 +1234,39 @@ status_t lock_semaphore( sem_id hSema, uint32 nFlags, bigtime_t nTimeOut )
 	return ( lock_semaphore_ex( hSema, 1, nFlags, nTimeOut ) );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
+/** Release a semaphore.
+ * \ingroup DriverAPI
+ * \ingroup SysCalls
+ * \par Description:
+ *	Release a semaphore "nCount" number of times. The value of "nCount"
+ *	will be added to the semaphores nesting counter and if the counter
+ *	become positive (>=0) the first thread blocking on the semaphore
+ *	will be unblocked.
+ * \par Note:
+ *	If "nCount" is larger than 1 all blocked threads will be
+ *	unblocked and they will then compeat for the semaphore based
+ *	on their scheduler priority. If "nCount" is 1 only the first
+ *	blocked thread will be unblocked.
+ *	
+ * \param hSema
+ *	The semaphore to release.
+ * \param nCount
+ *	Number of times to release the semaphore.
+ * \return
+ *	On success 0 is returned.
+ *	\if document_driver_api
+ *	On error a negative error code is returned.
+ *	\endif
+ *	\if document_syscalls
+ *	On error -1 is returned "errno" will receive the error code.
+ *	\endif
+ * \par Error codes:
+ *	- EINVAL hSema is not a valid semaphore handle.
+ * \sa unlock_semaphore(), lock_semaphore_ex()
+ * \author	Kurt Skauen (kurt@atheos.cx)
+ *****************************************************************************/
 
-status_t sys_lock_semaphore( sem_id hSema )
-{
-	if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_KERNEL )
-	{
-		printk( "sys_lock_semaphore() attempt to lock kernel semaphore\n" );
-		return ( -EINVAL );
-	}
-
-	if ( 0 == hSema )
-	{
-		printk( "Error : sys_lock_semaphore() attempt to lock semaphore 0\n" );
-		return ( -EINVAL );
-	}
-
-	return ( do_lock_semaphore_ex( false, hSema, 1, 0, INFINITE_TIMEOUT ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-status_t sys_raw_lock_semaphore_x( sem_id hSema, int nCount, uint32 nFlags, const bigtime_t *pnTimeOut )
-{
-	bigtime_t nTimeOut = ( NULL != pnTimeOut ) ? *pnTimeOut : INFINITE_TIMEOUT;
-
-	if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_KERNEL )
-	{
-		printk( "sys_raw_lock_semaphore_x() attempt to lock kernel semaphore\n" );
-		return ( -EINVAL );
-	}
-
-	if ( 0 == hSema )
-	{
-		printk( "Error : sys_raw_lock_semaphore_x() attempt to lock semaphore 0\n" );
-		return ( -EINVAL );
-	}
-
-	return ( do_lock_semaphore_ex( false, hSema, nCount, nFlags, nTimeOut ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static status_t do_unlock_semaphore_ex( bool bKernel, sem_id hSema, int nCount )
+status_t unlock_semaphore_ex( sem_id hSema, int nCount )
 {
 	Thread_s *psThread = CURRENT_THREAD;
 	Semaphore_s *psSema;
@@ -1795,7 +1282,7 @@ static status_t do_unlock_semaphore_ex( bool bKernel, sem_id hSema, int nCount )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema == NULL )
 	{
 		spinunlock_enable( &g_sSemListSpinLock, nFlg );
@@ -1866,43 +1353,6 @@ static status_t do_unlock_semaphore_ex( bool bKernel, sem_id hSema, int nCount )
  * \ingroup DriverAPI
  * \ingroup SysCalls
  * \par Description:
- *	Release a semaphore "nCount" number of times. The value of "nCount"
- *	will be added to the semaphores nesting counter and if the counter
- *	become positive (>=0) the first thread blocking on the semaphore
- *	will be unblocked.
- * \par Note:
- *	If "nCount" is larger than 1 all blocked threads will be
- *	unblocked and they will then compeat for the semaphore based
- *	on their scheduler priority. If "nCount" is 1 only the first
- *	blocked thread will be unblocked.
- *	
- * \param hSema
- *	The semaphore to release.
- * \param nCount
- *	Number of times to release the semaphore.
- * \return
- *	On success 0 is returned.
- *	\if document_driver_api
- *	On error a negative error code is returned.
- *	\endif
- *	\if document_syscalls
- *	On error -1 is returned "errno" will receive the error code.
- *	\endif
- * \par Error codes:
- *	- EINVAL hSema is not a valid semaphore handle.
- * \sa unlock_semaphore(), lock_semaphore_ex()
- * \author	Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-status_t unlock_semaphore_ex( sem_id hSema, int nCount )
-{
-	return ( do_unlock_semaphore_ex( true, hSema, nCount ) );
-}
-
-/** Release a semaphore.
- * \ingroup DriverAPI
- * \ingroup SysCalls
- * \par Description:
  *	Same as unlock_semaphore_x() with a count of 1.
  * \sa unlock_semaphore_x()
  * \author	Kurt Skauen (kurt@atheos.cx)
@@ -1912,24 +1362,6 @@ status_t unlock_semaphore_ex( sem_id hSema, int nCount )
 status_t unlock_semaphore( sem_id hSema )
 {
 	return ( unlock_semaphore_ex( hSema, 1 ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-status_t sys_unlock_semaphore_x( sem_id hSema, int nCount, uint32 nFlags )
-{
-	if ( ( hSema & SEM_TYPE_MASK ) == SEMTYPE_KERNEL )
-	{
-		printk( "sys_unlock_semaphore_x() attempt to unlock kernel semaphore\n" );
-		return ( -EINVAL );
-	}
-
-	return ( do_unlock_semaphore_ex( false, hSema, nCount ) );
 }
 
 /** Unlock a reqular semaphore and block on a wait-queue.
@@ -1973,7 +1405,7 @@ static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 n
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psWaitQueue = get_semaphore_by_handle( -1, hWaitQueue );
+	psWaitQueue = get_semaphore_by_handle( hWaitQueue );
 	if ( psWaitQueue == NULL )
 	{
 		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Called with invalid waitqueue ID %d\n", hWaitQueue );
@@ -1989,7 +1421,7 @@ static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 n
 		goto error;
 	}
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema == NULL )
 	{
 		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Called with invalid semaphore %d!\n", hSema );
@@ -2209,7 +1641,7 @@ status_t spinunlock_and_suspend_ex( sem_id hWaitQueue, SpinLock_s * psLock, uint
 	// We just have to pray that the callee remembered to disable interrupts
 	spinlock( &g_sSemListSpinLock );
 
-	psWaitQueue = get_semaphore_by_handle( -1, hWaitQueue );
+	psWaitQueue = get_semaphore_by_handle( hWaitQueue );
 	if ( psWaitQueue == NULL )
 	{
 		printk( "Error: unlock_and_suspend() called with invalid waitqueue ID %d\n", hWaitQueue );
@@ -2302,7 +1734,7 @@ status_t spinunlock_and_suspend_ex( sem_id hWaitQueue, SpinLock_s * psLock, uint
 		remove_from_sleeplist( &sSleepNode );
 	}
 
-	psWaitQueue = get_semaphore_by_handle( -1, hWaitQueue );
+	psWaitQueue = get_semaphore_by_handle( hWaitQueue );
 	if ( psWaitQueue == NULL )
 	{
 		printk( "Error: unlock_and_suspend() waitqueue %d deleted while we waited for it\n", hWaitQueue );
@@ -2368,7 +1800,7 @@ status_t reset_semaphore( sem_id hSema, int nCount )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( NULL == psSema )
 	{
 		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Invalid semaphore handle %d\n", hSema );
@@ -2451,7 +1883,7 @@ status_t sleep_on_sem( sem_id hSema, bigtime_t nTimeOut )
 		printk( "PANIC: sleep_on_sem() spinlock nest count is %d\n", atomic_read(&g_sSemListSpinLock.sl_nNest) );
 	}
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 
 	if ( NULL == psSema )
 	{
@@ -2518,7 +1950,7 @@ status_t sleep_on_sem( sem_id hSema, bigtime_t nTimeOut )
 
       /*** We must make sure nobody deleted the semaphore while we snoozed! ***/
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 
 	if ( NULL == psSema )
 	{
@@ -2586,7 +2018,7 @@ status_t wakeup_sem( sem_id hSema, bool bAll )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema == NULL )
 	{
 		printk( "Error : wakeup_sem() called with invalid semaphore %d!!\n", hSema );
@@ -2643,220 +2075,6 @@ status_t wakeup_sem( sem_id hSema, bool bAll )
  *****************************************************************************/
 
 
-status_t get_semaphore_info( sem_id hSema, proc_id hOwner, sem_info * psInfo )
-{
-	Semaphore_s *psSema;
-	int nFlg;
-	sem_id hRealSema = hSema;
-	int nError;
-
-	nFlg = spinlock_disable( &g_sSemListSpinLock );
-
-	if ( hSema == -1 )
-	{
-		if ( hOwner == -1 )
-		{
-			hRealSema = MArray_GetNextIndex( &g_sSemaphores, 0 );
-		}
-		else
-		{
-			SemContext_s *psCtx = NULL;
-
-			if ( hOwner == 0 )
-			{
-				psCtx = g_psKernelSemContext;
-			}
-			else
-			{
-				Process_s *psProc = get_proc_by_handle( hOwner );
-
-				if ( psProc != NULL )
-				{
-					psCtx = psProc->pr_psSemContext;
-				}
-			}
-			hRealSema = -1;
-			if ( psCtx != NULL )
-			{
-				int i;
-
-				for ( i = 0; i < psCtx->sc_nMaxCount / 32 && hRealSema == -1; ++i )
-				{
-					if ( psCtx->sc_pnAllocMap[i] != 0 )
-					{
-						uint32 nMask = 1;
-						int j;
-
-						for ( j = 0; j < 32; ++j, nMask <<= 1 )
-						{
-							if ( psCtx->sc_pnAllocMap[i] & nMask )
-							{
-								hRealSema = i * 32 + j;
-								break;
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	if ( hRealSema != -1 )
-	{
-		psSema = get_semaphore_by_handle( ( ( hOwner == 0 ) ? -1 : hOwner ), hRealSema );
-	}
-	else
-	{
-		psSema = NULL;
-	}
-
-	if ( NULL != psSema )
-	{
-		strcpy( psInfo->si_name, psSema->ss_zName );
-		psInfo->si_sema_id = psSema->ss_hSemaID;
-		psInfo->si_owner = psSema->ss_hOwner;
-		psInfo->si_count = psSema->ss_lNestCount;
-		psInfo->si_latest_holder = psSema->ss_hHolder;
-		nError = 0;
-	}
-	else
-	{
-		nError = -EINVAL;
-	}
-
-	spinunlock_enable( &g_sSemListSpinLock, nFlg );
-
-	return ( nError );
-}
-
-static status_t do_get_next_semaphore_info( proc_id hOwner, sem_id hPrevSema, sem_info * psInfo )
-{
-	Semaphore_s *psSema;
-	sem_id hSema = -1;
-	int nFlg;
-	int nError;
-
-	nFlg = spinlock_disable( &g_sSemListSpinLock );
-
-	if ( ( hPrevSema & SEM_TYPE_MASK ) == SEMTYPE_GLOBAL )
-	{
-		hSema = MArray_GetNextIndex( &g_sSemaphores, hPrevSema & SEM_ID_MASK );
-	}
-	else
-	{
-		SemContext_s *psCtx = NULL;
-
-		if ( ( hPrevSema & SEM_TYPE_MASK ) == SEMTYPE_KERNEL )
-		{
-			psCtx = g_psKernelSemContext;
-		}
-		else
-		{
-			Process_s *psProc = get_proc_by_handle( hOwner );
-
-			if ( psProc != NULL )
-			{
-				psCtx = psProc->pr_psSemContext;
-			}
-		}
-		hPrevSema &= SEM_ID_MASK;
-		if ( psCtx != NULL )
-		{
-			int i;
-			int j = ( hPrevSema + 1 ) % 32;
-			uint32 nMask = 1 << j;
-
-			for ( i = ( hPrevSema + 1 ) / 32; i < psCtx->sc_nMaxCount / 32; ++i )
-			{
-				for ( ; j < 32; ++j, nMask <<= 1 )
-				{
-					if ( psCtx->sc_pnAllocMap[i] & nMask )
-					{
-						hSema = ( i * 32 + j ) | ( hPrevSema & SEM_TYPE_MASK );
-						break;
-					}
-				}
-				j = 0;
-				nMask = 1;
-			}
-		}
-	}
-	if ( hSema == -1 )
-	{
-		nError = 0;
-		goto done;
-	}
-
-	psSema = get_semaphore_by_handle( hOwner, hSema );
-
-	if ( NULL != psSema )
-	{
-		strcpy( psInfo->si_name, psSema->ss_zName );
-		psInfo->si_sema_id = psSema->ss_hSemaID;
-		psInfo->si_owner = psSema->ss_hOwner;
-		psInfo->si_count = psSema->ss_lNestCount;
-		psInfo->si_latest_holder = psSema->ss_hHolder;
-		nError = 1;
-	}
-	else
-	{
-		nError = -EINVAL;
-	}
-      done:
-	spinunlock_enable( &g_sSemListSpinLock, nFlg );
-
-	return ( nError );
-}
-
-status_t sys_get_semaphore_info( sem_id hSema, proc_id hOwner, sem_info * psInfo )
-{
-	sem_info sInfo;
-	int nError;
-
-	nError = get_semaphore_info( hSema, hOwner, &sInfo );
-	if ( nError >= 0 )
-	{
-		if ( memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) ) < 0 )
-		{
-			return ( -EFAULT );
-		}
-	}
-	return ( nError );
-}
-
-status_t get_next_semaphore_info( sem_info * psInfo )
-{
-	return ( do_get_next_semaphore_info( psInfo->si_owner, psInfo->si_sema_id, psInfo ) );
-}
-
-status_t sys_get_next_semaphore_info( sem_info * psInfo )
-{
-	sem_info sInfo;
-	proc_id hOwner;
-	sem_id hSema;
-	int nError;
-
-	if ( memcpy_from_user( &hSema, &psInfo->si_sema_id, sizeof( hSema ) ) < 0 )
-	{
-		return ( -EFAULT );
-	}
-	if ( memcpy_from_user( &hOwner, &psInfo->si_owner, sizeof( hOwner ) ) < 0 )
-	{
-		return ( -EFAULT );
-	}
-
-	nError = do_get_next_semaphore_info( hOwner, hSema, &sInfo );
-	if ( nError >= 0 )
-	{
-		if ( memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) ) < 0 )
-		{
-			return ( -EFAULT );
-		}
-	}
-	return ( nError );
-}
-
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -2864,7 +2082,7 @@ status_t sys_get_next_semaphore_info( sem_info * psInfo )
  * SEE ALSO:
  ****************************************************************************/
 
-static int do_get_semaphore_count( bool bKernel, sem_id hSema )
+int get_semaphore_count( sem_id hSema )
 {
 	int nCount = 1;
 	Semaphore_s *psSema;
@@ -2878,7 +2096,7 @@ static int do_get_semaphore_count( bool bKernel, sem_id hSema )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	if ( ( psSema = get_semaphore_by_handle( -1, hSema ) ) )
+	if ( ( psSema = get_semaphore_by_handle( hSema ) ) )
 	{
 		nCount = psSema->ss_lNestCount;
 	}
@@ -2895,11 +2113,6 @@ static int do_get_semaphore_count( bool bKernel, sem_id hSema )
 	return ( nCount );
 }
 
-int get_semaphore_count( sem_id hSema )
-{
-	return ( do_get_semaphore_count( true, hSema ) );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -2907,7 +2120,7 @@ int get_semaphore_count( sem_id hSema )
  * SEE ALSO:
  ****************************************************************************/
 
-static thread_id do_get_semaphore_owner( bool bKernel, sem_id hSema )
+thread_id get_semaphore_owner( sem_id hSema )
 {
 	thread_id hOwner = -1;
 	Semaphore_s *psSema;
@@ -2915,7 +2128,7 @@ static thread_id do_get_semaphore_owner( bool bKernel, sem_id hSema )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	if ( ( psSema = get_semaphore_by_handle( -1, hSema ) ) )
+	if ( ( psSema = get_semaphore_by_handle( hSema ) ) )
 	{
 		hOwner = psSema->ss_hHolder;
 	}
@@ -2930,16 +2143,6 @@ static thread_id do_get_semaphore_owner( bool bKernel, sem_id hSema )
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 
 	return ( hOwner );
-}
-
-thread_id get_semaphore_owner( sem_id hSema )
-{
-	return ( do_get_semaphore_owner( true, hSema ) );
-}
-
-thread_id sys_get_semaphore_owner( sem_id hSema )
-{
-	return ( do_get_semaphore_owner( false, hSema ) );
 }
 
 /*****************************************************************************
@@ -2957,7 +2160,7 @@ int is_semaphore_locked( sem_id hSema )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	psRWLock = ( RWLock_s * ) psSema;
 
 	if ( NULL != psSema )
@@ -3228,7 +2431,7 @@ static status_t do_rwlock_get_count( sem_id hSema, bool bShared, bool bAll )
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	if ( ( psSema = get_semaphore_by_handle( -1, hSema ) ) )
+	if ( ( psSema = get_semaphore_by_handle( hSema ) ) )
 	{
 		if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
 		{
@@ -3300,7 +2503,7 @@ static void lockorder_want_rwlock( sem_id hSema, bool bWantShared )
 	int nFlg;
 
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema != NULL && ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
 	{
 		RWHolder_s *psHolder;
@@ -3387,7 +2590,7 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 		bWakeNext = false;
 
 		/* Get the RW lock structure */
-		psSema = get_semaphore_by_handle( -1, hSema );
+		psSema = get_semaphore_by_handle( hSema );
 		psRWLock = ( RWLock_s * ) psSema;
 
 		if ( NULL == psSema )
@@ -3697,7 +2900,7 @@ static status_t do_rwlock_lock( bool bIgnored, sem_id hSema, bool bWantShared, u
 			remove_from_sleeplist( &sSleepNode );
 		}
 
-		psSema = get_semaphore_by_handle( -1, hSema );
+		psSema = get_semaphore_by_handle( hSema );
 		psRWLock = ( RWLock_s * ) psSema;
 		if ( NULL == psSema )
 		{
@@ -3801,7 +3004,7 @@ status_t rwl_convert_to_anon( sem_id hSema )
 	/* Acquire semaphore list lock */
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	psRWLock = ( RWLock_s * ) psSema;
 	if ( psSema == NULL )
 	{
@@ -3873,7 +3076,7 @@ status_t rwl_convert_from_anon( sem_id hSema )
 	/* Acquire semaphore list lock */
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	psRWLock = ( RWLock_s * ) psSema;
 	if ( psSema == NULL )
 	{
@@ -3946,7 +3149,7 @@ static status_t do_rwlock_unlock( bool bIgnored, sem_id hSema, bool bShared )
 	/* Acquire semaphore list lock */
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 
-	psSema = get_semaphore_by_handle( -1, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	psRWLock = ( RWLock_s * ) psSema;
 	if ( psSema == NULL )
 	{
@@ -4107,106 +3310,37 @@ void dump_semaphore( Semaphore_s *psSema, bool bShort )
 
 void dump_sem_list( int argc, char **argv )
 {
-	sem_id hSem;
-	proc_id hProc = -1;
-	bool bShort = true, bGlobal = false, bKernel = true;
+	bool bShort = true;
+	int i;
 
-	if ( argc > 3 )
+	if ( argc > 2 )
 	{
-		dbprintf( DBP_DEBUGGER, "Usage: %s [short|long] [kernel|global|process-id]\n", *argv );
+		dbprintf( DBP_DEBUGGER, "Usage: %s [short|long]\n", *argv );
 
 		return;
 	}
 
-	++argv;
-
-	if ( argc > 1 )
+	if ( argc > 1 && strcmp( argv[1], "long" ) == 0 )
 	{
-		if ( strcmp( *argv, "long" ) == 0 )
-		{
-			bShort = false;
-			++argv, --argc;
-		}
-		else if ( strcmp( *argv, "short" ) == 0 )
-		{
-			bShort = true;
-			++argv, --argc;
-		}
+		bShort = false;
 	}
 
-	if ( argc > 1 )
+	for ( i = 0; i < g_sSemaphores.st_nMaxCount; ++i )
 	{
-		if ( strcmp( *argv, "kernel" ) == 0 )
-		{
-			bKernel = true;
-			++argv, --argc;
-		}
-		else if ( strcmp( *argv, "global" ) == 0 )
-		{
-			bGlobal = true;
-			++argv, --argc;
-		}
-		else
-		{
-			hProc = atol( *argv );
-			if ( hProc > 0 )
-				bKernel = false;
-		}
-	}
-
-	if ( bGlobal )
-	{
-		for ( hSem = 0; hSem != -1; hSem = MArray_GetNextIndex( &g_sSemaphores, hSem ) )
-		{
-			Semaphore_s *psSema = get_semaphore_by_handle( -1, hSem );
-
-			if ( NULL != psSema )
-			{
-				dump_semaphore( psSema, bShort );
-			}
-		}
-	}
-	else
-	{
-		SemContext_s *psCtx;
-		int i;
-
-		if ( bKernel )
-		{
-			dbprintf( DBP_DEBUGGER, "Listing semaphores in kernel context:\n" );
-			psCtx = g_psKernelSemContext;
-		}
-		else
-		{
-			Process_s *psProc = get_proc_by_handle( hProc );
-
-			if ( psProc == NULL )
-			{
-				dbprintf( DBP_DEBUGGER, "No such process (id %d).\n", hProc );
-				return;
-			}
-
-			psCtx = psProc->pr_psSemContext;
-		}
-
-		for ( i = 0; i < psCtx->sc_nMaxCount; ++i )
-		{
-			if ( psCtx->sc_apsSemaphores[i] != NULL )
-				dump_semaphore( psCtx->sc_apsSemaphores[i], bShort );
-		}
+		if ( g_sSemaphores.st_apsSemaphores[i] != NULL )
+			dump_semaphore( g_sSemaphores.st_apsSemaphores[i], bShort );
 	}
 }
 
 static void db_dump_semaphore( int argc, char **argv )
 {
 	sem_id hSema;
-	proc_id hProc = -1;
 	Semaphore_s *psSema = NULL;
 	bool bShort = true;
 
-	if ( argc < 2 || argc > 4 )
+	if ( argc < 2 || argc > 3 )
 	{
-		dbprintf( DBP_DEBUGGER, "Usage: %s [short|long] sem-id [process-id]\n", *argv );
+		dbprintf( DBP_DEBUGGER, "Usage: %s [short|long] sem-id\n", *argv );
 
 		return;
 	}
@@ -4234,16 +3368,8 @@ static void db_dump_semaphore( int argc, char **argv )
 
 		return;
 	}
-	++argv, --argc;
 
-	if ( argc > 1 )
-	{
-		hProc = atol( *argv );
-		if ( hProc < 1 )
-			hProc = -1;
-	}
-
-	psSema = get_semaphore_by_handle( hProc, hSema );
+	psSema = get_semaphore_by_handle( hSema );
 	if ( psSema == NULL )
 	{
 		dbprintf( DBP_DEBUGGER, "Invalid semaphore id: %d\n", hSema );
@@ -4273,7 +3399,7 @@ void db_toggle_sema( int argc, char **argv )
 	}
 	hSem = atol( argv[1] );
 
-	psSema = get_semaphore_by_handle( -1, hSem );
+	psSema = get_semaphore_by_handle( hSem );
 
 	if ( NULL != psSema )
 	{
@@ -4317,7 +3443,7 @@ static void db_unlock_sema( int argc, char **argv )
 	if ( argc > 2 )
 		nCount = ( int )atol( argv[2] );
 
-	psSema = get_semaphore_by_handle( -1, hSem );
+	psSema = get_semaphore_by_handle( hSem );
 
 	if ( NULL != psSema )
 	{
@@ -4343,7 +3469,7 @@ static void db_count_sema( int argc, char **argv )
 	}
 	hSem = atol( argv[1] );
 
-	psSema = get_semaphore_by_handle( -1, hSem );
+	psSema = get_semaphore_by_handle( hSem );
 
 	if ( NULL != psSema )
 	{
@@ -4375,7 +3501,7 @@ static void db_lock_sema( int argc, char **argv )
 	}
 	hSem = atol( argv[1] );
 
-	psSema = get_semaphore_by_handle( -1, hSem );
+	psSema = get_semaphore_by_handle( hSem );
 
 	if ( NULL != psSema )
 	{
@@ -4397,13 +3523,7 @@ static void db_lock_sema( int argc, char **argv )
 
 void init_semaphores( void )
 {
-	MArray_Init( &g_sSemaphores );
-
-	g_psKernelSemContext = kmalloc( sizeof( SemContext_s ), MEMF_KERNEL | MEMF_CLEAR );
-	g_psKernelSemContext->sc_nLastID = 1;
-	g_psKernelSemContext->sc_nAllocCount = 1;
-
-	register_debug_cmd( "ls_sem", "dump the global semaphore list.", dump_sem_list );
+	register_debug_cmd( "ls_sem", "dump the semaphore list.", dump_sem_list );
 	register_debug_cmd( "show_sem", "show a semaphore entry.", db_dump_semaphore );
 	register_debug_cmd( "toggle_sem", "unlock, then lock a semaphore.", db_toggle_sema );
 	register_debug_cmd( "lock", "lock a semaphore.", db_lock_sema );
@@ -4441,7 +3561,7 @@ void debug_find_hung_waits( bigtime_t nLimit )
 			break;
 		if ( psThread->tr_hBlockSema < 0 || psThread->tr_bHungReported || nNow - psThread->tr_nBlockStart < nLimit )
 			continue;
-		psSema = get_semaphore_by_handle( -1, psThread->tr_hBlockSema );
+		psSema = get_semaphore_by_handle( psThread->tr_hBlockSema );
 		if ( psSema == NULL || !psSema->ss_bIsLock || psSema->ss_lNestCount > 0 || psSema->ss_hHolder < 0 || psSema->ss_hHolder == hThread )
 			continue;
 		psHolder = get_thread_by_handle( psSema->ss_hHolder );

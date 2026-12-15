@@ -237,7 +237,6 @@ int do_exit( int nErrorCode )
 		fs_free_ioctx( psIOCtx );
 
 		exit_free_ports( psProc );
-		exit_free_semaphores( psProc );
 
 		if ( hAppServerPort >= 0 )
 		{
@@ -384,18 +383,6 @@ int do_exit( int nErrorCode )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_exit_thread( int nErrorCode )
-{
-	return ( do_exit( nErrorCode ) );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int sys_exit( int nErrorCode )
 {
 	Process_s *psProc = CURRENT_PROC;
@@ -424,17 +411,6 @@ static Process_s *alloc_process( MemContext_s *psMemSeg )
 		return ( NULL );
 	}
 	psProc->tc_psMemSeg = psMemSeg;
-
-	psProc->pr_hSem = create_semaphore( "Process", 1, SEM_RECURSIVE );
-
-	if ( psProc->pr_hSem < 0 )
-	{
-		int nError = psProc->pr_hSem;
-
-		printk( "Warning: alloc_process() failed to create mutex (%d)\n", nError );
-		kfree( psProc );
-		return ( NULL );
-	}
 
 	psProc->pr_nHeapArea = -1;
 	psProc->pr_hExecWait = -1;
@@ -466,7 +442,6 @@ thread_id create_init_proc( const char *Name )
 		Thread_s *psThread;
 
 		psProc->pr_psImageContext = create_image_ctx();
-		psProc->pr_psSemContext = create_semaphore_context();
 
 		psThread = Thread_New( psProc );
 
@@ -679,7 +654,6 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 	psProc->pr_nNumGroups = psParent->pr_nNumGroups;
 
 	memcpy( psProc->pr_anGroups, psParent->pr_anGroups, sizeof( psProc->pr_anGroups ) );
-	memcpy( psProc->pr_anTLDBitmap, psParent->pr_anTLDBitmap, sizeof( psProc->pr_anTLDBitmap ) );
 
 
 	psProc->pr_hPGroupID = psParent->pr_hPGroupID;
@@ -713,20 +687,12 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 		goto error4;
 	}
 	
-	psProc->pr_psSemContext = clone_semaphore_context( psParent->pr_psSemContext, hParentID );
-
-	if ( psProc->pr_psSemContext == NULL )
-	{
-		nError = -ENOMEM;
-		goto error5;
-	}
-		
 	psProc->pr_psImageContext = clone_image_context( psParent->pr_psImageContext, psMemSeg );
 
 	if ( psProc->pr_psImageContext == NULL )
 	{
 		nError = -ENOMEM;
-		goto error6;
+		goto error5;
 	}
 	
       /*** Clone signal handlers ***/
@@ -807,7 +773,6 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 		}
 		else
 		{
-			update_semaphore_context( psProc->pr_psSemContext, psProc->tc_hProcID );
 			add_thread_to_ready( psNewThread );	/* Add thread to the 'ready' list */
 		}
 	}
@@ -834,9 +799,6 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 		delete_semaphore( hExecWait );
 	}
 	return ( hNewThread );
-      error6:
-	exit_free_semaphores( psProc );
-//    free_sem_context( psProc->pr_psSemContext );
       error5:
 	fs_free_ioctx( psProc->pr_psIoContext );
       error4:

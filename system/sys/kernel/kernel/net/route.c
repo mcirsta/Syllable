@@ -146,11 +146,6 @@ static Route_s *create_route( ipaddr_p pnIpAddr, ipaddr_p pnNetmask, ipaddr_p pn
 
 	/* Allocate reader-writer lock */
 	psRoute->rt_hMutex = CREATE_RWLOCK( "route mutex" );
-	if ( ( psRoute->rt_hMutex & SEMTYPE_KERNEL ) == 0 )
-	{
-		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Created non-kernel semaphore!\n" );
-	}
-
 	if ( psRoute->rt_hMutex < 0 )
 	{
 		kerndbg( KERN_FATAL, "create_route(): Unable to allocate route mutex.\n" );

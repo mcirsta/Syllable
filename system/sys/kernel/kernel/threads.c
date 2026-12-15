@@ -125,39 +125,6 @@ status_t sys_get_thread_info( const thread_id hThread, thread_info * const psInf
 	return ( nError );
 }
 
-status_t sys_get_next_thread_info( thread_info * const psInfo )
-{
-	thread_id hThread;
-	int nOldFlags;
-	status_t nError;
-
-	nError = verify_mem_area( psInfo, sizeof( *psInfo ), true );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_get_next_thread_info() failed to lock info buffer\n" );
-		return ( nError );
-	}
-
-	nOldFlags = cli();
-	sched_lock();
-
-	hThread = MArray_GetNextIndex( &g_sThreadTable, psInfo->ti_thread_id );
-
-	if ( hThread != -1 )
-	{
-		nError = do_get_thread_info( hThread, psInfo );
-	}
-	else
-	{
-		nError = -ESRCH;
-	}
-
-	sched_unlock();
-	put_cpu_flags( nOldFlags );
-
-	return ( nError );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -405,207 +372,6 @@ status_t sys_rename_thread( thread_id hThread, const char *const pzName )
 	return ( rename_thread( hThread, zName ) );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-status_t sys_send_data( const thread_id hThread, const uint32 nCode, void *const pData, const uint32 nSize )
-{
-	Thread_s *psMyThread = CURRENT_THREAD;
-	Thread_s *psThread;
-	void *pBuffer;
-	int nFlg;
-	int nError;
-
-	pBuffer = kmalloc( nSize, MEMF_KERNEL | MEMF_OKTOFAIL );
-	if ( pBuffer == NULL )
-	{
-		return ( -ENOMEM );
-	}
-
-	nError = memcpy_from_user( pBuffer, pData, nSize );
-	if ( nError < 0 )
-	{
-		kfree( pBuffer );
-		return ( nError );
-	}
-
-	nFlg = cli();
-	sched_lock();
-
-	psThread = get_thread_by_handle( hThread );
-
-	if ( psThread == NULL )
-	{
-		nError = -ESRCH;
-		goto error;
-	}
-
-	while ( psThread->tr_pData != NULL )
-	{
-		WaitQueue_s sWaitNode;
-
-		if ( signal_came_before_wait() )
-		{
-			nError = -EINTR;
-			goto error;
-		}
-		psMyThread->tr_nState = TS_WAIT;
-		sWaitNode.wq_hThread = psMyThread->tr_hThreadID;
-		add_to_waitlist( false, &psThread->tr_psSendWaitQueue, &sWaitNode );
-
-		sched_unlock();
-		put_cpu_flags( nFlg );
-
-		Schedule();
-
-		nFlg = cli();
-		sched_lock();
-
-		psThread = get_thread_by_handle( hThread );
-
-		if ( psThread == NULL )
-		{
-			printk( "sys_send_data(): thread %d lost while waiting to send data\n", hThread );
-			nError = -ESRCH;
-			goto error;
-		}
-		remove_from_waitlist( true, &psThread->tr_psSendWaitQueue, &sWaitNode );
-		if ( psThread->tr_pData != NULL && is_signal_pending() )
-		{
-			nError = -EINTR;
-			goto error;
-		}
-	}
-	psThread->tr_pData = pBuffer;
-	psThread->tr_nCurDataSize = nSize;
-	psThread->tr_nMaxDataSize = nSize;
-	psThread->tr_hDataSender = sys_get_thread_id( NULL );
-
-	sched_unlock();
-	put_cpu_flags( nFlg );
-
-	UNLOCK( psThread->tr_hRecvSem );
-	return ( 0 );
-      error:
-	kfree( pBuffer );
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-uint32 sys_receive_data( thread_id *const phSender, void *const pData, const uint32 nSize )
-{
-	Thread_s *psThread = CURRENT_THREAD;
-	int nError;
-
-      retry:
-	nError = lock_semaphore( psThread->tr_hRecvSem, 0, INFINITE_TIMEOUT );
-
-	if ( nError < 0 )
-	{
-		return ( nError );
-	}
-	if ( psThread->tr_pData == NULL )
-	{
-		printk( "Panic: sys_receive_data() aliens are steling our data\n" );
-		goto retry;
-	}
-	nError = memcpy_to_user( pData, psThread->tr_pData, min( nSize, psThread->tr_nCurDataSize ) );
-	if ( nError >= 0 )
-	{
-		int nFlg;
-
-		kfree( psThread->tr_pData );
-		nError = psThread->tr_nCode;
-		nFlg = cli();
-		sched_lock();
-
-		psThread->tr_pData = NULL;
-		psThread->tr_nCurDataSize = 0;
-		psThread->tr_nMaxDataSize = 0;
-		psThread->tr_hDataSender = -1;
-
-		wake_up_queue( false, psThread->tr_psSendWaitQueue, 0, true );
-
-		sched_unlock();
-		put_cpu_flags( nFlg );
-	}
-	return ( nError );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_thread_data_size( void )
-{
-	Thread_s *psThread = CURRENT_THREAD;
-	int nError;
-
-      /*** BROKEN BROKEN BROKEN ***/
-	psThread = CURRENT_THREAD;
-      retry:
-	nError = lock_semaphore( psThread->tr_hRecvSem, 0, INFINITE_TIMEOUT );
-
-	if ( nError < 0 )
-	{
-		return ( nError );
-	}
-
-	if ( psThread->tr_pData == NULL )
-	{
-		printk( "Panic: sys_thread_data_size() aliens are stealing our data\n" );
-		goto retry;
-	}
-	UNLOCK( psThread->tr_hRecvSem );	// We did not drain the buffer, so ...
-	return ( psThread->tr_nCurDataSize );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_has_data( const thread_id hThread )
-{
-	int nStatus;
-	Thread_s *psThread;
-	int nFlg;
-
-	nFlg = cli();
-	sched_lock();
-
-	psThread = get_thread_by_handle( hThread );
-
-	if ( psThread == NULL )
-	{
-		nStatus = -ESRCH;
-		goto error;
-	}
-	nStatus = ( psThread->tr_pData == NULL ) ? 0 : 1;
-      error:
-	sched_unlock();
-	put_cpu_flags( nFlg );
-
-	return ( nStatus );
-}
-
 static void free_kernel_stack( Thread_s *psThread )
 {
 #ifdef SYLLABLE_KASAN
@@ -658,13 +424,6 @@ Thread_s *Thread_New( Process_s *psProc )
 	psThread->tc_plKStack[0] = KSTACK_MAGIC;
 	psThread->tc_plKStack += psThread->tc_lKStackSize / 4 - 1;
 
-	psThread->tr_hRecvSem = create_semaphore( "thread_recv", 0, 0 );
-
-	if ( psThread->tr_hRecvSem < 0 )
-	{
-		goto error3;
-	}
-
 #ifdef __DETECT_DEADLOCK
 	memset( psThread->tr_ahObtainedSemas, -1, 256 * sizeof( int ) );
 #endif
@@ -673,7 +432,6 @@ Thread_s *Thread_New( Process_s *psProc )
 	psThread->tr_nTargetCPU = -1;
 	psThread->tr_hBlockSema = -1;
 	psThread->tr_hThreadID = -1;
-	psThread->tr_hDataSender = -1;
 	psThread->tr_hParent = 1;
 	psThread->tr_psProcess = psProc;
 	psThread->tr_nPriority = 0;
@@ -692,9 +450,6 @@ Thread_s *Thread_New( Process_s *psProc )
 	atomic_inc( &g_sSysBase.ex_nThreadCount );
 
 	return ( psThread );
-	delete_semaphore( psThread->tr_hRecvSem );
-      error3:
-	free_kernel_stack( psThread );
       error2:
 	kfree( psThread );
       error1:
@@ -746,8 +501,6 @@ void Thread_Delete( Thread_s *psThread )
 
 	free_kernel_stack( psThread );
 
-	delete_semaphore( psThread->tr_hRecvSem );
-
 	if ( psThread->tr_nStackArea != -1 )
 	{
 		delete_area( psThread->tr_nStackArea );
@@ -760,44 +513,12 @@ void Thread_Delete( Thread_s *psThread )
 	if ( atomic_dec_and_test( &psProc->pr_nThreadCount ) )
 	{
 		remove_process( psProc );
-		delete_semaphore( psProc->pr_hSem );
 		delete_mem_context( psProc->tc_psMemSeg );
 		kfree( psProc );
 		atomic_dec( &g_sSysBase.ex_nProcessCount );
 	}
 	kfree( psThread );
 	atomic_dec( &g_sSysBase.ex_nThreadCount );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-int sys_SetThreadExitCode( const thread_id hThread, const int nCode )
-{
-	int nError;
-	int noldFlg = cli();
-	Thread_s *psThread;
-
-	sched_lock();
-
-	psThread = get_thread_by_handle( hThread );
-
-	if ( psThread != NULL )
-	{
-		psThread->tr_nExitCode = ( nCode & 0xff ) << 8;
-		nError = 0;
-	}
-	else
-	{
-		nError = -ESRCH;
-	}
-	sched_unlock();
-	put_cpu_flags( noldFlg );
-	return ( nError );
 }
 
 /**
@@ -827,8 +548,8 @@ thread_id clone_thread( SysCallRegs_s *psRegs, uint32 nStack, uint8 *pThreadData
 	{
 		return ( -ENOMEM );
 	}
-	/* Like the threads of spawn_thread() it is a child of the init
-	 * thread, which takes it away when it has ended.
+	/* It is a child of the init thread, which takes it away when it has
+	 * ended.
 	 */
 	strcpy( psNewThread->tr_zName, psParentThread->tr_zName );
 	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
@@ -942,8 +663,6 @@ thread_id spawn_kernel_thread( const char *const pzName, void *const pfEntry, co
 	psNewThread->tr_zName[31] = '\0';
 
 	psNewThread->tr_nPriority = nPri;
-	psNewThread->tr_pData = NULL;
-	psNewThread->tr_hDataSender = -1;
 
 	/* Prepare kernel stack */
 	SysCallRegs_s* psRegs = (SysCallRegs_s*)( ( uint8* )( psNewThread->tc_plKStack - 5 ) - sizeof( SysCallRegs_s ) + 8 );
@@ -1058,13 +777,6 @@ static void db_dump_thread( int argc, char **argv )
 
 	dbprintf( DBP_DEBUGGER, "SysStackTop=0x%p, size=0x%08x\n", psThread->tc_plKStack, psThread->tc_lKStackSize );
 
-
-	dbprintf( DBP_DEBUGGER, "Sendt data     = 0x%p\n", psThread->tr_pData );
-	dbprintf( DBP_DEBUGGER, "Sendt code     = %d\n", psThread->tr_nCode );
-	dbprintf( DBP_DEBUGGER, "CurDataSize    = %d\n", psThread->tr_nCurDataSize );
-	dbprintf( DBP_DEBUGGER, "MaxDataSize    = %d\n", psThread->tr_nMaxDataSize );
-//  dbprintf( DBP_DEBUGGER, "IsWaingForData = %d\n", psThread->tr_isWaitingForData );
-	dbprintf( DBP_DEBUGGER, "DataSender     = %d\n", psThread->tr_hDataSender );
 
 	dbprintf( DBP_DEBUGGER, "BlockSema = %d\n", psThread->tr_hBlockSema );
 
@@ -1212,8 +924,7 @@ void db_list_threads( int argc, char **argv )
 
 		if ( psThread->tr_hBlockSema >= 0 )
 		{
-			Semaphore_s *psSema = get_semaphore_by_handle( psThread->tr_psProcess->tc_hProcID,
-				psThread->tr_hBlockSema );
+			Semaphore_s *psSema = get_semaphore_by_handle( psThread->tr_hBlockSema );
 
 			if ( NULL == psSema )
 			{

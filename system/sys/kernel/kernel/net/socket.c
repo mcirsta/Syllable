@@ -217,20 +217,6 @@ int socket( int nFamily, int nType, int nProtocol )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_closesocket( int nFile )
-{
-
-	sys_close( nFile );
-	return ( 0 );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
 int closesocket( int nFile )
 {
 	return ( close( nFile ) );

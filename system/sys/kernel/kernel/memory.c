@@ -342,12 +342,6 @@ void free_real( void *pAddress )
 	}
 }
 
-void sys_MemClear( void *LinAddr, uint32 Size )
-{
-	memset( LinAddr, 0, Size );
-}
-
-
 void init_memory_pools( char* pRealMemBase, MultiBootHeader_s* psHeader )
 {
 	/* Create real memory pool */

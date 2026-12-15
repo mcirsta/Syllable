@@ -38,49 +38,6 @@
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-status_t sys_raw_read_pci_config( int nBusNum, int nDevFnc, int nOffset, int nSize, uint32 *pnRes )
-{
-	/* Get PCI busmanager */
-	PCI_bus_s *psBus = get_busmanager( PCI_BUS_NAME, PCI_BUS_VERSION );
-
-	if ( psBus == NULL )
-		return ( -EFAULT );
-
-	*pnRes = psBus->read_pci_config( nBusNum, nDevFnc >> 16, nDevFnc & 0xffff, nOffset, nSize );
-	return ( 0 );
-}
-
-/** 
- * \par Description:
- * \par Note:
- * \par Warning:
- * \param
- * \return
- * \sa
- * \author	Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
-status_t sys_raw_write_pci_config( int nBusNum, int nDevFnc, int nOffset, int nSize, uint32 nValue )
-{
-	/* Get PCI busmanager */
-	PCI_bus_s *psBus = get_busmanager( PCI_BUS_NAME, PCI_BUS_VERSION );
-
-	if ( psBus == NULL )
-		return ( -EFAULT );
-
-	return ( psBus->write_pci_config( nBusNum, nDevFnc >> 16, nDevFnc & 0xffff, nOffset, nSize, nValue ) );
-}
-
-/** 
- * \par Description:
- * \par Note:
- * \par Warning:
- * \param
- * \return
- * \sa
- * \author	Kurt Skauen (kurt@atheos.cx)
- *****************************************************************************/
-
 status_t sys_get_pci_info( PCI_Info_s * psInfo, int nIndex )
 {
 	/* Get PCI busmanager */

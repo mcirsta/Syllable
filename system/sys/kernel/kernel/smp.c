@@ -741,7 +741,7 @@ static void list_threads( void )
 
 		if( psThread->tr_hBlockSema >= 0 )
 		{
-			Semaphore_s *psSema = get_semaphore_by_handle( psThread->tr_psProcess->tc_hProcID, psThread->tr_hBlockSema );
+			Semaphore_s *psSema = get_semaphore_by_handle( psThread->tr_hBlockSema );
 
 			if( NULL == psSema )
 			{

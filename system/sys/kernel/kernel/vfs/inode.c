@@ -1679,40 +1679,6 @@ status_t sys_get_fs_info( int nVersion, int nFile, fs_info * psInfo )
 	return ( nError );
 }
 
-status_t sys_probe_fs( int nVersion, const char *pzDevicePath, fs_info * psInfo )
-{
-	FileSysDesc_s *psDesc;
-	char zPath[256];
-	int nPathLen;
-	int nError = 0;
-
-	if ( verify_mem_area( psInfo, sizeof( *psInfo ), true ) < 0 )
-	{
-		return ( -EFAULT );
-	}
-	memset( psInfo, 0, sizeof( *psInfo ) );
-	sys_get_system_path( zPath, 256 );
-	nPathLen = strlen( zPath );
-
-	if ( '/' != zPath[nPathLen - 1] )
-	{
-		zPath[nPathLen] = '/';
-		zPath[nPathLen + 1] = '\0';
-	}
-	strcat( zPath, "system/drivers/fs/" );
-
-	LOCK( g_hFSListSema );
-	nError = probe_device_path( zPath, pzDevicePath, psInfo, &psDesc );
-	if ( nError >= 0 )
-	{
-		release_fs( psDesc );
-	}
-	UNLOCK( g_hFSListSema );
-
-
-	return ( nError );
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
