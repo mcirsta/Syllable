@@ -41,7 +41,6 @@ struct _Semaphore
 	uint32 ss_nFlags;
 	WaitQueue_s *ss_psWaitQueue;
 	thread_id ss_hHolder;	/* Last thread holding the semaphore            */
-	int ss_nDeadLockDetectRun;
 #ifdef __LOCK_ORDER_CHECK__
 	int ss_nLockClass;	/* For lockorder.c, 0: not checked */
 #endif

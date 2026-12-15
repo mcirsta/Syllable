@@ -53,9 +53,6 @@ static struct
 	int st_nLastID;
 } g_sSemaphores = { .st_nAllocCount = 1, .st_nLastID = 1 };	/* 0 is no id */
 
-#ifdef __DETECT_DEADLOCK
-static int g_nDeadLockDetectRun = 1;
-#endif
 
 //static int    g_nSemListSpinLock = 0;
 
@@ -457,165 +454,6 @@ status_t delete_semaphore( sem_id hSema )
  * SEE ALSO:
  ****************************************************************************/
 
-#ifdef __DETECT_DEADLOCK
-
-static bool detect_deadlock( int hSema );
-
-static bool detect_deadlock_thread( int hThread )
-{
-	int i;
-
-	Thread_s *psThread = get_thread_by_handle( hThread );
-
-
-	if ( NULL == psThread )
-	{
-		printk( "Error : detect_deadlock_thread() called width invalid thread %x\n", hThread );
-		return ( TRUE );
-	}
-
-	if ( psThread->tr_nDeadLockDetectRun == g_nDeadLockDetectRun )
-	{
-		return ( FALSE );
-	}
-	else
-	{
-		psThread->tr_nDeadLockDetectRun = g_nDeadLockDetectRun;
-	}
-
-	if ( TS_SLEEP == psThread->tr_nState )
-	{			// don't bitch if the lock was taken with timeout
-		return ( FALSE );
-	}
-
-	if ( hThread == sys_get_thread_id( NULL ) )
-	{
-		psThread->tr_nFlags |= TF_DEADLOCK;
-		printk( "DeadLock detected on thread '%s' (%lx)\n", psThread->tr_zName, hThread );
-		return ( TRUE );
-	}
-
-	if ( -1 != psThread->tr_hBlockSema )
-	{
-		if ( detect_deadlock( psThread->tr_hBlockSema ) )
-		{
-			printk( "DeadLock detected on thread '%s' (%lx)\n", psThread->tr_zName, hThread );
-			return ( TRUE );
-		}
-	}
-
-	for ( i = 0; i < 256; ++i )
-	{
-		if ( -1 != psThread->tr_ahObtainedSemas[i] )
-		{
-			if ( detect_deadlock( psThread->tr_ahObtainedSemas[i] ) )
-			{
-				printk( "DeadLock detected on thread '%s' (%lx)\n", psThread->tr_zName, hThread );
-				return ( TRUE );
-			}
-		}
-	}
-	return ( FALSE );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static bool detect_deadlock( int hSema )
-{
-	Semaphore_s *psSema;
-
-
-	if ( ( psSema = get_semaphore_by_handle( hSema ) ) )
-	{
-		WaitQueue_s *psWaitNode;
-		BOOL bFirst = TRUE;
-
-		if ( psSema->ss_nDeadLockDetectRun == g_nDeadLockDetectRun )
-		{
-			return ( FALSE );
-		}
-		else
-		{
-			psSema->ss_nDeadLockDetectRun = g_nDeadLockDetectRun;
-		}
-
-		if ( -1 != psSema->ss_hHolder )
-		{
-			if ( detect_deadlock_thread( psSema->ss_hHolder ) )
-			{
-				printk( "DeadLock detected on semaphore '%s' (%ld)\n", psSema->ss_zName, hSema );
-				return ( TRUE );
-			}
-		}
-
-		if ( NULL != psSema->ss_psWaitQueue )
-		{
-			for ( psWaitNode = psSema->ss_psWaitQueue; bFirst || psWaitNode != psSema->ss_psWaitQueue; psWaitNode = psWaitNode->wq_psNext )
-			{
-//                              Thread_s*       psThread = GetThreadAddr( psWaitNode->wq_hThread );
-
-				bFirst = FALSE;
-
-				if ( -1 != psWaitNode->wq_hThread )
-				{
-					if ( detect_deadlock_thread( psWaitNode->wq_hThread ) )
-					{
-						printk( "DeadLock detected on semaphore '%s' (%ld)\n", psSema->ss_zName, hSema );
-						return ( TRUE );
-					}
-				}
-
-			}
-		}
-	}
-	else
-	{
-		printk( "ERROR : detect_deadlock() called with invalid semaphore %ld\n", hSema );
-		return ( TRUE );
-	}
-	return ( FALSE );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-static void add_sem_to_thread( Thread_s *psThread, sem_id hSema )
-{
-	int i;
-
-	for ( i = 0; i < 256; ++i )
-	{
-		if ( hSema == psThread->tr_ahObtainedSemas[i] )
-		{
-			break;
-		}
-	}
-	if ( 256 == i )
-	{
-		for ( i = 0; i < 256; ++i )
-		{
-			if ( -1 == psThread->tr_ahObtainedSemas[i] )
-			{
-				psThread->tr_ahObtainedSemas[i] = hSema;
-				break;
-			}
-		}
-	}
-	if ( 256 == i )
-	{
-		printk( "WARNING : More than 256 semaphores obtained by this thread\n" );
-	}
-}
-#endif // __DETECT_DEADLOCK
 
 /**
  * \par Description:
@@ -914,12 +752,6 @@ status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t n
 			lockorder_got( psSema->ss_nLockClass );
 #endif
 
-#ifdef __DETECT_DEADLOCK
-			if ( ( psSema->ss_nFlags & SEM_RECURSIVE ) && INFINITE_TIMEOUT == nTimeOut )
-			{
-				add_sem_to_thread( psMyThread, hSema );
-			}
-#endif
 			break;
 		}
 		else
@@ -957,13 +789,6 @@ status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t n
 
 			if ( INFINITE_TIMEOUT == nTimeOut )
 			{
-#ifdef __DETECT_DEADLOCK
-				if ( psSema->ss_nFlags & SEM_RECURSIVE )
-				{
-					detect_deadlock( hSema );
-				}
-				g_nDeadLockDetectRun++;
-#endif
 				psMyThread->tr_nState = TS_WAIT;
 			}
 			else
@@ -1332,19 +1157,6 @@ status_t unlock_semaphore_ex( sem_id hSema, int nCount )
 			printk( "Error: unlock_semaphore_ex() sem %s (%d) got count of %d\n", psSema->ss_zName, hSema, psSema->ss_lNestCount );
 		}
 
-#ifdef __DETECT_DEADLOCK
-		if ( psSema->ss_nFlags & SEM_RECURSIVE )
-		{
-			for ( i = 0; i < 256; ++i )
-			{
-				if ( psThread->tr_ahObtainedSemas[i] == hSema )
-				{
-					psThread->tr_ahObtainedSemas[i] = -1;
-					break;
-				}
-			}
-		}
-#endif // __DETECT_DEADLOCK
 		wake_up_queue( true, psSema->ss_psWaitQueue, 0, nCount > 1 );
 	}
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );

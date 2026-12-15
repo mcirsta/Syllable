@@ -347,10 +347,6 @@ Thread_s *Thread_New( Process_s *psProc )
 	psThread->tc_plKStack[0] = KSTACK_MAGIC;
 	psThread->tc_plKStack += psThread->tc_lKStackSize / 4 - 1;
 
-#ifdef __DETECT_DEADLOCK
-	memset( psThread->tr_ahObtainedSemas, -1, 256 * sizeof( int ) );
-#endif
-
 	psThread->tr_nCurrentCPU = -1;
 	psThread->tr_nTargetCPU = -1;
 	psThread->tr_hBlockSema = -1;

@@ -145,10 +145,6 @@ struct _Thread
 	int tr_nHeldLocks;
 	bool tr_bLockOrderBusy;
 #endif
-#if 0
-	int tr_ahObtainedSemas[256];
-	int tr_nDeadLockDetectRun;
-#endif
 	FileLockRec_s *tr_psFirstFileLock;
 
 	int tr_nUMask;

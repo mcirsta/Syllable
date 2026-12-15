@@ -27,9 +27,6 @@
 extern "C" {
 #endif
 
-/* Task States */
-
-#define	TF_DEADLOCK	0x0001
 
 thread_id get_thread_id( const char* const pzName );
 
