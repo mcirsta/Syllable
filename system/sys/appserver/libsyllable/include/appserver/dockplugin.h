@@ -22,15 +22,11 @@
 #define __F_APPSERVER_DOCKPLUGIN_H__
 
 #include <syllable/types.h>
-#include <syllable/filesystem.h>
 #include <gui/view.h>
 #include <util/message.h>
 #include <util/string.h>
 #include <util/looper.h>
-#include <util/image.h>
 #include <storage/path.h>
-#include <limits.h>
-#include <unistd.h>
 
 namespace os {
 #if 0
@@ -80,22 +76,15 @@ public:
 	{
 		return( m_pLibrary );
 	}
+	/* The file of the plugin, as the dock has it in its settings */
 	os::Path GetPath()
 	{
-		char zPath[PATH_MAX];
-	
-		/* Get path of the application */
-		int nFd = open_image_file( GetPluginId() );
-		if( nFd < 0 )
-			return( os::Path() );
-	
-		get_directory_path( nFd, zPath, PATH_MAX );
-		close( nFd );
-		return( os::Path( zPath ) );
+		return( m_cPath );
 	}
-	void SetApp( os::Looper* pcApp, void* pLibrary, const void* pImage )
+	void SetApp( os::Looper* pcApp, const os::Path& cPath, void* pLibrary, const void* pImage )
 	{
 		m_pcApp = pcApp;
+		m_cPath = cPath;
 		m_pLibrary = pLibrary;
 		m_pImage = pImage;
 	}
@@ -135,6 +124,7 @@ public:
 	}
 private:
 	os::Looper*	m_pcApp;
+	os::Path	m_cPath;
 	void*		m_pLibrary;
 	const void*	m_pImage;
 	int			m_nViewCount;

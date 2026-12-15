@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Neustarten
 MSG_MENU_QUIT_CANCEL					Abbrechen
 
 MSG_PLUGIN_ALERT_TITLE=4000				Dock
-MSG_PLUGIN_ALERT_TEXT					Erweiterungen für das Dock bitte unter /system/extensions/dock ablegen.
+MSG_PLUGIN_ALERT_TEXT					Erweiterungen für das Dock bitte unter /usr/lib/syllable/dock ablegen.
 MSG_PLUGIN_ALERT_OK						Ok
 
 MSG_OPENAPP=5000						Öffnen mit...

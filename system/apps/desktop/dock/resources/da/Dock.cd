@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Genstart
 MSG_MENU_QUIT_CANCEL					Annuller
 
 MSG_PLUGIN_ALERT_TITLE=4000				Dock
-MSG_PLUGIN_ALERT_TEXT					Kopier indstiksmoduler til /system/extensions/dock\ninden du forsøger at tilføje dem til Dock
+MSG_PLUGIN_ALERT_TEXT					Kopier indstiksmoduler til /usr/lib/syllable/dock\ninden du forsøger at tilføje dem til Dock
 MSG_PLUGIN_ALERT_OK						Ok
 
 MSG_OPENAPP=5000						Åbn med...

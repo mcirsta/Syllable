@@ -784,7 +784,7 @@ void DockWin::AddPlugin( os::String zPath )
 			if( pInit != NULL )
 			{
 				os::DockPlugin* pcPlugin = pInit();
-				pcPlugin->SetApp( this, pLibrary, (const void*)pInit );
+				pcPlugin->SetApp( this, cPath, pLibrary, (const void*)pInit );
 				if( pcPlugin->Initialize() != 0 )
 				{
 					fprintf( stderr, "Error: Plugin %s failed to initialize\n", zPath.c_str() );
@@ -862,8 +862,10 @@ void DockWin::LoadSettings()
 	os::Settings* pcSettings = new os::Settings();
 	if( pcSettings->Load() != 0 )
 	{
+		/* The first start: at the top, with the clock */
 		delete( pcSettings );
 		SetPosition( os::ALIGN_TOP );
+		AddPlugin( PLUGIN_DIR "/Clock.so" );
 		return;
 	}
 		

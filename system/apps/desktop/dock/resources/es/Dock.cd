@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Reiniciar
 MSG_MENU_QUIT_CANCEL					Cancelar
 
 MSG_PLUGIN_ALERT_TITLE=4000				Barra de tareas
-MSG_PLUGIN_ALERT_TEXT					Por favor copie los plugins a /system/extensions/dock\nantes de intentar agregarlos a la barra de tareas
+MSG_PLUGIN_ALERT_TEXT					Por favor copie los plugins a /usr/lib/syllable/dock\nantes de intentar agregarlos a la barra de tareas
 MSG_PLUGIN_ALERT_OK						Ok
 
 MSG_OPENAPP=5000						Abrir con...

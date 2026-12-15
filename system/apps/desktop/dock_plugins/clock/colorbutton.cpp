@@ -16,6 +16,7 @@ ColorButton::ColorButton(const Rect& cFrame, const String& cName, Message* pcMes
 void ColorButton::SetColor(Color32_s sColor)
 {
 	sColorBg = sColor;
+	Invalidate();
 	Flush();
 }
 
@@ -26,7 +27,7 @@ Color32_s ColorButton::GetColor()
 
 void ColorButton::Paint(const Rect& cUpdateRect)
 {
-	uint32 nFrameFlags = FRAME_RECESSED;
+	uint32_t nFrameFlags = FRAME_RECESSED;
 	DrawFrame(GetBounds(), nFrameFlags );
 	
 	View::FillRect(Rect(5,5,GetBounds().Width()-5,GetBounds().Height()-5),sColorBg);

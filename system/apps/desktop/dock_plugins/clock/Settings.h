@@ -3,75 +3,64 @@
 
 #include <gui/window.h>
 #include <gui/button.h>
-#include <gui/view.h>
 #include <gui/checkbox.h>
+#include <gui/colorrequester.h>
 #include <gui/dropdownmenu.h>
-#include <gui/layoutview.h>
 #include <gui/stringview.h>
 #include <util/message.h>
+#include <util/messenger.h>
+#include <util/settings.h>
 
-#include "ColorSelector.h"
 #include "colorbutton.h"
 
 using namespace os;
 
+/* What can be set, in the file Clock beside the settings of the dock. What
+   is not in the file has its default. The formats are those of strftime(). */
+class ClockSettings : public Settings
+{
+public:
+	ClockSettings();
+	using Settings::operator=;
+
+	String GetTimeFormat() const;
+	String GetDateFormat() const;
+	String GetFontFamily() const;
+	float GetFontSize() const;
+	Color32_s GetTextColor() const;
+	bool GetFrame() const;
+private:
+	font_properties sDefaultFont;
+};
+
+/* The time now, written as zFormat says */
+String FormatNow( const String& zFormat );
+
 class DockClockSettings : public Window
 {
 public:
-	DockClockSettings(Message* pcMessage,View* pcPlugin);
+	DockClockSettings(const ClockSettings& cSettings,const Messenger& cPlugin);
+	~DockClockSettings();
 		
 	void HandleMessage(Message*);
 	bool OkToQuit();
-	void Layout();
-	void SetFontTypes();
-	void LoadTimes();
-	void LoadDates();
-	void SaveSettings();
-	void LoadSettings();
-	
-	String GetTimeFormat();
-	String GetDateFormat();
 	
 private:
-	LayoutView* pcLayoutView;
-	Message* pcSendMessage;
-	View* pcParentPlugin;
-		
-	Button* pcOkButton;
-	Button* pcDefaultButton;
-	Button* pcCancelButton;
-	
-	ColorSelectorWindow* pcSelector;
-	CheckBox* pcDrawBox;
-	
-	StringView* pcFontString;
+	void Layout();
+	void SetFontTypes();
+	void ShowSettings(const ClockSettings& cSettings);
+	void SendSettings();
+
+	Messenger cPlugin;
+	Messenger cSelf;
+	ColorRequester* pcColorRequester;
+
 	DropdownMenu* pcFontTypeDrop;
 	DropdownMenu* pcFontSizeDrop;
 	ColorButton* pcFontColorButton;
-	
-	StringView* pcTimeString;
 	DropdownMenu* pcTimeDrop;
-	
-	StringView* pcDateString;
 	DropdownMenu* pcDateDrop;
-	
 	CheckBox* pcFrameCheck;
-	
-	bool bFrame;
-	Color32_s cTextColor;
-	float vFontSize;
-	String cFontType;
-	String cTimeFormat;
-	String cDateFormat;
 };
 
 #endif
-
-
-
-
-
-
-
-
-

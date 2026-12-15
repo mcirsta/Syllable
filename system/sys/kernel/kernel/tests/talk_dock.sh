@@ -2,7 +2,8 @@
 # registrar, which gives it the applications. The clock is started from the
 # menu, has an icon in the dock, is minimized, comes back and comes to the
 # front; the menu follows /usr/share/applications; a session ends while the
-# menu is open; and the dock turns the system off. The places are the same
+# menu is open; and the dock turns the system off. The clock that is a plugin
+# of the dock shows the time or the date, is set and is taken out. The places are the same
 # each time: the dock is at the top, its icons are 30 pixels apart, and
 # windows open in the middle of the screen.
 
@@ -19,9 +20,16 @@ two="5 145 80 20"
 # This one has the menu in any case, and not the title of Syllable's icon,
 # which comes first on a slow machine
 open="5 52 60 40"
+# The dock's clock: the time is in its middle, only the date gets to the left
+# of it. The last place is a part of its frame, and of the window that sets it.
+time="1205 8 35 16"
+date="1180 8 22 16"
+frame="1180 3 80 3"
+prefs="400 320 100 60"
 
 # looks WHAT PLACE: whether the place in the last picture is dark (all
-# black), bright, as it was at first (bare), or not (icon)
+# black), bright, as it was at first (bare), or not (icon), or has black in
+# it (drawn) or none (plain)
 looks()
 {
 	case $1 in
@@ -29,6 +37,8 @@ looks()
 	bright)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" -gt 200 ] ;;
 	bare)	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
 	icon)	[ "$(part "$picture" "$2" | cksum)" != "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
+	drawn)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" -gt 10 ] ;;
+	plain)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" = 0 ] ;;
 	esac
 }
 
@@ -122,6 +132,38 @@ expect "only2"
 # The next one finds the registrar there.
 say 'Dock &\n'
 dock
+
+# Its clock: a click shows the date, the next one the time again; the menu of
+# the right button, Preferences, without the frame, Save
+is drawn "$time" "no time in the dock"
+is plain "$date" "the time is too long"
+push 1220 14
+shows date
+is drawn "$date" "no date in the dock"
+push 1220 14
+shows time
+is plain "$date" "the date is still in the dock"
+is drawn "$frame" "no frame around the clock"
+settings()
+{
+	point 1220 14
+	click 2
+	shows $1
+	is bright "1200 34 70 18" "no menu of the clock"
+	push 1235 22
+	is bright "$prefs" "no window to set the clock"
+}
+settings settings
+push 382 433
+push 573 453
+shows saved
+is dark "$prefs" "the window to set the clock is still there"
+is plain "$frame" "the clock still has its frame"
+is drawn "$time" "no time without the frame"
+say 'ls /root/Settings/Dock; echo saved$((1+1))\n'
+expect "Clock"
+expect "saved2"
+
 menu menu bright "$one" dark "$two"
 
 # Other, Clock
@@ -202,6 +244,16 @@ shows ended
 is bare "$first" "the icon of the clock is still there"
 say 'while /boot/desk waits 1 aclock; do :; done; echo ended$((1+1))\n'
 expect "ended2" 40
+
+# The clock is pulled out of the dock, and goes with its window.
+settings pull
+point 1220 14
+monitor "mouse_button 1"
+point 1100 200
+monitor "mouse_button 0"
+shows pulled
+is plain "$time" "the clock is still in the dock"
+is dark "$prefs" "its window is still there"
 
 # Quit, Shutdown
 menu last bright "$one" dark "$two"

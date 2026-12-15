@@ -951,11 +951,12 @@ if(SYLLABLE_USERLAND)
 
     # The applications (../../apps), into apps_root/bin; the image has them
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
-    # them in the menu of the dock.
+    # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
     set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/Dock)
+    set(dock_plugin_files ${apps_root}/lib/syllable/dock/Clock.so)
     set(desktop_files ${apps_root}/share/applications/aclock.desktop)
-    add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${desktop_files}"
+    add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${dock_plugin_files};${desktop_files}"
         -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
     add_dependencies(apps libsyllable resource_tools)
 endif()
@@ -1073,6 +1074,10 @@ if(SYLLABLE_USERLAND)
         get_filename_component(name ${file} NAME)
         list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/syllable/translators/${name} ${file})
     endforeach()
+    foreach(file ${dock_plugin_files})
+        get_filename_component(name ${file} NAME)
+        list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/syllable/dock/${name} ${file})
+    endforeach()
     foreach(file ${app_files} ${registrar_root}/bin/registrar)
         get_filename_component(name ${file} NAME)
         list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/bin/${name} ${file})
@@ -1106,6 +1111,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/lib/appserver/video
                 ${image_dir}/root/usr/lib/appserver/input
                 ${image_dir}/root/usr/lib/syllable/translators
+                ${image_dir}/root/usr/lib/syllable/dock
         ${appserver_commands}
         ${app_commands}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
@@ -1133,7 +1139,7 @@ if(SYLLABLE_USERLAND)
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
-                ${appserver_built} ${translator_files} ${app_files} ${desktop_files}
+                ${appserver_built} ${translator_files} ${app_files} ${dock_plugin_files} ${desktop_files}
                 ${registrar_root}/bin/registrar ${icon_files} ${dock_icon_files}
                 ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"

@@ -40,9 +40,10 @@ point()
 	sleep 0.3
 }
 
+# click [BUTTON]: with the left button, or with the right one, 2
 click()
 {
-	monitor "mouse_button 1"
+	monitor "mouse_button ${1:-1}"
 	sleep 0.2
 	monitor "mouse_button 0"
 	sleep 0.3

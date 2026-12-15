@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Επανεκκίνηση
 MSG_MENU_QUIT_CANCEL					Άκυρο
 
 MSG_PLUGIN_ALERT_TITLE=4000				Προσάρτηση
-MSG_PLUGIN_ALERT_TEXT					Παρακαλούμε αντιγράψτε τα πρόσθετα της προσάρτησης στο /system/extensions/dock\nπριν προσπαθήσετε να τα προσθέσετε στην προσάρτηση
+MSG_PLUGIN_ALERT_TEXT					Παρακαλούμε αντιγράψτε τα πρόσθετα της προσάρτησης στο /usr/lib/syllable/dock\nπριν προσπαθήσετε να τα προσθέσετε στην προσάρτηση
 MSG_PLUGIN_ALERT_OK						ΟΚ
 
 MSG_OPENAPP=5000						Άνοιγμα με...

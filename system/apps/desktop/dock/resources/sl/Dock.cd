@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Ponovni zagon
 MSG_MENU_QUIT_CANCEL					Prekliči
 
 MSG_PLUGIN_ALERT_TITLE=4000				Menu
-MSG_PLUGIN_ALERT_TEXT					Prosimo, prekopirajte menujske dodatke v /system/extensions/dock\npreden jih dodajate v menu
+MSG_PLUGIN_ALERT_TEXT					Prosimo, prekopirajte menujske dodatke v /usr/lib/syllable/dock\npreden jih dodajate v menu
 MSG_PLUGIN_ALERT_OK						V redu
 
 MSG_OPENAPP=5000						Odpri z...

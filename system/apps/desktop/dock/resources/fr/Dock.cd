@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Redémarrer
 MSG_MENU_QUIT_CANCEL					Annuler
 
 MSG_PLUGIN_ALERT_TITLE=4000				Dock
-MSG_PLUGIN_ALERT_TEXT					Veuillez copier les plugins de dock dans le répertoire /system/extensions/dock\navant que vous essayiez de les ajouter au dock
+MSG_PLUGIN_ALERT_TEXT					Veuillez copier les plugins de dock dans le répertoire /usr/lib/syllable/dock\navant que vous essayiez de les ajouter au dock
 MSG_PLUGIN_ALERT_OK						Ok
 
 MSG_OPENAPP=5000						Ouvrir avec...

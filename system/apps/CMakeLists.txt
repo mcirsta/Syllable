@@ -19,13 +19,14 @@ find_library(SYLLABLE_LIBRARY syllable REQUIRED)
 find_path(SYLLABLE_INCLUDE util/looper.h REQUIRED)
 
 # add_app(name dir SOURCES file... [ICON file] [PICTURES file...]
-# [DESKTOP file]) builds the program in dir. Its strings are
+# [DESKTOP file] [DOCK_PLUGIN]) builds the program in dir. Its strings are
 # resources/<name>.cd in English, whose header it includes as
 # "resources/<name>.h", and resources/<language>/<name>.cd. ICON is its icon,
 # of 48 by 48 pixels; PICTURES are resources under their own names. DESKTOP
 # is the .desktop file that puts it in the menu of the dock, as on Linux.
+# With DOCK_PLUGIN it is a plugin of the dock, lib/syllable/dock/<name>.so.
 function(add_app name dir)
-    cmake_parse_arguments(APP "" "ICON;DESKTOP" "SOURCES;PICTURES" ${ARGN})
+    cmake_parse_arguments(APP "DOCK_PLUGIN" "ICON;DESKTOP" "SOURCES;PICTURES" ${ARGN})
     set(source ${CMAKE_CURRENT_SOURCE_DIR}/${dir})
     set(build ${CMAKE_CURRENT_BINARY_DIR}/${dir})
     list(TRANSFORM APP_SOURCES PREPEND ${source}/)
@@ -62,7 +63,13 @@ function(add_app name dir)
         COMMAND ${MKRES} ${build}/${name}.res ${resources}
         DEPENDS ${MKRES} ${resource_files}
         VERBATIM)
-    add_executable(${name} ${APP_SOURCES} ${build}/${name}.res)
+    if(APP_DOCK_PLUGIN)
+        add_library(${name} MODULE ${APP_SOURCES} ${build}/${name}.res)
+        set_target_properties(${name} PROPERTIES PREFIX "")
+        target_link_options(${name} PRIVATE -Wl,--no-undefined)
+    else()
+        add_executable(${name} ${APP_SOURCES} ${build}/${name}.res)
+    endif()
     target_compile_options(${name} PRIVATE -Wall)
     target_include_directories(${name} PRIVATE ${build} ${SYLLABLE_INCLUDE})
     target_link_libraries(${name} PRIVATE ${SYLLABLE_LIBRARY})
@@ -70,7 +77,7 @@ function(add_app name dir)
     add_custom_command(TARGET ${name} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} --add-section .aresources=${build}/${name}.res $<TARGET_FILE:${name}>
         VERBATIM)
-    install(TARGETS ${name} RUNTIME DESTINATION bin)
+    install(TARGETS ${name} RUNTIME DESTINATION bin LIBRARY DESTINATION lib/syllable/dock)
     if(APP_DESKTOP)
         install(FILES ${source}/${APP_DESKTOP} DESTINATION share/applications)
     endif()
@@ -80,3 +87,5 @@ add_app(aclock utils/aclock SOURCES main.cpp gui/clockview.cpp ICON icon48x48.pn
     DESKTOP aclock.desktop)
 add_app(Dock desktop/dock SOURCES Dock.cpp DockMenu.cpp
     PICTURES Syllable.png logout.png window.png folder.png)
+add_app(Clock desktop/dock_plugins/clock DOCK_PLUGIN
+    SOURCES Clock.cpp Settings.cpp colorbutton.cpp ICON icon48x48.png)

@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Starta om
 MSG_MENU_QUIT_CANCEL					Avbryt
 
 MSG_PLUGIN_ALERT_TITLE=4000				Docka
-MSG_PLUGIN_ALERT_TEXT					Kopiera insticksmoduler för dockan till /system/extensions/dock\ninnan du försöker lägga till dom till dockan
+MSG_PLUGIN_ALERT_TEXT					Kopiera insticksmoduler för dockan till /usr/lib/syllable/dock\ninnan du försöker lägga till dom till dockan
 MSG_PLUGIN_ALERT_OK						Ok
 
 MSG_OPENAPP=5000						Öppna med...

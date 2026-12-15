@@ -3,7 +3,7 @@
 COPTS = -c -fexceptions -ffast-math
 
 APPBIN = /system/extensions/dock
-OBJS = ColorSelector.o Settings.o Clock.o colorbutton.o
+OBJS = Settings.o Clock.o colorbutton.o
 
 OBJDIR := objs
 OBJS	:= $(addprefix $(OBJDIR)/,$(OBJS))

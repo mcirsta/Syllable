@@ -1,96 +1,136 @@
 #include "Settings.h"
 #include "messages.h"
-#include <util/datetime.h>
-#include <atheos/time.h>
 
-DockClockSettings::DockClockSettings(Message* pcMessage,View* pcPlugin) : Window(Rect(0,0,550,150),"clock_settings","Clock Settings...")
+#include <gui/font.h>
+#include <gui/layoutview.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/* The formats to choose from; the first one is the default */
+static const char* const g_apzTimeFormats[] = { "%H:%M", "%H:%M:%S", "%-I:%M", "%-I:%M:%S" };
+static const char* const g_apzDateFormats[] = { "%a %b %e, %Y", "%b %e, %Y", "%e %b %Y", "%m/%e/%Y", "%e.%m.%Y" };
+
+ClockSettings::ClockSettings()
 {
-	pcSendMessage = pcMessage;
-	pcParentPlugin = pcPlugin;
-	pcSelector = NULL;
-	
-	Layout();
-	LoadSettings();
+	SetFile("Clock");
+	Font::GetDefaultFont(DEFAULT_FONT_REGULAR,&sDefaultFont);
 }
 
-void DockClockSettings::LoadSettings()
+String ClockSettings::GetTimeFormat() const
 {
-	String cFormat;
-	pcSendMessage->FindString("time_format",&cTimeFormat);
+	return GetString("time_format",g_apzTimeFormats[0]);
+}
 
-	
-	if (cTimeFormat == "%H:%m")
-		pcTimeDrop->SetSelection(0);
-	else if(cTimeFormat == "%H:%m:%s")
-		pcTimeDrop->SetSelection(1);
-	else if(cTimeFormat == "%h:%m")
-		pcTimeDrop->SetSelection(2);
-	else
-		pcTimeDrop->SetSelection(3);
-		
-	pcSendMessage->FindString("date_format",&cFormat);
-	
-	if (cFormat == "%a %b %e, %Y")
-		pcDateDrop->SetSelection(0);
-	else if(cFormat == "%b %e, %Y")
-		pcDateDrop->SetSelection(1);
-	else if(cFormat == "e %b %Y")
-		pcDateDrop->SetSelection(2);
-	else if(cFormat == "%m/%e/%Y")
-		pcDateDrop->SetSelection(3);
-	else
-		pcDateDrop->SetSelection(4);
-		
-	pcSendMessage->FindString("font",&cFormat);
-	
-	for (int i=0; i<pcFontTypeDrop->GetItemCount(); i++)
+String ClockSettings::GetDateFormat() const
+{
+	return GetString("date_format",g_apzDateFormats[0]);
+}
+
+String ClockSettings::GetFontFamily() const
+{
+	return GetString("font",sDefaultFont.m_cFamily.c_str());
+}
+
+float ClockSettings::GetFontSize() const
+{
+	return GetFloat("size",sDefaultFont.m_vSize);
+}
+
+Color32_s ClockSettings::GetTextColor() const
+{
+	return GetColor32("color",Color32_s(0,0,0));
+}
+
+bool ClockSettings::GetFrame() const
+{
+	return GetBool("frame",true);
+}
+
+String FormatNow( const String& zFormat )
+{
+	char zBuffer[256];
+	time_t nTime = time(NULL);
+
+	strftime(zBuffer,sizeof(zBuffer),zFormat.c_str(),localtime(&nTime));
+	return zBuffer;
+}
+
+/* Selects the format in the menu that was filled from the same list */
+static void SelectFormat(DropdownMenu* pcMenu,const char* const* apzFormats,const String& zFormat)
+{
+	for (int i=0; i<pcMenu->GetItemCount(); i++)
 	{
-		if (pcFontTypeDrop->GetItem(i) == cFormat)
-			pcFontTypeDrop->SetSelection(i);
+		if (zFormat == apzFormats[i])
+			pcMenu->SetSelection(i);
 	}
-	
-	String cFontSize;
-	pcSendMessage->FindFloat("size",&vFontSize);
-	cFontSize.Format("%.1f",vFontSize);
-	
-	for (int i=0; i<pcFontSizeDrop->GetItemCount(); i++)
+}
+
+static void SelectItem(DropdownMenu* pcMenu,const String& zItem)
+{
+	for (int i=0; i<pcMenu->GetItemCount(); i++)
 	{
-		if (pcFontSizeDrop->GetItem(i) == cFontSize)
-			pcFontSizeDrop->SetSelection(i);
+		if (pcMenu->GetItem(i) == zItem)
+			pcMenu->SetSelection(i);
 	}
-	
-	Color32_s cTextColor;
-	pcSendMessage->FindColor32("color",&cTextColor);
-	pcFontColorButton->SetColor(cTextColor);
-	
-	pcSendMessage->FindBool("frame",&bFrame);
-	pcFrameCheck->SetValue(bFrame);
+}
+
+DockClockSettings::DockClockSettings(const ClockSettings& cSettings,const Messenger& cPluginMessenger) :
+	Window(Rect(0,0,550,150),"clock_settings","Clock Settings..."), cPlugin(cPluginMessenger), cSelf(this)
+{
+	pcColorRequester = NULL;
+
+	Layout();
+	ShowSettings(cSettings);
+}
+
+DockClockSettings::~DockClockSettings()
+{
+	/* It sends its messages to this window */
+	if (pcColorRequester != NULL)
+		pcColorRequester->Terminate();
+}
+
+void DockClockSettings::ShowSettings(const ClockSettings& cSettings)
+{
+	String zSize;
+
+	SelectFormat(pcTimeDrop,g_apzTimeFormats,cSettings.GetTimeFormat());
+	SelectFormat(pcDateDrop,g_apzDateFormats,cSettings.GetDateFormat());
+	SelectItem(pcFontTypeDrop,cSettings.GetFontFamily());
+	zSize.Format("%.1f",cSettings.GetFontSize());
+	SelectItem(pcFontSizeDrop,zSize);
+	pcFontColorButton->SetColor(cSettings.GetTextColor());
+	pcFrameCheck->SetValue(cSettings.GetFrame());
 }
 
 bool DockClockSettings::OkToQuit()
 {
-	pcParentPlugin->GetLooper()->PostMessage(M_CANCEL,pcParentPlugin);
+	/* The clock ends this window */
+	cPlugin.SendMessage(M_CANCEL);
 	return false;
 }
 
 void DockClockSettings::Layout()
 {
-	pcLayoutView = new LayoutView(GetBounds(),"settings_layout",NULL);
+	LayoutView* pcLayoutView = new LayoutView(GetBounds(),"settings_layout",NULL);
 	
 	VLayoutNode* pcRoot = new VLayoutNode("root_node");
 
 	pcRoot->SetBorders(Rect(10,5,10,5));
 	
 	HLayoutNode* pcButtonNode = new HLayoutNode("button_node");
-	pcButtonNode->AddChild(pcOkButton = new Button(Rect(),"but_ok","_Save",new Message(M_APPLY)));
+	pcButtonNode->AddChild(new Button(Rect(),"but_ok","_Save",new Message(M_APPLY)));
 	pcButtonNode->AddChild(new HLayoutSpacer("",10,10));
-	pcButtonNode->AddChild(pcDefaultButton = new Button(Rect(),"but_default","_Default",new Message(M_DEFAULT)));
+	pcButtonNode->AddChild(new Button(Rect(),"but_default","_Default",new Message(M_DEFAULT)));
 	pcButtonNode->AddChild(new HLayoutSpacer("",10,10));	
-	pcButtonNode->AddChild(pcCancelButton = new Button(Rect(),"but_cancel","_Cancel",new Message(M_CANCEL)));
+	pcButtonNode->AddChild(new Button(Rect(),"but_cancel","_Cancel",new Message(M_CANCEL)));
 
 	HLayoutNode* pcFontNode = new HLayoutNode("font_node");
 	pcFontNode->SetHAlignment(os::ALIGN_LEFT);
-	pcFontNode->AddChild(pcFontString = new StringView(Rect(),"font_string","Font:"));
+	pcFontNode->AddChild(new StringView(Rect(),"font_string","Font:"));
 	pcFontNode->AddChild(new HLayoutSpacer("",5,5));
 	
 	pcFontTypeDrop = new DropdownMenu(Rect(),"DDMType");//,CF_FOLLOW_ALL);
@@ -108,38 +148,40 @@ void DockClockSettings::Layout()
 
 	for (int i=5; i<=28; i++)
 	{
-		char cItem[6];
-		sprintf(cItem,"%d.0",i);
-		pcFontSizeDrop->AppendItem(cItem);
-		sprintf(cItem,"%d.5",i);
-		pcFontSizeDrop->AppendItem(cItem);
+		String zItem;
+		zItem.Format("%d.0",i);
+		pcFontSizeDrop->AppendItem(zItem);
+		zItem.Format("%d.5",i);
+		pcFontSizeDrop->AppendItem(zItem);
 	}
 	
 	pcFontNode->AddChild(pcFontSizeDrop);
 	pcFontNode->AddChild(new HLayoutSpacer("",2,2));
-	pcFontNode->AddChild(pcFontColorButton = new ColorButton(Rect(),"color",new Message(M_COLOR_SELECTOR_WINDOW),Color32_s(0,0,0,0)));
+	pcFontNode->AddChild(pcFontColorButton = new ColorButton(Rect(),"color",new Message(M_CHOOSE_COLOR),Color32_s(0,0,0)));
 	
 	HLayoutNode* pcTimeNode = new HLayoutNode("time_node");
 	pcTimeNode->AdjustPrefSize( new Point(550,20),new Point(550,20));	
 	pcTimeNode->SetHAlignment(os::ALIGN_LEFT);	
-	pcTimeNode->AddChild(pcTimeString = new StringView(Rect(),"time_string","Display Time As:"));
+	pcTimeNode->AddChild(new StringView(Rect(),"time_string","Display Time As:"));
 	pcTimeNode->AddChild(new HLayoutSpacer("",5,5));
 	pcTimeNode->AddChild(pcTimeDrop = new DropdownMenu(Rect(),"DDMTime",CF_FOLLOW_ALL));
 	pcTimeDrop->SetMaxPreferredSize(15);
 	pcTimeDrop->SetMinPreferredSize(15);
 	pcTimeDrop->SetReadOnly(true);
-	LoadTimes();
+	for (const char* pzFormat : g_apzTimeFormats)
+		pcTimeDrop->AppendItem(FormatNow(pzFormat));
 	
 	HLayoutNode* pcDateNode = new HLayoutNode("date_node");
 	pcDateNode->AdjustPrefSize( new Point(550,20),new Point(550,20));	
 	pcDateNode->SetHAlignment(os::ALIGN_LEFT);	
-	pcDateNode->AddChild(pcDateString = new StringView(Rect(),"date_string","Display Date As:"));
+	pcDateNode->AddChild(new StringView(Rect(),"date_string","Display Date As:"));
 	pcDateNode->AddChild(new HLayoutSpacer("",5,5));
 	pcDateNode->AddChild(pcDateDrop = new DropdownMenu(Rect(),"DDMDate",CF_FOLLOW_ALL));
 	pcDateDrop->SetMaxPreferredSize(15);
 	pcDateDrop->SetMinPreferredSize(15);
 	pcDateDrop->SetReadOnly(true);
-	LoadDates();
+	for (const char* pzFormat : g_apzDateFormats)
+		pcDateDrop->AppendItem(FormatNow(pzFormat));
 	
 	pcRoot->AddChild(pcFontNode);
 	pcRoot->AddChild(new VLayoutSpacer("",5,5));
@@ -159,100 +201,31 @@ void DockClockSettings::Layout()
 	AddChild(pcLayoutView);	
 }
 
-void DockClockSettings::LoadTimes()
-{
-	long nCurSysTime = get_real_time( ) / 1000000;
-
-    struct tm *psTime = gmtime( &nCurSysTime );
-
-    long anTimes[] = 
-    { 
-      psTime->tm_mday,
-      psTime->tm_hour,
-      (psTime->tm_hour > 12) ? psTime->tm_hour - 12 : psTime->tm_hour,
-      psTime->tm_mon + 1,
-      psTime->tm_min,
-      psTime->tm_sec,
-      psTime->tm_year - 100
-    };
-    
-	String cTime;
-	
-	cTime.Format("%02ld:%d",anTimes[1],anTimes[4]);
-	pcTimeDrop->AppendItem(cTime);
-	cTime.Format("%02ld:%d:%02ld",anTimes[1],anTimes[4],anTimes[5]);
-	pcTimeDrop->AppendItem(cTime);
-	
-	
-	cTime.Format("%d:%d",anTimes[2],anTimes[4]);
-    pcTimeDrop->AppendItem(cTime);
-    cTime.Format("%d:%d:%02ld",anTimes[2],anTimes[4],anTimes[5]);
-    pcTimeDrop->AppendItem(cTime);
-}
-
-void DockClockSettings::LoadDates()
-{
-	String cDate;
-	DateTime d = DateTime::Now();
-	char bfr[256];
-	struct tm *pstm;
-	time_t nTime = d.GetEpoch();
-
-	pstm = localtime( &nTime );
-
-	strftime( bfr, sizeof( bfr ), "%a %b %e, %Y", pstm );
-	cDate = String(bfr);
-	pcDateDrop->AppendItem(cDate);
-	
-	strftime( bfr, sizeof( bfr ), "%b %e, %Y", pstm );
-	cDate = String(bfr);
-	pcDateDrop->AppendItem(cDate);
-	
-	strftime( bfr, sizeof( bfr ), "%e %b %Y", pstm );
-	cDate = String(bfr);
-	pcDateDrop->AppendItem(cDate);
-	
-	strftime( bfr, sizeof( bfr ), "%m/%e/%Y", pstm );
-	cDate = String(bfr);
-	pcDateDrop->AppendItem(cDate);
-
-	strftime( bfr, sizeof( bfr ), "%e.%m.%Y", pstm );
-	cDate = String(bfr);
-	pcDateDrop->AppendItem(cDate);
-}
-
 void DockClockSettings::HandleMessage(Message* pcMessage)
 {
 	switch (pcMessage->GetCode())
 	{
-		case M_COLOR_SELECTOR_WINDOW:
+		case M_CHOOSE_COLOR:
 		{
-			if (pcSelector == NULL)
+			/* It hides itself when it is done, and is used again */
+			if (pcColorRequester == NULL)
 			{
-				pcSelector = new ColorSelectorWindow(0,pcFontColorButton->GetColor(),this);
-				pcSelector->CenterInWindow(this);
-				pcSelector->Show();
-				pcSelector->MakeFocus();
+				pcColorRequester = new ColorRequester(&cSelf);
+				pcColorRequester->CenterInWindow(this);
 			}
-			else
-				pcSelector->MakeFocus();
-			
-		}
-		break;
-		
-		case M_COLOR_SELECTOR_WINDOW_REQUESTED:
-		{
-			pcMessage->FindColor32("color",&cTextColor);
-			pcFontColorButton->SetColor(cTextColor);
-			pcSelector->Close();
-			pcSelector = NULL;
+			pcColorRequester->Lock();
+			pcColorRequester->SetColor(pcFontColorButton->GetColor());
+			pcColorRequester->Unlock();
+			pcColorRequester->Show(true);
+			pcColorRequester->MakeFocus();
 			break;
 		}
 		
-		case M_COLOR_SELECTOR_WINDOW_CANCEL:
+		case M_COLOR_REQUESTED:
 		{
-			pcSelector->Close();
-			pcSelector = NULL;
+			Color32_s cTextColor;
+			if (pcMessage->FindColor32("color",&cTextColor) == 0)
+				pcFontColorButton->SetColor(cTextColor);
 			break;
 		}
 		
@@ -261,77 +234,31 @@ void DockClockSettings::HandleMessage(Message* pcMessage)
 			break;
 			
 		case M_APPLY:
-			SaveSettings();
+			SendSettings();
 			break;
 		
 		case M_DEFAULT:
+			ShowSettings(ClockSettings());
+			break;
+
+		default:
+			Window::HandleMessage(pcMessage);
 			break;
 	}
 }
 
-void DockClockSettings::SaveSettings()
+void DockClockSettings::SendSettings()
 {
-	Message* pcMsg = new Message(M_APPLY);
-	pcMsg->AddString("font",pcFontTypeDrop->GetCurrentString());
-	pcMsg->AddFloat("size",atof(pcFontSizeDrop->GetCurrentString().c_str()));
-	pcMsg->AddColor32("color",pcFontColorButton->GetColor());
-	pcMsg->AddString("time_format",GetTimeFormat());
-	pcMsg->AddString("date_format",GetDateFormat());
-	pcMsg->AddBool("frame",pcFrameCheck->GetValue().AsBool());
-	pcParentPlugin->GetLooper()->PostMessage(pcMsg,pcParentPlugin);
-	delete( pcMsg );
-}
-
-String DockClockSettings::GetTimeFormat()
-{
-	String cReturn="%H:%m";
-	
-	switch (pcTimeDrop->GetSelection())
-	{
-		case 0:
-			cReturn = "%H:%m";
-			break;
-			
-		case 1:
-			cReturn = "%H:%m:%s";
-			break;
-			
-		case 2:
-			cReturn = "%h:%m";
-			break;
-			
-		case 3:
-			cReturn = "%h:%m:%s";
-	}
-	return cReturn;
-}
-
-String DockClockSettings::GetDateFormat()
-{
-	String cReturn = "%a %b %e, %Y";
-	
-	switch (pcDateDrop->GetSelection())
-	{
-		case 0:
-			cReturn = "%a %b %e, %Y";
-			break;
-			
-		case 1:
-			cReturn = "%b %e, %Y";
-			break;
-			
-		case 2:
-			cReturn = "%e %b %Y";
-			break;
-			
-		case 3:
-			cReturn = "%m/%e/%Y";
-			break;
-		case 4:
-			cReturn = "%e.%m.%Y";
-			break;
-	}
-	return cReturn;
+	Message cMsg(M_APPLY);
+	cMsg.AddString("font",pcFontTypeDrop->GetCurrentString());
+	cMsg.AddFloat("size",atof(pcFontSizeDrop->GetCurrentString().c_str()));
+	cMsg.AddColor32("color",pcFontColorButton->GetColor());
+	if (pcTimeDrop->GetSelection() >= 0)
+		cMsg.AddString("time_format",g_apzTimeFormats[pcTimeDrop->GetSelection()]);
+	if (pcDateDrop->GetSelection() >= 0)
+		cMsg.AddString("date_format",g_apzDateFormats[pcDateDrop->GetSelection()]);
+	cMsg.AddBool("frame",pcFrameCheck->GetValue().AsBool());
+	cPlugin.SendMessage(&cMsg);
 }
 
 void DockClockSettings::SetFontTypes()
@@ -340,7 +267,7 @@ void DockClockSettings::SetFontTypes()
 	char zFontStyle[FONT_STYLE_LENGTH];
 	int nFamilyCount = Font::GetFamilyCount();
 	int nStyleCount;
-	uint32 nFlags;
+	uint32_t nFlags;
 
 	for(int i=0; i<nFamilyCount; i++)
 	{
@@ -361,14 +288,3 @@ void DockClockSettings::SetFontTypes()
 		}
 	}
 }
-
-
-
-
-
-
-
-
-
-
-

@@ -31,7 +31,7 @@ MSG_MENU_QUIT_REBOOT					Herstarten
 MSG_MENU_QUIT_CANCEL					Annuleren
 
 MSG_PLUGIN_ALERT_TITLE=4000				Paneel
-MSG_PLUGIN_ALERT_TEXT					Plaats paneelextensies in /system/extensions/dock/\n voor je ze aan het paneel probeert toe te voegen.
+MSG_PLUGIN_ALERT_TEXT					Plaats paneelextensies in /usr/lib/syllable/dock/\n voor je ze aan het paneel probeert toe te voegen.
 MSG_PLUGIN_ALERT_OK						OK
 
 MSG_OPENAPP=5000						Openen met...
