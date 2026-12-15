@@ -418,8 +418,9 @@ It showed faults in what is below it:
 
 **The system starts with the desktop (2026-12-15).** `init` starts the application server, the registrar and the dock at once, as root until there is a login, and the dock is on the screen about half a second after the shell on the serial port answers (QEMU without KVM). It keeps them running: a dock that crashes comes back alone, with the programs still open; a new registrar brings a new dock, which would not find it otherwise; with the server all three start anew; a logout closes the programs and starts the next session. What they print is in `/var/log/desktop`, the last start's in `desktop.old`. If they fail three times in a row the screen gets a shell, and the end of that shell tries the desktop again. The kernel's argument `bootmode=text` gives the shell at once. `desktop_test` does all this and turns the system off from the dock's menu; the other tests of the disk use the text mode.
 
-It showed three faults, all from 0.6.7:
+It showed four faults, all from 0.6.7:
 
 - A program could crash when it ended: `exit()` destroyed libsyllable's lists of loopers while the thread of one was still taking itself out of them. The lists now last as long as the process (`libsyllable_test`).
 - `os::Settings` read the program's name from memory that it had given back, which went well by luck in every program with settings.
 - The kernel kept the port of an application server that was gone, so that a program started before the next server was ready ended with an error. It waits now, as at the start (`ports_test`).
+- `clone_area()` wrote the address of the new area into the program's memory with the lock of all areas held, and through an unchecked pointer. Just after a `fork()`, as in a terminal that starts its shell, that write faults, and the fault needs the same lock (`ports_test`).

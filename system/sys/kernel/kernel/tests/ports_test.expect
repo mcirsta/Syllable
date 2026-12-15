@@ -9,6 +9,8 @@ area of 12288 bytes, at its address 1
 clone elsewhere 1, reads "in the third page"
 area reads "written in the clone"
 child sent 7 "in the third page", wrote "from the child", exit 0
+clone after a fork reads "written in the clone", exit 0
+clone with a bad pointer: EFAULT
 deleted port: EINVAL
 server found 1
 next server found 1

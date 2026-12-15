@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -34,6 +35,7 @@ int main( void )
 	char *pBase = NULL, *pClone = NULL;
 	int nStatus;
 	pid_t hChild;
+	void **ppShared;
 
 	/* a port, a message to it and back */
 	hPort = create_port( "test port", DEFAULT_PORT_SIZE );
@@ -126,6 +128,26 @@ int main( void )
 	}
 	waitpid( hChild, &nStatus, 0 );
 	printf( "child sent %u \"%s\", wrote \"%s\", exit %d\n", nCode, zBuffer, pBase + PAGE, WEXITSTATUS( nStatus ) );
+
+	/* the address of a clone goes to a page that is shared with a child
+	 * since the fork: the kernel has to copy the page first */
+	ppShared = mmap( NULL, PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	*ppShared = NULL;
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		get_msg( hReply, &nCode, NULL, 0 );
+		_exit( *ppShared != NULL );
+	}
+	hClone = clone_area( "test clone", ppShared, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea );
+	send_msg( hReply, 1, NULL, 0 );
+	waitpid( hChild, &nStatus, 0 );
+	printf( "clone after a fork reads \"%s\", exit %d\n", hClone < 0 ? strerror( errno ) : ( char * )*ppShared, WEXITSTATUS( nStatus ) );
+	delete_area( hClone );
+	if ( clone_area( "test clone", ( void ** )PAGE, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea ) < 0 )
+	{
+		printf( "clone with a bad pointer: %s\n", errno == EFAULT ? "EFAULT" : strerror( errno ) );
+	}
 
 	delete_area( hArea );
 	delete_port( hReply );

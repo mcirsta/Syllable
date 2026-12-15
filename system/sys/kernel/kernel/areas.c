@@ -1665,9 +1665,10 @@ status_t map_area_to_file( area_id hArea, File_s *psFile,
  *     <code>AREA_CONTIGUOUS</code>.
  * \param hSrcArea the <code>area_id</code> of the area to clone.
  * \return <code>-EFAULT</code> if there is a memory access violation while
- *     copying <i>pzName</i>; <code>-EINVAL</code> if the preferred starting
- *     address at <i>*ppAddress</i> is not a multiple of <code>PAGE_SIZE</code>;
- *     the <code>area_id</code> of the new area otherwise.
+ *     copying <i>pzName</i> or <i>*ppAddress</i>; <code>-EINVAL</code> if the
+ *     preferred starting address at <i>*ppAddress</i> is not a multiple of
+ *     <code>PAGE_SIZE</code>; the <code>area_id</code> of the new area
+ *     otherwise.
  * \sa alloc_area()
  * \author Kurt Skauen (kurt@atheos.cx)
  */
@@ -1685,6 +1686,7 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 	status_t nError;
 	MemContext_s *psDstSeg;
 	MemContext_s *psSrcSeg;
+	void *pAddress;
 	char zName[ OS_NAME_LENGTH ];
 
 	if ( pzName != NULL )
@@ -1706,7 +1708,11 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 	}
 	else
 	{
-		nAddress = ( uintptr_t )*ppAddress;
+		if ( memcpy_from_user( &pAddress, ppAddress, sizeof( pAddress ) ) < 0 )
+		{
+			return ( -EFAULT );
+		}
+		nAddress = ( uintptr_t )pAddress;
 		if ( nAddress < AREA_FIRST_USER_ADDRESS )
 		{
 			nAddress = AREA_FIRST_USER_ADDRESS + 512 * 1024 * 1024;
@@ -1783,15 +1789,19 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 	psSrcArea->a_psNextShared = psNewArea;
 	psNewArea->a_psPrevShared = psSrcArea;
 
-	if ( NULL != ppAddress )
-	{
-		*ppAddress = ( void * )psNewArea->a_nStart;
-	}
+	pAddress = ( void * )psNewArea->a_nStart;
 	unlock_area( psSrcArea, LOCK_AREA_READ );
 	put_area( psSrcArea );
 	flush_tlb_global();
 	UNLOCK( g_hAreaTableSema );
-	return ( psNewArea->a_nAreaID );
+
+	/* not with the lock held: the write can fault, as it does on a page
+	 * that is shared since a fork() */
+	if ( NULL != ppAddress )
+	{
+		memcpy_to_user( ppAddress, &pAddress, sizeof( pAddress ) );
+	}
+	return ( nNewArea );
       error:
 	UNLOCK( g_hAreaTableSema );
 	return ( nError );
