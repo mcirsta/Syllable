@@ -383,6 +383,18 @@ int main( int argc, char **argv )
 	printf( "append on creation: size %ld %s\n", ( long )sStat.st_size, zLine );
 	close( nFile );
 
+	/* a slash at the end asks for a directory, behind a link too */
+	mkdir( "/tmp/files_dir", 0700 );
+	symlink( "/tmp/files_dir", "/tmp/files_link" );
+	lstat( "/tmp/files_link", &sStat );
+	printf( "link %o", sStat.st_mode & S_IFMT );
+	lstat( "/tmp/files_link/", &sStat );
+	printf( ", with a slash %o", sStat.st_mode & S_IFMT );
+	printf( ", of a file %s", stat( "/tmp/files_test/", &sStat ) < 0 ? strerror( errno ) : "works" );
+	printf( ", opened %s\n", open( "/tmp/files_test/", O_RDONLY ) < 0 ? strerror( errno ) : "works" );
+	unlink( "/tmp/files_link" );
+	rmdir( "/tmp/files_dir" );
+
 	/* other sizes: longer with zeroes, shorter, and empty by O_TRUNC */
 	nFile = open( "/tmp/files_test", O_RDWR );
 	i = ftruncate( nFile, 6 );

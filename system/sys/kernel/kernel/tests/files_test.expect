@@ -12,6 +12,7 @@ lock: 0 unlock: 0
 relative: size 5
 not a directory: -1 Not a directory
 append on creation: size 4 abcd
+link 120000, with a slash 40000, of a file Not a directory, opened Not a directory
 longer: 0 read 6 abcd 0 0
 shorter: 0 read 2 O_TRUNC: size 0
 mkdirat: 0 file 1

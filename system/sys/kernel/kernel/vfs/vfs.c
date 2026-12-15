@@ -787,6 +787,8 @@ int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode,
 {
 	Inode_s *psInode = NULL;
 	Inode_s *psParent;
+	struct stat sStat;
+	bool bMustBeDir;
 	int nLen;
 	int nError;
 
@@ -820,7 +822,10 @@ int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode,
 		psInode = psParent;
 	}
 
-	if ( bFollowSymlink )
+	/* A slash after the name asks for a directory, behind a link too */
+	bMustBeDir = ( nLen > 0 && pzName[nLen] == '/' );
+
+	if ( bFollowSymlink || bMustBeDir )
 	{
 		nError = follow_sym_link( &psParent, &psInode, NULL );
 		if ( nError < 0 )
@@ -828,6 +833,11 @@ int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode,
 			goto error3;
 		}
 
+	}
+	if ( bMustBeDir && cfs_rstat( psInode, &sStat, true ) >= 0 && S_ISDIR( sStat.st_mode ) == false )
+	{
+		nError = -ENOTDIR;
+		goto error3;
 	}
 	put_inode( psParent );
 
@@ -1354,7 +1364,7 @@ static int open_file( bool bKernel, Inode_s **ppsParent, const char *pzName, int
 				}
 			}
 		}
-		if ( ( nFlags & O_DIRECTORY ) && S_ISDIR( sStat.st_mode ) == false )
+		if ( ( ( nFlags & O_DIRECTORY ) || pzName[nNameLen] == '/' ) && S_ISDIR( sStat.st_mode ) == false )
 		{
 			put_inode( psInode );
 			return ( -ENOTDIR );
