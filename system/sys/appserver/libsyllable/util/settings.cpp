@@ -28,7 +28,8 @@ class Settings::Private
 
 		if( pApp )
 		{
-			const char *pzAppSig = pApp->GetName().c_str(  );
+			const String cAppSig = pApp->GetName();
+			const char *pzAppSig = cAppSig.c_str();
  			const char *pzAppName = strrchr( pzAppSig, '-' );
 
  			// First check for a '-'
