@@ -87,6 +87,11 @@ ColorRequester::~ColorRequester()
 	delete m;
 }
 
+void ColorRequester::SetColor(const Color32_s& sColor)
+{
+	m->m_pcSelector->SetValue(sColor,false);
+}
+
 void ColorRequester::HandleMessage(Message* pcMessage)
 {
 	switch (pcMessage->GetCode())

@@ -1089,13 +1089,9 @@ void TextEdit::UpdateBackBuffer()
 	}
 
 	// If it gets this larg it is probably a bug and we disable
-	// double buffereing to avoid running out of memory.
-	if( w * h > 4000000 )
-	{
-		w = -1;
-	}
-
-	if( w <= 0 || h <= 0 )
+	// double buffereing to avoid running out of memory. A view that has
+	// no frame yet has a negative size.
+	if( w <= 0 || h <= 0 || int64_t( w ) * h > 4000000 )
 	{
 		if( m_pcBackBuffer != NULL )
 		{

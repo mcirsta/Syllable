@@ -267,6 +267,7 @@ View::~View()
 		m->m_pcParent->RemoveChild( this );
 	}
 	_ReleaseFont();
+	delete m->m_pcContextMenu;
 	delete m;
 }
 

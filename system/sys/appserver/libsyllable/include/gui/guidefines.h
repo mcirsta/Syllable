@@ -105,11 +105,12 @@ enum drawing_mode
     DM_SELECT
 };
 
+/** The buttons as View::MouseDown() and View::MouseUp() number them. */
 enum
 {
-    MOUSE_BUT_LEFT  = 0x01,
-    MOUSE_BUT_MID	  = 0x02,
-    MOUSE_BUT_RIGHT = 0x04,
+    MOUSE_BUT_LEFT  = 1,
+    MOUSE_BUT_RIGHT = 2,
+    MOUSE_BUT_MID	  = 3,
 };
 
 

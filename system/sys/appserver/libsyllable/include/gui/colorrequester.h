@@ -76,6 +76,8 @@ public:
 	ColorRequester(os::Messenger* pcTarget=NULL);
 	~ColorRequester();
 
+	/** Sets the color that is selected, as before it is shown. */
+	void SetColor(const os::Color32_s& sColor);
 	
 protected:
 	virtual void HandleMessage(os::Message*);
