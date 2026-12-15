@@ -17,6 +17,7 @@ string).
 - **How we develop.** Follow [docs/development-practice.md](docs/development-practice.md):
   - run first, with nothing new until the previous step builds and boots;
   - small reviewed commits;
+  - group changes and test them together whenever possible;
   - driver imports as an unmodified commit followed by an adaptation commit;
   - match the existing code style;
   - build only what is needed now;
