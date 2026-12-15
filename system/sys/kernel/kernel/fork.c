@@ -249,8 +249,17 @@ int do_exit( int nErrorCode )
 	}
 	else
 	{
-		/* the first thread may wait for the others (wait_for_other_threads()) */
-		wake_up_queue( true, psProc->pr_psExitWaitList, 0, true );
+		/* The first thread may wait for the others (wait_for_other_threads()),
+		 * with its node of the list on its stack. Once the count above has
+		 * gone down it may leave the list and use that stack again, so the
+		 * list is read only with the scheduler's lock held, which it takes
+		 * to leave. */
+		int nFlg = cli();
+
+		sched_lock();
+		wake_up_queue( false, psProc->pr_psExitWaitList, 0, true );
+		sched_unlock();
+		put_cpu_flags( nFlg );
 	}
 
 	// Hand children over to the psycho killer (init thread)
