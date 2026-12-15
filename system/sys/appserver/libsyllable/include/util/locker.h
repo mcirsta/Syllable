@@ -57,7 +57,16 @@ public:
 	m_nOwner = -1;
 	m_nNestCount = 0;
     }
-    ~Locker() { pthread_mutex_destroy( &m_sMutex ); }
+    /* Its owner may delete it without unlocking it, as a looper that ends
+     * itself does. The C library has a list of the mutexes that a thread
+     * holds, which must not keep this one. */
+    ~Locker()
+    {
+	while ( IsLocked() ) {
+	    Unlock();
+	}
+	pthread_mutex_destroy( &m_sMutex );
+    }
     inline int    Lock() const;
     inline int    Lock( bigtime_t nTimeout ) const;
     inline int    Unlock() const;

@@ -687,6 +687,16 @@ void Looper::SetMutex( Locker * pcMutex )
 	{
 		m->m_pcMutex = pcMutex;
 	}
+	/* The thread that makes a looper has it locked until it runs, with the
+	 * looper's own mutex. That is not used any more, and goes with the
+	 * looper, which another thread may delete: it must not stay locked. */
+	if( m->m_pcMutex != &m->m_cDefaultMutex )
+	{
+		while( m->m_cDefaultMutex.IsLocked() )
+		{
+			m->m_cDefaultMutex.Unlock();
+		}
+	}
 }
 
 /** Get a pointer to the loopers mutex.
