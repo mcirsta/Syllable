@@ -1501,6 +1501,15 @@ static status_t do_unlock_and_suspend( sem_id hWaitQueue, sem_id hSema, uint32 n
 	{
 		remove_from_sleeplist( &sSleepNode );
 	}
+
+	/* The wait queue may have been deleted while we waited for it */
+	psWaitQueue = get_semaphore_by_handle( hWaitQueue );
+	if ( psWaitQueue == NULL )
+	{
+		printk( "Error: unlock_and_suspend() waitqueue %d deleted while we waited for it\n", hWaitQueue );
+		nError = -EINVAL;
+		goto error;
+	}
 	remove_from_waitlist( true, &psWaitQueue->ss_psWaitQueue, &sWaitNode );
 
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
@@ -1760,6 +1769,7 @@ status_t spinunlock_and_suspend_ex( sem_id hWaitQueue, SpinLock_s * psLock, uint
 
       error:
 	spinunlock( &g_sSemListSpinLock );
+	put_cpu_flags( nCPUFlags );
 	return ( nError );
 }
 
