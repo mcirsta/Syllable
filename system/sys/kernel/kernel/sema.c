@@ -252,13 +252,9 @@ sem_id create_semaphore( const char *pzName, int nCount, uint32 nFlags )
 	{
 	case SEMSTYLE_COUNTING:
 		psSema = kmalloc( sizeof( Semaphore_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
-		psSema->ss_hHolder = ( ( nFlags & SEM_RECURSIVE ) && nCount <= 0 ) ? current_holder_id( CURRENT_THREAD ) : -1;
-		psSema->ss_lNestCount = nCount;
 		break;
 	case SEMSTYLE_RWLOCK:
 		psSema = kmalloc( sizeof( RWLock_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL );
-		psSema->ss_hHolder = -1;
-		psSema->ss_lNestCount = 0;
 		break;
 	default:
 		return ( -EINVAL );
@@ -269,7 +265,15 @@ sem_id create_semaphore( const char *pzName, int nCount, uint32 nFlags )
 		return ( -ENOMEM );
 	}
 
-	/* Shared initialisation */
+	psSema->ss_hHolder = -1;
+	if ( ( nFlags & SEM_STYLE_MASK ) == SEMSTYLE_COUNTING )
+	{
+		if ( ( nFlags & SEM_RECURSIVE ) && nCount <= 0 )
+		{
+			psSema->ss_hHolder = current_holder_id( CURRENT_THREAD );
+		}
+		psSema->ss_lNestCount = nCount;
+	}
 	strncpy( psSema->ss_zName, pzName, OS_NAME_LENGTH );
 	psSema->ss_zName[OS_NAME_LENGTH - 1] = '\0';
 	psSema->ss_nFlags = nFlags;
@@ -1056,7 +1060,7 @@ status_t lock_mutex( sem_id hSema, bool bIgnoreSignals )
 	nFlg = spinlock_disable( &g_sSemListSpinLock );
 	psSema = get_semaphore_by_handle( hSema );
 
-	if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) != SEMSTYLE_COUNTING )
+	if ( psSema == NULL || ( psSema->ss_nFlags & SEM_STYLE_MASK ) != SEMSTYLE_COUNTING )
 	{
 		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Incorrect semaphore style.\n" );
 
@@ -1812,12 +1816,14 @@ status_t reset_semaphore( sem_id hSema, int nCount )
 	if ( NULL == psSema )
 	{
 		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Invalid semaphore handle %d\n", hSema );
+		spinunlock_enable( &g_sSemListSpinLock, nFlg );
 		return ( -EINVAL );
 	}
 
 	if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) != SEMSTYLE_COUNTING )
 	{
 		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Incorrect semaphore style.\n" );
+		spinunlock_enable( &g_sSemListSpinLock, nFlg );
 		return ( -EINVAL );
 	}
 
