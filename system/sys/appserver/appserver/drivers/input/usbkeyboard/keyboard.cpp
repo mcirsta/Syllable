@@ -25,19 +25,19 @@
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <termios.h>
 #include <errno.h>
-#include <string>
+#include <string.h>
 
-#include <inputnode.h>
-#include <keyboard.h>
+#include "inputnode.h"
+#include "keyboard.h"
+#include "thread.h"
 
 #include <appserver/protocol.h>
 #include <util/message.h>
-#include <atheos/kernel.h>
-#include <sys/ioctl.h>
 
 using namespace os;
+
+static int g_nDevice = -1;
 
 class USBKeyboardDriver : public InputNode
 {
@@ -47,15 +47,11 @@ public:
 
     virtual bool Start();
     virtual int  GetType() { return( IN_KEYBOARD ); }
-	bool m_bIsInitialized;
 private:
 	void SetLED( int nKeyCode );
-    static int32 EventLoopEntry( void* pData );
+    static void EventLoopEntry( void* pData );
     void EventLoop();
     void DispatchEvent( int nKeyCode );
-
-    thread_id m_hThread;
-    int	    m_nDevice;
 };
 
 
@@ -69,12 +65,7 @@ private:
 
 USBKeyboardDriver::USBKeyboardDriver()
 {
-	m_bIsInitialized = false;
-	m_nDevice = open( "/dev/input/usb_keyboard", O_RDONLY );
-	if( m_nDevice >= 0 )
-		m_bIsInitialized = true;
-
-	/* TODO: LEDS */	
+	/* TODO: LEDS */
 }
 
 //----------------------------------------------------------------------------
@@ -86,8 +77,6 @@ USBKeyboardDriver::USBKeyboardDriver()
 
 USBKeyboardDriver::~USBKeyboardDriver()
 {
-	if( m_nDevice >= 0 )
-		close( m_nDevice );
 }
 
 
@@ -120,15 +109,29 @@ void USBKeyboardDriver::DispatchEvent( int nKeyCode )
 
 void USBKeyboardDriver::EventLoop()
 {
-    uint8 nKeyCode;
-   
-    for (;;)
-    {
-    	snooze( 10000 );
-		if ( read( m_nDevice, &nKeyCode, 1 ) == 1 ) {
-		    DispatchEvent( nKeyCode );
-    	}
-    }
+	uint8_t anKeyCodes[16];
+
+	for( ;; )
+	{
+		int nBytes = read( g_nDevice, anKeyCodes, sizeof( anKeyCodes ) );
+
+		if( nBytes < 0 && errno == EINTR )
+		{
+			continue;
+		}
+		if( nBytes <= 0 )
+		{
+			fprintf( stderr, "USB keyboard driver: failed to read from the device: %s\n", strerror( errno ) );
+			return;
+		}
+		for( int i = 0; i < nBytes; ++i )
+		{
+			if( anKeyCodes[i] != 0 )
+			{
+				DispatchEvent( anKeyCodes[i] );
+			}
+		}
+	}
 }
 
 //----------------------------------------------------------------------------
@@ -138,12 +141,9 @@ void USBKeyboardDriver::EventLoop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32 USBKeyboardDriver::EventLoopEntry( void* pData )
+void USBKeyboardDriver::EventLoopEntry( void* pData )
 {
-    USBKeyboardDriver* pcThis = (USBKeyboardDriver*) pData;
-  
-    pcThis->EventLoop();
-    return( 0 );
+    static_cast < USBKeyboardDriver* >( pData )->EventLoop();
 }
 
 //----------------------------------------------------------------------------
@@ -155,10 +155,7 @@ int32 USBKeyboardDriver::EventLoopEntry( void* pData )
 
 bool USBKeyboardDriver::Start()
 {
-    thread_id hEventThread;
-    hEventThread = spawn_thread( "usbkeyboard_event_thread", (void*)EventLoopEntry, 120, 0, this );
-    resume_thread( hEventThread );
-    return( true );
+    return( start_thread( "usb_keyboard", 120, EventLoopEntry, this ) == 0 );
 }
 
 
@@ -171,13 +168,13 @@ bool USBKeyboardDriver::Start()
 
 extern "C" bool init_input_node()
 {
-	int nFd = open( "/dev/input/usb_keyboard", O_RDONLY );
-	if( nFd >= 0 )
+	g_nDevice = open( "/dev/input/usb_keyboard", O_RDONLY );
+	if( g_nDevice < 0 )
 	{
-		close( nFd );
-		return( true );
+		fprintf( stderr, "No USB keyboard found\n" );
+		return( false );
 	}
-    return( false );
+	return( true );
 }
 
 //----------------------------------------------------------------------------
@@ -189,7 +186,8 @@ extern "C" bool init_input_node()
 
 extern "C" int uninit_input_node()
 {
-    return( 0 );
+	close( g_nDevice );
+	return( 0 );
 }
 
 //----------------------------------------------------------------------------
@@ -214,23 +212,8 @@ extern "C" int get_node_count()
 extern "C" InputNode* get_input_node( int nIndex )
 {
     if ( nIndex != 0 ) {
-	dbprintf( "Keyboard driver: get_input_node() called with invalid index %d\n", nIndex );
+	fprintf( stderr, "Keyboard driver: get_input_node() called with invalid index %d\n", nIndex );
 	return( NULL );
     }
-    USBKeyboardDriver* pcDriver = new USBKeyboardDriver();
-    if( pcDriver->m_bIsInitialized )
-    	return( pcDriver );
-    delete( pcDriver );
-    return( NULL );
+    return( new USBKeyboardDriver() );
 }
-
-
-
-
-
-
-
-
-
-
-

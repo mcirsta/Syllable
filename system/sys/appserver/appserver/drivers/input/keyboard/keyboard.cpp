@@ -25,19 +25,21 @@
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <termios.h>
 #include <errno.h>
-#include <string>
+#include <string.h>
 
-#include <inputnode.h>
-#include <keyboard.h>
+#include "inputnode.h"
+#include "keyboard.h"
+#include "thread.h"
 
 #include <appserver/protocol.h>
 #include <util/message.h>
-#include <atheos/kernel.h>
+#include <syllable/keyboard.h>
 #include <sys/ioctl.h>
 
 using namespace os;
+
+static int g_nDevice = -1;
 
 class KeyboardDriver : public InputNode
 {
@@ -50,12 +52,9 @@ public:
   
 private:
 	void SetLED( int nKeyCode );
-    static int32 EventLoopEntry( void* pData );
+    static void EventLoopEntry( void* pData );
     void EventLoop();
     void DispatchEvent( int nKeyCode );
-
-    thread_id m_hThread;
-    int	    m_nDevice;
 };
 
 
@@ -69,10 +68,8 @@ private:
 
 KeyboardDriver::KeyboardDriver()
 {
-	m_nDevice = open( "/dev/keybd", O_RDONLY );
-	
 	/* Reset keyboard */
-	ioctl( m_nDevice, IOCTL_KBD_LEDRST );
+	ioctl( g_nDevice, IOCTL_KBD_LEDRST );
 	switch ( g_psKeymap->m_nLockSetting )
 	{
 	case 0x00:		// None
@@ -80,24 +77,24 @@ KeyboardDriver::KeyboardDriver()
 
 	case 0x01:		// Caps
 		{
-			ioctl( m_nDevice, IOCTL_KBD_CAPLOC );
+			ioctl( g_nDevice, IOCTL_KBD_CAPLOC );
 			break;
 		}
 
 	case 0x02:		// Scroll
 		{
-			ioctl( m_nDevice, IOCTL_KBD_SCRLOC );
+			ioctl( g_nDevice, IOCTL_KBD_SCRLOC );
 			break;
 		}
 
 	case 0x04:		// Num
 		{
-			ioctl( m_nDevice, IOCTL_KBD_NUMLOC );
+			ioctl( g_nDevice, IOCTL_KBD_NUMLOC );
 			break;
 		}
 
 	default:
-		dbprintf( "Unknown lock key 0x%2X\n", ( int )g_psKeymap->m_nLockSetting );
+		fprintf( stderr, "Unknown lock key 0x%2X\n", ( int )g_psKeymap->m_nLockSetting );
 		break;
 	}
 }
@@ -111,7 +108,6 @@ KeyboardDriver::KeyboardDriver()
 
 KeyboardDriver::~KeyboardDriver()
 {
-	close( m_nDevice );
 }
 
 
@@ -121,19 +117,19 @@ void KeyboardDriver::SetLED( int nKeyCode )
 	{
 	case 0x3b:
 		{
-			ioctl( m_nDevice, IOCTL_KBD_CAPLOC );
+			ioctl( g_nDevice, IOCTL_KBD_CAPLOC );
 			break;
 		}
 
 	case 0x22:
 		{
-			ioctl( m_nDevice, IOCTL_KBD_NUMLOC );
+			ioctl( g_nDevice, IOCTL_KBD_NUMLOC );
 			break;
 		}
 
 	case 0x0f:
 		{
-			ioctl( m_nDevice, IOCTL_KBD_SCRLOC );
+			ioctl( g_nDevice, IOCTL_KBD_SCRLOC );
 			break;
 		}
 	}
@@ -163,15 +159,29 @@ void KeyboardDriver::DispatchEvent( int nKeyCode )
 
 void KeyboardDriver::EventLoop()
 {
-    uint8 nKeyCode;
-   
-    for (;;)
-    {
-    	snooze( 10000 );
-		if ( read( m_nDevice, &nKeyCode, 1 ) == 1 ) {
-		    DispatchEvent( nKeyCode );
-    	}
-    }
+	uint8_t anKeyCodes[16];
+
+	for( ;; )
+	{
+		int nBytes = read( g_nDevice, anKeyCodes, sizeof( anKeyCodes ) );
+
+		if( nBytes < 0 && errno == EINTR )
+		{
+			continue;
+		}
+		if( nBytes <= 0 )
+		{
+			fprintf( stderr, "Keyboard driver: failed to read from the device: %s\n", strerror( errno ) );
+			return;
+		}
+		for( int i = 0; i < nBytes; ++i )
+		{
+			if( anKeyCodes[i] != 0 )
+			{
+				DispatchEvent( anKeyCodes[i] );
+			}
+		}
+	}
 }
 
 //----------------------------------------------------------------------------
@@ -181,12 +191,9 @@ void KeyboardDriver::EventLoop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32 KeyboardDriver::EventLoopEntry( void* pData )
+void KeyboardDriver::EventLoopEntry( void* pData )
 {
-    KeyboardDriver* pcThis = (KeyboardDriver*) pData;
-  
-    pcThis->EventLoop();
-    return( 0 );
+    static_cast < KeyboardDriver* >( pData )->EventLoop();
 }
 
 //----------------------------------------------------------------------------
@@ -198,10 +205,7 @@ int32 KeyboardDriver::EventLoopEntry( void* pData )
 
 bool KeyboardDriver::Start()
 {
-    thread_id hEventThread;
-    hEventThread = spawn_thread( "keyboard_event_thread", (void*)EventLoopEntry, 120, 0, this );
-    resume_thread( hEventThread );
-    return( true );
+    return( start_thread( "keyboard", 120, EventLoopEntry, this ) == 0 );
 }
 
 
@@ -214,7 +218,13 @@ bool KeyboardDriver::Start()
 
 extern "C" bool init_input_node()
 {
-    return( true );
+	g_nDevice = open( "/dev/keybd", O_RDONLY );
+	if( g_nDevice < 0 )
+	{
+		fprintf( stderr, "No PS/2 keyboard found\n" );
+		return( false );
+	}
+	return( true );
 }
 
 //----------------------------------------------------------------------------
@@ -226,7 +236,8 @@ extern "C" bool init_input_node()
 
 extern "C" int uninit_input_node()
 {
-    return( 0 );
+	close( g_nDevice );
+	return( 0 );
 }
 
 //----------------------------------------------------------------------------
@@ -251,15 +262,8 @@ extern "C" int get_node_count()
 extern "C" InputNode* get_input_node( int nIndex )
 {
     if ( nIndex != 0 ) {
-	dbprintf( "Keyboard driver: get_input_node() called with invalid index %d\n", nIndex );
+	fprintf( stderr, "Keyboard driver: get_input_node() called with invalid index %d\n", nIndex );
 	return( NULL );
     }
     return( new KeyboardDriver() );
 }
-
-
-
-
-
-
-

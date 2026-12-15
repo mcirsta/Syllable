@@ -24,15 +24,14 @@
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <termios.h>
 #include <errno.h>
 #include <string.h>
 
-#include <inputnode.h>
+#include "inputnode.h"
+#include "thread.h"
 
 #include <appserver/protocol.h>
 #include <util/message.h>
-#include <atheos/kernel.h>
 
 using namespace os;
 
@@ -48,15 +47,11 @@ public:
     virtual int  GetType() { return( IN_MOUSE ); }
   
 private:
-    static int32 EventLoopEntry( void* pData );
+    static void EventLoopEntry( void* pData );
     void EventLoop();
     // (xxl) Added vertical and horizontal scroll parameters
     // Currently only the vertical scroll is implemented
-    void DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons, int nVScroll, int nHScroll );
-    void SwitchToProtocol( int nProto );
-
-    thread_id m_hThread;
-    int	    m_nMouseDevice;
+    void DispatchEvent( int nDeltaX, int nDeltaY, uint32_t nButtons, int nVScroll, int nHScroll );
 };
 
 
@@ -90,11 +85,11 @@ USBMouseDriver::~USBMouseDriver()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void USBMouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons, int nVScroll, int nHScroll )
+void USBMouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32_t nButtons, int nVScroll, int nHScroll )
 {
     Point cDeltaMove( nDeltaX, nDeltaY );
-    static uint32 nLastButtons = 0;
-    uint32 	nButtonFlg;
+    static uint32_t nLastButtons = 0;
+    uint32_t 	nButtonFlg;
   
     nButtonFlg	= nButtons ^ nLastButtons;
     nLastButtons	= nButtons;
@@ -164,16 +159,19 @@ void USBMouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons, i
 
 void USBMouseDriver::EventLoop()
 {
-    char anBuf[4];
-    int  nIndex = 0;
-    uint32 nButtons = 0;
+    int8_t anBuf[4];
+    uint32_t nButtons = 0;
   
     for (;;)
     {
-    
-	if ( read( g_nSerialDevice, &anBuf, 4 ) != 4 ) {
-	    dbprintf( "Error: USBMouseDriver::EventLoop() failed to read from serial device\n" );
+	int nBytes = read( g_nSerialDevice, anBuf, 4 );
+
+	if ( nBytes < 0 && errno == EINTR ) {
 	    continue;
+	}
+	if ( nBytes != 4 ) {
+	    fprintf( stderr, "USB mouse driver: failed to read from the device: %s\n", strerror( errno ) );
+	    return;
 	}
 	    int x = (int)((float)anBuf[1] * 1.5);
 	    int y = (int)((float)anBuf[2] * 1.5);
@@ -193,8 +191,6 @@ void USBMouseDriver::EventLoop()
 	   
 		nVScroll = anBuf[3];
 	    DispatchEvent( x, y, nButtons, -nVScroll, 0 );
-	    nIndex = 0;
-	    //snooze( 1000 );
     }
 }
 
@@ -205,12 +201,9 @@ void USBMouseDriver::EventLoop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32 USBMouseDriver::EventLoopEntry( void* pData )
+void USBMouseDriver::EventLoopEntry( void* pData )
 {
-    USBMouseDriver* pcThis = (USBMouseDriver*) pData;
-  
-    pcThis->EventLoop();
-    return( 0 );
+    static_cast < USBMouseDriver* >( pData )->EventLoop();
 }
 
 //----------------------------------------------------------------------------
@@ -222,10 +215,7 @@ int32 USBMouseDriver::EventLoopEntry( void* pData )
 
 bool USBMouseDriver::Start()
 {
-    thread_id hEventThread;
-    hEventThread = spawn_thread( "usbmouse_event_thread", (void*)EventLoopEntry, 120, 0, this );
-    resume_thread( hEventThread );
-    return( true );
+    return( start_thread( "usb_mouse", 120, EventLoopEntry, this ) == 0 );
 }
 
 
@@ -240,10 +230,10 @@ extern "C" bool init_input_node()
 {
     g_nSerialDevice = open( "/dev/input/usb_mouse", O_RDWR );
     if ( g_nSerialDevice < 0 ) {
-	dbprintf( "No USB mouse device node found\n" );
+	fprintf( stderr, "No USB mouse device node found\n" );
 	return( false );
     }
-    dbprintf( "Found USB mouse device node\n" );
+    fprintf( stderr, "Found USB mouse device node\n" );
    
     
     return( true );
@@ -286,7 +276,7 @@ extern "C" int get_node_count()
 extern "C" InputNode* get_input_node( int nIndex )
 {
     if ( nIndex != 0 ) {
-	dbprintf( "USB mouse driver: get_input_node() called with invalid index %d\n", nIndex );
+	fprintf( stderr, "USB mouse driver: get_input_node() called with invalid index %d\n", nIndex );
 	return( NULL );
     }
     return( new USBMouseDriver() );

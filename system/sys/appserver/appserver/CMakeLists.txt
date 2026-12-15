@@ -2,9 +2,9 @@
 # and draws every window. Its own CMake project, built with the GCC for
 # i386-linux-musl through the toolchain file that the system's build
 # writes, as libsyllable is, and linked with libsyllable.so.8 and
-# FreeType. Its display driver is a plugin that it loads with dlopen()
-# and that uses the server's own classes, so the server gives its symbols
-# to the plugins it loads (ENABLE_EXPORTS).
+# FreeType. Its drivers are plugins that it loads with dlopen() and that
+# use the server's own classes, so the server gives its symbols to the
+# plugins it loads (ENABLE_EXPORTS).
 cmake_minimum_required(VERSION 3.20)
 project(appserver CXX)
 
@@ -38,14 +38,23 @@ target_include_directories(appserver PRIVATE ${SYLLABLE_INCLUDE})
 target_link_libraries(appserver PRIVATE ${SYLLABLE_LIBRARY} Freetype::Freetype)
 target_link_options(appserver PRIVATE -Wl,-rpath-link,${libs_dir})
 
-# The display driver for /dev/graphics/framebuffer, which the server loads
-# from lib/appserver/video by the name the device gives, "framebuffer". The
-# server's symbols that it uses are found in the server when it is loaded.
-add_library(framebuffer MODULE drivers/video/framebuffer/framebuffer.cpp)
-set_target_properties(framebuffer PROPERTIES PREFIX "" SUFFIX "")
-target_compile_options(framebuffer PRIVATE -Wall)
-# the server's headers, which include FreeType's
-target_include_directories(framebuffer PRIVATE server ${SYLLABLE_INCLUDE} ${FREETYPE_INCLUDE_DIRS})
+# The plugins: add_plugin(kind name source...) puts one in
+# lib/appserver/<kind>. The server's symbols that it uses are found in the
+# server when it is loaded.
+function(add_plugin kind name)
+    add_library(${name} MODULE ${ARGN})
+    set_target_properties(${name} PROPERTIES PREFIX "" SUFFIX "")
+    target_compile_options(${name} PRIVATE -Wall)
+    # the server's headers, which include FreeType's
+    target_include_directories(${name} PRIVATE server ${SYLLABLE_INCLUDE} ${FREETYPE_INCLUDE_DIRS})
+    install(TARGETS ${name} LIBRARY DESTINATION lib/appserver/${kind})
+endfunction()
+# for /dev/graphics/framebuffer, loaded by the name that the device gives
+add_plugin(video framebuffer drivers/video/framebuffer/framebuffer.cpp)
+# the server loads all there are in lib/appserver/input
+add_plugin(input keyboard drivers/input/keyboard/keyboard.cpp)
+add_plugin(input usbkeyboard drivers/input/usbkeyboard/keyboard.cpp)
+add_plugin(input ps2mouse drivers/input/ps2mouse/ps2mouse.cpp)
+add_plugin(input usbmouse drivers/input/usbmouse/usbmouse.cpp)
 
 install(TARGETS appserver RUNTIME DESTINATION bin)
-install(TARGETS framebuffer LIBRARY DESTINATION lib/appserver/video)

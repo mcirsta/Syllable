@@ -33,11 +33,11 @@
 #include <errno.h>
 #include <string.h>
 
-#include <inputnode.h>
+#include "inputnode.h"
+#include "thread.h"
 
 #include <appserver/protocol.h>
 #include <util/message.h>
-#include <atheos/kernel.h>
 
 using namespace os;
 
@@ -81,16 +81,13 @@ class PS2MouseDriver:public InputNode
 	}
 
       private:
-	static int32 EventLoopEntry( void *pData );
+	static void EventLoopEntry( void *pData );
 	void EventLoop();
 
 	// (xxl) Added vertical and horizontal scroll parameters
 	// Currently only the vertical scroll is implemented
-	void DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons, int nVScroll, int nHScroll );
+	void DispatchEvent( int nDeltaX, int nDeltaY, uint32_t nButtons, int nVScroll, int nHScroll );
 	void SwitchToProtocol( int nProto );
-
-	thread_id m_hThread;
-	int m_nMouseDevice;
 
 	// (xxl) protocol type (PS2_PROTOCOL or IMPS2_PROTOCOL)
 	int m_nProtocol;
@@ -136,11 +133,11 @@ PS2MouseDriver::~PS2MouseDriver()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-void PS2MouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons, int nVScroll, int nHScroll )
+void PS2MouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32_t nButtons, int nVScroll, int nHScroll )
 {
 	Point cDeltaMove( nDeltaX, nDeltaY );
-	static uint32 nLastButtons = 0;
-	uint32 nButtonFlg;
+	static uint32_t nLastButtons = 0;
+	uint32_t nButtonFlg;
 
 	nButtonFlg = nButtons ^ nLastButtons;
 	nLastButtons = nButtons;
@@ -213,15 +210,19 @@ void PS2MouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons, i
 
 void PS2MouseDriver::EventLoop()
 {
-	char anBuf[4];
+	uint8_t anBuf[4];
 	int nIndex = 0;
 
 	for( ;; ) {
-		uint8 nByte;
+		uint8_t nByte;
+		int nBytes = read( g_nSerialDevice, &nByte, 1 );
 
-		if( read( g_nSerialDevice, &nByte, 1 ) != 1 ) {
-			dbprintf( "Error: PS2MouseDriver::EventLoop() failed to read from serial device\n" );
+		if( nBytes < 0 && errno == EINTR ) {
 			continue;
+		}
+		if( nBytes != 1 ) {
+			fprintf( stderr, "PS2 mouse driver: failed to read from the device: %s\n", strerror( errno ) );
+			return;
 		}
 
 		if( nIndex == 0 ) {
@@ -236,7 +237,7 @@ void PS2MouseDriver::EventLoop()
 				if( m_nSyncCount == 0 ) {
 					int nProto = PS2_PROTOCOL + IMPS2_PROTOCOL - m_nProtocol;
 
-					dbprintf( "Mouse out of sync. Switching protocol to: %d\n", nProto );
+					fprintf( stderr, "Mouse out of sync. Switching protocol to: %d\n", nProto );
 					SwitchToProtocol( nProto );
 				}
 				continue;	// Out of sync.
@@ -254,13 +255,14 @@ void PS2MouseDriver::EventLoop()
 			int y = anBuf[2];
 			int nVScroll = 0;
 
+			// the sign of a move is its ninth bit, in the first byte
 			if( anBuf[0] & 0x10 ) {
-				x |= 0xffffff00;
+				x -= 256;
 			}
 			if( anBuf[0] & 0x20 ) {
-				y |= 0xffffff00;
+				y -= 256;
 			}
-			uint32 nButtons = 0;
+			uint32_t nButtons = 0;
 
 			if( anBuf[0] & 0x01 ) {
 				nButtons |= 0x01;
@@ -274,18 +276,8 @@ void PS2MouseDriver::EventLoop()
 			}
 			if( m_nProtoByteCount > 3 ) {
 				// (xxl) scroll wheel - vertical
-				if( anBuf[3] != 0 ) {
-					// if the most significant bit is set, we're most likely
-					// dealing with a negative value
-//                  if( anBuf[3] & 0x80 )
-					// zzz - check if this is how to transform
-					// 0..255 to -127..127
-//                      nVScroll = anBuf[3] - 256;
-//                  else
-					nVScroll = anBuf[3];
-				}
-			} else
-				nVScroll = 0;
+				nVScroll = static_cast < int8_t > ( anBuf[3] );
+			}
 			DispatchEvent( x, -y, nButtons, nVScroll, 0 );
 			nIndex = 0;
 		}
@@ -299,12 +291,9 @@ void PS2MouseDriver::EventLoop()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-int32 PS2MouseDriver::EventLoopEntry( void *pData )
+void PS2MouseDriver::EventLoopEntry( void *pData )
 {
-	PS2MouseDriver *pcThis = ( PS2MouseDriver * ) pData;
-
-	pcThis->EventLoop();
-	return ( 0 );
+	static_cast < PS2MouseDriver * >( pData )->EventLoop();
 }
 
 //----------------------------------------------------------------------------
@@ -316,11 +305,7 @@ int32 PS2MouseDriver::EventLoopEntry( void *pData )
 
 bool PS2MouseDriver::Start()
 {
-	thread_id hEventThread;
-
-	hEventThread = spawn_thread( "ps2mouse_event_thread", (void*)EventLoopEntry, 120, 0, this );
-	resume_thread( hEventThread );
-	return ( true );
+	return ( start_thread( "ps2_mouse", 120, EventLoopEntry, this ) == 0 );
 }
 
 //----------------------------------------------------------------------------
@@ -343,7 +328,7 @@ void PS2MouseDriver::SwitchToProtocol( int nProto )
 		m_nProtoByteCount = 4;
 		break;
 	default:
-		dbprintf( "Unknown mouse protocol requested: %d\n", nProto );
+		fprintf( stderr, "Unknown mouse protocol requested: %d\n", nProto );
 		break;
 	}
 }
@@ -351,20 +336,27 @@ void PS2MouseDriver::SwitchToProtocol( int nProto )
 
 
 /*
+ * Sends one byte to the ps2-type mouse.
+ * Returns true if the mouse acknowledged it.
+ */
+static bool send_to_mouse( int fd, unsigned char nByte )
+{
+	unsigned char nAnswer;
+
+	return ( write( fd, &nByte, 1 ) == 1 && read( fd, &nAnswer, 1 ) == 1 && nAnswer == GPM_AUX_ACK );
+}
+
+/*
  * Sends the SEND_ID command to the ps2-type mouse.
  * Return one of GPM_AUX_ID_...
  */
 static int read_mouse_id( int fd )
 {
-	unsigned char c = GPM_AUX_SEND_ID;
 	unsigned char id;
 
-	write( fd, &c, 1 );
-	read( fd, &c, 1 );
-	if( c != GPM_AUX_ACK ) {
+	if( send_to_mouse( fd, GPM_AUX_SEND_ID ) == false || read( fd, &id, 1 ) != 1 ) {
 		return ( GPM_AUX_ID_ERROR );
 	}
-	read( fd, &id, 1 );
 
 	return ( id );
 }
@@ -381,11 +373,7 @@ static int write_to_mouse( int fd, unsigned char *data, size_t len )
 	int error = 0;
 
 	for( i = 0; i < len; i++ ) {
-		unsigned char c;
-
-		write( fd, &data[i], 1 );
-		read( fd, &c, 1 );
-		if( c != GPM_AUX_ACK )
+		if( send_to_mouse( fd, data[i] ) == false )
 			error++;
 	}
 
@@ -403,7 +391,7 @@ static int write_to_mouse( int fd, unsigned char *data, size_t len )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-extern "C" bool init_input_node()
+static bool init_mouse()
 {
 	int id;
 	static unsigned char basic_init[] = { GPM_AUX_ENABLE_DEV, GPM_AUX_SET_SAMPLE, 100 };
@@ -411,53 +399,68 @@ extern "C" bool init_input_node()
 	static unsigned char ps2_init[] = { GPM_AUX_SET_SCALE11, GPM_AUX_ENABLE_DEV, GPM_AUX_SET_SAMPLE, 100, GPM_AUX_SET_RES, 3, };
 	static unsigned char enable[] = { GPM_AUX_ENABLE_DEV, };
 
-	g_nSerialDevice = open( "/dev/misc/ps2aux", O_RDWR );
-	if( g_nSerialDevice < 0 ) {
-		dbprintf( "No PS2 pointing device found\n" );
-		return ( false );
-	}
-	/* dbprintf( "Found PS2 pointing device. Init mouse...\n" ); */
-
 	/* Do a basic init in case the mouse is confused */
 	write_to_mouse( g_nSerialDevice, basic_init, sizeof( basic_init ) );
 
 	/* Now try again and make sure we have a PS/2 mouse */
 	if( write_to_mouse( g_nSerialDevice, basic_init, sizeof( basic_init ) ) != 0 ) {
-		dbprintf( "PS2 mouse init failed !\n" );
+		fprintf( stderr, "PS2 mouse init failed !\n" );
 		return ( false );
 	}
 
 	/* Try to switch to 3 button mode */
 	if( write_to_mouse( g_nSerialDevice, imps2_init, sizeof( imps2_init ) ) != 0 ) {
-		dbprintf( "Switch to 3 button mode failed !\n" );
+		fprintf( stderr, "Switch to 3 button mode failed !\n" );
 		return ( false );
 	}
 
 	/* Read the mouse id */
 	id = read_mouse_id( g_nSerialDevice );
 	if( id == GPM_AUX_ID_ERROR ) {
-		dbprintf( "Read mouse id failed !\n" );
+		fprintf( stderr, "Read mouse id failed !\n" );
 		id = GPM_AUX_ID_PS2;
 	}
 
 	/* And do the real initialisation */
 	if( write_to_mouse( g_nSerialDevice, ps2_init, sizeof( ps2_init ) ) != 0 ) {
-		dbprintf( "PS2 mouse real init failed !\n" );
+		fprintf( stderr, "PS2 mouse real init failed !\n" );
 	}
 
 	if( id == GPM_AUX_ID_IMPS2 ) {
 		/* Really an intellipoint, so initialise 3 button mode (4 byte packets) */
-		dbprintf( "IMPS2 mouse detected.\n" );
+		fprintf( stderr, "IMPS2 mouse detected.\n" );
 		g_nProtocol = IMPS2_PROTOCOL;
 	} else {
 		if( id != GPM_AUX_ID_PS2 ) {
-			dbprintf( "PS2 mouse detected with unknown id (%d).\n", id );
+			fprintf( stderr, "PS2 mouse detected with unknown id (%d).\n", id );
 		} else {
-			dbprintf( "PS2 mouse detected.\n" );
+			fprintf( stderr, "PS2 mouse detected.\n" );
 		}
 	}
 	if( write_to_mouse( g_nSerialDevice, enable, sizeof( enable ) ) != 0 ) {
-		dbprintf( "PS2 mouse: enabling failed !\n" );
+		fprintf( stderr, "PS2 mouse: enabling failed !\n" );
+		return ( false );
+	}
+	return ( true );
+}
+
+//----------------------------------------------------------------------------
+// NAME:
+// DESC:
+// NOTE:
+// SEE ALSO:
+//----------------------------------------------------------------------------
+
+extern "C" bool init_input_node()
+{
+	g_nSerialDevice = open( "/dev/misc/ps2aux", O_RDWR );
+	if( g_nSerialDevice < 0 ) {
+		fprintf( stderr, "No PS2 pointing device found\n" );
+		return ( false );
+	}
+	if( init_mouse() == false ) {
+		close( g_nSerialDevice );
+		g_nSerialDevice = -1;
 		return ( false );
 	}
 	return ( true );
@@ -500,7 +503,7 @@ extern "C" int get_node_count()
 extern "C" InputNode * get_input_node( int nIndex )
 {
 	if( nIndex != 0 ) {
-		dbprintf( "PS2 mouse driver: get_input_node() called with invalid index %d\n", nIndex );
+		fprintf( stderr, "PS2 mouse driver: get_input_node() called with invalid index %d\n", nIndex );
 		return ( NULL );
 	}
 	return ( new PS2MouseDriver() );
