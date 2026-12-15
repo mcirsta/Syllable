@@ -22,6 +22,7 @@
  
 #include <posix/errno.h>
 #include <posix/ioctls.h>
+#include <syllable/keyboard.h>
 #include <posix/termios.h>
 #include <kernel/string.h>
 #include <kernel/device.h>

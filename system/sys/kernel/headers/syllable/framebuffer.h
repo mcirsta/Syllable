@@ -5,8 +5,10 @@
  * graphics mode, for the application server's frame buffer driver. A
  * device of Syllable's own, as its other graphics devices; Linux's /dev/fb0
  * is not there. The console driver has it: while a program has it open the
- * console draws nothing, and when it is closed the console draws its
- * terminal again. One program at a time can have it open (EBUSY).
+ * console draws nothing and has closed the keyboards
+ * (<syllable/keyboard.h>), and when it is closed the console takes them
+ * back and draws its terminal again. One program at a time can have it
+ * open (EBUSY).
  *
  * The mode cannot be changed. To draw, the program, which must be the super
  * user, maps fm_nAddress with create_area() and remap_area()
