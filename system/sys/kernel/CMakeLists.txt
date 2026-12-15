@@ -1265,11 +1265,18 @@ if(SYLLABLE_USERLAND)
         # /dev/graphics/framebuffer, on the screen that Limine left: the
         # program takes it, draws, and gives it back
         add_disk_program_test(framebuffer_test framebuffer framebuffer)
-        # the application server on that screen: it draws it, and gives it
-        # back when it is killed
+        # the application server on that screen: it draws it, follows the
+        # keyboard and the mouse, which QEMU moves, and gives all of them
+        # back when it is killed; with the PS/2 ones, and with USB ones on
+        # UHCI
         add_test(NAME appserver_test COMMAND ${CMAKE_COMMAND}
             -DDISK=${image_dir}/syllable.img -DAFSCP=${host_dir}/afscp
             -DTALK=talk_appserver.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/appserver_test
+            -DTALK_ENV=MOVED=150,60 -P ${tests}/disk_program_test.cmake)
+        add_test(NAME appserver_usb_test COMMAND ${CMAKE_COMMAND}
+            -DDISK=${image_dir}/syllable.img -DAFSCP=${host_dir}/afscp
+            -DTALK=talk_appserver.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/appserver_usb_test
+            -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
