@@ -51,6 +51,8 @@ typedef status_t device_resume_t ( int nDeviceID, int nDeviceHandle, void* pPriv
 static int g_nDeviceID = BUILTIN_DEVICE_ID + 1;
 static sem_id g_hMutex;
 static sem_id g_hLoadQueue;	/* threads that wait in wait_for_loader() */
+static int g_nDriverLookups;	/* between begin_ and end_driver_lookup() */
+static bool g_bNoDriverLookups;	/* set by stop_driver_lookups() */
 
 extern bool g_bDisableGFXDrivers;
 
@@ -264,6 +266,56 @@ static void end_loading( thread_id *phLoader )
 {
 	*phLoader = -1;
 	wakeup_sem( g_hLoadQueue, true );
+}
+
+/* Devfs looks for drivers on the disk, and loads them, only between
+ * begin_driver_lookup() and end_driver_lookup(). The first returns false
+ * when there is no disk to look on: before the root file system is mounted,
+ * and once the system shuts down. */
+static bool begin_driver_lookup( void )
+{
+	bool bBegun = false;
+
+	LOCK( g_hMutex );
+	if ( g_bRootFSMounted && g_bNoDriverLookups == false )
+	{
+		g_nDriverLookups++;
+		bBegun = true;
+	}
+	UNLOCK( g_hMutex );
+	return ( bBegun );
+}
+
+static void end_driver_lookup( void )
+{
+	LOCK( g_hMutex );
+	g_nDriverLookups--;
+	UNLOCK( g_hMutex );
+}
+
+/**
+ * Lets no thread look for drivers on the disk from now on, and waits up to
+ * 10 s for those that do. Called at shutdown before the file systems are
+ * unmounted: kernel threads still run then, and may open a device.
+ */
+void stop_driver_lookups( void )
+{
+	int nLeft;
+	int i;
+
+	for ( i = 0; i <= 1000; ++i )
+	{
+		LOCK( g_hMutex );
+		g_bNoDriverLookups = true;
+		nLeft = g_nDriverLookups;
+		UNLOCK( g_hMutex );
+		if ( nLeft == 0 )
+		{
+			return;
+		}
+		snooze( 10000 );
+	}
+	printk( "Warning: %d threads still look for drivers\n", nLeft );
 }
 
 /*****************************************************************************
@@ -696,7 +748,8 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathSi
 	strcat( pzPath, "/" );
 	nPathLen++;
 
-	while ( getdents( nDir, &sDirEnt, 1 ) == 1 )
+	/* the rest is left out when the system shuts down */
+	while ( g_bNoDriverLookups == false && getdents( nDir, &sDirEnt, 1 ) == 1 )
 	{
 		struct stat sStat;
 
@@ -940,7 +993,7 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 		}
 	}
 
-	if ( g_bRootFSMounted )
+	if ( begin_driver_lookup() )
 	{
 		sys_get_system_path( zPath, 256 );
 
@@ -967,6 +1020,7 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
 		{
 			scan_driver_dir( psParentNode, zPath, sizeof( zPath ) );
 		}
+		end_driver_lookup();
 	}
 
 	LOCK( g_hMutex );
@@ -1732,7 +1786,7 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 
 	if ( NULL != psNode )
 	{
-		if ( g_bRootFSMounted )
+		if ( begin_driver_lookup() )
 		{
 			char zPath[256];
 			int nPathLen;
@@ -1758,6 +1812,7 @@ static int dfs_read_inode( void *pVolume, ino_t nInodeNum, void **ppNode )
 			{
 				scan_driver_dir( psNode, zPath, sizeof( zPath ) );
 			}
+			end_driver_lookup();
 		}
 
 		*ppNode = psNode;

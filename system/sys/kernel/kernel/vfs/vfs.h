@@ -216,6 +216,7 @@ FileSysDesc_s *register_file_system( const char *pzName, FSOperations_s * psOps,
 void add_mount_point( Volume_s *psVol );
 
 void shutdown_vfs( void );
+void stop_driver_lookups( void );
 
 void add_file_to_inode( Inode_s *psInode, File_s *psFile );
 void remove_file_from_inode( Inode_s *psInode, File_s *psFile );

@@ -637,6 +637,8 @@ static void shut_down_system( void )
 		printk( "Warning: %d processes did not end\n", atomic_read( &g_sSysBase.ex_nProcessCount ) - nKeep );
 	}
 
+	stop_driver_lookups();
+
 	printk( "Flush block cache()\n" );
 	flush_block_cache();
 	printk( "Shut down VFS\n" );
