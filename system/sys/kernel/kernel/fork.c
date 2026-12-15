@@ -242,7 +242,8 @@ int do_exit( int nErrorCode )
 
 		if ( hAppServerPort >= 0 )
 		{
-			sAppMsg.hThread = psProc->tc_hProcID;
+			/* the id that the process knows itself by */
+			sAppMsg.hThread = psProc->pr_hFirstThread;
 			send_msg_x( hAppServerPort, -1, &sAppMsg, sizeof( sAppMsg ), INFINITE_TIMEOUT );
 		}
 	}
@@ -498,6 +499,7 @@ thread_id create_init_proc( const char *Name )
 
 		hThread = MArray_Insert( &g_sThreadTable, psThread, false );
 		psThread->tr_hThreadID = hThread;
+		psProc->pr_hFirstThread = hThread;
 
 		psProc->tc_hProcID = MArray_Insert( &g_sProcessTable, psProc, false );
 
@@ -808,6 +810,7 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 	{
 		hNewThread = MArray_Insert( &g_sThreadTable, psNewThread, true );
 		psNewThread->tr_hThreadID = hNewThread;
+		psProc->pr_hFirstThread = hNewThread;
 
 		if ( hNewThread < 0 )
 		{

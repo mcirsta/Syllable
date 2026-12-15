@@ -525,7 +525,7 @@ pid_t sys_getppid( void );
  */
 static pid_t sys_linux_getpid( void )
 {
-	return ( CURRENT_PROC->pr_psFirstThread->tr_hThreadID );
+	return ( CURRENT_PROC->pr_hFirstThread );
 }
 
 static pid_t sys_gettid( void )

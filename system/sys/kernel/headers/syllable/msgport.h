@@ -24,7 +24,7 @@ extern "C" {
 /* When the last thread of a process has ended, the kernel sends this to
  * the application server's port, with the code -1. */
 typedef struct {
-	thread_id hThread;	/* the process */
+	thread_id hThread;	/* the process, as getpid() gives it */
 } DR_ThreadDied_s;
 
 typedef struct {

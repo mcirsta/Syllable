@@ -212,6 +212,7 @@ struct _Process
 	char tc_zName[OS_NAME_LENGTH];	/* Process name */
 
 	Thread_s *pr_psFirstThread;
+	thread_id pr_hFirstThread;	/* its id, which is the process's for getpid() */
 	atomic_t pr_nThreadCount;	/* Number of thread spawned by this process */
 	atomic_t pr_nLivingThreadCount;
 	proc_id tc_hParent;	/* Parent process */
