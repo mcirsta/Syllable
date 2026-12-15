@@ -414,8 +414,8 @@ void Thread_Delete( Thread_s *psThread )
 	sched_unlock();
 	put_cpu_flags( nOldFlg );
 
-	/* With the semaphores' lock, which comes before the scheduler's: the
-	   r-w locks it looks through are changed under that lock. */
+	/* With the semaphores' locks, which come before the scheduler's: the
+	   r-w locks it looks through are changed under those locks. */
 	release_thread_semaphores( psThread->tr_hThreadID );
 
 	free_kernel_stack( psThread );

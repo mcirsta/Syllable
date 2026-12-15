@@ -18,6 +18,7 @@
 #include <kernel/threads.h>
 #include <kernel/semaphore.h>
 #include <kernel/atomic.h>
+#include <kernel/malloc.h>
 #include <atheos/time.h>
 #include <macros.h>
 
@@ -30,7 +31,11 @@ static int g_nFailed;
 #define ROUNDS	100
 #define SHORT	2000		/* the wait that runs out, us */
 
+#define WORKERS	4
+#define OWN	1000		/* semaphores that each worker has at once */
+
 static sem_id g_hSema;
+static volatile int g_nShared;		/* g_hSema guards it */
 static atomic_t g_nStarted = ATOMIC_INIT( 0 );
 static atomic_t g_nBack = ATOMIC_INIT( 0 );
 static atomic_t g_nErrors = ATOMIC_INIT( 0 );
@@ -142,6 +147,72 @@ static void test_rwlock( void )
 	CHECK( atomic_read( &g_nErrors ) == 2 );
 }
 
+/* Makes OWN semaphores, uses each, and one that it has longer, and deletes
+   them. Between them all workers count under one semaphore. */
+static int worker( void *pData )
+{
+	sem_id *pahSema = kmalloc( OWN * sizeof( sem_id ), MEMF_KERNEL | MEMF_CLEAR );
+	int nErrors = 0;
+	int nRound, i;
+
+	for ( nRound = 0; nRound < 3; nRound++ )
+	{
+		for ( i = 0; i < OWN; i++ )
+		{
+			sem_id hOld = pahSema[i / 2];
+
+			pahSema[i] = create_semaphore( "semdelete_test", 1, 0 );
+			/* nobody else has them, so they can be had at once */
+			if ( lock_semaphore( pahSema[i], 0, 0 ) < 0 || unlock_semaphore( pahSema[i] ) < 0 )
+			{
+				nErrors++;
+			}
+			if ( i > 1 && ( lock_semaphore( hOld, 0, 0 ) < 0 || unlock_semaphore( hOld ) < 0 ) )
+			{
+				nErrors++;
+			}
+			if ( lock_semaphore( g_hSema, 0, LIMIT ) < 0 )
+			{
+				nErrors++;
+				continue;
+			}
+			g_nShared++;
+			unlock_semaphore( g_hSema );
+		}
+		for ( i = 0; i < OWN; i++ )
+		{
+			if ( delete_semaphore( pahSema[i] ) < 0 )
+			{
+				nErrors++;
+			}
+		}
+	}
+	kfree( pahSema );
+	atomic_add( &g_nErrors, nErrors );
+	atomic_inc( &g_nBack );
+	return ( 0 );
+}
+
+/* Threads that make, use and delete semaphores at once, so many that the
+   table of them grows while it is used */
+static void test_many( void )
+{
+	int i;
+
+	reset();
+	printk( "semdelete_test: %d threads with %d semaphores each\n", WORKERS, OWN );
+	g_hSema = create_semaphore( "semdelete_test", 1, 0 );
+	for ( i = 0; i < WORKERS; i++ )
+	{
+		start( "semdelete_test worker", worker, 0 );
+	}
+	wait_for( &g_nBack, WORKERS, 60000000 );
+	CHECK( atomic_read( &g_nBack ) == WORKERS );
+	CHECK( atomic_read( &g_nErrors ) == 0 );
+	CHECK( g_nShared == WORKERS * OWN * 3 );
+	delete_semaphore( g_hSema );
+}
+
 /* The wait of a thread runs out when the semaphore is deleted */
 static void test_time( void )
 {
@@ -174,6 +245,7 @@ status_t device_init( int nDeviceID )
 	test_semaphore();
 	test_rwlock();
 	test_time();
+	test_many();
 	if ( g_nFailed == 0 )
 	{
 		printk( "semdelete_test: passed\n" );

@@ -449,10 +449,27 @@ It showed two faults in the kernel:
 | `access()` | −1.6 to −5.9% | −1.7 to −5.9% |
 | making and removing a file | −2.9 to −1.8% | −1.1 to +2.5% |
 
-A directory open to everyone costs 2 instructions, another one about 100, of some 2500 for each name of a path in memory; opening a file adds about 150 for a normal user. Most of a lookup is taking and giving back semaphores, which has since become cheaper: 10 to 16% fewer instructions for each of these calls (what is left is item 170). A name without a path on AFS counts as +2.5%, but not for the checks: `kmalloc()` got a new page each time in one kernel and not in the other, by what else was in use. With the same files open both get one, and the counts differ by less than 1%.
+A directory open to everyone costs 2 instructions, another one about 100, of some 2500 for each name of a path in memory; opening a file adds about 150 for a normal user. Most of a lookup is taking and giving back semaphores, which has since become cheaper: 10 to 16% fewer instructions for each of these calls (what is left is item 173). A name without a path on AFS counts as +2.5%, but not for the checks: `kmalloc()` got a new page each time in one kernel and not in the other, by what else was in use. With the same files open both get one, and the counts differ by less than 1%.
 
 `permissions_test` changes the mode and the owner of a file and of its directory 1800 times while two other processes look at them, and has the last change count each time.
 
 **The old interface is gone (2026-12-15).** The owner decided: completely, with no leftovers. The kernel had two interfaces for programs, Linux's calls with Syllable's own beside them, and the one of Syllable 0.6.7, which no program of ours used and no test tried any more. Removed are its table of calls with its entry, the functions that only it could reach, its frame for signals, the 16 KB of data at the top of each thread's stack, and the part of `kernel/elf.c` that loaded programs and their libraries, which now loads drivers only. The kernel's own calls (`open()`, `fork()`, `execve()` and others) went through the old table; each now has an entry of its own (`inc/frame_call.h`). The flags and numbers that the kernel kept for the old programs are Linux's. The C libraries and other libraries of the old programs are gone from the repository too (owner, 2026-12-16): two copies of glibc, `libdl`, `libpthread`, the compatibility libraries and `libatheos`, about 155 MB that no build used.
 
 It showed a fault that the 16 KB had hidden: the memory of programs went up to the last byte of the 32-bit addresses, so without them the address behind a program's stack was 0, and sums with addresses near it overflowed. The memory of programs now ends one page earlier (owner; `AREA_LAST_USER_ADDRESS`, `memory_test`).
+
+**Semaphores and processors (2026-12-16).** Taking and giving back semaphores is 20 to 30% of a file call, and it got in the way twice.
+
+Every spinlock asked the processor's local APIC for the processor's number, a slow read of a device. In the kernel `%fs` now has the processor's own data, as on Linux, and the number is one instruction. File calls take 16 to 39% fewer instructions, and a page fault no longer changes the `%fs` of a program (`threads_test`).
+
+One spinlock guarded all semaphores, so that processors waited for each other over different ones. Now there are 64 (owner), and the number of a semaphore says which is its own. The table of semaphores has a lock of its own, for making and deleting only; when the table grows the old one is kept, as another processor may be reading it. That costs 3 to 5% more instructions for a file call on one processor, and 4 KB. QEMU cannot show what it gains, as it handles the system calls of all processors one at a time, but the time spent waiting could be counted there: with 4 processes it fell from 6 to 10% to 1 to 4.5% for file calls, and from 35 to 8% for pipes. The same pattern as a native program on a Xeon, each thread with semaphores of its own, compared with one processor and one lock:
+
+| | 1 | 2 | 4 | 8 | 16 |
+|---|---|---|---|---|---|
+| one lock, AFS | 1.0 | 0.9 | 0.3 | 0.2 | 0.2 |
+| 64 locks, AFS | 1.0 | 1.7 | 3.1 | 5.6 | 8.5 |
+| no lock when free (item 173), AFS | 1.7 | 3.3 | 6.6 | 13 | 23 |
+| one lock, `/tmp` | 1.0 | 0.4 | 0.3 | 0.2 | 0.1 |
+| 64 locks, `/tmp` | 1.0 | 1.7 | 3.0 | 5.0 | 7.1 |
+| no lock when free (item 173), `/tmp` | 1.9 | 3.9 | 7.7 | 15 | 26 |
+
+It is a model, not the kernel, and the worst case: every processor makes file calls all the time. Programs that compute are not touched by any of it. Not measured on real hardware. `semdelete_test` has four threads make, use and delete 1000 semaphores each at once, while the table grows. Next: item 173.

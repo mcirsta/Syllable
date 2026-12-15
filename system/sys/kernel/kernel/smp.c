@@ -621,7 +621,7 @@ void shutdown_ap_processors( void )
 		if( i == g_nBootCPU || g_asProcessorDescs[i].pi_bIsRunning == false )
 			continue;
 		/* Not under the scheduler's lock: printk() wakes the readers of
-		   the log, which takes the semaphores' lock, and that is taken
+		   the log, which takes a semaphore's lock, and that is taken
 		   before the scheduler's. */
 		printk( "Shutting down CPU #%d\n", i );
 		sched_lock();

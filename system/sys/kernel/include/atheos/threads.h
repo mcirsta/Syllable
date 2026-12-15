@@ -27,7 +27,6 @@
 extern "C" {
 #endif
 
-
 thread_id get_thread_id( const char* const pzName );
 
 status_t rename_process( int nProcessID, const char* pzName );
