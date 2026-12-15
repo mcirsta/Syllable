@@ -28,13 +28,13 @@ The catalog compiler. Compiles catalog description (.cd) files to binary .catalo
 files. It will also create a header file that you should include in your projects
 to be able to use the translated strings.
 
-	catcomp -c catcomp.cd
+	catcomp -h aclock.h -o aclock.catalog aclock.cd
 
-Creates two files, catcomp.catalog and catcomp.h.
+Creates the two files; a translation needs no header, and is made without -h.
 
-	catcomp -t catcomp.cd
-
-Creates one file, catcomp.catalog.
+It runs on the build host as well as on Syllable and is built with the system
+(system/sys/kernel/CMakeLists.txt); system/apps/CMakeLists.txt uses it for the
+applications.
 
 The .cd files should contain ID-string mappings of the form:
 

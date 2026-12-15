@@ -967,6 +967,22 @@ if(SYLLABLE_USERLAND)
     add_syllable_project(translators ${CMAKE_CURRENT_SOURCE_DIR}/../translators
         ${SYLLABLE_LIBS} ${translator_files})
     add_dependencies(translators libsyllable libpng)
+
+    # catcomp and mkres make the resources of the applications: their
+    # strings and icons. Static with musl, as the afs tools below: the same
+    # programs run on the build host and on Syllable.
+    set(resource_tools ${CMAKE_CURRENT_BINARY_DIR}/resource-tools)
+    foreach(tool catalog/catcomp rescopy/mkres)
+        get_filename_component(name ${tool} NAME)
+        set(source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/${tool}.cpp)
+        add_custom_command(OUTPUT ${resource_tools}/${name}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${resource_tools}
+            COMMAND ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ -static ${SYLLABLE_OPT} -Wall
+                    -o ${resource_tools}/${name} ${source}
+            DEPENDS ${source} ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+            VERBATIM)
+    endforeach()
+    add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres)
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
