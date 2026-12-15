@@ -292,8 +292,6 @@ _C_SYM( SysCallEntry ):
 	pushl	%eax
 	ENTER_SYSCALL
 
-	testl	$3,CS(%esp)		/* the kernel's own calls, such as call_v86 */
-	jz	old_sys			/* from realint(), have the old numbers */
 	pushl	EAX(%esp)
 	call	_C_SYM( get_linux_call )	/* NULL: the process uses the old calls */
 	addl	$4,%esp
@@ -653,6 +651,26 @@ name:				\
 	addl	$4,%esp;	\
 	ret
 
+/*
+ * Calls that the kernel makes itself and that need the saved registers as
+ * a system call has them. FRAME_CALL() in <inc/frame_call.h> makes them.
+ */
+#define	FRAME_CALL_ENTRY( name, func )	\
+	.global	name;		\
+name:				\
+	pushl	$-1 /* orig_eax */;	\
+	ENTER_SYSCALL		\
+	movl	%esp,%edx;	\
+	pushl	%edx;		\
+	call	_C_SYM( func );	\
+	addl	$4,%esp;	\
+	movl	%eax,EAX(%esp);	\
+	jmp	ret_from_sys_call1
+
+FRAME_CALL_ENTRY( _frame_fork, kernel_fork )
+FRAME_CALL_ENTRY( _frame_execve, sys_execve )
+FRAME_CALL_ENTRY( _frame_call_v86, sys_call_v86 )
+
 _sys_nosys:
 	movl	$-ENOSYS, %eax
 	ret
@@ -673,7 +691,6 @@ SYSCALL_WITH_REGS( _sys_linux_sigaltstack, sys_linux_sigaltstack )
 SYSCALL_WITH_REGS( _sys_linux_clone, sys_linux_clone )
 	.global	_sys_linux_vfork
 SYSCALL_WITH_REGS( _sys_linux_vfork, sys_linux_vfork )
-SYSCALL_WITH_REGS( _sys_call_v86, sys_call_v86 )
 
 SysCallTable:
 	
@@ -802,7 +819,7 @@ SysCallTable:
 .long	_sys_nosys			/* C_SYM( sys_set_strace_level ) */
 .long	_C_SYM( sys_symlink )		/* 120 */
 .long	_C_SYM( sys_readlink )
-.long	_sys_call_v86
+.long	_sys_nosys	/* call_v86 */
 .long	_C_SYM( sys_stat )
 .long	_C_SYM( sys_lstat )
 .long	_C_SYM( sys_setpgid )		/* 125 */

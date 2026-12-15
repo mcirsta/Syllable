@@ -45,6 +45,7 @@
 #include <macros.h>
 
 #include <vfs/vfs.h>
+#include <inc/frame_call.h>
 #include <inc/scheduler.h>
 #include <inc/areas.h>
 #include <inc/bcache.h>
@@ -157,23 +158,23 @@ extern uint32 g_anKernelStackEnd[];
 
 extern int32 g_nPrintkMax; /* for printk_max parameter */
 
-/* Starts a new kernel process with the Fork system call. The child runs on
+/* Starts a new kernel process with kernel_fork(). The child runs on
  * a new kernel stack that holds only the saved registers: the local
  * variables of the calling function do not exist there, though its frame
  * pointer is in the child's registers too. So the child calls pfChild, a
- * function that does not return, from within the system call's asm, before
+ * function that does not return, from within the call's asm, before
  * anything of the frame is used; it may share data with its parent only
  * through static variables. Returns the new process to the parent.
  */
 static int Fork( const char *pzName, void ( *pfChild )( void ) )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80\n\t"
+	__asm__ volatile ( FRAME_CALL( _frame_fork )
 			   "testl %%eax,%%eax\n\t"
 			   "jnz 1f\n\t"
 			   "call *%%esi\n"
 			   "1:"
-			   :"=a" ( nError ):"0"( __NR_Fork ), "b"( ( (int)pzName ) ), "S"( pfChild ) : "memory" );
+			   :"=a" ( nError ):"b"( ( (int)pzName ) ), "S"( pfChild ) : "cc", "memory" );
 
 	return ( nError );
 }

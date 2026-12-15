@@ -30,6 +30,7 @@
 #include <posix/errno.h>
 #include <macros.h>
 
+#include <inc/frame_call.h>
 #include <inc/scheduler.h>
 #include <inc/areas.h>
 #include <inc/intel.h>
@@ -356,7 +357,7 @@ int sys_call_v86( SysCallRegs_s *psRegs )
 int call_v86( Virtual86Struct_s * psState )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_call_v86 ), "b"( ( int )psState ) : "memory" );
+	__asm__ volatile ( FRAME_CALL( _frame_call_v86 ):"=a" ( nError ):"b"( ( int )psState ) : "cc", "memory" );
 
 	return ( nError );
 }

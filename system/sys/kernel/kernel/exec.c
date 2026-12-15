@@ -33,6 +33,7 @@
 #include <posix/limits.h>
 #include <macros.h>
 
+#include <inc/frame_call.h>
 #include <inc/linux_exec.h>
 #include <inc/scheduler.h>
 #include <inc/global.h>
@@ -684,7 +685,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 int execve( const char *pzPath, char *const *argv, char *const *envv )
 {
 	int nError;
-	__asm__ volatile ( "int $0x80":"=a" ( nError ):"0"( __NR_execve ), "b"( ( int )pzPath ), "c"( ( int )argv ), "d"( ( int )envv ) : "memory" );
+	__asm__ volatile ( FRAME_CALL( _frame_execve ):"=a" ( nError ):"b"( ( int )pzPath ), "c"( ( int )argv ), "d"( ( int )envv ) : "cc", "memory" );
 
 	return ( nError );
 }

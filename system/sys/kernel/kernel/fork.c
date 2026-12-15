@@ -872,6 +872,12 @@ thread_id sys_Fork( SysCallRegs_s *psRegs )
 	return ( do_fork( psRegs, pzName, 0, false ) );
 }
 
+/** Starts a kernel process with a name of its own (Fork() in init.c). */
+thread_id kernel_fork( SysCallRegs_s *psRegs )
+{
+	return ( do_fork( psRegs, ( const char * )psRegs->ebx, 0, false ) );
+}
+
 /**
  * vfork(), and clone() as posix_spawn() uses it: a new process, and the
  * caller sleeps until that process has started a program or has ended.
