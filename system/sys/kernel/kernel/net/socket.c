@@ -1503,10 +1503,10 @@ int sk_ioctl( void *pVolume, void *pNode, void *pCookie, int nCmd, void *pBuf, b
 	switch ( nCmd )
 	{
 	case SIOCADDRT:
-		nError = add_route_entry( ( struct rtentry * )pBuf );
+		nError = ( is_root( false ) ) ? add_route_entry( ( struct rtentry * )pBuf ) : -EPERM;
 		break;
 	case SIOCDELRT:
-		nError = delete_route_entry( ( struct rtentry * )pBuf );
+		nError = ( is_root( false ) ) ? delete_route_entry( ( struct rtentry * )pBuf ) : -EPERM;
 		break;
 	case SIOCGETRTAB:
 		nError = get_route_table( ( struct rttable * )pBuf );

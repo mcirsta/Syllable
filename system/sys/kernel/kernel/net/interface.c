@@ -1267,11 +1267,22 @@ int netif_ioctl( int nCmd, void *pBuf )
 	case SIOCSIFNETMASK:
 	case SIOCSIFMTU:
 	case SIOCSIFFLAGS:
+		if ( is_root( false ) == false )
+		{
+			nError = -EPERM;
+			break;
+		}
 		nError = ioc_set_if_param( nCmd, ( struct ifreq * )pBuf );
 		break;
 
-		/* Pass through to interface device driver */
+		/* Pass through to interface device driver: who is not the super
+		 * user may only ask it for its address */
 	default:
+		if ( nCmd != SIOCGIFHWADDR && is_root( false ) == false )
+		{
+			nError = -EPERM;
+			break;
+		}
 		if ( memcpy_from_user( acName, pBuf, IFNAMSIZ ) < 0 )
 		{
 			nError = -EFAULT;

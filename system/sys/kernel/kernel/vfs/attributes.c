@@ -690,6 +690,10 @@ int sys_create_index( const char *pzVolume, const char *pzName, int nType, int n
 	Inode_s *psInode;
 	int nError;
 
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
 	nError = get_named_inode( NULL, pzVolume, &psInode, true, true );
 
 	if ( nError < 0 )
@@ -720,6 +724,10 @@ int sys_remove_index( const char *pzVolume, const char *pzName )
 	Inode_s *psInode;
 	int nError;
 
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
 	nError = get_named_inode( NULL, pzVolume, &psInode, true, true );
 
 	if ( nError < 0 )

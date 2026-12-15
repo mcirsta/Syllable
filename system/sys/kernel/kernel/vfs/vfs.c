@@ -4839,6 +4839,10 @@ int sys_chroot( const char *a_pzPath )
 	int nError;
 	char *pzPath;
 
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
 	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
 	if ( nError < 0 )
 	{

@@ -1723,6 +1723,11 @@ int sys_initialize_fs( const char *pzDevPath, const char *pzFsType, const char *
 	FileSysDesc_s *psDesc;
 	int nError;
 
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
+
 	psDesc = load_filesystem( pzFsType, NULL );
 
 	if ( NULL == psDesc )
@@ -1873,6 +1878,10 @@ int sys_mount( const char *pzDevName, const char *pzDirName, const char *pzFSNam
 {
 	static atomic_t nVolNum = ATOMIC_INIT( 124 );
 
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
 	return ( do_mount( pzDevName, pzDirName, pzFSName, nFlags, atomic_inc_and_read( &nVolNum ), pData ) );
 }
 
@@ -2023,6 +2032,10 @@ int sys_unmount( const char *pzPath, bool bForce )
 	int nError;
 	bool bHasOpenFiles;
 
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
 	nError = get_named_inode( NULL, pzPath, &psInode, false, false );
 
 	if ( nError < 0 )

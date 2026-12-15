@@ -5,5 +5,6 @@ names: 26 checks, 0 wrong
 changes: 19 checks, 0 wrong
 directories: 9 checks, 0 wrong
 running: 4 checks, 0 wrong
+the system: 16 checks, 0 wrong
 the super user: 9 checks, 0 wrong
 exit status 0

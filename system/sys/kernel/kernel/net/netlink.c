@@ -373,6 +373,10 @@ static int nl_change_route( const struct nlmsghdr *psRequest, bool bAdd )
 	int nLeft;
 	int i;
 
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
 	if ( psRequest->nlmsg_len < NLMSG_LENGTH( sizeof( *psRoute ) ) || psRoute->rtm_dst_len > 32 )
 	{
 		return ( -EINVAL );

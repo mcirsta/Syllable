@@ -10,12 +10,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/auxv.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
+#include <net/if.h>
+#include <net/route.h>
+#include <linux/netlink.h>
+#include <linux/rtnetlink.h>
+#include <syllable/filesystem.h>
+#include <syllable/msgport.h>
 #include <unistd.h>
 
 #define PLACE	"/tmp/permissions"
@@ -336,6 +344,57 @@ static void try_running( void )
 	report( "running" );
 }
 
+/* The kernel's answer to taking a route away over a netlink socket */
+static int delete_route( void )
+{
+	struct
+	{
+		struct nlmsghdr sHead;
+		struct rtmsg sRoute;
+	} sRequest = { { sizeof( sRequest ), RTM_DELROUTE, NLM_F_REQUEST | NLM_F_ACK, 1, 0 }, { .rtm_family = AF_INET } };
+	struct
+	{
+		struct nlmsghdr sHead;
+		struct nlmsgerr sError;
+	} sAnswer = { { 0 } };
+	int nSocket = socket( AF_NETLINK, SOCK_RAW, NETLINK_ROUTE );
+
+	if ( nSocket < 0 || send( nSocket, &sRequest, sizeof( sRequest ), 0 ) < 0 || recv( nSocket, &sAnswer, sizeof( sAnswer ), 0 ) < 0 )
+	{
+		return ( -1 );
+	}
+	close( nSocket );
+	errno = -sAnswer.sError.error;
+	return ( errno == 0 ? 0 : -1 );
+}
+
+/* What is the super user's alone, whatever the modes of files say */
+static void try_system( void )
+{
+	struct rtentry sRoute = { .rt_flags = RTF_UP };
+	struct ifreq sRequest = { .ifr_name = "lo" };
+	int nSocket = socket( AF_INET, SOCK_DGRAM, 0 );
+
+	check( "mount", mount( "", PLACE "/home", "tmpfs", 0, NULL ), EPERM );
+	check( "umount", umount( "/tmp" ), EPERM );
+	check( "format", initialize_fs( "/dev/null", "afs", "none", NULL, 0 ), EPERM );
+	check( "create_index", create_index( "/tmp", "none", ATTR_TYPE_STRING ), EPERM );
+	check( "remove_index", remove_index( "/tmp", "none" ), EPERM );
+	check( "set_app_server_port", set_app_server_port( 1 ), EPERM );
+	check( "flags of an interface that is not there", ioctl( nSocket, SIOCGIFFLAGS, &sRequest ), ENODEV );
+	check( "set flags of an interface", ioctl( nSocket, SIOCSIFFLAGS, &sRequest ), EPERM );
+	check( "set the address of a card", ioctl( nSocket, SIOCSIFHWADDR, &sRequest ), EPERM );
+	check( "add a route", ioctl( nSocket, SIOCADDRT, &sRoute ), EPERM );
+	check( "remove a route", ioctl( nSocket, SIOCDELRT, &sRoute ), EPERM );
+	check( "remove a route over netlink", delete_route(), EPERM );
+	check( "kill", kill( 1, 0 ), EPERM );
+	check( "setuid", setuid( 0 ), EPERM );
+	check( "setgid", setgid( 0 ), EPERM );
+	check( "setgroups", setgroups( 0, NULL ), EPERM );
+	close( nSocket );
+	report( "the system" );
+}
+
 static int be_user( void )
 {
 	gid_t nGroup = GROUP;
@@ -356,6 +415,7 @@ static int be_user( void )
 	try_changes();
 	try_directories();
 	try_running();
+	try_system();
 	return ( 0 );
 }
 

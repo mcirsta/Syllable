@@ -940,8 +940,14 @@ void init_msg_ports( void )
 
 int sys_set_app_server_port( port_id hPort )
 {
-	uint32 nFlags = spinlock_disable( &g_sAppServerLock );
+	uint32 nFlags;
 
+	/* every program gives this port what its user types */
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
+	nFlags = spinlock_disable( &g_sAppServerLock );
 	g_hAppServerPort = hPort;
 	spinunlock_enable( &g_sAppServerLock, nFlags );
 
