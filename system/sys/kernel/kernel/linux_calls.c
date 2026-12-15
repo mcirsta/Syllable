@@ -990,6 +990,11 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 		{
 			return ( -EBADF );
 		}
+		if ( ( psFile->f_nMode & O_ACCMODE ) == O_WRONLY )
+		{
+			put_fd( psFile );
+			return ( -EACCES );
+		}
 		nError = stat_file( psFile, &sStat );
 		if ( nError < 0 || psFile->f_nType != FDT_FILE || !S_ISREG( sStat.st_mode ) )
 		{
@@ -2638,6 +2643,7 @@ static int linux_utimens( int nDir, const char *pzPath, const struct linux_times
 	time_t nAccess = nNow;
 	time_t nModify = nNow;
 	int nWhat = WSTAT_ATIME | WSTAT_MTIME;
+	bool bNow = true;
 
 	if ( ( nFlags & ~LINUX_AT_SYMLINK_NOFOLLOW ) != 0 )
 	{
@@ -2648,25 +2654,29 @@ static int linux_utimens( int nDir, const char *pzPath, const struct linux_times
 		if ( pasTimes[0].tv_nsec == LINUX_UTIME_OMIT )
 		{
 			nWhat &= ~WSTAT_ATIME;
+			bNow = false;
 		}
 		else if ( pasTimes[0].tv_nsec != LINUX_UTIME_NOW )
 		{
 			nAccess = pasTimes[0].tv_sec;
+			bNow = false;
 		}
 		if ( pasTimes[1].tv_nsec == LINUX_UTIME_OMIT )
 		{
 			nWhat &= ~WSTAT_MTIME;
+			bNow = false;
 		}
 		else if ( pasTimes[1].tv_nsec != LINUX_UTIME_NOW )
 		{
 			nModify = pasTimes[1].tv_sec;
+			bNow = false;
 		}
 	}
 	if ( nWhat == 0 )
 	{
 		return ( 0 );
 	}
-	return ( utime_at( nDir, pzPath, ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW ) == 0, nWhat, nAccess, nModify ) );
+	return ( utime_at( nDir, pzPath, ( nFlags & LINUX_AT_SYMLINK_NOFOLLOW ) == 0, nWhat, nAccess, nModify, bNow ) );
 }
 
 /* utimensat() with 64-bit times. Without a path it is for the open file nDir. */

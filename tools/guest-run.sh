@@ -51,7 +51,7 @@ echo "TEST BEGIN"
 bash /test/script.sh
 echo "TEST END"
 END
-xorriso -as mkisofs -quiet -R -o "$work/test.iso" "$work/cd" 2> /dev/null
+xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o "$work/test.iso" "$work/cd" 2> /dev/null
 rm -r "$work/cd"
 
 sh "$tools/../system/sys/kernel/kernel/tests/run_qemu.sh" "$work/test.out" "TEST END" "$seconds" "$work/kernel.log" \

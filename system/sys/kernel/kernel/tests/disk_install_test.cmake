@@ -12,7 +12,7 @@ file(MAKE_DIRECTORY ${WORK})
 file(COPY ${IMAGE_ROOT}/ DESTINATION ${WORK}/cd)
 configure_file(${tests}/disk_install.rc ${WORK}/cd/etc/rc COPYONLY)
 execute_process(
-    COMMAND xorriso -as mkisofs -quiet -R -o ${WORK}/cd.iso ${WORK}/cd
+    COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${WORK}/cd.iso ${WORK}/cd
     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not write ${WORK}/cd.iso")

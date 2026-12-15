@@ -835,7 +835,7 @@ bool mount_root_fs( void )
 
 	psRootNode->fn_zName[0] = '\0';
 	psRootNode->fn_nInodeNum = RFS_ROOT;
-	psRootNode->fn_nMode = S_IFDIR | 0777;
+	psRootNode->fn_nMode = S_IFDIR | 0755;
 	psRootNode->fn_psNextSibling = NULL;
 	psRootNode->fn_psParent = NULL;
 

@@ -642,6 +642,11 @@ static int local_connect( Socket_s *psSocket, const struct sockaddr *psAddress, 
 		{
 			return ( -ECONNREFUSED );
 		}
+		nError = check_path( sName.ln_acBytes, MAY_WRITE );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
 	}
 	psNew = local_alloc_end( true );
 	pBuffer = kmalloc( LOCAL_BUFFER_SIZE, MEMF_KERNEL );
@@ -991,6 +996,10 @@ static int local_gram_address( const struct sockaddr *psAddress, int nAddressSiz
 		if ( nError >= 0 && S_ISSOCK( psStat->st_mode ) == false )
 		{
 			nError = -ECONNREFUSED;
+		}
+		if ( nError >= 0 )
+		{
+			nError = check_path( psName->ln_acBytes, MAY_WRITE );
 		}
 	}
 	return ( nError );

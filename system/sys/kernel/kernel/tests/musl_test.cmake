@@ -32,7 +32,7 @@ if(EXTRA)
     file(COPY ${EXTRA} DESTINATION ${files})
 endif()
 execute_process(
-    COMMAND xorriso -as mkisofs -quiet -R -o ${WORK}/test.iso ${WORK}/cd
+    COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${WORK}/test.iso ${WORK}/cd
     RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not write ${WORK}/test.iso")

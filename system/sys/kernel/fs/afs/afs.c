@@ -425,7 +425,7 @@ static int afs_initialize( const char *pzDevPath, const char *pzVolName, void *p
 	psInode->ai_nUID = 0;
 	psInode->ai_nGID = 0;
 	psInode->ai_nFlags = INF_ATTRIBUTES | INF_LOGGED | INF_USED;
-	psInode->ai_nMode = S_IFDIR | S_IRWXUGO;
+	psInode->ai_nMode = S_IFDIR | 0755;
 	psInode->ai_nIndexType = e_KeyTypeString;
 	atomic_set( &psInode->ai_nLinkCount, 1 );
 	psInode->ai_nCreateTime = get_real_time();

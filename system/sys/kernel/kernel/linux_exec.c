@@ -93,6 +93,11 @@ static int open_elf_file( const char *pzPath, ElfFile_s *psElf )
 	{
 		return ( psElf->nFile );
 	}
+	nError = check_run( psElf->nFile );
+	if ( nError < 0 )
+	{
+		goto error;
+	}
 	psElf->psFile = get_fd( true, psElf->nFile );
 	if ( psElf->psFile == NULL )
 	{

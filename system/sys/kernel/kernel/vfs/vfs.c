@@ -168,6 +168,193 @@ static int cfs_locate_inode( Inode_s *psParent, const char *pzName, int nNameLen
 	return ( nError );
 }
 
+/**
+ * Tells whether the caller may do to a file what nMode says, of MAY_READ,
+ * MAY_WRITE, and MAY_RUN, which for a directory is MAY_SEARCH. The answer
+ * comes from the mode of the file and its owner and group, as on Linux; the
+ * super user may do everything but run a file that nobody may run.
+ * \param bEffective check as the ids that file operations use, not as the
+ *     real ids.
+ */
+int check_access( Inode_s *psInode, int nMode, bool bEffective )
+{
+	Process_s *psProc = CURRENT_PROC;
+	uid_t nUID = ( bEffective ) ? psProc->pr_nFSUID : psProc->pr_nUID;
+	gid_t nGID = ( bEffective ) ? psProc->pr_nFSGID : psProc->pr_nGID;
+	bool bRoot = nUID == 0 || g_sSysBase.ex_bSingleUserMode;
+	struct stat sStat;
+	int nBits;
+	int nError;
+	int i;
+
+	if ( bRoot && ( nMode & MAY_RUN ) == 0 )
+	{
+		return ( 0 );
+	}
+	nError = cfs_rstat( psInode, &sStat, true );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( bRoot )
+	{
+		return ( ( S_ISDIR( sStat.st_mode ) || ( sStat.st_mode & 0111 ) != 0 ) ? 0 : -EACCES );
+	}
+	nBits = sStat.st_mode & 7;
+	if ( nUID == sStat.st_uid )
+	{
+		nBits = ( sStat.st_mode >> 6 ) & 7;
+	}
+	else if ( nGID == sStat.st_gid )
+	{
+		nBits = ( sStat.st_mode >> 3 ) & 7;
+	}
+	else
+	{
+		for ( i = 0; i < psProc->pr_nNumGroups; ++i )
+		{
+			if ( psProc->pr_anGroups[i] == sStat.st_gid )
+			{
+				nBits = ( sStat.st_mode >> 3 ) & 7;
+				break;
+			}
+		}
+	}
+	return ( ( ( nBits & nMode ) == nMode ) ? 0 : -EACCES );
+}
+
+/*
+ * The inode of pzName in the directory psParent, for a caller that may
+ * search it.
+ */
+static int search_dir( Inode_s *psParent, const char *pzName, int nNameLen, Inode_s **ppsRes, bool bFollowMount )
+{
+	if ( is_root( true ) == false )
+	{
+		struct stat sStat;
+		int nError = check_access( psParent, MAY_SEARCH, true );
+
+		if ( nError < 0 )
+		{
+			return ( ( cfs_rstat( psParent, &sStat, true ) >= 0 && S_ISDIR( sStat.st_mode ) == false ) ? -ENOTDIR : nError );
+		}
+	}
+	return ( cfs_locate_inode( psParent, pzName, nNameLen, ppsRes, bFollowMount ) );
+}
+
+/*
+ * Whether the caller may add pzName to the directory psDir. A name that is
+ * there already gives -EEXIST also where the caller may add none, as on
+ * Linux: mkdir -p depends on it.
+ */
+static int check_create( Inode_s *psDir, const char *pzName, int nNameLen )
+{
+	Inode_s *psInode;
+	int nError = ( is_root( true ) ) ? 0 : check_access( psDir, MAY_WRITE | MAY_SEARCH, true );
+
+	if ( nError == -EACCES && search_dir( psDir, pzName, nNameLen, &psInode, false ) >= 0 )
+	{
+		put_inode( psInode );
+		nError = -EEXIST;
+	}
+	return ( nError );
+}
+
+/*
+ * Whether the caller may take pzName out of the directory psDir, or put
+ * another file in its place. In a directory with the sticky bit, such as
+ * /tmp, only the owner of the file or of the directory may.
+ * \param psNewDir the directory that the file moves to, or NULL: a directory
+ *     that moves to another one gets a new "..", so it has to be writable.
+ */
+static int check_remove( Inode_s *psDir, const char *pzName, int nNameLen, Inode_s *psNewDir )
+{
+	uid_t nUID = CURRENT_PROC->pr_nFSUID;
+	struct stat sDirStat;
+	struct stat sStat;
+	Inode_s *psInode;
+	int nError;
+
+	if ( is_root( true ) )
+	{
+		return ( 0 );
+	}
+	nError = search_dir( psDir, pzName, nNameLen, &psInode, false );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = check_access( psDir, MAY_WRITE, true );
+	if ( nError >= 0 )
+	{
+		nError = cfs_rstat( psDir, &sDirStat, true );
+	}
+	if ( nError >= 0 )
+	{
+		nError = cfs_rstat( psInode, &sStat, true );
+	}
+	if ( nError >= 0 && ( sDirStat.st_mode & S_ISVTX ) && nUID != sStat.st_uid && nUID != sDirStat.st_uid )
+	{
+		nError = -EPERM;
+	}
+	if ( nError >= 0 && psNewDir != NULL && psNewDir != psDir && S_ISDIR( sStat.st_mode ) )
+	{
+		nError = check_access( psInode, MAY_WRITE, true );
+	}
+	put_inode( psInode );
+	return ( nError );
+}
+
+/*
+ * Whether the caller may give a file other times: its owner may, and who
+ * may write it may set them to now.
+ */
+static int check_set_times( Inode_s *psInode, bool bNow )
+{
+	struct stat sStat;
+	int nError;
+
+	if ( is_root( true ) )
+	{
+		return ( 0 );
+	}
+	nError = cfs_rstat( psInode, &sStat, true );
+	if ( nError < 0 || CURRENT_PROC->pr_nFSUID == sStat.st_uid )
+	{
+		return ( nError );
+	}
+	return ( bNow ? check_access( psInode, MAY_WRITE, true ) : -EPERM );
+}
+
+/** Whether the caller may run the file that the kernel has open as nFile */
+int check_run( int nFile )
+{
+	File_s *psFile = get_fd( true, nFile );
+	int nError;
+
+	if ( psFile == NULL )
+	{
+		return ( -EBADF );
+	}
+	nError = check_access( psFile->f_psInode, MAY_RUN, true );
+	put_fd( psFile );
+	return ( nError );
+}
+
+/** check_access() for the file at pzPath */
+int check_path( const char *pzPath, int nMode )
+{
+	Inode_s *psInode;
+	int nError = get_named_inode( NULL, pzPath, &psInode, true, true );
+
+	if ( nError >= 0 )
+	{
+		nError = check_access( psInode, nMode, true );
+		put_inode( psInode );
+	}
+	return ( nError );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -177,7 +364,13 @@ static int cfs_locate_inode( Inode_s *psParent, const char *pzName, int nNameLen
 
 static int cfs_create( Inode_s *psParent, const char *pzName, int nNameLen, int nFlags, int nPerms, File_s *psFile )
 {
-	int nError = -EACCES;
+	int nError = check_create( psParent, pzName, nNameLen );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = -EACCES;
 
 	LOCK_INODE_RO( psParent );
 
@@ -207,7 +400,13 @@ static int cfs_create( Inode_s *psParent, const char *pzName, int nNameLen, int 
 
 static int cfs_symlink( Inode_s *psParent, const char *pzName, int nNameLen, const char *pzNewPath )
 {
-	int nError = -EPERM;
+	int nError = check_create( psParent, pzName, nNameLen );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = -EPERM;
 
 	LOCK_INODE_RO( psParent );
 
@@ -431,7 +630,7 @@ static int follow_sym_link( Inode_s **ppsParent, Inode_s **ppsInode, struct stat
 		}
 		if ( 0 != nNameLen && !( 1 == nNameLen && '.' == pzName[0] ) )
 		{
-			nError = cfs_locate_inode( psNewParent, pzName, nNameLen, &psNewInode, true );
+			nError = search_dir( psNewParent, pzName, nNameLen, &psNewInode, true );
 			if ( nError < 0 )
 			{
 				put_inode( psNewParent );
@@ -537,7 +736,7 @@ static int lookup_parent_inode( Inode_s *psParent, const char *pzPath, const cha
 						break;
 					}
 
-					nError = cfs_locate_inode( psParent, pzCurName, nLen, &psInode, true );
+					nError = search_dir( psParent, pzCurName, nLen, &psInode, true );
 
 					if ( 0 == nError )
 					{
@@ -608,7 +807,7 @@ int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode,
 	}
 	if ( 0 != nLen && !( 1 == nLen && '.' == pzName[0] ) )
 	{
-		nError = cfs_locate_inode( psParent, pzName, nLen, &psInode, bFollowMount );
+		nError = search_dir( psParent, pzName, nLen, &psInode, bFollowMount );
 
 		if ( nError < 0 )
 		{
@@ -916,6 +1115,14 @@ int sys_fsync( int nFile )
 	return ( nError );
 }
 
+/* Whether a file is open for what nMode says, O_RDONLY or O_WRONLY */
+static bool is_open_for( File_s *psFile, int nMode )
+{
+	int nOpen = psFile->f_nMode & O_ACCMODE;
+
+	return ( nOpen == nMode || nOpen == O_RDWR );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -945,7 +1152,11 @@ int sys_truncate( const char *a_pzPath, uint32 nLenLow, uint32 nLenHigh )
 		goto error1;
 	}
 
-	nError = cfs_truncate( psInode, nLength );
+	nError = check_access( psInode, MAY_WRITE, true );
+	if ( nError >= 0 )
+	{
+		nError = cfs_truncate( psInode, nLength );
+	}
 
 	put_inode( psInode );
       error1:
@@ -975,7 +1186,7 @@ int sys_ftruncate( int nFile, uint32 nLenLow, uint32 nLenHigh )
 		return ( -EBADF );
 	}
 
-	nError = cfs_truncate( psFile->f_psInode, nLength );
+	nError = ( is_open_for( psFile, O_WRONLY ) ) ? cfs_truncate( psFile->f_psInode, nLength ) : -EINVAL;
 
 	put_fd( psFile );
 
@@ -1058,12 +1269,37 @@ int open_inode( bool bKernel, Inode_s *psInode, int nType, int nMode )
  * \author Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-static int open_file( Inode_s **ppsParent, const char *pzName, int nNameLen, int nFlags, File_s *psFile )
+/* What open() with nFlags does to the file */
+static int get_open_access( int nFlags )
+{
+	int nMode = ( nFlags & O_TRUNC ) ? MAY_WRITE : 0;
+
+	if ( ( nFlags & O_ACCMODE ) != O_WRONLY )
+	{
+		nMode |= MAY_READ;
+	}
+	if ( ( nFlags & O_ACCMODE ) != O_RDONLY )
+	{
+		nMode |= MAY_WRITE;
+	}
+	return ( nMode );
+}
+
+/*
+ * Opens the file pzName in *ppsParent. Files that the kernel opens for
+ * itself (bKernel) are not asked whether the caller may.
+ */
+static int open_file( bool bKernel, Inode_s **ppsParent, const char *pzName, int nNameLen, int nFlags, File_s *psFile )
 {
 	int nError = 0;
 
 	if ( 0 == nNameLen || ( 1 == nNameLen && '.' == pzName[0] ) )
 	{
+		nError = ( bKernel ) ? 0 : check_access( *ppsParent, get_open_access( nFlags ), true );
+		if ( nError < 0 )
+		{
+			return ( nError );
+		}
 		LOCK_INODE_RO( ( *ppsParent ) );
 
 		if ( ( *ppsParent )->i_psOperations->open != NULL )
@@ -1086,11 +1322,16 @@ static int open_file( Inode_s **ppsParent, const char *pzName, int nNameLen, int
 		Inode_s *psInode;
 		struct stat sStat;
 
-		nError = cfs_locate_inode( *ppsParent, pzName, nNameLen, &psInode, true );
+		nError = search_dir( *ppsParent, pzName, nNameLen, &psInode, true );
 
 		if ( nError < 0 )
 		{
 			return ( nError );
+		}
+		if ( ( nFlags & O_CREAT ) && ( nFlags & O_EXCL ) )
+		{
+			put_inode( psInode );
+			return ( -EEXIST );
 		}
 
 		nError = cfs_rstat( psInode, &sStat, true );
@@ -1117,6 +1358,15 @@ static int open_file( Inode_s **ppsParent, const char *pzName, int nNameLen, int
 		{
 			put_inode( psInode );
 			return ( -ENOTDIR );
+		}
+		if ( bKernel == false && S_ISLNK( sStat.st_mode ) == false )
+		{
+			nError = check_access( psInode, get_open_access( nFlags ), true );
+			if ( nError < 0 )
+			{
+				put_inode( psInode );
+				return ( nError );
+			}
 		}
 		if ( sStat.st_dev == FSID_DEV && sStat.st_ino == DEVFS_DEVTTY )
 		{
@@ -1187,7 +1437,22 @@ static int open_file( Inode_s **ppsParent, const char *pzName, int nNameLen, int
  * get the link's -EEXIST. *ppsParent becomes the directory the file is
  * made in.
  */
-static int create_file( Inode_s **ppsParent, const char *pzName, int nNameLen, int nFlags, int nPerms, File_s *psFile, int nDepth )
+static int create_file( bool bKernel, Inode_s **ppsParent, const char *pzName, int nNameLen, int nFlags, int nPerms, File_s *psFile, int nDepth );
+
+/* open() with O_CREAT */
+static int open_or_create_file( bool bKernel, Inode_s **ppsParent, const char *pzName, int nNameLen, int nFlags, int nPerms, File_s *psFile, int nDepth )
+{
+	int nError = open_file( bKernel, ppsParent, pzName, nNameLen, nFlags, psFile );
+
+	/* a file that is there, and that the caller may not open */
+	if ( nError >= 0 || nError == -EACCES || nError == -EEXIST )
+	{
+		return ( nError );
+	}
+	return ( create_file( bKernel, ppsParent, pzName, nNameLen, nFlags, nPerms, psFile, nDepth ) );
+}
+
+static int create_file( bool bKernel, Inode_s **ppsParent, const char *pzName, int nNameLen, int nFlags, int nPerms, File_s *psFile, int nDepth )
 {
 	Inode_s *psInode;
 	Inode_s *psNewParent;
@@ -1198,7 +1463,7 @@ static int create_file( Inode_s **ppsParent, const char *pzName, int nNameLen, i
 	int nError;
 
 	if ( ( nFlags & ( O_EXCL | O_NOTRAVERSE ) ) == 0 && 0 != nNameLen && !( 1 == nNameLen && '.' == pzName[0] ) &&
-	     cfs_locate_inode( *ppsParent, pzName, nNameLen, &psInode, true ) >= 0 )
+	     search_dir( *ppsParent, pzName, nNameLen, &psInode, true ) >= 0 )
 	{
 		nError = cfs_rstat( psInode, &sStat, true );
 		if ( nError < 0 || S_ISLNK( sStat.st_mode ) == false )
@@ -1230,11 +1495,7 @@ static int create_file( Inode_s **ppsParent, const char *pzName, int nNameLen, i
 		}
 		if ( nError >= 0 )
 		{
-			nError = open_file( &psNewParent, pzTarget, nTargetLen, nFlags, psFile );
-			if ( nError < 0 )
-			{
-				nError = create_file( &psNewParent, pzTarget, nTargetLen, nFlags, nPerms, psFile, nDepth + 1 );
-			}
+			nError = open_or_create_file( bKernel, &psNewParent, pzTarget, nTargetLen, nFlags, nPerms, psFile, nDepth + 1 );
 			put_inode( *ppsParent );
 			*ppsParent = psNewParent;
 		}
@@ -1281,15 +1542,11 @@ int extended_open( bool bKernel, Inode_s *psRoot, const char *pzPath, Inode_s **
 
 	if ( nFlags & O_CREAT )
 	{
-		nError = open_file( &psParent, pzName, nLen, nFlags, psFile );
-		if ( nError < 0 )
-		{
-			nError = create_file( &psParent, pzName, nLen, nFlags, nPerms, psFile, 0 );
-		}
+		nError = open_or_create_file( bKernel, &psParent, pzName, nLen, nFlags, nPerms, psFile, 0 );
 	}
 	else
 	{
-		nError = open_file( &psParent, pzName, nLen, nFlags, psFile );
+		nError = open_file( bKernel, &psParent, pzName, nLen, nFlags, psFile );
 	}
 	if ( nError < 0 )
 	{
@@ -2249,6 +2506,20 @@ static int rename_at( Inode_s *psOldRoot, const char *a_pzOldName, Inode_s *psNe
 		goto error5;
 	}
 
+	nError = check_remove( psOldDir, pzOldName, nOldLen, psNewDir );
+	if ( nError >= 0 )
+	{
+		nError = check_remove( psNewDir, pzNewName, nNewLen, NULL );
+		if ( nError == -ENOENT )
+		{
+			nError = check_create( psNewDir, pzNewName, nNewLen );
+		}
+	}
+	if ( nError < 0 )
+	{
+		goto error5;
+	}
+
 	LOCK_INODE_RO( psOldDir );
 
 	if ( psOldDir->i_psOperations->rename == NULL )
@@ -2349,6 +2620,10 @@ ssize_t read_pos_p( File_s *psFile, off_t nPos, void *pBuffer, size_t nLength )
 		return ( -EBADF );
 	}
 
+	if ( is_open_for( psFile, O_RDONLY ) == false )
+	{
+		return ( -EBADF );
+	}
 	if ( psFile->f_nType == FDT_DIR )
 	{
 		return ( -EISDIR );
@@ -2396,6 +2671,10 @@ ssize_t readv_pos_p( File_s *psFile, off_t nPos, const struct iovec *psVector, i
 		return ( -EBADF );
 	}
 
+	if ( is_open_for( psFile, O_RDONLY ) == false )
+	{
+		return ( -EBADF );
+	}
 	if ( psFile->f_nType == FDT_DIR )
 	{
 		return ( -EISDIR );
@@ -2765,6 +3044,10 @@ ssize_t write_pos_p( File_s *psFile, off_t nPos, const void *pBuffer, size_t nLe
 		return ( -EBADF );
 	}
 
+	if ( is_open_for( psFile, O_WRONLY ) == false )
+	{
+		return ( -EBADF );
+	}
 	if ( psFile->f_nType == FDT_DIR )
 	{
 		return ( -EISDIR );
@@ -2979,6 +3262,10 @@ ssize_t writev_pos_p( File_s *psFile, off_t nPos, const struct iovec *psVector, 
 		return ( -EBADF );
 	}
 
+	if ( is_open_for( psFile, O_WRONLY ) == false )
+	{
+		return ( -EBADF );
+	}
 	if ( psFile->f_nType == FDT_DIR )
 	{
 		return ( -EISDIR );
@@ -3363,7 +3650,11 @@ int sys_utime( const char *a_pzPath, const struct utimbuf *psBuf )
 		sStat.st_mtime = sStat.st_atime = sys_GetTime( NULL );
 	}
 
-	nError = cfs_wstat( psInode, &sStat, WSTAT_ATIME | WSTAT_MTIME );
+	nError = check_set_times( psInode, psBuf == NULL );
+	if ( nError >= 0 )
+	{
+		nError = cfs_wstat( psInode, &sStat, WSTAT_ATIME | WSTAT_MTIME );
+	}
 
 	put_inode( psInode );
       error1:
@@ -3382,6 +3673,32 @@ int sys_chmod( const char *a_pzPath, const mode_t nMode )
 	return ( sys_fchmodat( -1, a_pzPath, nMode ) );
 }
 
+/* chmod(): for the owner of the file and the super user */
+static int chmod_inode( Inode_s *psInode, mode_t nMode )
+{
+	struct stat sStat;
+	int nError = cfs_rstat( psInode, &sStat, true );
+
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	if ( is_root( true ) == false )
+	{
+		if ( CURRENT_PROC->pr_nFSUID != sStat.st_uid )
+		{
+			return ( -EPERM );
+		}
+		/* nobody makes a program that runs with a group they are not in */
+		if ( is_in_group( sStat.st_gid ) == false )
+		{
+			nMode &= ~S_ISGID;
+		}
+	}
+	sStat.st_mode = nMode & S_IALLUGO;
+	return ( cfs_wstat( psInode, &sStat, WSTAT_MODE ) );
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -3391,9 +3708,7 @@ int sys_chmod( const char *a_pzPath, const mode_t nMode )
 
 static int do_fchmod( bool bKernel, int nFile, mode_t nMode )
 {
-	Process_s *psProc = CURRENT_PROC;
 	File_s *psFile;
-	struct stat sStat;
 	int nError;
 
 	psFile = get_fd( bKernel, nFile );
@@ -3402,23 +3717,7 @@ static int do_fchmod( bool bKernel, int nFile, mode_t nMode )
 	{
 		return ( -EBADF );
 	}
-
-	nError = cfs_rstat( psFile->f_psInode, &sStat, true );
-	if ( nError < 0 )
-	{
-		goto error1;
-	}
-
-	if ( psProc->pr_nFSUID != sStat.st_uid && is_in_group( sStat.st_gid ) == false && is_root( true ) == false )
-	{
-		nError = -EPERM;
-		goto error1;
-	}
-
-	sStat.st_mode = nMode & S_IALLUGO;
-
-	nError = cfs_wstat( psFile->f_psInode, &sStat, WSTAT_MODE );
-      error1:
+	nError = chmod_inode( psFile->f_psInode, nMode );
 	put_fd( psFile );
 	return ( nError );
 }
@@ -3457,38 +3756,45 @@ int sys_fchmod( int nFile, mode_t nMode )
 
 static int chown_inode( Inode_s *psInode, uid_t nUID, gid_t nGID )
 {
-	Process_s *psProc = CURRENT_PROC;
 	struct stat sStat;
+	int nWhat = 0;
 	int nError;
 
 	if ( nUID == -1 && nGID == -1 )
 	{
 		return ( 0 );
 	}
-
-	if ( nUID != -1 && is_root( true ) != true )
+	nError = cfs_rstat( psInode, &sStat, true );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	/* only the super user gives a file away; its owner may give it to
+	 * another of their own groups */
+	if ( is_root( true ) == false &&
+	     ( CURRENT_PROC->pr_nFSUID != sStat.st_uid || ( nUID != -1 && nUID != sStat.st_uid ) ||
+	       ( nGID != -1 && nGID != sStat.st_gid && is_in_group( nGID ) == false ) ) )
 	{
 		return ( -EPERM );
 	}
-
-
+	/* a program does not run as its new owner because the old one wanted
+	 * it to run as them */
+	if ( S_ISREG( sStat.st_mode ) && ( sStat.st_mode & ( S_ISUID | S_ISGID ) ) )
+	{
+		sStat.st_mode &= ~( S_ISUID | S_ISGID );
+		nWhat |= WSTAT_MODE;
+	}
+	if ( nUID != -1 )
+	{
+		sStat.st_uid = nUID;
+		nWhat |= WSTAT_UID;
+	}
 	if ( nGID != -1 )
 	{
-		nError = cfs_rstat( psInode, &sStat, true );
-		if ( nError < 0 )
-		{
-			return ( nError );
-		}
-
-		if ( psProc->pr_nFSUID != sStat.st_uid && is_in_group( nGID ) == false && is_root( true ) == false )
-		{
-			return ( -EPERM );
-		}
+		sStat.st_gid = nGID;
+		nWhat |= WSTAT_GID;
 	}
-	sStat.st_uid = nUID;
-	sStat.st_gid = nGID;
-
-	nError = cfs_wstat( psInode, &sStat, ( ( nGID == -1 ) ? 0 : WSTAT_GID ) | ( ( nUID == -1 ) ? 0 : WSTAT_UID ) );
+	nError = cfs_wstat( psInode, &sStat, nWhat );
 	return ( nError );
 }
 
@@ -4013,6 +4319,11 @@ int mknod( const char *pzPath, int nMode, dev_t nDev )
 		goto error1;
 	}
 
+	nError = check_create( psParent, pzName, nLen );
+	if ( nError < 0 )
+	{
+		goto error1;
+	}
 	LOCK_INODE_RO( psParent );
 	if ( psParent->i_psOperations->mknod == NULL )
 	{
@@ -4066,6 +4377,11 @@ static int do_mkdir( Inode_s *psRoot, const char *pzPath, mode_t nMode )
 		goto error1;
 	}
 
+	nError = check_create( psParent, pzName, nLen );
+	if ( nError < 0 )
+	{
+		goto error1;
+	}
 	LOCK_INODE_RO( psParent );
 	if ( psParent->i_psOperations->mkdir == NULL )
 	{
@@ -4215,6 +4531,11 @@ static int do_rmdir( Inode_s *psRoot, const char *pzPath )
 		goto error1;
 	}
 
+	nError = check_remove( psParent, pzName, nLen, NULL );
+	if ( nError < 0 )
+	{
+		goto error1;
+	}
 	LOCK_INODE_RO( psParent );
 
 	if ( psParent->i_psOperations->rmdir == NULL )
@@ -4402,48 +4723,50 @@ int sys_dup2( int nSrc, int nDst )
  * SEE ALSO:
  ****************************************************************************/
 
-static int do_fchdir( bool bKernel, int nFile )
+static int change_dir( Inode_s *psInode )
 {
 	IoContext_s *psCtx = get_current_iocxt( false );
-	File_s *psFile;
 	Inode_s *psOldInode;
 	struct stat sStat;
-	int nError = 0;
-
-	psFile = get_fd( bKernel, nFile );
-
-	if ( NULL == psFile )
-	{
-		return ( -EBADF );
-	}
-	nError = cfs_rstat( psFile->f_psInode, &sStat, true );
+	int nError = cfs_rstat( psInode, &sStat, true );
 
 	if ( nError < 0 )
 	{
-		goto error1;
+		return ( nError );
 	}
 	if ( S_ISDIR( sStat.st_mode ) == false )
 	{
-		nError = -ENOTDIR;
-		goto error1;
+		return ( -ENOTDIR );
+	}
+	nError = check_access( psInode, MAY_SEARCH, true );
+	if ( nError < 0 )
+	{
+		return ( nError );
 	}
 
+	atomic_inc( &psInode->i_nCount );
 	LOCK( psCtx->ic_hLock );
 	psOldInode = psCtx->ic_psCurDir;
-	psCtx->ic_psCurDir = psFile->f_psInode;
-
-	kassertw( NULL != psCtx->ic_psCurDir );
-	if ( NULL != psCtx->ic_psCurDir )
-	{
-		atomic_inc( &psCtx->ic_psCurDir->i_nCount );
-	}
+	psCtx->ic_psCurDir = psInode;
 	UNLOCK( psCtx->ic_hLock );
 
 	if ( psOldInode != NULL )
 	{
 		put_inode( psOldInode );
 	}
-      error1:
+	return ( 0 );
+}
+
+static int do_fchdir( bool bKernel, int nFile )
+{
+	File_s *psFile = get_fd( bKernel, nFile );
+	int nError;
+
+	if ( NULL == psFile )
+	{
+		return ( -EBADF );
+	}
+	nError = change_dir( psFile->f_psInode );
 	put_fd( psFile );
 
 	return ( nError );
@@ -4466,20 +4789,25 @@ int sys_fchdir( int nFile )
  * SEE ALSO:
  ****************************************************************************/
 
-int sys_chdir( const char *pzPath )
+int sys_chdir( const char *a_pzPath )
 {
-	int nFile;
+	Inode_s *psInode;
+	char *pzPath;
 	int nError;
 
-	nFile = sys_open( pzPath, O_RDONLY );
-
-	if ( nFile < 0 )
+	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
+	if ( nError < 0 )
 	{
-		return ( nFile );
+		return ( nError );
 	}
-
-	nError = sys_fchdir( nFile );
-	sys_close( nFile );
+	nError = get_named_inode( NULL, pzPath, &psInode, true, true );
+	kfree( pzPath );
+	if ( nError < 0 )
+	{
+		return ( nError );
+	}
+	nError = change_dir( psInode );
+	put_inode( psInode );
 
 	return ( nError );
 }
@@ -4576,6 +4904,11 @@ static int do_unlink( Inode_s *psRoot, const char *pzPath )
 	if ( nLen == 0 )
 	{
 		nError = -ENOENT;
+		goto error1;
+	}
+	nError = check_remove( psParent, pzName, nLen, NULL );
+	if ( nError < 0 )
+	{
 		goto error1;
 	}
 	LOCK_INODE_RO( psParent );
@@ -5271,8 +5604,8 @@ void* sys_mmap( void *pStart, size_t nLen, int nFlags, int nFile, off_t nOffset 
 			goto error;
 		}
 
-		if( ( ( psFile->f_nMode & O_RDONLY ) && ( nProtFlags & PROT_WRITE ) ) ||
-			( ( psFile->f_nMode & O_WRONLY ) && ( nProtFlags & PROT_READ ) ) )
+		if( ( ( nProtFlags & PROT_WRITE ) && is_open_for( psFile, O_WRONLY ) == false ) ||
+			( ( nProtFlags & PROT_READ ) && is_open_for( psFile, O_RDONLY ) == false ) )
 		{
 			put_fd( psFile );
 			pRet = (void*)-EBADF;
@@ -5974,10 +6307,8 @@ int sys_renameat( int nOldDir, const char *a_pzOldName, int nNewDir, const char 
 
 int sys_fchmodat( int nDir, const char *a_pzPath, mode_t nMode )
 {
-	Process_s *psProc = CURRENT_PROC;
 	Inode_s *psDir;
 	Inode_s *psInode;
-	struct stat sStat;
 	char *pzPath;
 	int nError = start_path( nDir, a_pzPath, &pzPath, &psDir );
 
@@ -5991,16 +6322,7 @@ int sys_fchmodat( int nDir, const char *a_pzPath, mode_t nMode )
 	{
 		return ( nError );
 	}
-	nError = cfs_rstat( psInode, &sStat, true );
-	if ( nError >= 0 && psProc->pr_nFSUID != sStat.st_uid && is_in_group( sStat.st_gid ) == false && is_root( true ) == false )
-	{
-		nError = -EPERM;
-	}
-	if ( nError >= 0 )
-	{
-		sStat.st_mode = nMode & S_IALLUGO;
-		nError = cfs_wstat( psInode, &sStat, WSTAT_MODE );
-	}
+	nError = chmod_inode( psInode, nMode );
 	put_inode( psInode );
 	return ( nError );
 }
@@ -6024,61 +6346,6 @@ int sys_fchownat( int nDir, const char *a_pzPath, uid_t nUID, gid_t nGID, bool b
 		put_inode( psInode );
 	}
 	return ( nError );
-}
-
-/**
- * Tells whether the caller may do to a file what nMode says: 4 to read it,
- * 2 to write it, 1 to run it or to search it if it is a directory. The
- * answer comes from the mode of the file and its owner and group, as on
- * Linux; the super user may do everything but run a file that nobody may
- * run.
- * \param bEffective check as the ids that file operations use, not as the
- *     real ids.
- */
-static int check_access( Inode_s *psInode, int nMode, bool bEffective )
-{
-	Process_s *psProc = CURRENT_PROC;
-	uid_t nUID = ( bEffective ) ? psProc->pr_nFSUID : psProc->pr_nUID;
-	gid_t nGID = ( bEffective ) ? psProc->pr_nFSGID : psProc->pr_nGID;
-	struct stat sStat;
-	int nBits;
-	int nError;
-	int i;
-
-	nError = cfs_rstat( psInode, &sStat, true );
-	if ( nError < 0 )
-	{
-		return ( nError );
-	}
-	if ( nUID == 0 || g_sSysBase.ex_bSingleUserMode )
-	{
-		if ( ( nMode & 1 ) && S_ISDIR( sStat.st_mode ) == false && ( sStat.st_mode & 0111 ) == 0 )
-		{
-			return ( -EACCES );
-		}
-		return ( 0 );
-	}
-	nBits = sStat.st_mode & 7;
-	if ( nUID == sStat.st_uid )
-	{
-		nBits = ( sStat.st_mode >> 6 ) & 7;
-	}
-	else if ( nGID == sStat.st_gid )
-	{
-		nBits = ( sStat.st_mode >> 3 ) & 7;
-	}
-	else
-	{
-		for ( i = 0; i < psProc->pr_nNumGroups; ++i )
-		{
-			if ( psProc->pr_anGroups[i] == sStat.st_gid )
-			{
-				nBits = ( sStat.st_mode >> 3 ) & 7;
-				break;
-			}
-		}
-	}
-	return ( ( ( nBits & nMode ) == nMode ) ? 0 : -EACCES );
 }
 
 /*
@@ -6110,8 +6377,7 @@ static int check_read_only( Inode_s *psInode )
 
 /**
  * access(): whether the file is there (nMode 0), and whether the caller
- * may read, write or run it. Nothing else in the kernel looks at the mode
- * of a file before it is opened, changed or run.
+ * may read, write or run it.
  */
 int sys_faccessat( int nDir, const char *a_pzPath, int nMode, bool bEffective )
 {
@@ -6147,8 +6413,9 @@ int sys_faccessat( int nDir, const char *a_pzPath, int nMode, bool bEffective )
  * Sets the times of a file: of a_pzPath, or of the file open as nDir if
  * that is NULL.
  * \param nWhat WSTAT_ATIME and WSTAT_MTIME for the times to set.
+ * \param bNow the caller asked for the time of now, not for a time.
  */
-int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, time_t nAccess, time_t nModify )
+int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, time_t nAccess, time_t nModify, bool bNow )
 {
 	Inode_s *psDir;
 	Inode_s *psInode;
@@ -6184,7 +6451,11 @@ int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, ti
 	}
 	sStat.st_atime = nAccess;
 	sStat.st_mtime = nModify;
-	nError = cfs_wstat( psInode, &sStat, nWhat & ( WSTAT_ATIME | WSTAT_MTIME ) );
+	nError = check_set_times( psInode, bNow );
+	if ( nError >= 0 )
+	{
+		nError = cfs_wstat( psInode, &sStat, nWhat & ( WSTAT_ATIME | WSTAT_MTIME ) );
+	}
 	put_inode( psInode );
 	return ( nError );
 }

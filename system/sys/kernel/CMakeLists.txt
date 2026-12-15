@@ -657,6 +657,8 @@ endfunction()
 if(SYLLABLE_USERLAND)
     add_musl_test(hello)
     add_musl_test(files)
+    # what a normal user may do to files (kernel/vfs/vfs.c check_access())
+    add_musl_test(permissions)
     add_musl_test(processes)
     add_musl_test(signals)
     add_musl_test(pty)
@@ -1146,7 +1148,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${desktop_files} ${image_dir}/root/usr/share/applications
         COMMAND ${CMAKE_COMMAND} -E copy ${icon_files} ${image_dir}/root/usr/share/icons/syllable
         COMMAND ${CMAKE_COMMAND} -E copy ${dock_icon_files} ${image_dir}/root/usr/share/icons/syllable/Dock
-        COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
+        COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
@@ -1381,7 +1383,7 @@ if(SYLLABLE_USERLAND)
             COMMAND ${CMAKE_COMMAND} -E make_directory ${install_dir}/cd
             COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -I${libinstall_dir} -o ${install_dir}/cd/install
                     ${tests}/install.c ${install_dir}/libinstall.a
-            COMMAND xorriso -as mkisofs -quiet -R -o ${install_dir}/install.iso ${install_dir}/cd
+            COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${install_dir}/install.iso ${install_dir}/cd
             DEPENDS ${tests}/install.c ${install_dir}/libinstall.a ${SYLLABLE_HEADER_FILES}
             VERBATIM)
         add_custom_target(install_test_cd ALL DEPENDS ${install_dir}/install.iso)

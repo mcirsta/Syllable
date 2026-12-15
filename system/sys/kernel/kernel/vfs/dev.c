@@ -788,7 +788,7 @@ static void scan_driver_dir( FileNode_s *psParentNode, char *pzPath, int nPathSi
 			}
 			if ( psTmp == NULL )
 			{
-				dfs_create_node( psParentNode, sDirEnt.d_name, strlen( sDirEnt.d_name ), S_IFDIR | S_IRWXUGO );
+				dfs_create_node( psParentNode, sDirEnt.d_name, strlen( sDirEnt.d_name ), S_IFDIR | 0755 );
 			}
 			UNLOCK( g_hMutex );
 		}
@@ -903,7 +903,7 @@ static int dfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 		psRootNode->fn_nLinkCount = 1;
 		psRootNode->fn_hScanner = -1;
 
-		psRootNode->fn_nMode = S_IFDIR;
+		psRootNode->fn_nMode = S_IFDIR | 0755;
 		psRootNode->fn_nInodeNum = DEVFS_ROOT;
 
 		psRootNode->fn_psNextSibling = NULL;
@@ -1872,7 +1872,7 @@ static int dfs_mkdir( void *pVolume, void *pParent, const char *pzName, int nNam
 	{
 		nError = -EEXIST;
 	}
-	else if ( dfs_create_node( psParentNode, pzName, nNameLen, S_IFDIR | S_IRWXUGO ) == NULL )
+	else if ( dfs_create_node( psParentNode, pzName, nNameLen, S_IFDIR | 0755 ) == NULL )
 	{
 		nError = -1;
 	}
@@ -2318,7 +2318,7 @@ static int locate_parent_Node( const char *pzPath, bool bCreateDirs, const char 
 			{
 				if ( bCreateDirs )
 				{
-					psTmp = dfs_create_node( psParent, pzStart, nLen, S_IFDIR | S_IRWXUGO );
+					psTmp = dfs_create_node( psParent, pzStart, nLen, S_IFDIR | 0755 );
 					if ( psTmp == NULL )
 					{
 						printk( "Error: create_device_node() no memory for directory node %s\n", pzPath );
@@ -2381,6 +2381,25 @@ static int link_device_node( const char *pzPath, FileNode_s *psNode )
       error1:
 	return ( nError );
 
+}
+
+/* Who may open a device: the super user, as on Linux, as a disk or the
+ * keyboard gives away everything. The exceptions are for all: random
+ * numbers, and sound.
+ */
+static int get_device_mode( const char *pzPath )
+{
+	static const char *const apzForAll[] = { "random", "urandom", "audio/", "sound/" };
+	int i;
+
+	for ( i = 0; i < sizeof( apzForAll ) / sizeof( apzForAll[0] ); ++i )
+	{
+		if ( strncmp( pzPath, apzForAll[i], strlen( apzForAll[i] ) ) == 0 )
+		{
+			return ( S_IRUGO | S_IWUGO );
+		}
+	}
+	return ( S_IRUSR | S_IWUSR );
 }
 
 /** Publish a device node inside the /dev/ directory
@@ -2473,7 +2492,7 @@ int create_device_node( int nDeviceID, int nDeviceHandle, const char *pzPath, co
 	{
 		goto error2;
 	}
-	psTmp->fn_nMode = S_IFCHR | S_IRUGO | S_IWUGO;
+	psTmp->fn_nMode = S_IFCHR | get_device_mode( pzPath );
 	dfs_hash_node( psTmp );
 	psTmp->fn_hScanner = -1;
 

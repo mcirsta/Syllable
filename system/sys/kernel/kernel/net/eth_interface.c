@@ -221,7 +221,7 @@ static void ether_notify( void *pInterface )
 
 			/* Open device if necessary */
 			if ( psInterface->ei_nDevice < 0 )
-				psInterface->ei_nDevice = open( psInterface->ei_zDriverPath, O_RDONLY );
+				psInterface->ei_nDevice = open( psInterface->ei_zDriverPath, O_RDWR );
 
 			kerndbg( KERN_DEBUG, "ether_notify(): Bringing up interface %s.\n", psKernIf->ni_zName );
 

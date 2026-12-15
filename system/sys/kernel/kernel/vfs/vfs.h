@@ -265,7 +265,19 @@ int sys_renameat( int nOldDir, const char *a_pzOldName, int nNewDir, const char 
 int sys_fchmodat( int nDir, const char *a_pzPath, mode_t nMode );
 int sys_fchownat( int nDir, const char *a_pzPath, uid_t nUID, gid_t nGID, bool bFollowSymlink );
 int sys_faccessat( int nDir, const char *a_pzPath, int nMode, bool bEffective );
-int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, time_t nAccess, time_t nModify );
+int utime_at( int nDir, const char *a_pzPath, bool bFollowSymlink, int nWhat, time_t nAccess, time_t nModify, bool bNow );
+/* What to do to a file, for check_access(), as in a mode */
+enum
+{
+	MAY_RUN = 1,		/* a file */
+	MAY_SEARCH = 1,		/* a directory */
+	MAY_WRITE = 2,
+	MAY_READ = 4
+};
+int check_access( Inode_s *psInode, int nMode, bool bEffective );
+int check_run( int nFile );
+int check_path( const char *pzPath, int nMode );
+
 int get_named_inode( Inode_s *psRoot, const char *pzName, Inode_s **ppsResInode, bool bFollowMount, bool bFollowSymlink );
 
 status_t get_dirname( Inode_s *psInode, char *pzPath, size_t nBufSize );

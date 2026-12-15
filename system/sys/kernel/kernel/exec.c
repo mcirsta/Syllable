@@ -295,6 +295,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 	LinuxProgram_s sProgram;
 	bool bLinux;
 	int nFile;
+	int nAllowed;
 	int nEnvCount;
 	int nEnvSize;
 	ArgCopy_s *psEnvCopy = NULL;
@@ -361,6 +362,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 		kfree( pzPath );
 		return ( nError );
 	}
+	nAllowed = check_run( nFile );
 	close( nFile );
 	if ( S_ISDIR( sStat.st_mode ) )
 	{
@@ -373,6 +375,12 @@ int sys_execve( SysCallRegs_s *psRegs )
 		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( -EINVAL );
+	}
+	if ( nAllowed < 0 )
+	{
+		put_inode( psBinDir );
+		kfree( pzPath );
+		return ( nAllowed );
 	}
 
 #ifdef __PROFILE_EXEC

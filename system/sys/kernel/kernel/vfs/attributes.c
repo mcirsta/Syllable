@@ -317,6 +317,13 @@ int sys_remove_attr( int nFile, const char *pzName )
 
 	psInode = psFile->f_psInode;
 
+	nError = check_access( psInode, MAY_WRITE, true );
+	if ( nError < 0 )
+	{
+		put_fd( psFile );
+		return ( nError );
+	}
+
 	LOCK_INODE_RO( psInode );
 	if ( NULL == psInode->i_psOperations->remove_attr )
 	{
@@ -358,6 +365,13 @@ int sys_stat_attr( int nFile, const char *pzName, struct attr_info *psBuffer )
 
 	psInode = psFile->f_psInode;
 
+	nError = check_access( psInode, MAY_READ, true );
+	if ( nError < 0 )
+	{
+		put_fd( psFile );
+		return ( nError );
+	}
+
 	LOCK_INODE_RO( psInode );
 	if ( NULL == psInode->i_psOperations->stat_attr )
 	{
@@ -398,6 +412,13 @@ static int do_write_attr( int nFile, const char *pzName, int nFlags, int nType, 
 	}
 
 	psInode = psFile->f_psInode;
+
+	nError = check_access( psInode, MAY_WRITE, true );
+	if ( nError < 0 )
+	{
+		put_fd( psFile );
+		return ( nError );
+	}
 
 	LOCK_INODE_RO( psInode );
 	if ( NULL == psInode->i_psOperations->write_attr )
@@ -446,6 +467,13 @@ static int do_read_attr( int nFile, const char *pzName, int nType, void *pBuffer
 	}
 
 	psInode = psFile->f_psInode;
+
+	nError = check_access( psInode, MAY_READ, true );
+	if ( nError < 0 )
+	{
+		put_fd( psFile );
+		return ( nError );
+	}
 
 	LOCK_INODE_RO( psInode );
 	if ( NULL == psInode->i_psOperations->read_attr )

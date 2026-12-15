@@ -235,7 +235,7 @@ static int pty_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 
 		psRootNode->fn_zName[0] = '\0';
 
-		psRootNode->fn_nMode = S_IFDIR;
+		psRootNode->fn_nMode = S_IFDIR | 0755;
 		psRootNode->fn_nInodeNum = PTY_ROOT;
 
 		psRootNode->fn_psNextSibling = NULL;
@@ -247,7 +247,7 @@ static int pty_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 		psMasterNode = pty_create_node( psRootNode, "mst", 3, S_IFDIR | S_IRWXUGO );
 		psMasterNode->fn_nInodeNum = PTY_MASTER;
 
-		psSlaveNode = pty_create_node( psRootNode, "slv", 3, S_IFDIR | S_IRWXUGO );
+		psSlaveNode = pty_create_node( psRootNode, "slv", 3, S_IFDIR | 0755 );
 		psSlaveNode->fn_nInodeNum = PTY_SLAVE;
 
 		psVolume->psRootNode = psRootNode;
@@ -898,13 +898,13 @@ static int pty_create( void *pVolume, void *pParentNode, const char *pzName, int
 	}
 	psCookie->nFlags = nMode;
 
-	psMasterNode = pty_create_node( psParentNode, pzName, nNameLen, S_IFCHR | S_IRUGO | S_IWUGO );
+	psMasterNode = pty_create_node( psParentNode, pzName, nNameLen, S_IFCHR | S_IRUSR | S_IWUSR );
 	if ( psMasterNode == NULL )
 	{
 		nError = -ENOMEM;
 		goto error1;
 	}
-	psSlaveNode = pty_create_node( psVolume->psSlaveNode, pzName, nNameLen, S_IFCHR | S_IRUGO | S_IWUGO );
+	psSlaveNode = pty_create_node( psVolume->psSlaveNode, pzName, nNameLen, S_IFCHR | S_IRUSR | S_IWUSR );
 	if ( psSlaveNode == NULL )
 	{
 		nError = -ENOMEM;

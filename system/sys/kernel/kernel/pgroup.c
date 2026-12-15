@@ -434,9 +434,8 @@ int sys_setgroups( int gidsetsize, gid_t *grouplist )
 	{
 		if ( memcpy_from_user( psProc->pr_anGroups, grouplist, gidsetsize * sizeof( gid_t ) ) )
 			return -EFAULT;
-
-		psProc->pr_nNumGroups = gidsetsize;
 	}
+	psProc->pr_nNumGroups = gidsetsize;
 	return 0;
 }
 

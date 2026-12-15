@@ -25,6 +25,7 @@
 
 #include <kernel/types.h>
 #include <kernel/time.h>
+#include <kernel/pgroups.h>
 #include <kernel/filesystem.h>
 #include <kernel/kdebug.h>
 #include <kernel/malloc.h>
@@ -563,6 +564,8 @@ static TmpFSInode_s *tfs_create_node( TmpFSInode_s *psDir, const char *pzName, i
 
 	psNewNode->ti_nInodeNum = ( int )psNewNode;
 	psNewNode->ti_nMode = nMode;
+	psNewNode->ti_nUID = getfsuid();
+	psNewNode->ti_nGID = getfsgid();
 	psNewNode->ti_nSize = 0;
 	psNewNode->ti_nCTime = psNewNode->ti_nMTime = psNewNode->ti_nATime = get_real_time() / 1000000;
 	psNewNode->ti_nLinkCount = 1;
@@ -1723,7 +1726,7 @@ static int tfs_mount( kdev_t nDevNum, const char *pzDevPath, uint32 nFlags, cons
 	psRootNode->ti_zName[1] = '\0';
 	psRootNode->ti_nNameLen = 1;
 	psRootNode->ti_nLinkCount = 1;
-	psRootNode->ti_nMode = S_IRWXUGO | S_IFDIR;
+	psRootNode->ti_nMode = S_IRWXUGO | S_ISVTX | S_IFDIR;
 	psRootNode->ti_nInodeNum = TFS_ROOT;
 	LIST_INIT( &psRootNode->ti_sChildren );
 	LIST_INIT( &psRootNode->ti_sAttributes );
