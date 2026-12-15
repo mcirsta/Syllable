@@ -1064,6 +1064,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
                 ${image_dir}/root/var/log ${image_dir}/root/usr/lib ${image_dir}/root/usr/bin
+                ${image_dir}/root/root
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}

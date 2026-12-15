@@ -3,7 +3,7 @@ say 'echo hello $((6*7))\n'
 expect "hello 42"
 
 say '[ -t 0 ] && echo "$PATH $HOME $0"\n'
-expect "/sbin:/bin / -bash"
+expect "/sbin:/bin:/usr/bin /root -bash"
 
 # the places that init links into the boot file system
 say 'cd /lib && echo ld-musl*\n'

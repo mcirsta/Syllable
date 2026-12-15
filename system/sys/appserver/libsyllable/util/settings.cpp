@@ -253,7 +253,7 @@ status_t Settings::Load( void )
  *****************************************************************************/
 status_t Settings::Save( void ) const
 {
-	if( m->GetStream( O_CREAT | O_TRUNC ) == 0 )
+	if( m->GetStream( O_RDWR | O_CREAT | O_TRUNC ) == 0 )
 	{
 		FileHeader fh;
 

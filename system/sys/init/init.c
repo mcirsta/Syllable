@@ -261,8 +261,8 @@ int main( int argc, char **argv )
 	printf( "init: starting\n" );
 	make_places();
 	clearenv();
-	setenv( "PATH", "/sbin:/bin", 1 );
-	setenv( "HOME", "/", 1 );
+	setenv( "PATH", "/sbin:/bin:/usr/bin", 1 );
+	setenv( "HOME", "/root", 1 );
 	chdir( "/" );
 	start_log();
 	start_kernel_log();
