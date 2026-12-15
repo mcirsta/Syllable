@@ -952,17 +952,30 @@ if(SYLLABLE_USERLAND)
             DEPENDS ${source} ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
             VERBATIM)
     endforeach()
-    # The default one of other/keymaps; the others are for the program that
-    # chooses one
-    set(keymap ${resource_tools}/keymaps/American)
-    set(keymap_source ${CMAKE_CURRENT_SOURCE_DIR}/../../other/keymaps/American.map)
-    add_custom_command(OUTPUT ${keymap}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${resource_tools}/keymaps
-        COMMAND ${CMAKE_COMMAND} -E rm -f ${keymap}
-        COMMAND ${resource_tools}/keymapconv ${keymap_source} ${keymap}
-        DEPENDS ${resource_tools}/keymapconv ${keymap_source}
+    # The keymaps of other/keymaps for the Latin script, the only one that is
+    # supported for now (owner, 2026-12-15): the login window has a list of
+    # them.
+    set(keymap_dir ${resource_tools}/keymaps)
+    file(GLOB keymap_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../other/keymaps/*.map)
+    list(FILTER keymap_sources EXCLUDE REGEX "/(Anglo-Frisian|Arabic|Armenian|Azeri-Cyrillic|\
+Belarusian\\.|Belarusian-phonetic|Bulgarian|Burmese|Cherokee|Devanagari|Dhivehi|Futh|Georgian|Gothic|\
+Greek|Hebrew|Inuktitut|Kazakh|Kyrgyz|Lao|Macedonian|Mongolian|Ogham|Persian|Russian|Serbian-Cyrillic|\
+Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
+    set(keymaps)
+    set(keymap_commands)
+    foreach(source ${keymap_sources})
+        get_filename_component(name ${source} NAME_WLE)
+        list(APPEND keymaps ${keymap_dir}/${name})
+        list(APPEND keymap_commands COMMAND ${resource_tools}/keymapconv ${source} ${keymap_dir}/${name})
+    endforeach()
+    add_custom_command(OUTPUT ${keymaps}
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${keymap_dir}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${keymap_dir}
+        ${keymap_commands}
+        DEPENDS ${resource_tools}/keymapconv ${keymap_sources}
+        COMMENT "Making the keymaps"
         VERBATIM)
-    add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres ${keymap})
+    add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres ${keymaps})
 
     # The applications (../../apps), into apps_root/bin; the image has them
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
@@ -1049,7 +1062,7 @@ if(SYLLABLE_USERLAND)
     # zones in /usr/share/zoneinfo, and the application server,
     # /usr/bin/appserver, which nothing starts yet, with its drivers for
     # the frame buffer, the keyboards and the mice in /usr/lib/appserver,
-    # its fonts in /usr/share/fonts and its keymap in /usr/share/keymaps,
+    # its fonts in /usr/share/fonts and its keymaps in /usr/share/keymaps,
     # the registrar and the applications
     # in /usr/bin, with the applications' .desktop files in
     # /usr/share/applications and icons in /usr/share/icons/syllable, and
@@ -1142,7 +1155,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/fonts
         COMMAND ${CMAKE_COMMAND} -E copy ${font_files} ${image_dir}/root/usr/share/fonts
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/keymaps
-        COMMAND ${CMAKE_COMMAND} -E copy ${keymap} ${image_dir}/root/usr/share/keymaps
+        COMMAND ${CMAKE_COMMAND} -E copy ${keymaps} ${image_dir}/root/usr/share/keymaps
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/applications
                 ${image_dir}/root/usr/share/icons/syllable/Dock
         COMMAND ${CMAKE_COMMAND} -E copy ${desktop_files} ${image_dir}/root/usr/share/applications
@@ -1153,7 +1166,7 @@ if(SYLLABLE_USERLAND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${tz_files} ${SYLLABLE_TZDATA_SOURCE}/version ${SYLLABLE_TZDATA_SOURCE}/leapseconds
-                ${font_files} ${keymap}
+                ${font_files} ${keymaps}
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
