@@ -922,7 +922,6 @@ status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t n
 		{
 			WaitQueue_s sSleepNode;
 			WaitQueue_s sWaitNode;
-			bigtime_t nRestDelay = 0;
 
 
 			if ( ( psSema->ss_nFlags & SEM_WARN_DBL_LOCK ) && psSema->ss_hHolder == hMyThread )
@@ -1005,7 +1004,6 @@ status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t n
 			}
 			remove_from_waitlist( true, &psSema->ss_psWaitQueue, &sWaitNode );
 
-			nRestDelay = nResumeTime - get_system_time();
 			psMyThread->tr_hBlockSema = -1;
 
 			if ( ( nFlags & SEM_NOSIG ) == 0 && is_signal_pending() )

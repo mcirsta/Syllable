@@ -449,7 +449,7 @@ It showed two faults in the kernel:
 | `access()` | −1.6 to −5.9% | −1.7 to −5.9% |
 | making and removing a file | −2.9 to −1.8% | −1.1 to +2.5% |
 
-A directory open to everyone costs 2 instructions, another one about 100, of some 2500 for each name of a path in memory; opening a file adds about 150 for a normal user. Most of a lookup is taking and giving back semaphores (item 169). A name without a path on AFS counts as +2.5%, but not for the checks: `kmalloc()` got a new page each time in one kernel and not in the other, by what else was in use. With the same files open both get one, and the counts differ by less than 1%.
+A directory open to everyone costs 2 instructions, another one about 100, of some 2500 for each name of a path in memory; opening a file adds about 150 for a normal user. Most of a lookup is taking and giving back semaphores, which has since become cheaper: 10 to 16% fewer instructions for each of these calls (what is left is item 170). A name without a path on AFS counts as +2.5%, but not for the checks: `kmalloc()` got a new page each time in one kernel and not in the other, by what else was in use. With the same files open both get one, and the counts differ by less than 1%.
 
 `permissions_test` changes the mode and the owner of a file and of its directory 1800 times while two other processes look at them, and has the last change count each time.
 

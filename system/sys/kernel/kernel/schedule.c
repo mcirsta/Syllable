@@ -430,61 +430,62 @@ void remove_from_waitlist( bool bLock, WaitQueue_s **ppsList, WaitQueue_s *psNod
 int wake_up_queue( bool bLock, WaitQueue_s *psList, int nReturnCode, bool bAll )
 {
 	int nThreadsWoken = 0;
-	
-	int nFlg = cli();
+	int nFlg;
+
+	if ( psList == NULL )
+	{
+		return ( 0 );
+	}
+	nFlg = cli();
 	
 	if( bLock )
 		sched_lock();
 		
 	CHECK_SCHED_LOCK
 
-	if ( psList != NULL )
+	if ( bAll )
 	{
-		if ( bAll )
+		WaitQueue_s *psNode;
+		bool bFirst = true;
+
+		for ( psNode = psList; bFirst || psNode != psList; psNode = psNode->wq_psNext )
 		{
-			WaitQueue_s *psNode;
-			bool bFirst = true;
+			Thread_s *psThread = get_thread_by_handle( psNode->wq_hThread );
 
-			for ( psNode = psList; bFirst || psNode != psList; psNode = psNode->wq_psNext )
-			{
-				Thread_s *psThread = get_thread_by_handle( psNode->wq_hThread );
-
-				bFirst = false;
-
-				if ( psThread != NULL )
-				{
-					psNode->wq_nCode = nReturnCode;
-					psNode->wq_bWoken = true;
-
-					if ( psThread->tr_nState == TS_WAIT || psThread->tr_nState == TS_SLEEP )
-					{
-						add_thread_to_ready( psThread );
-						nThreadsWoken++;
-					}
-				}
-				else
-				{
-					printk( "WARNING : Found dead thread %d in waitlist!\n", psNode->wq_hThread );
-				}
-			}
-		}
-		else
-		{
-			Thread_s *psThread = get_thread_by_handle( psList->wq_hThread );
+			bFirst = false;
 
 			if ( psThread != NULL )
 			{
-				psList->wq_bWoken = true;
+				psNode->wq_nCode = nReturnCode;
+				psNode->wq_bWoken = true;
+
 				if ( psThread->tr_nState == TS_WAIT || psThread->tr_nState == TS_SLEEP )
 				{
 					add_thread_to_ready( psThread );
 					nThreadsWoken++;
 				}
 			}
+			else
+			{
+				printk( "WARNING : Found dead thread %d in waitlist!\n", psNode->wq_hThread );
+			}
+		}
+	}
+	else
+	{
+		Thread_s *psThread = get_thread_by_handle( psList->wq_hThread );
+
+		if ( psThread != NULL )
+		{
+			psList->wq_bWoken = true;
+			if ( psThread->tr_nState == TS_WAIT || psThread->tr_nState == TS_SLEEP )
+			{
+				add_thread_to_ready( psThread );
+				nThreadsWoken++;
+			}
 		}
 	}
 
-	
 	if ( nThreadsWoken > 0 )
 	{
 		g_bNeedSchedule = true;

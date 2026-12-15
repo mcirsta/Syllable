@@ -38,8 +38,13 @@ status_t snooze( bigtime_t nTimeout );
  * which C leaves undefined. */
 static inline bigtime_t get_resume_time( bigtime_t nTimeOut )
 {
-	bigtime_t nNow = get_system_time();
+	bigtime_t nNow;
 
+	if ( nTimeOut == INFINITE_TIMEOUT )
+	{
+		return ( INFINITE_TIMEOUT );
+	}
+	nNow = get_system_time();
 	return ( nTimeOut > INFINITE_TIMEOUT - nNow ? INFINITE_TIMEOUT : nNow + nTimeOut );
 }
 
