@@ -510,9 +510,14 @@ static int arp_thread( void *pData )
 		{
 			nCnt++;
 
-			/* If we obtained a non-ARP interface, release it */
+			/* If we obtained a non-ARP interface, release it. It is not left
+			 * in psKernIf: when the search ended at one, the code below took
+			 * it for an Ethernet interface and released it again. */
 			if ( psKernIf != NULL )
+			{
 				release_net_interface( psKernIf );
+				psKernIf = NULL;
+			}
 
 			/* Wrap back to start if we move past the end of the interface array */
 			if ( nInterface >= MAX_NET_INTERFACES )
