@@ -262,6 +262,7 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh, SysCallRegs_s *regs)
 {
 	struct ehci_qtd		*last = 0, *end = qh->dummy;
 	struct list_head	*entry, *tmp;
+	USB_packet_s		*active = 0;
 	int			stopped;
 	unsigned		count = 0;
 	int			do_status = 0;
@@ -336,9 +337,17 @@ qh_completions (struct ehci_hcd *ehci, struct ehci_qh *qh, SysCallRegs_s *regs)
 			/* ignore active urbs unless some previous qtd
 			 * for the urb faulted (including short read) or
 			 * its urb was canceled.  we may patch qh or qtds.
+			 *
+			 * a cancel sets the status without ehci->lock, so it
+			 * can come between two qtds of an urb:  one that has
+			 * a qtd left here keeps them all, or it would be given
+			 * back and freed with that qtd still queued.  the
+			 * cancel unlinks the qh next, and then it goes.
 			 */
-			if (urb->nStatus == -EINPROGRESS)
+			if (urb == active || urb->nStatus == -EINPROGRESS) {
+				active = urb;
 				continue;
+			}
 			
 			/* issue status after short control reads */
 			if ((do_status != 0)
