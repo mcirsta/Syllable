@@ -806,6 +806,7 @@ bool mount_root_fs( void )
 	RootVolume_s *psVolume;
 	Volume_s *psKVolume;
 	FileNode_s *psRootNode;
+	Process_s *psKernelProc;
 
 	psKVolume = kmalloc( sizeof( Volume_s ), MEMF_KERNEL | MEMF_CLEAR );
 
@@ -851,6 +852,14 @@ bool mount_root_fs( void )
 	add_mount_point( psKVolume );
 
 	CURRENT_PROC->pr_psIoContext->ic_psRootDir = get_inode( psVolume->nDevNum, psRootNode->fn_nInodeNum, false );
+
+	/* The kernel's own process has the same root, so that a thread of the
+	 * kernel can open a file by its path, as Linux's kernel threads can. */
+	psKernelProc = get_proc_by_handle( 0 );
+	if ( psKernelProc != CURRENT_PROC )
+	{
+		psKernelProc->pr_psIoContext->ic_psRootDir = get_inode( psVolume->nDevNum, psRootNode->fn_nInodeNum, false );
+	}
 
 	printk( "Root file system mounted %p\n", &g_sOperations );
 
