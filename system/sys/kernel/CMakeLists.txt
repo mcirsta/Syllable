@@ -636,6 +636,10 @@ endif()
 set(SYLLABLE_IMAGE_ROOT ${CMAKE_CURRENT_BINARY_DIR}/image/root)
 # Our own <linux/...> headers, which musl's include.
 set(SYLLABLE_KERNEL_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/headers)
+# The programs that commands of this file compile depend on them: the kernel
+# would write past the end of a structure that has grown since a program was
+# built. Bash and toybox do not: they are long to build.
+file(GLOB_RECURSE SYLLABLE_HEADER_FILES CONFIGURE_DEPENDS ${SYLLABLE_KERNEL_HEADERS}/*.h)
 # SYLLABLE_CC builds programs linked with libc.so, which musl's loader
 # starts, and shared libraries; a program that is not position independent
 # also needs SYLLABLE_NO_PIE, for user programs live from 0x80000000.
@@ -700,7 +704,7 @@ function(add_musl_test name)
     add_custom_command(OUTPUT ${program}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${name}_test
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${program} ${tests}/${name}.c
-        DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+        DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         VERBATIM)
     add_custom_target(${name} ALL DEPENDS ${program})
     add_musl_program_test(${name} ${program})
@@ -799,7 +803,7 @@ if(SYLLABLE_USERLAND)
     add_custom_command(OUTPUT ${cxx}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/cxx_test
         COMMAND ${SYLLABLE_CXX} ${SYLLABLE_OPT} -Wall -o ${cxx} ${tests}/cxx.cpp
-        DEPENDS ${tests}/cxx.cpp ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++
+        DEPENDS ${tests}/cxx.cpp ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++ ${SYLLABLE_HEADER_FILES}
         VERBATIM)
     add_custom_target(cxx ALL DEPENDS ${cxx})
     add_musl_program_test(cxx ${cxx})
@@ -810,7 +814,7 @@ if(SYLLABLE_USERLAND)
     add_custom_command(OUTPUT ${hello_pie}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/hello_pie_test
         COMMAND ${SYLLABLE_CC} -static-pie -fPIE ${SYLLABLE_OPT} -Wall -o ${hello_pie} ${tests}/hello.c
-        DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+        DEPENDS ${tests}/hello.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         VERBATIM)
     add_custom_target(hello_pie ALL DEPENDS ${hello_pie})
     add_musl_program_test(hello_pie ${hello_pie})
@@ -829,7 +833,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${SYLLABLE_CC} ${SYLLABLE_OPT} -Wall -pie -fPIE -rdynamic -o ${dynamic}/dynamic_pie ${tests}/dynamic.c
                 -L${dynamic} -ldynamic_lib
         DEPENDS ${tests}/dynamic.c ${tests}/dynamic_lib.c ${tests}/dynamic_plugin.c
-                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         VERBATIM)
     add_custom_target(dynamic ALL DEPENDS ${dynamic}/dynamic)
     add_musl_program_test(dynamic ${dynamic}/dynamic
@@ -904,7 +908,7 @@ if(SYLLABLE_USERLAND)
                 -o ${libs_test}/libs ${tests}/libs.c
                 -L${SYLLABLE_LIBS}/lib -lfreetype -lpng16 -lz
         DEPENDS ${tests}/libs.c ${freetype_so} ${libpng_so} ${zlib_so}
-                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         VERBATIM)
     add_custom_target(libs_program ALL DEPENDS ${libs_test}/libs)
     add_musl_program_test(libs ${libs_test}/libs)
@@ -930,7 +934,7 @@ if(SYLLABLE_USERLAND)
                 -o ${libsyllable_test}/libsyllable ${tests}/libsyllable.cpp
                 -L${SYLLABLE_LIBS}/lib -lsyllable
         DEPENDS ${tests}/libsyllable.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
-                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         VERBATIM)
     add_custom_target(libsyllable_program ALL DEPENDS ${libsyllable_test}/libsyllable)
     add_musl_program_test(libsyllable ${libsyllable_test}/libsyllable)
@@ -1104,7 +1108,7 @@ if(SYLLABLE_USERLAND)
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
                 ${appserver_built}
-                ${SYLLABLE_GCC}
+                ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
     add_custom_target(image ALL DEPENDS ${image_dir}/syllable.iso)
@@ -1253,7 +1257,7 @@ if(SYLLABLE_USERLAND)
                 add_custom_command(OUTPUT ${program}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
                     COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${program} ${tests}/${name}.c
-                    DEPENDS ${tests}/${name}.c ${SYLLABLE_KERNEL_HEADERS}/syllable/framebuffer.h ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
+                    DEPENDS ${tests}/${name}.c ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
                     VERBATIM)
                 add_custom_target(disk_program_${name} ALL DEPENDS ${program})
             endif()
@@ -1286,7 +1290,7 @@ if(SYLLABLE_USERLAND)
                     -o ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window ${tests}/window.cpp
                     -L${SYLLABLE_LIBS}/lib -lsyllable
             DEPENDS ${tests}/window.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
-                    ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
+                    ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
             VERBATIM)
         add_custom_target(disk_program_window ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window)
         add_disk_program_test(window_test window window)
@@ -1309,7 +1313,7 @@ if(SYLLABLE_USERLAND)
             COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -c -o ${install_dir}/install.o ${libinstall_dir}/install.c
             COMMAND ${CMAKE_COMMAND} -E rm -f ${install_dir}/libinstall.a
             COMMAND ${CMAKE_AR} rcs ${install_dir}/libinstall.a ${install_dir}/install.o
-            DEPENDS ${libinstall_dir}/install.c ${libinstall_dir}/install.h ${SYLLABLE_GCC}
+            DEPENDS ${libinstall_dir}/install.c ${libinstall_dir}/install.h ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
             VERBATIM)
         add_custom_command(OUTPUT ${install_dir}/install.iso
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${install_dir}/cd
@@ -1317,7 +1321,7 @@ if(SYLLABLE_USERLAND)
             COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -I${libinstall_dir} -o ${install_dir}/cd/install
                     ${tests}/install.c ${install_dir}/libinstall.a
             COMMAND xorriso -as mkisofs -quiet -R -o ${install_dir}/install.iso ${install_dir}/cd
-            DEPENDS ${tests}/install.c ${install_dir}/libinstall.a
+            DEPENDS ${tests}/install.c ${install_dir}/libinstall.a ${SYLLABLE_HEADER_FILES}
             VERBATIM)
         add_custom_target(install_test_cd ALL DEPENDS ${install_dir}/install.iso)
         find_program(FSCK_FAT fsck.fat REQUIRED)
