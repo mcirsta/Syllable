@@ -4,12 +4,14 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -142,6 +144,80 @@ static void *outlive_main( void *pArg )
 	return NULL;
 }
 
+/* the lowest priority: the parent runs before such a thread ends */
+static void *wait_for_the_end( void *pArg )
+{
+	setpriority( PRIO_PROCESS, 0, 19 );
+	for ( ;; )
+	{
+		pause();
+	}
+	return NULL;
+}
+
+enum
+{
+	KILLED,
+	EXIT,
+	KILLED_IN_PTHREAD_EXIT
+};
+
+/* A child of nine threads has the write end of a pipe, which the last of
+   its threads to end closes; eHow says how the child ends. When wait() has
+   returned, the end is closed: read() finds the end of the pipe at once. */
+static void end_with_threads( const char *pzHow, int eHow )
+{
+	int anPipe[2];
+	char nByte;
+	int nStatus;
+	pid_t hChild;
+	ssize_t nRead;
+	int i;
+
+	pipe( anPipe );
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		pthread_t hThread;
+
+		close( anPipe[0] );
+		for ( i = 0; i < 8; ++i )
+		{
+			pthread_create( &hThread, NULL, wait_for_the_end, NULL );
+		}
+		write( anPipe[1], "", 1 );
+		if ( eHow == EXIT )
+		{
+			exit( 3 );
+		}
+		if ( eHow == KILLED_IN_PTHREAD_EXIT )
+		{
+			pthread_exit( NULL );
+		}
+		for ( ;; )
+		{
+			pause();
+		}
+	}
+	close( anPipe[1] );
+	read( anPipe[0], &nByte, 1 );
+	if ( eHow == KILLED_IN_PTHREAD_EXIT )
+	{
+		/* time to get there */
+		nap( 100 );
+	}
+	if ( eHow != EXIT )
+	{
+		kill( hChild, SIGKILL );
+	}
+	waitpid( hChild, &nStatus, 0 );
+	fcntl( anPipe[0], F_SETFL, O_NONBLOCK );
+	nRead = read( anPipe[0], &nByte, 1 );
+	printf( "  %s: %s %d, its files closed: %s\n", pzHow, WIFSIGNALED( nStatus ) ? "signal" : "status",
+		WIFSIGNALED( nStatus ) ? WTERMSIG( nStatus ) : WEXITSTATUS( nStatus ), ( nRead == 0 ) ? "yes" : "no" );
+	close( anPipe[0] );
+}
+
 /* A thread keeps %gs, sleeps, which may move it to another processor, and
    loads %gs again: it must still reach its own thread-local storage. */
 static void *keep_gs( void *pArg )
@@ -208,6 +284,14 @@ int main( void )
 	}
 	nResult = waitpid( hChild, &nStatus, 0 );
 	printf( "  the process: %s, by signal %d\n", ( nResult == hChild ) ? "ended" : strerror( errno ), WIFSIGNALED( nStatus ) ? WTERMSIG( nStatus ) : 0 );
+
+	/* the first thread ends last, so the parent's wait() returns after
+	   the files are closed */
+	printf( "the end of a process of several threads\n" );
+	fflush( stdout );
+	end_with_threads( "killed", KILLED );
+	end_with_threads( "exit()", EXIT );
+	end_with_threads( "killed in pthread_exit()", KILLED_IN_PTHREAD_EXIT );
 
 	printf( "a lock\n" );
 	for ( i = 0; i < THREADS; ++i )

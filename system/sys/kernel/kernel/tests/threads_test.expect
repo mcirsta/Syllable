@@ -3,6 +3,10 @@ the first thread ends before another
   the process: ended, status 0, after the other thread: yes
 a signal ends one thread
   the process: ended, by signal 15
+the end of a process of several threads
+  killed: signal 9, its files closed: yes
+  exit(): status 3, its files closed: yes
+  killed in pthread_exit(): signal 9, its files closed: yes
 a lock
   counted 80000
   each thread its own variable: 6080400, ours 100

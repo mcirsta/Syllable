@@ -816,6 +816,12 @@ int handle_signals( SysCallRegs_s *psRegs )
 						   from an interrupt, interrupts are off, as
 						   Linux has them on before it ends a task */
 						sti();
+						if ( psThread->tr_psProcess->pr_bLinuxCalls )
+						{
+							/* the others were sent SIGKILL, above or
+							   by the thread that ended the program */
+							wait_for_other_threads( true );
+						}
 						do_exit( nSigNum );
 					}
 				}

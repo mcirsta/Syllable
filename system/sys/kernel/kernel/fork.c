@@ -95,6 +95,71 @@ int is_orphaned_pgrp( int pgrp )
 }
 
 
+/**
+ * The first thread of a Linux program is the process for its parent and for
+ * getpid(), and the last of its threads to end closes the process's files:
+ * the first thread waits here for the others before it ends, so that the
+ * parent's wait() returns once the files are closed, as on Linux. Another
+ * thread, or a first thread that is the only one, goes on at once. A SIGKILL
+ * while it waits ends the others as well, unless bOthersKilled says that
+ * they were sent one already. The thread does not go back to the program,
+ * and every other signal is blocked.
+ */
+void wait_for_other_threads( bool bOthersKilled )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	Process_s *psProc = psThread->tr_psProcess;
+	WaitQueue_s sWaitNode;
+	int nFlg;
+
+	if ( psThread != psProc->pr_psFirstThread )
+	{
+		return;
+	}
+	memset( &psThread->tr_sSigBlock, 0xff, sizeof( psThread->tr_sSigBlock ) );
+	sigdelset( &psThread->tr_sSigBlock, SIGKILL );
+	sWaitNode.wq_hThread = psThread->tr_hThreadID;
+	for ( ;; )
+	{
+		/* Each other thread wakes it when it ends (do_exit()), after it
+		 * has counted itself out, under the scheduler's lock. */
+		nFlg = cli();
+		sched_lock();
+		if ( atomic_read( &psProc->pr_nLivingThreadCount ) <= 1 )
+		{
+			sched_unlock();
+			put_cpu_flags( nFlg );
+			return;
+		}
+		if ( sigismember( &psThread->tr_sSigPend, SIGKILL ) )
+		{
+			sigdelset( &psThread->tr_sSigPend, SIGKILL );
+			sched_unlock();
+			put_cpu_flags( nFlg );
+			if ( bOthersKilled == false )
+			{
+				/* killed while it waits in exit(): so is the program */
+				if ( psProc->pr_bExitGroup == false )
+				{
+					psProc->pr_nExitGroupCode = SIGKILL;
+					psProc->pr_bExitGroup = true;
+				}
+				sys_kill_proc( psProc->tc_hProcID, SIGKILL );
+				bOthersKilled = true;
+			}
+			continue;
+		}
+		psThread->tr_nState = TS_WAIT;
+		add_to_waitlist( false, &psProc->pr_psExitWaitList, &sWaitNode );
+		sched_unlock();
+		put_cpu_flags( nFlg );
+
+		Schedule();
+
+		remove_from_waitlist( true, &psProc->pr_psExitWaitList, &sWaitNode );
+	}
+}
+
 int do_exit( int nErrorCode )
 {
 	Thread_s *psThread = CURRENT_THREAD;
@@ -184,7 +249,7 @@ int do_exit( int nErrorCode )
 	}
 	else
 	{
-		/* the first thread may wait in exit() for the others */
+		/* the first thread may wait for the others (wait_for_other_threads()) */
 		wake_up_queue( true, psProc->pr_psExitWaitList, 0, true );
 	}
 
@@ -323,6 +388,11 @@ int sys_exit( int nErrorCode )
 		aio_stop( psProc );
 
 	sys_kill_proc( psProc->tc_hProcID, SIGKILL );
+	if ( psProc->pr_bLinuxCalls )
+	{
+		/* exit_group(): the first thread ends last */
+		wait_for_other_threads( true );
+	}
 
 	return ( do_exit( ( nErrorCode & 0xff ) << 8 ) );
 }

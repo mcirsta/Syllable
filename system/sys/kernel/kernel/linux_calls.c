@@ -351,39 +351,9 @@ int sys_linux_vfork( SysCallRegs_s *psRegs )
  */
 static int sys_linux_exit( int nCode )
 {
-	Thread_s *psThread = CURRENT_THREAD;
-	Process_s *psProc = psThread->tr_psProcess;
-
-	if ( psThread == psProc->pr_psFirstThread && atomic_read( &psProc->pr_nLivingThreadCount ) > 1 )
-	{
-		WaitQueue_s sWaitNode;
-		int nFlg;
-
-		futex_thread_exit( psThread );
-		/* only the end of the process is to wake it */
-		memset( &psThread->tr_sSigBlock, 0xff, sizeof( psThread->tr_sSigBlock ) );
-		sigdelset( &psThread->tr_sSigBlock, SIGKILL );
-		sWaitNode.wq_hThread = psThread->tr_hThreadID;
-		for ( ;; )
-		{
-			nFlg = cli();
-			sched_lock();
-			if ( atomic_read( &psProc->pr_nLivingThreadCount ) <= 1 || sigismember( &psThread->tr_sSigPend, SIGKILL ) )
-			{
-				sched_unlock();
-				put_cpu_flags( nFlg );
-				break;
-			}
-			psThread->tr_nState = TS_WAIT;
-			add_to_waitlist( false, &psProc->pr_psExitWaitList, &sWaitNode );
-			sched_unlock();
-			put_cpu_flags( nFlg );
-
-			Schedule();
-
-			remove_from_waitlist( true, &psProc->pr_psExitWaitList, &sWaitNode );
-		}
-	}
+	/* a thread that joins the first need not wait for the others too */
+	futex_thread_exit( CURRENT_THREAD );
+	wait_for_other_threads( false );
 	return ( do_exit( ( nCode & 0xff ) << 8 ) );
 }
 
