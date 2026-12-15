@@ -149,6 +149,7 @@ public:
 		m_pcImage[ 1 ] = NULL;
 		m_pcImage[ 2 ] = NULL;
 		m_bIsSelectable = true;
+		m_bMeasured = false;
 	}
 	
 	~Private()
@@ -194,6 +195,17 @@ public:
 		return m_pcImage[ nState ] ? m_pcImage[ nState ] : m_pcImage[ 0 ];
 	}
 	
+	/* The application server measures the texts. They are kept, as a menu is
+	   laid out again for each item that is added. */
+	void Measure()
+	{
+		if( m_bMeasured )
+			return;
+		m_cLabelSize = m_pcSuperMenu->GetTextExtent( m_cLabel );
+		m_vShortcutWidth = m_cShortcut == "" ? 0.0f : m_pcSuperMenu->GetTextExtent( m_cShortcut ).x;
+		m_bMeasured = true;
+	}
+
 	MenuItem *m_pcNext;
 	Menu *m_pcSuperMenu;
 	Menu *m_pcSubMenu;
@@ -201,6 +213,9 @@ public:
 
 	String m_cLabel;
 	String m_cShortcut;
+	Point m_cLabelSize;
+	float m_vShortcutWidth;
+	bool m_bMeasured;
 
 	bool m_bIsHighlighted;
 	bool m_bIsEnabled;
@@ -334,8 +349,8 @@ Rect MenuItem::GetFrame() const
 Point MenuItem::GetContentSize()
 {
 	Menu *pcMenu = GetSuperMenu();
-	Point cContentSize = pcMenu->GetTextExtent( GetLabel() );
-	Point cShortcutSize = pcMenu->GetTextExtent( m->m_cShortcut );
+	m->Measure();
+	Point cContentSize = m->m_cLabelSize;
 
 	// Are we a "normal" menu, in a column of other menus?  If so, we need to allow for a gap on the left
 	if( pcMenu != NULL && m->m_pcSuperMenu->GetLayout() != ITEMS_IN_ROW )
@@ -375,8 +390,7 @@ Point MenuItem::GetContentSize()
  *****************************************************************************/
 float MenuItem::GetColumnWidth( int nColumn ) const
 {
-	float width;
-	Menu *pcMenu = GetSuperMenu();
+	float width = 0.0f;
 	
 	switch( nColumn ) {
 		case 0:
@@ -386,19 +400,15 @@ float MenuItem::GetColumnWidth( int nColumn ) const
 			}
 			break;
 		case 1:
-			{
-				Point cContentSize = pcMenu->GetTextExtent( GetLabel() );
-				if( !(m->m_cShortcut == "") ) {
-					cContentSize.x += TITLE_TO_SHORTCUT_SPACE;
-				}
-				width = cContentSize.x;
+			m->Measure();
+			width = m->m_cLabelSize.x;
+			if( !(m->m_cShortcut == "") ) {
+				width += TITLE_TO_SHORTCUT_SPACE;
 			}
 			break;
 		case 2:
-			{
-				Point cShortcutSize = pcMenu->GetTextExtent( m->m_cShortcut );
-				width = cShortcutSize.x;
-			}
+			m->Measure();
+			width = m->m_vShortcutWidth;
 			break;
 	}
 	return width;
@@ -438,6 +448,7 @@ const String& MenuItem::GetLabel() const
 void MenuItem::SetLabel( const os::String& cLabel )
 {
 	m->m_cLabel = cLabel;
+	m->m_bMeasured = false;
 }
 
 /** Returns the current location of this item...
@@ -555,6 +566,7 @@ void MenuItem::SetImage( Image* pcImage, bool bRefresh )
 void MenuItem::SetShortcut( const String& cShortcut )
 {
 	m->m_cShortcut = cShortcut;
+	m->m_bMeasured = false;
 }
 
 /** Tells the system whether or not this item can be selected.
@@ -763,6 +775,7 @@ void MenuItem::_SetFrame( const Rect & cFrame )
 void MenuItem::_SetSuperMenu( Menu * pcMenu )
 {
 	m->m_pcSuperMenu = pcMenu;
+	m->m_bMeasured = false;
 }
 
 /** Sets the Sub Menu(Menu that is inside the MenuItem)...
@@ -1142,7 +1155,7 @@ bool Menu::AddItem( MenuItem* pcItem, int nIndex )
 			pcItem->GetSubMenu()->_SetRoot( m->m_pcRoot );
 		}
 		m->m_nItemCount++;
-		InvalidateLayout();
+		_Layout();
 	}
 	return ( bResult );
 }
@@ -1210,7 +1223,7 @@ MenuItem *Menu::RemoveItem( int nIndex )
 			}
 
 			m->m_nItemCount--;
-			InvalidateLayout();
+			_Layout();
 			break;
 		}
 		nIndex--;
@@ -1253,7 +1266,7 @@ bool Menu::RemoveItem( MenuItem* pcItem )
 			delete pcItem;
 
 			m->m_nItemCount--;
-			InvalidateLayout();
+			_Layout();
 			return true;
 		}
 	}
@@ -1292,7 +1305,7 @@ bool Menu::RemoveItem( Menu* pcMenu )
 			delete pcItem;
 
 			m->m_nItemCount--;
-			InvalidateLayout();
+			_Layout();
 			return true;
 		}
 	}
@@ -1640,6 +1653,14 @@ Point Menu::GetPreferredSize( bool bLargest ) const
  * \author	Kurt Skauen with modifications by the Syllable team.
  *****************************************************************************/
 void Menu::InvalidateLayout()
+{
+	/* The font may be another one */
+	for( MenuItem* pcItem = m->m_pcFirstItem; pcItem != NULL; pcItem = pcItem->_GetNext() )
+		pcItem->m->m_bMeasured = false;
+	_Layout();
+}
+
+void Menu::_Layout()
 {
 	MenuItem *pcItem;
 
