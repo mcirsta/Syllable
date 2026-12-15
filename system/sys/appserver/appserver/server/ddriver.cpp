@@ -365,12 +365,17 @@ int DisplayDriver::GetFramebufferOffset()
 	return ( 0 );
 }
 
+/* Changes the pointer's image; a pointer that is hidden stays hidden, and
+ * MouseOn() shows it */
 void DisplayDriver::SetCursorBitmap( mouse_ptr_mode eMode, const IPoint & cHotSpot, const void *pRaster, int nWidth, int nHeight )
 {
+	bool bVisible = m_pcMouseSprite != NULL;
+
 	SrvSprite::Hide();
 
 	m_cCursorHotSpot = cHotSpot;
 	delete m_pcMouseSprite;
+	m_pcMouseSprite = NULL;
 
 	if( m_pcMouseImage != NULL )
 	{
@@ -401,7 +406,7 @@ void DisplayDriver::SetCursorBitmap( mouse_ptr_mode eMode, const IPoint & cHotSp
 			}
 		}
 	}
-	if( m_pcMouseImage != NULL )
+	if( bVisible )
 	{
 		m_pcMouseSprite = new SrvSprite( IRect( 0, 0, nWidth - 1, nHeight - 1 ), m_cMousePos, m_cCursorHotSpot, g_pcScreenBitmap, m_pcMouseImage, true );
 	}

@@ -23,6 +23,9 @@ say 'until grep -q "input node" /boot/appserver.log; do sleep 0.2; done; cat /bo
 expect "scanned 58 fonts found"
 expect "Using graphics driver framebuffer"
 expect "log4" 60
+# nothing turned the pointer on twice
+say 'echo warnings$(grep -c "^Warning" /boot/appserver.log)\n'
+expect "warnings0"
 if [ -z "$failed" ]
 then
 	n=$(lit "$work/desktop.ppm")
