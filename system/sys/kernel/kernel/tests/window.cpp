@@ -1,0 +1,104 @@
+/* For window_test: a program with a window, on the application server that
+ * the shell of the test started. The window has a line of text, a text field
+ * and a button. It prints where they are on the screen, then what reaches
+ * it: the content of the field each time the button is pressed, the window's
+ * new place when it is moved, and the end when it is closed.
+ */
+#include <stdio.h>
+
+#include <gui/button.h>
+#include <gui/stringview.h>
+#include <gui/textview.h>
+#include <gui/window.h>
+#include <util/application.h>
+#include <util/message.h>
+
+using namespace os;
+
+enum { ID_PRESSED = 1 };
+
+/* prints where something is, in pixels of the screen */
+static void print_place( const char *pzName, Point cPos )
+{
+	printf( "%s at %d %d\n", pzName, ( int )cPos.x, ( int )cPos.y );
+}
+
+static Point middle( View *pcView )
+{
+	Rect cBounds = pcView->GetBounds();
+
+	return ( pcView->ConvertToScreen( Point( cBounds.Width() / 2, cBounds.Height() / 2 ) ) );
+}
+
+class TestWindow : public Window
+{
+public:
+	TestWindow() : Window( Rect( 200, 150, 519, 289 ), "test_window", "A window" )
+	{
+		m_pcText = new StringView( Rect( 10, 10, 309, 29 ), "text", "Syllable draws this line" );
+		m_pcField = new TextView( Rect( 10, 40, 309, 64 ), "field", "" );
+		m_pcButton = new Button( Rect( 110, 90, 209, 119 ), "button", "Press me", new Message( ID_PRESSED ) );
+		AddChild( m_pcText );
+		AddChild( m_pcField );
+		AddChild( m_pcButton );
+	}
+
+	void PrintPlaces()
+	{
+		print_place( "corner", GetFrame().LeftTop() );
+		print_place( "text", middle( m_pcText ) );
+		print_place( "field", middle( m_pcField ) );
+		print_place( "button", middle( m_pcButton ) );
+	}
+
+	virtual void HandleMessage( Message *pcMessage )
+	{
+		switch ( pcMessage->GetCode() )
+		{
+		case ID_PRESSED:
+			printf( "pressed: %s\n", m_pcField->GetValue().AsString().c_str() );
+			break;
+		default:
+			Window::HandleMessage( pcMessage );
+			break;
+		}
+	}
+
+	virtual void FrameMoved( const Point &cDelta )
+	{
+		Rect cFrame = GetFrame();
+
+		printf( "moved to %d %d\n", ( int )cFrame.left, ( int )cFrame.top );
+		Window::FrameMoved( cDelta );
+	}
+
+	virtual bool OkToQuit()
+	{
+		printf( "closed\n" );
+		Application::GetInstance()->PostMessage( M_QUIT );
+		return ( true );
+	}
+
+private:
+	StringView *m_pcText;
+	TextView *m_pcField;
+	Button *m_pcButton;
+};
+
+int main()
+{
+	setvbuf( stdout, NULL, _IOLBF, 0 );
+
+	Application *pcApp = new Application( "application/x-vnd.syllable-window_test" );
+	TestWindow *pcWindow = new TestWindow();
+
+	pcWindow->Show();
+	pcWindow->MakeFocus();
+	pcWindow->Lock();
+	pcWindow->PrintPlaces();
+	pcWindow->Unlock();
+	printf( "shown\n" );
+	pcApp->Run();	/* this thread is the application's, until it quits */
+	printf( "end\n" );
+	return ( 0 );
+}

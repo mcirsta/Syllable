@@ -1278,6 +1278,18 @@ if(SYLLABLE_USERLAND)
             -DTALK=talk_appserver.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/appserver_usb_test
             -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
+        # a program with a window on it, linked with the image's
+        # libsyllable.so.8
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
+            COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include
+                    -o ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window ${tests}/window.cpp
+                    -L${SYLLABLE_LIBS}/lib -lsyllable
+            DEPENDS ${tests}/window.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
+                    ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC}
+            VERBATIM)
+        add_custom_target(disk_program_window ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/window)
+        add_disk_program_test(window_test window window)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)
