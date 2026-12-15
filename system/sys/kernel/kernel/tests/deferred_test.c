@@ -38,8 +38,10 @@ static void record( void *pData )
 	UNLOCK( g_hLock );
 }
 
-/* A timer's function is called from the timer interrupt. Nothing runs
-   between the calls here, so the second one for work 0 finds it scheduled. */
+/* A timer's function is called from the timer interrupt. test_order() holds
+   g_hLock meanwhile, so the thread, which may be on another processor, gets
+   no further than record() for work 2, and the second call for work 0 finds
+   it scheduled. */
 static void tick( void *pData )
 {
 	schedule_deferred_work( g_apsWork[2] );
@@ -58,8 +60,12 @@ static void test_order( void )
 		g_apsWork[i] = create_deferred_work( record, ( void * )i );
 		CHECK( g_apsWork[i] != NULL );
 	}
+	LOCK( g_hLock );
 	start_timer( hTimer, tick, NULL, 10000, true );
-	snooze( 200000 );
+	snooze( 100000 );
+	CHECK( g_nRuns == 0 );
+	UNLOCK( g_hLock );
+	snooze( 100000 );
 	CHECK( g_nRuns == 3 );
 	CHECK( g_anOrder[0] == 2 && g_anOrder[1] == 0 && g_anOrder[2] == 1 );
 	delete_timer( hTimer );
