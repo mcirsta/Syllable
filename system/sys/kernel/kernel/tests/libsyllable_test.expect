@@ -22,5 +22,6 @@ sleeper: ended, id -1
 program file: 1 ELF 1
 looper terminated
 cleanup: 0
+late looper ended
 exit status 0
 TEST END

@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <vector>
 
+#include <syllable/threads.h>
+
 #include <storage/directory.h>
 #include <storage/file.h>
 #include <storage/nodemonitor.h>
@@ -109,9 +111,46 @@ public:
 	int m_nSum;
 };
 
+/* A looper that is still ending when the program has run its exit handlers,
+ * as one is that got M_QUIT just before main() returned. */
+static sem_t g_sExiting;
+static thread_id g_hLate = -1;
+
+class LateLooper : public os::Looper
+{
+public:
+	LateLooper() : os::Looper( "late_looper" ) {}
+	~LateLooper()
+	{
+		sem_post( &g_sEvent );
+		while( sem_wait( &g_sExiting ) < 0 )
+		{
+		}
+	}
+};
+
+/* exit() calls this after the exit handlers, which are the destructors of
+ * all static objects */
+__attribute__((destructor)) static void after_exit_handlers()
+{
+	thread_info sInfo;
+
+	if( g_hLate < 0 )
+	{
+		return;
+	}
+	sem_post( &g_sExiting );
+	while( get_thread_info( g_hLate, &sInfo ) >= 0 )
+	{
+		usleep( 1000 );
+	}
+	printf( "late looper ended\n" );
+}
+
 int main()
 {
 	sem_init( &g_sEvent, 0, 0 );
+	sem_init( &g_sExiting, 0, 0 );
 
 	/* a message, flattened and read back */
 	os::Message cMsg( 7 );
@@ -247,5 +286,11 @@ int main()
 	unlink( "/tmp/lsy/link" );
 	unlink( "/tmp/lsy/file" );
 	printf( "cleanup: %d\n", rmdir( "/tmp/lsy" ) );
+
+	/* a looper that outlives main() */
+	LateLooper *pcLate = new LateLooper;
+	g_hLate = pcLate->Run();
+	pcLate->PostMessage( M_QUIT );
+	wait_event( "late looper" );
 	return 0;
 }

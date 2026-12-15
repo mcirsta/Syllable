@@ -149,10 +149,12 @@ class Looper::Private
 
 //-------------------- Static members   --------------------------------------
 
-static Locker g_cLooperListMutex( "looper_list_lock" );
-static std::map <Looper *, int >g_cLooperPtrMap;
-static std::map <thread_id, Looper * >g_cLooperThreadMap;
-static std::map <port_id, Looper * >g_cLooperPortMap;
+/* Never deleted: loopers may still run, and end, after exit() has destroyed
+ * the static objects. */
+static Locker &g_cLooperListMutex = *new Locker( "looper_list_lock" );
+static std::map <Looper *, int >&g_cLooperPtrMap = *new std::map <Looper *, int >;
+static std::map <thread_id, Looper * >&g_cLooperThreadMap = *new std::map <thread_id, Looper * >;
+static std::map <port_id, Looper * >&g_cLooperPortMap = *new std::map <port_id, Looper * >;
 
 Looper::TimerNode::TimerNode( Handler * pcHandler, int nID, bigtime_t nPeriode, bool bOneShot )
 {
