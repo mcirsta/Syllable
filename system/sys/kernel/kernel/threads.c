@@ -780,11 +780,11 @@ void Thread_Delete( Thread_s *psThread )
 		}
 	}
 
-	atomic_dec( &psProc->pr_nThreadCount );
-
-	kassertw( atomic_read( &psProc->pr_nThreadCount ) >= 0 );
-
-	if ( atomic_read( &psProc->pr_nThreadCount ) == 0 )
+	/* The count goes down and is tested in one step: two threads of the
+	 * process may be deleted at once on two processors (a parent's wait
+	 * for the first and init's for the others), and only the last one
+	 * may free the process, which the other must not look at again. */
+	if ( atomic_dec_and_test( &psProc->pr_nThreadCount ) )
 	{
 		remove_process( psProc );
 		delete_semaphore( psProc->pr_hSem );
