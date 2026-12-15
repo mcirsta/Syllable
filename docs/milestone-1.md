@@ -416,7 +416,7 @@ It showed faults in what is below it:
 - The application server had a default fixed font that does not exist. A program that asked for it lost the font that it had, and its size of 0 ended the terminal with a division by zero. The server has Bitstream Vera Sans Mono now, as the configuration of 0.6.7 had it, and a font that cannot be opened changes nothing. It also used a font after it gave it back, when only a flag changed that its glyphs do not depend on.
 - Without a keymap the server used its built-in one, which types `-` for `/`. The American one is on the image, made from its text by `keymapconv`.
 
-**The system starts with the desktop (2026-12-15).** `init` starts the application server, the registrar and the dock at once, as root until there is a login, and the dock is on the screen about half a second after the shell on the serial port answers (QEMU without KVM). It keeps them running: a dock that crashes comes back alone, with the programs still open; a new registrar brings a new dock, which would not find it otherwise; with the server all three start anew; a logout closes the programs and starts the next session. What they print is in `/var/log/desktop`, the last start's in `desktop.old`. If they fail three times in a row the screen gets a shell, and the end of that shell tries the desktop again. The kernel's argument `bootmode=text` gives the shell at once. `desktop_test` does all this and turns the system off from the dock's menu; the other tests of the disk use the text mode.
+**The system starts with the desktop (2026-12-15).** `init` starts the application server, the registrar and the dock at once, and the dock is on the screen about half a second after the shell on the serial port answers (QEMU without KVM). It keeps them running: a dock that crashes comes back alone, with the programs still open; a new registrar brings a new dock, which would not find it otherwise; with the server all three start anew; a logout closes the programs and ends the session. What they print is in `/var/log/desktop`, the last start's in `desktop.old`. If they fail three times in a row the screen gets a shell, and the end of that shell tries the desktop again. The kernel's argument `bootmode=text` gives the shell at once. `desktop_test` does all this and turns the system off from the dock's menu; the other tests of the disk use the text mode.
 
 It showed four faults, all from 0.6.7:
 
@@ -424,3 +424,16 @@ It showed four faults, all from 0.6.7:
 - `os::Settings` read the program's name from memory that it had given back, which went well by luck in every program with settings.
 - The kernel kept the port of an application server that was gone, so that a program started before the next server was ready ended with an error. It waits now, as at the start (`ports_test`).
 - `clone_area()` wrote the address of the new area into the program's memory with the lock of all areas held, and through an unchecked pointer. Just after a `fork()`, as in a terminal that starts its shell, that write faults, and the fault needs the same lock (`ports_test`).
+
+**The login (2026-12-15).** The screen starts with the login window of 0.6.7, `/usr/bin/dlogin` (128 KB). The image has two accounts, root and the normal user syllable, each with its name as the password, until an installer asks for them (owner). The users are in `/etc/passwd` and `/etc/group`, the passwords as SHA-512 hashes in `/etc/shadow`, which only root can read. There is no automatic login.
+
+`init` keeps the server and the login window running as root. The window only finds out who is there: it checks the password, writes the user's name into a pipe from `init` and ends. `init` then makes the home directory if it is missing, with mode 0700, and starts the registrar and the dock as that user, so no program of the session ever runs as root. When the dock ends because the user logs out, the registrar is ended and the window comes back, with the last user selected. In 0.6.7 the login window stayed as the parent of the session.
+
+The window has the list of the 104 keymaps for Latin scripts, 0.66 MB, and remembers each user's. It can turn the system off. Its time had a timer of one second; now it waits for the next minute, so that the window wakes once a minute. A click on a user goes on to the password.
+
+`login_test` has a wrong password refused, logs in as the normal user and has the terminal show what they may not do: read the passwords, write to the system, read the disk, look into root's home, format. It chooses the Belgian keymap for root, finds it again after the next logout, and turns the system off from the window. `desktop_test` logs in as well.
+
+It showed two faults in the kernel:
+
+- A path that ends in a slash did not go through a link: `stat( "/root/" )` described the link, not the directory, and `lstat()` too; and a file could be opened by its name with a slash after it. Both are as on Linux now (`files_test`).
+- Programs for the old native interface could restart the machine, set the clock or write to the PCI bus for every user, as those calls ask for no right. Only root can start such a program now.

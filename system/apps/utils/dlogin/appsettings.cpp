@@ -1,117 +1,69 @@
+#include <stdio.h>
+#include <storage/file.h>
+
 #include "appsettings.h"
 
-#include <storage/file.h>
-#include <storage/memfile.h>
+#define SETTINGS_FILE	"/var/lib/dlogin"
 
 using namespace os;
 
-
 AppSettings::AppSettings()
 {
-	/* Load the autologin file then close it */
-	try {
-		File* pcAutoLoginFile = new File( "/system/config/autologin", O_RDONLY );
-		Settings* pcAutoLoginSettings = new Settings( pcAutoLoginFile );
-		pcAutoLoginSettings->Load();
-		
-		m_bAutoLogin = pcAutoLoginSettings->GetBool( "auto_login", false );
-		m_zAutoLoginUser = pcAutoLoginSettings->GetString( "auto_login_user", "" );
-		
-		delete( pcAutoLoginSettings );
-	} catch( ... ) {
-		m_bAutoLogin = false;
-		m_zAutoLoginUser = "";
+	File* pcFile = new File();
+
+	m_pcSettings = NULL;
+	if( pcFile->SetTo( SETTINGS_FILE, O_RDWR | O_CREAT ) < 0 )
+	{
+		fprintf( stderr, "dlogin: cannot write to " SETTINGS_FILE "\n" );
+		delete( pcFile );
+		return;
 	}
-	
-	/* Load the settings file */
-	try {
-		m_pcSettingsFile = new File( "/system/config/login", O_RDWR | O_CREAT );
-		m_pcSettings = new Settings( m_pcSettingsFile );
-		m_pcSettings->Load();
-	} catch( ... ) {
-		dbprintf( "Could not access settings file!\n" );
-		if( m_pcSettings ) delete( m_pcSettings );
-		else if( m_pcSettingsFile ) delete( m_pcSettingsFile );
-		
-		m_pcSettingsFile = NULL;
-		m_pcSettings = NULL;
-	}
+	m_pcSettings = new Settings( pcFile );
+	m_pcSettings->Load();
 }
 
 AppSettings::~AppSettings()
 {
+	delete( m_pcSettings );
 }
 
-status_t AppSettings::Save()
+void AppSettings::Save()
 {
-	if( m_pcSettings == NULL ) return( -1 );
-	status_t nResult = m_pcSettings->Save();
-	m_pcSettingsFile->Flush();
-	return( nResult );
-}
-
-bool AppSettings::IsAutoLoginEnabled()
-{
-	return( m_bAutoLogin );
-}
-
-String AppSettings::GetAutoLoginUser()
-{
-	return( m_zAutoLoginUser );
+	if( m_pcSettings != NULL && m_pcSettings->Save() < 0 )
+		fprintf( stderr, "dlogin: cannot write to " SETTINGS_FILE "\n" );
 }
 
 String AppSettings::GetActiveUser()
 {
-	if( m_pcSettings == NULL ) return( "" );
-	
-	return( m_pcSettings->GetString( "active_user", "" ) );
+	return( m_pcSettings != NULL ? m_pcSettings->GetString( "active_user", "" ) : String( "" ) );
 }
 
-status_t AppSettings::SetActiveUser( const String& zUser )
+void AppSettings::SetActiveUser( const String& zUser )
 {
-	if( m_pcSettings == NULL ) return( -1 );
-
-	return( m_pcSettings->SetString( "active_user", zUser ) );
+	if( m_pcSettings != NULL )
+		m_pcSettings->SetString( "active_user", zUser );
 }
 
-String AppSettings::FindKeymapForUser( const String& zUserName )
+/* The message "keymaps" in the file has a string for each user */
+String AppSettings::FindKeymapForUser( const String& zUser )
 {
-	if( m_pcSettings == NULL ) return( "" );
-
-	/* Per-user most-recently-used keymaps are stored in a message 'keymaps'.
-	   We treat the 'keymaps' message as a map from username to keymap, using the member name as the index.
-	 */
-	Message cMsg;
-	if( m_pcSettings->FindMessage( "keymaps", &cMsg ) != 0 ) { return( "" ); }
-	
+	Message cKeymaps;
 	String zKeymap;
-	if( cMsg.FindString( zUserName.c_str(), &zKeymap ) != 0 ) { return( "" ); }
-	
+
+	if( m_pcSettings != NULL && m_pcSettings->FindMessage( "keymaps", &cKeymaps ) == 0 )
+		cKeymaps.FindString( zUser.c_str(), &zKeymap );
 	return( zKeymap );
 }
 
-
-status_t AppSettings::SetKeymapForUser( const String& zUser, const String& zKeymap )
+void AppSettings::SetKeymapForUser( const String& zUser, const String& zKeymap )
 {
-	if( m_pcSettings == NULL ) return( -1 );
+	Message cKeymaps;
 
-	Message cMsg;
-	m_pcSettings->FindMessage( "keymaps", &cMsg );
-	String zOldKeymap;
-
-	int nResult;
-	/* Only save the config file if the keymap has actually changed */
-	if( cMsg.FindString( zUser.c_str(), &zOldKeymap ) != 0 || zOldKeymap != zKeymap )
-	{
-		cMsg.RemoveName( zUser.c_str() );
-		nResult = cMsg.AddString( zUser.c_str(), zKeymap );
-		if( nResult != 0 ) return( nResult );
-		
-		m_pcSettings->RemoveName( "keymaps" );
-		nResult = m_pcSettings->AddMessage( "keymaps", &cMsg );
-	}
-
-	return( nResult );
+	if( m_pcSettings == NULL )
+		return;
+	m_pcSettings->FindMessage( "keymaps", &cKeymaps );
+	cKeymaps.RemoveName( zUser.c_str() );
+	cKeymaps.AddString( zUser.c_str(), zKeymap );
+	m_pcSettings->RemoveName( "keymaps" );
+	m_pcSettings->AddMessage( "keymaps", &cKeymaps );
 }
-
-

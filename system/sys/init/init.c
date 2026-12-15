@@ -17,10 +17,12 @@
  *
  * Then these are kept running, each started again when it ends: a shell on
  * the first serial port, and on the screen the desktop, which is the
- * application server, the registrar and the dock. They wait for each other
- * where they need to, so all start at once. The dock ends when the user
- * logs out; until there is a login, that starts the next session. What the
- * desktop's programs write goes to /var/log/desktop.
+ * application server with the login window or with a session. The login
+ * window, /usr/bin/dlogin, ends when somebody has logged in and gives their
+ * name to this program, which starts the session as that user: the registrar
+ * and the dock. They wait for each other where they need to, so they start at
+ * once. The dock ends when the user logs out, which brings the login window
+ * back. What the desktop's programs write goes to /var/log/desktop.
  *
  * The screen has a shell instead of the desktop with the kernel's argument
  * bootmode=text, without a frame buffer, and when the desktop fails
@@ -33,8 +35,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <limits.h>
 #include <net/if.h>
+#include <pwd.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +68,9 @@
 #define RUN_TIME	10
 #define MAX_FAILURES	3
 
+/* The file that the login window writes the user's name to */
+#define SESSION_FILE	3
+
 /* The programs that are kept running: shells, with their terminal and its
  * type, and those of the desktop, which have no type.
  */
@@ -72,6 +79,7 @@ enum
 	SERIAL_SHELL,
 	SCREEN_SHELL,
 	SERVER,
+	LOGIN,
 	REGISTRAR,
 	DOCK,
 	NUM_PROGRAMS
@@ -88,6 +96,7 @@ static struct
 	{ "/dev/misc/com/1", "vt100", -1, 0 },
 	{ "/dev/tty1", "xterm", -1, 0 },
 	{ "/usr/bin/appserver", NULL, -1, 0 },
+	{ "/usr/bin/dlogin", NULL, -1, 0 },
 	{ "/usr/bin/registrar", NULL, -1, 0 },
 	{ "/usr/bin/Dock", NULL, -1, 0 }
 };
@@ -96,24 +105,37 @@ static int g_bTextMode;		/* no desktop is wanted */
 static int g_bDesktop;		/* the screen has the desktop, not a shell */
 static int g_nFailures;		/* of the desktop's programs, in a row */
 static int g_nDesktopLog = -1;
+static char g_zUser[LOGIN_NAME_MAX];	/* whose session it is, "" without one */
+static int g_nLoginPipe = -1;	/* what the login window writes is read here */
 
 static void make_places( void )
 {
-	static const char *const apzMemory[] = { "/tmp", "/run" };
+	static const struct
+	{
+		const char *pzPath;
+		mode_t nMode;
+	} asMemory[] = { { "/tmp", 01777 }, { "/run", 0755 }, { "/home", 0755 } };
+	int nMemory = 3;
 	char zTarget[NAME_MAX + 8];
 	char zLink[NAME_MAX + 8];
 	struct dirent *psEntry;
 	struct stat sStat;
 	DIR *pDir = opendir( "/boot" );
-	size_t i;
+	int i;
 
 	if ( pDir == NULL )
 	{
 		printf( "init: /boot: %s\n", strerror( errno ) );
 	}
+	/* the homes are in memory too where the disk cannot be written, as on
+	 * the CD */
+	if ( access( "/boot/home", W_OK ) == 0 )
+	{
+		nMemory = 2;
+	}
 	while ( pDir != NULL && ( psEntry = readdir( pDir ) ) != NULL )
 	{
-		if ( psEntry->d_name[0] == '.' )
+		if ( psEntry->d_name[0] == '.' || ( nMemory == 3 && strcmp( psEntry->d_name, "home" ) == 0 ) )
 		{
 			continue;
 		}
@@ -129,11 +151,12 @@ static void make_places( void )
 		closedir( pDir );
 	}
 	/* files that do not outlive the session, in memory */
-	for ( i = 0; i < sizeof( apzMemory ) / sizeof( apzMemory[0] ); ++i )
+	for ( i = 0; i < nMemory; ++i )
 	{
-		if ( mkdir( apzMemory[i], 0777 ) < 0 || mount( "", apzMemory[i], "tmpfs", 0, NULL ) < 0 )
+		if ( mkdir( asMemory[i].pzPath, 0755 ) < 0 || mount( "", asMemory[i].pzPath, "tmpfs", 0, NULL ) < 0 ||
+		     chmod( asMemory[i].pzPath, asMemory[i].nMode ) < 0 )
 		{
-			printf( "init: %s: %s\n", apzMemory[i], strerror( errno ) );
+			printf( "init: %s: %s\n", asMemory[i].pzPath, strerror( errno ) );
 		}
 	}
 	/* the kernel's view of the processes, as on Linux */
@@ -229,6 +252,8 @@ static void start_log( void )
 		printf( "init: /dev/log: %s\n", strerror( errno ) );
 	}
 	start_service( apzArgs );
+	/* for the messages of every user's programs */
+	chmod( LOG_SOCKET, 0666 );
 }
 
 /* Starts klogd, which passes the kernel's log to the system log, from the
@@ -317,22 +342,57 @@ static void open_desktop_log( void )
 	}
 }
 
-/* Runs the program pzPath of the desktop in the calling process. It is the
- * first one of its process group, which what it starts belongs to as well.
- * Returns only when that fails.
- */
-static int run_desktop_program( const char *pzPath )
+/* Makes the calling process one of the user g_zUser. */
+static int become_user( void )
 {
+	struct passwd *psUser = getpwnam( g_zUser );
+
+	if ( psUser == NULL || initgroups( psUser->pw_name, psUser->pw_gid ) < 0 ||
+	     setgid( psUser->pw_gid ) < 0 || setuid( psUser->pw_uid ) < 0 )
+	{
+		fprintf( stderr, "init: cannot become the user %s: %s\n", g_zUser, strerror( errno ) );
+		return( -1 );
+	}
+	setenv( "HOME", psUser->pw_dir, 1 );
+	setenv( "USER", psUser->pw_name, 1 );
+	setenv( "LOGNAME", psUser->pw_name, 1 );
+	setenv( "SHELL", psUser->pw_shell, 1 );
+	return( 0 );
+}
+
+/* Runs a program of the desktop in the calling process. It is the first one
+ * of its process group, which what it starts belongs to as well. Returns only
+ * when that fails.
+ */
+static int run_desktop_program( int nProgram, int nLoginPipe )
+{
+	const char *pzPath = g_asPrograms[nProgram].pzPath;
 	int nNull = open( "/dev/null", O_RDWR | O_CLOEXEC );
 
 	setsid();
-	if ( chdir( HOME ) < 0 )
-	{
-		printf( "init: %s: %s\n", HOME, strerror( errno ) );
-	}
 	dup2( nNull, 0 );
 	dup2( g_nDesktopLog >= 0 ? g_nDesktopLog : nNull, 1 );
 	dup2( 1, 2 );
+	if ( nProgram == LOGIN )
+	{
+		/* dup2() of a file to itself would leave it to be closed */
+		if ( nLoginPipe == SESSION_FILE )
+		{
+			fcntl( SESSION_FILE, F_SETFD, 0 );
+		}
+		else
+		{
+			dup2( nLoginPipe, SESSION_FILE );
+		}
+	}
+	if ( nProgram >= REGISTRAR && become_user() < 0 )
+	{
+		return( 1 );
+	}
+	if ( chdir( getenv( "HOME" ) ) < 0 )
+	{
+		fprintf( stderr, "init: %s: %s\n", getenv( "HOME" ), strerror( errno ) );
+	}
 	execl( pzPath, pzPath, NULL );
 	fprintf( stderr, "init: %s: %s\n", pzPath, strerror( errno ) );
 	return( 1 );
@@ -353,6 +413,7 @@ static int can_have_desktop( void )
 {
 	return( !g_bTextMode && access( FRAMEBUFFER, F_OK ) == 0 &&
 		access( g_asPrograms[SERVER].pzPath, X_OK ) == 0 &&
+		access( g_asPrograms[LOGIN].pzPath, X_OK ) == 0 &&
 		access( g_asPrograms[DOCK].pzPath, X_OK ) == 0 );
 }
 
@@ -364,6 +425,11 @@ static int is_wanted( int nProgram )
 		return( access( g_asPrograms[nProgram].pzPath, F_OK ) == 0 );
 	case SCREEN_SHELL:
 		return( !g_bDesktop && access( g_asPrograms[nProgram].pzPath, F_OK ) == 0 );
+	case LOGIN:
+		return( g_bDesktop && g_zUser[0] == '\0' );
+	case REGISTRAR:
+	case DOCK:
+		return( g_bDesktop && g_zUser[0] != '\0' );
 	default:
 		return( g_bDesktop );
 	}
@@ -373,13 +439,24 @@ static void start_program( int nProgram )
 {
 	const char *pzPath = g_asPrograms[nProgram].pzPath;
 	const char *pzTerm = g_asPrograms[nProgram].pzTerm;
-	pid_t hChild = fork();
+	int anPipe[2] = { -1, -1 };
+	pid_t hChild;
 
+	if ( nProgram == LOGIN )
+	{
+		close( g_nLoginPipe );
+		if ( pipe2( anPipe, O_CLOEXEC ) < 0 )
+		{
+			printf( "init: pipe: %s\n", strerror( errno ) );
+		}
+		g_nLoginPipe = anPipe[0];
+	}
+	hChild = fork();
 	if ( hChild == 0 )
 	{
 		if ( pzTerm == NULL )
 		{
-			_exit( run_desktop_program( pzPath ) );
+			_exit( run_desktop_program( nProgram, anPipe[1] ) );
 		}
 		setenv( "TERM", pzTerm, 1 );
 		_exit( run_shell( pzPath ) );
@@ -388,6 +465,7 @@ static void start_program( int nProgram )
 	{
 		printf( "init: fork: %s\n", strerror( errno ) );
 	}
+	close( anPipe[1] );
 	g_asPrograms[nProgram].hProcess = hChild;
 	g_asPrograms[nProgram].nStarted = get_seconds();
 }
@@ -408,6 +486,60 @@ static void stop_program( int nProgram )
 	{
 	}
 	g_asPrograms[nProgram].hProcess = -1;
+}
+
+/* The login window has ended: starts the session of the user whose name it
+ * wrote, if it did. Their home is made when it is not there yet. Returns
+ * whether there is a session.
+ */
+static int start_session( void )
+{
+	ssize_t nSize = read( g_nLoginPipe, g_zUser, sizeof( g_zUser ) - 1 );
+	struct passwd *psUser;
+
+	g_zUser[nSize > 0 ? nSize : 0] = '\0';
+	g_zUser[strcspn( g_zUser, "\n" )] = '\0';
+	if ( g_zUser[0] == '\0' )
+	{
+		return( 0 );
+	}
+	psUser = getpwnam( g_zUser );
+	if ( psUser == NULL )
+	{
+		printf( "init: there is no user %s\n", g_zUser );
+		g_zUser[0] = '\0';
+		return( 0 );
+	}
+	if ( mkdir( psUser->pw_dir, 0700 ) == 0 )
+	{
+		chown( psUser->pw_dir, psUser->pw_uid, psUser->pw_gid );
+	}
+	/* the one of the last session, should it still be there */
+	stop_program( REGISTRAR );
+	printf( "init: %s has logged in\n", g_zUser );
+	return( 1 );
+}
+
+/* The dock has ended as it does when the user logs out */
+static void end_session( void )
+{
+	printf( "init: %s has logged out\n", g_zUser );
+	g_zUser[0] = '\0';
+	/* it writes what the last programs told it */
+	if ( g_asPrograms[REGISTRAR].hProcess >= 0 )
+	{
+		kill( g_asPrograms[REGISTRAR].hProcess, SIGTERM );
+	}
+}
+
+/* Ends the whole desktop: without the server all windows are gone. */
+static void stop_desktop( void )
+{
+	stop_program( SERVER );
+	stop_program( LOGIN );
+	stop_program( REGISTRAR );
+	stop_program( DOCK );
+	g_zUser[0] = '\0';
 }
 
 /* A program has ended. Returns whether it looks as if it cannot run, so that
@@ -431,25 +563,35 @@ static int program_ended( int nProgram, int nStatus )
 		g_nFailures = 0;
 		return( bFailed );
 	}
-	/* without the server all windows are gone, and the dock does not find
-	 * a registrar that started after it knew another one */
-	if ( nProgram == SERVER )
+	switch ( nProgram )
 	{
-		stop_program( REGISTRAR );
+	case SERVER:
+		stop_desktop();
+		break;
+	case LOGIN:
+		if ( nStatus == 0 && !start_session() )
+		{
+			bFailed = 1;
+		}
+		break;
+	case REGISTRAR:
+		/* the dock does not find a registrar that started after it knew
+		 * another one */
 		stop_program( DOCK );
-	}
-	if ( nProgram == REGISTRAR )
-	{
-		stop_program( DOCK );
+		break;
+	case DOCK:
+		if ( nStatus == 0 )
+		{
+			end_session();
+		}
+		break;
 	}
 	g_nFailures = bFailed ? g_nFailures + 1 : 0;
 	if ( g_nFailures == MAX_FAILURES )
 	{
 		printf( "init: the desktop cannot run, see %s/desktop\n", log_directory() );
 		g_bDesktop = 0;
-		stop_program( SERVER );
-		stop_program( REGISTRAR );
-		stop_program( DOCK );
+		stop_desktop();
 	}
 	return( bFailed );
 }
@@ -462,11 +604,14 @@ int main( int argc, char **argv )
 	printf( "init: starting\n" );
 	/* the kernel's argument bootmode=, or "normal" */
 	g_bTextMode = argc > 1 && strcmp( argv[argc - 1], "text" ) == 0;
+	umask( 022 );
 	make_places();
 	clearenv();
 	setenv( "PATH", "/sbin:/bin:/usr/bin", 1 );
 	setenv( "HOME", HOME, 1 );
 	setenv( "USER", "root", 1 );
+	setenv( "LOGNAME", "root", 1 );
+	setenv( "SHELL", SHELL, 1 );
 	chdir( "/" );
 	start_log();
 	start_kernel_log();

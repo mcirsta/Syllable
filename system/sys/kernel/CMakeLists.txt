@@ -981,7 +981,8 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
     # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
-    set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/aterm ${apps_root}/bin/Dock)
+    set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/aterm ${apps_root}/bin/Dock
+        ${apps_root}/bin/dlogin)
     set(dock_plugin_files ${apps_root}/lib/syllable/dock/Clock.so)
     set(desktop_files ${apps_root}/share/applications/aclock.desktop
         ${apps_root}/share/applications/aterm.desktop)
@@ -1117,7 +1118,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/sbin
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
                 ${image_dir}/root/var/log ${image_dir}/root/usr/lib ${image_dir}/root/usr/bin
-                ${image_dir}/root/root
+                ${image_dir}/root/root ${image_dir}/root/home ${image_dir}/root/var/lib
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
@@ -1146,6 +1147,14 @@ if(SYLLABLE_USERLAND)
         ${app_commands}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
+        # The accounts: root, and the user syllable, each with the name for a
+        # password (owner), until an installer asks for them. Only root may
+        # read the passwords, and only root enters its home.
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/passwd ${image_dir}/root/etc/passwd
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/group ${image_dir}/root/etc/group
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/shadow ${image_dir}/root/etc/shadow
+        COMMAND chmod 600 ${image_dir}/root/etc/shadow
+        COMMAND chmod 700 ${image_dir}/root/root
         # the name servers are written while the system runs: init makes /run
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run/resolv.conf ${image_dir}/root/etc/resolv.conf
         COMMAND ${CMAKE_COMMAND} -E create_symlink /run ${image_dir}/root/var/run
@@ -1165,6 +1174,9 @@ if(SYLLABLE_USERLAND)
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
+                ${CMAKE_CURRENT_SOURCE_DIR}/../init/passwd
+                ${CMAKE_CURRENT_SOURCE_DIR}/../init/group
+                ${CMAKE_CURRENT_SOURCE_DIR}/../init/shadow
                 ${tz_files} ${SYLLABLE_TZDATA_SOURCE}/version ${SYLLABLE_TZDATA_SOURCE}/leapseconds
                 ${font_files} ${keymaps}
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
@@ -1370,6 +1382,8 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(dock_test desk dock)
         # the start with the desktop, which init keeps running
         add_disk_program_test(desktop_test desk desktop -DDESKTOP=ON)
+        # the login window, and what the session of a normal user can do
+        add_disk_program_test(login_test desk login -DDESKTOP=ON)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)

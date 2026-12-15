@@ -1,26 +1,22 @@
-#ifndef _LOGIN_IMAGE_VIEW_H
-#define _LOGIN_IMAGE_VIEW_H
+#ifndef LOGIN_IMAGE_VIEW_H
+#define LOGIN_IMAGE_VIEW_H
 
-#include <gui/imageview.h>
+#include <gui/image.h>
 #include <gui/view.h>
 
-#include "commonfuncs.h"
+/* A picture in the file of the program. NULL if it is not there. */
+os::BitmapImage* LoadPicture( const char* pzName );
 
-using namespace os;
-
-class LoginImageView : public View
+/* The background, as large as the screen */
+class LoginImageView : public os::View
 {
 public:
-	LoginImageView(const Rect&);
+	LoginImageView( const os::Rect& cRect );
 	~LoginImageView();
-	
-	void Paint(const Rect&);
-	void ResizeBackground();
+
+	void Paint( const os::Rect& cRect );
 private:
-	BitmapImage* pcImage;
-	
+	os::BitmapImage* m_pcImage;
 };
 
-#endif	
-
-
+#endif

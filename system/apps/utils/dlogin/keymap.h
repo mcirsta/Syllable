@@ -1,45 +1,33 @@
-#ifndef _KEYMAP_H
-#define _KEYMAP_H
+#ifndef KEYMAP_SELECTOR_H
+#define KEYMAP_SELECTOR_H
 
-#include <util/keymap.h>
-#include <gui/layoutview.h>
-#include <gui/stringview.h>
 #include <gui/dropdownmenu.h>
+#include <gui/layoutview.h>
 #include <util/messenger.h>
-#include <util/message.h>
 
+/* The list of the keymaps, with the one in use selected */
 class KeymapSelector : public os::LayoutView
 {
-public:
-	KeymapSelector(const os::Messenger&);
-	
-	void Layout();
-	void AttachedToWindow();
-	os::Point GetPreferredSize(bool) const;
-	os::String GetKeymap()
-	{
-		return m_pcMenu->GetCurrentString();
-	}
-	void SelectKeymap( const os::String& zKeymap );
-	
-	void Activated( bool bIsActive );
-	void SetTabOrder( int nOrder = os::NEXT_TAB_ORDER );
-	
 public:
 	enum
 	{
 		M_SELECT = 1000000001
 	};
+
+	KeymapSelector( const os::Messenger& cTarget );
+
+	void AttachedToWindow();
+	void SetTabOrder( int nOrder = os::NEXT_TAB_ORDER );
+	/* Does nothing when there is no such keymap */
+	void SelectKeymap( const os::String& zKeymap );
+
+	os::String GetKeymap()
+	{
+		return( m_pcMenu->GetCurrentString() );
+	}
 private:
-	os::HLayoutNode* m_pcRoot;
 	os::DropdownMenu* m_pcMenu;
-	os::StringView* m_pcString;
-	os::Keymap* map;
-	os::Messenger m_cParent;
+	os::Messenger m_cTarget;
 };
 
 #endif
-
-
-
-

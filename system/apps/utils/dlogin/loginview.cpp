@@ -1,252 +1,178 @@
-#include "loginview.h"
-#include "commonfuncs.h"
-#include "messages.h"
-#include "keymap.h"
-
-#include <gui/requesters.h>
-
-#include <stdio.h>
 #include <pwd.h>
+#include <stdio.h>
+#include <gui/frameview.h>
 
+#include "loginimageview.h"
+#include "loginview.h"
+#include "messages.h"
+#include "resources/dlogin.h"
 
-class LoginIconData : public os::IconData
+using namespace os;
+
+class LoginIconData : public IconData
 {
 public:
-	os::String m_zDisplayName;
-	os::String m_zUserName;
+	String m_zUserName;
+	uid_t m_nUser;
 };
 
-LoginView::LoginView( Rect cRect, Window* pcParent, AppSettings* pcAppSettings ) : View(cRect,"login_view")
-{	
-	pcParentWindow = pcParent;
-	pcSettings = pcAppSettings;
-	Layout();
-	
-	pcParentWindow->SetDefaultButton(pcLoginButton);
+LoginView::LoginView( const Rect& cRect, Window* pcWindow, AppSettings* pcSettings ) : View( cRect, "login_view" )
+{
+	m_pcSettings = pcSettings;
+	float vWidth = GetBounds().Width();
+
+	m_pcUsers = new IconView( Rect( 1, 2, vWidth - 2, 82 ), "user_iconview", CF_FOLLOW_ALL );
+	m_pcUsers->SetMultiSelect( false );
+	m_pcUsers->SetTarget( pcWindow );
+	m_pcUsers->SetSelChangeMsg( new Message( M_SEL_CHANGED ) );
+	/* A click on a user, or the return key, goes on to the password; the
+	   arrow keys only select */
+	m_pcUsers->SetSingleClick( true );
+	m_pcUsers->SetInvokeMsg( new Message( M_USER_CHOSEN ) );
+	AddUsers();
+	m_pcUsers->SetTabOrder( NEXT_TAB_ORDER );
+
+	FrameView* pcFrameView = new FrameView( Rect( 0, 1, vWidth - 1, 84 ), "frame_view", "", CF_FOLLOW_ALL );
+	pcFrameView->AddChild( m_pcUsers );
+	AddChild( pcFrameView );
+
+	LayoutView* pcLayoutView = new LayoutView( Rect( 0, 89, vWidth, GetBounds().Height() ), "layout_view", NULL );
+
+	Button* pcLogin = new Button( Rect(), "login_but", MSG_MAINWND_BUTTON_LOGIN, new Message( M_LOGIN ) );
+	HLayoutNode* pcPassNode = new HLayoutNode( "pass_node" );
+	pcPassNode->AddChild( new HLayoutSpacer( "", 2, 2 ) );
+	pcPassNode->AddChild( new StringView( Rect(), "pass_string", MSG_MAINWND_PASSWORD ) );
+	pcPassNode->AddChild( new HLayoutSpacer( "", 2, 2 ) );
+	pcPassNode->AddChild( m_pcPassword = new TextView( Rect(), "pass_text", "" ) );
+	m_pcPassword->SetPasswordMode( true );
+	m_pcPassword->SetMaxPreferredSize( 28, 1 );
+	m_pcPassword->SetMinPreferredSize( 28, 1 );
+	m_pcPassword->SetTabOrder( NEXT_TAB_ORDER );
+	pcPassNode->AddChild( new HLayoutSpacer( "", 5, 5 ) );
+	pcPassNode->AddChild( pcLogin );
+	pcLogin->SetTabOrder( NEXT_TAB_ORDER );
+	pcPassNode->AddChild( new HLayoutSpacer( "", 2, 2 ) );
+
+	HLayoutNode* pcKeymapNode = new HLayoutNode( "keymap_node" );
+	m_pcKeymapSelector = new KeymapSelector( Messenger( pcWindow ) );
+	m_pcKeymapSelector->SetTabOrder( NEXT_TAB_ORDER );
+	pcKeymapNode->AddChild( m_pcKeymapSelector );
+
+	Button* pcShutdown = new Button( Rect(), "shut_but", MSG_MAINWND_BUTTON_SHUTDOWN, new Message( M_SHUTDOWN ) );
+	HLayoutNode* pcOtherNode = new HLayoutNode( "other_node" );
+	pcOtherNode->AddChild( new HLayoutSpacer( "", 2, 2 ) );
+	pcOtherNode->AddChild( pcShutdown );
+	pcShutdown->SetTabOrder( NEXT_TAB_ORDER );
+	pcOtherNode->AddChild( new HLayoutSpacer( "" ) );
+	pcOtherNode->AddChild( m_pcTime = new StringView( Rect(), "", "Wed 30 Sep 2026, 00:00" ) );
+	pcOtherNode->AddChild( new HLayoutSpacer( "", 2, 2 ) );
+
+	VLayoutNode* pcRoot = new VLayoutNode( "root" );
+	pcRoot->AddChild( pcPassNode );
+	pcRoot->AddChild( pcKeymapNode );
+	pcRoot->AddChild( pcOtherNode );
+	pcRoot->SameHeight( "shut_but", "login_but", NULL );
+	pcRoot->SameWidth( "shut_but", "login_but", NULL );
+	pcLayoutView->SetRoot( pcRoot );
+	AddChild( pcLayoutView );
+
+	pcWindow->SetDefaultButton( pcLogin );
 	SetTabOrder( NO_TAB_ORDER );
 }
 
-void LoginView::Layout()
+/* The super user and the people; the users in between are the system's own */
+void LoginView::AddUsers()
 {
-	VLayoutNode* pcRoot = new VLayoutNode("root");
-	
-	pcUserIconView = new os::IconView(Rect(1,2,GetBounds().Width()-2,82),"user_iconview",CF_FOLLOW_ALL);
-	pcUserIconView->SetTarget( this );
-	pcUserIconView->SetSelChangeMsg(new Message(M_SEL_CHANGED));
-	PopulateIcons();
-	pcUserIconView->SetTabOrder( NEXT_TAB_ORDER );
+	struct passwd* psUser;
 
-	FrameView* pcFrameView = new FrameView(Rect(0,1,GetBounds().Width()-1,84),"frame_view","", CF_FOLLOW_ALL);
-	pcFrameView->AddChild(pcUserIconView);
-	AddChild(pcFrameView);
-	
-	pcLayoutView = new LayoutView(Rect(0,89,GetBounds().Width(),GetBounds().Height()),"layout_view",NULL);
-	
-	HLayoutNode* pcPassNode = new HLayoutNode("pass_node");
-	pcPassNode->AddChild(new HLayoutSpacer("",2,2));
-	pcPassNode->AddChild(pcPassString = new StringView(Rect(),"pass_string","Password:"));
-	pcPassNode->AddChild(new HLayoutSpacer("",2,2));
-	pcPassNode->AddChild(pcPassText = new TextView(Rect(),"pass_text",""));
-	pcPassText->SetPasswordMode(true);
-	pcPassText->SetMaxPreferredSize(28,1);
-	pcPassText->SetMinPreferredSize(28,1);
-	pcPassText->SetTabOrder( NEXT_TAB_ORDER );
-	pcPassNode->AddChild(new HLayoutSpacer("",5,5));
-	pcPassNode->AddChild(pcLoginButton = new Button(Rect(),"login_but","_Login",new Message(M_LOGIN)));
-	pcLoginButton->SetTabOrder( NEXT_TAB_ORDER );
-	pcPassNode->AddChild(new HLayoutSpacer("",2,2));
-	pcPassNode->SameHeight("login_but",NULL);
-	pcPassNode->ExtendMaxSize(pcPassNode->GetPreferredSize(false));
-	
-
-	HLayoutNode* pcKeymapNode = new HLayoutNode("keymap_node");
-	pcKeymapSelector = new KeymapSelector( os::Messenger( pcParentWindow ) );
-	pcKeymapSelector->SetTabOrder( NEXT_TAB_ORDER );
-	pcKeymapNode->AddChild( pcKeymapSelector );
-	
-	
-	HLayoutNode* pcOtherNode = new HLayoutNode("other_node");
-	pcOtherNode->SetHAlignment(ALIGN_RIGHT);	
-	pcOtherNode->AddChild(pcShutdownButton = new Button(Rect(),"shut_but","_Shutdown",new Message(M_SHUTDOWN)));
-	pcShutdownButton->SetTabOrder( NEXT_TAB_ORDER );
-	pcOtherNode->AddChild(new HLayoutSpacer("",150,150));
-	pcOtherNode->AddChild(pcDateString = new StringView(Rect(),"","9 Aug 05, 10:00am"));
-	UpdateTime();
-	
-	pcRoot->AddChild(pcPassNode);
-//	pcRoot->AddChild(new os::VLayoutSpacer("",5,5));
-	pcRoot->AddChild(pcKeymapNode);
-//	pcRoot->AddChild(new os::VLayoutSpacer("",5,5));
-	pcRoot->AddChild(pcOtherNode);
-	
-	pcRoot->SameHeight("shut_but","login_but",NULL);
-	pcRoot->SameWidth("shut_but","login_but",NULL);
-	
-	pcLayoutView->SetRoot(pcRoot);
-	AddChild(pcLayoutView);
-	
-	ResizeTo(os::Point(pcLayoutView->GetPreferredSize(false).x,GetBounds().Height()));
-}
-
-void LoginView::PopulateIcons()
-{
- 	try
- 	{
- 		FILE* fp = fopen("/etc/passwd","r");
- 		struct passwd* psPwd;
-  		int nIcon = 0;
-  		while((psPwd = fgetpwent( fp )) != NULL ) 
-  		{	
-  			// Let's remove users that don't need to be there and then add the rest to the iconview
-  			// System users (eg "www", "mail") have uids between 1 and 99. Filter them out.
-			if( psPwd->pw_uid >= 100 || psPwd->pw_uid == 0 )
-  			{
-  				LoginIconData* pcData = new LoginIconData();
-  				pcData->m_zDisplayName = psPwd->pw_gecos;
-  				pcData->m_zUserName = psPwd->pw_name;
-  				
-    			pcUserIconView->AddIcon(GetImageFromIcon(psPwd->pw_name), pcData);
-  				pcUserIconView->AddIconString(nIcon,pcData->m_zDisplayName);
-            	nIcon++;
-            }	
-  		}
-		pcUserIconView->Layout();
-  	}
-  	
-  	catch (...)
-  	{
-  		Alert* pcError = new Alert("Unable to load users","I am unable to load users, please contact the Syllable development group.",0x00,"Oh no!!!",NULL);
-  		pcError->Go(new Invoker());
-  	}	
-}
-
-void LoginView::AllAttached()
-{
-	String cName = pcSettings->GetActiveUser();
-	if (cName != "")
+	setpwent();
+	while( ( psUser = getpwent() ) != NULL )
 	{
-		FindUser(cName);
-		pcPassText->MakeFocus( true );
+		if( psUser->pw_uid != 0 && ( psUser->pw_uid < 1000 || psUser->pw_uid >= 65534 ) )
+			continue;
+		LoginIconData* pcData = new LoginIconData();
+		pcData->m_zUserName = psUser->pw_name;
+		pcData->m_nUser = psUser->pw_uid;
+		uint nIcon = m_pcUsers->AddIcon( LoadPicture( "images/default.png" ), pcData );
+		m_pcUsers->AddIconString( nIcon, psUser->pw_gecos[0] != '\0' ? psUser->pw_gecos : psUser->pw_name );
 	}
-	else
-	{
-		pcUserIconView->MakeFocus( true );
-	}
-	
-	printf( "login button height: %.0f    shutdown height: %.0f\n", pcLoginButton->GetBounds().Height(), pcShutdownButton->GetBounds().Height() );
+	endpwent();
+	m_pcUsers->Layout();
 }
 
-void LoginView::UpdateTime()
+void LoginView::SelectFirstUser()
 {
-	DateTime cDate = DateTime::Now();
-	pcDateString->SetString(cDate.GetDate());
-}
+	String zLast = m_pcSettings->GetActiveUser();
+	int nSelected = -1;
 
-bool LoginView::GetUserNameAndPass(String* cName, String* cPass)
-{
-	String cUserName;
-	int nIcon=-1;
-	bool bSelected=false;
-	
-	for (int i=0; i<pcUserIconView->GetIconCount(); i++)
+	for( uint i = 0; i < m_pcUsers->GetIconCount(); i++ )
 	{
-		bSelected = pcUserIconView->GetIconSelected(i);
-		
-		if (bSelected == true)
+		LoginIconData* pcData = static_cast<LoginIconData*>( m_pcUsers->GetIconData( i ) );
+		if( pcData->m_zUserName == zLast )
 		{
-			nIcon = i;
-			LoginIconData* pcData = static_cast<LoginIconData*>( pcUserIconView->GetIconData( nIcon ) );
-			cUserName = pcData->m_zUserName;
+			nSelected = i;
 			break;
 		}
+		if( nSelected < 0 && pcData->m_nUser != 0 )
+			nSelected = i;
 	}
-	
-	if (nIcon != -1)
-	{ 
-		*cName = String(cUserName);
-		*cPass = String(pcPassText->GetBuffer()[0]);
+	if( nSelected < 0 )
+	{
+		m_pcUsers->MakeFocus( true );
+		return;
 	}
-	
-	return bSelected;	
+	m_pcUsers->SetIconSelected( nSelected, true );
+	m_pcUsers->ScrollToIcon( nSelected );
+	UserSelected();
+	FocusPassword();
+}
+
+int LoginView::GetSelected()
+{
+	for( uint i = 0; i < m_pcUsers->GetIconCount(); i++ )
+	{
+		if( m_pcUsers->GetIconSelected( i ) )
+			return( i );
+	}
+	return( -1 );
+}
+
+void LoginView::UserSelected()
+{
+	int nIcon = GetSelected();
+
+	if( nIcon < 0 )
+		return;
+	String zKeymap = m_pcSettings->FindKeymapForUser( static_cast<LoginIconData*>( m_pcUsers->GetIconData( nIcon ) )->m_zUserName );
+	if( zKeymap != "" )
+		m_pcKeymapSelector->SelectKeymap( zKeymap );
+}
+
+bool LoginView::GetUserNameAndPass( String* pzName, String* pzPassword )
+{
+	int nIcon = GetSelected();
+
+	if( nIcon < 0 )
+		return( false );
+	*pzName = static_cast<LoginIconData*>( m_pcUsers->GetIconData( nIcon ) )->m_zUserName;
+	*pzPassword = m_pcPassword->GetBuffer()[0];
+	return( true );
+}
+
+void LoginView::SetTime( time_t nTime )
+{
+	char zTime[64];
+
+	strftime( zTime, sizeof( zTime ), "%a %d %b %Y, %H:%M", localtime( &nTime ) );
+	m_pcTime->SetString( zTime );
 }
 
 void LoginView::ClearPassword()
 {
-	pcPassText->Clear();
+	m_pcPassword->Clear();
 }
 
-/* FocusPassword(): this is so we can automatically focus the password field when the user gets a password wrong */
 void LoginView::FocusPassword()
 {
-	pcPassText->MakeFocus( true );
+	m_pcPassword->MakeFocus( true );
 }
-
-void LoginView::Reload()
-{
-	String cIcon;
-	for (uint i=0; i<pcUserIconView->GetIconCount(); i++)
-	{
-		if (pcUserIconView->GetIconSelected(i))
-			cIcon = pcUserIconView->GetIconString(i,0);
-	}
-	pcUserIconView->Clear();
-	PopulateIcons();
-	pcUserIconView->Flush();
-	pcUserIconView->Sync();
-	pcUserIconView->Paint(pcUserIconView->GetBounds());
-	FindUser(cIcon);
-}
-
-void LoginView::FindUser(const String& cName)
-{
-	for (uint i=0; i< pcUserIconView->GetIconCount(); i++)
-	{
-		LoginIconData* pcData = static_cast<LoginIconData*>( pcUserIconView->GetIconData( i ) );
-		if (pcData->m_zUserName == cName)
-		{
-			pcUserIconView->SetIconSelected(i,true);
-			pcUserIconView->ScrollToIcon( i );
-			SetKeymapForUser( cName );
-		}
-	}
-}
-
-void LoginView::SetKeymapForUser( const String& zName )
-{
-	String zKeymap = pcSettings->FindKeymapForUser( zName );
-
-	if( zKeymap != "" ) pcKeymapSelector->SelectKeymap( zKeymap );
-}
-
-void LoginView::HandleMessage(os::Message* pcMessage)
-{
-	switch (pcMessage->GetCode())
-	{
-		case M_SEL_CHANGED:
-		{
-			/* User has selected a different user; automatically select the right keymap for that user. */
-			int nCount = pcUserIconView->GetIconCount();
-			bool bFound = false;
-			for( int i = 0; i < nCount; i++ )
-			{
-				if( pcUserIconView->GetIconSelected( i ) )
-				{
-					LoginIconData* pcData;
-					pcData = static_cast<LoginIconData*>( pcUserIconView->GetIconData( i ) );
-					SetKeymapForUser( pcData->m_zUserName );
-
-					break;
-				}
-			}
-			break;
-		}
-		default:
-		{
-			View::HandleMessage( pcMessage );
-		}
-	}
-}
-
-
-
-

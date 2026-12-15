@@ -1,0 +1,118 @@
+# For image_talk.sh, login_test: the login window (../apps/utils/dlogin) and
+# the session of a normal user, which init (../init/init.c) starts as that
+# user. The user of the image is selected at first, later who logged in last.
+# A wrong password is refused. The terminal shows what the user may not do,
+# and that they have a home. A keymap is chosen for root, who has it again
+# at the next login. The login window turns the system off.
+
+. "${talk%/*}/desktop.sh"
+
+# terminal NAME: starts it from the dock's menu, System Tools, Terminal
+terminal()
+{
+	push 14 14
+	shows $1-menu
+	is bright "5 137 80 25" "no menu with two categories"
+	push 60 78
+	shows $1-tools
+	is bright "140 70 40 18" "no application in the category"
+	push 160 78
+	shows $1-window
+	is plain "663 140 10 100" "no window of the terminal"
+}
+
+# quit BUTTON-PLACE: the dock's menu, Quit, and a button of its window
+quit()
+{
+	push 14 14
+	shows menu
+	is bright "5 137 80 25" "no menu with two categories"
+	push 50 152
+	shows quit
+	is bright "560 370 100 40" "no window to quit"
+	push $1 $2
+}
+
+# nobody is in: neither the dock nor the registrar runs
+again dlogin
+asks start
+say 'for i in registrar Dock; do /boot/desk pid $i || echo no$i; done\n'
+expect "noregistrar"
+expect "noDock"
+
+# a wrong password
+keys "wrong"
+shows wrong
+is drawn "620 360 100 16" "no window that says that the password is wrong"
+keys ""
+shows empty
+is plain "515 411 60 10" "the wrong password is still there"
+say '/boot/desk pid Dock || echo still$((1+1))\n'
+expect "still2"
+
+# the normal user's session
+say 'echo "exec 2>&1; id; pwd; cat /etc/shadow; echo a > /etc/none; ls /root; echo a > /boot/none; head -c 1 /dev/disk/ata/hda/raw; format afs none /dev/null; logger a message; echo the end" > /boot/look\n'
+keys "syllable"
+again Dock
+desktop session
+terminal user
+keys "sh /boot/look > looked"
+say 'until grep -q "the end" /home/syllable/looked; do sleep 0.2; done; cat /home/syllable/looked\n'
+expect "uid=1000(syllable) gid=1000(syllable) groups=1000(syllable)"
+expect "/home/syllable"
+expect "/etc/shadow: Permission denied"
+expect "/etc/none: Permission denied"
+expect "/root: Permission denied"
+expect "/boot/none: Permission denied"
+expect "/raw: Permission denied"
+expect "format: afs: Operation not permitted"
+expect "the end"
+say 'stat -c "%%a %%U:%%G %%n" /home/syllable /home/syllable/* /etc/shadow\n'
+expect "700 syllable:syllable /home/syllable"
+expect "700 syllable:syllable /home/syllable/Settings"
+expect "644 syllable:syllable /home/syllable/looked"
+expect "600 root:root /etc/shadow"
+say 'until grep -q "syllable: a message" /var/log/messages; do sleep 0.2; done; echo logged$((1+1))\n'
+expect "logged2"
+
+# logging out, and the super user, with the Belgian keymap
+quit 553 427
+again dlogin
+asks logout
+say 'stat -c "%%U %%n" /home/syllable/Settings/registrar\n'
+expect "syllable /home"
+push 469 350
+push 795 444
+shows keymaps
+is drawn "524 458 100 140" "no list of keymaps"
+push 600 546
+keys "root"
+again Dock
+desktop root
+terminal root
+keys "touch qwerty"
+say 'until [ -e /root/azerty ]; do sleep 0.2; done; echo typed$((1+1))\n'
+expect "typed2"
+
+# the last one is selected, and has the keymap that they had, also when the
+# system has another one
+quit 553 427
+again dlogin
+asks last
+keys "root"
+again Dock
+desktop again
+terminal again
+keys "touch aqua"
+say 'until [ -e /root/qauq ]; do sleep 0.2; done; echo typed$((1+1))\n'
+expect "typed2"
+quit 553 427
+again dlogin
+asks end
+
+# turning the system off
+push 475 470
+shows shutdown
+is drawn "560 368 60 12" "no window to shut down"
+push 679 427
+cut=1

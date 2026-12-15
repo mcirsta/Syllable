@@ -1,34 +1,45 @@
+#include <util/resources.h>
+
 #include "loginimageview.h"
 
-LoginImageView::LoginImageView(const Rect& cRect) : View(cRect,"login_image_view")
+os::BitmapImage* LoadPicture( const char* pzName )
 {
-	pcImage = LoadImageFromResource("background.png");
-	ResizeBackground();
-	SetTabOrder( NO_TAB_ORDER );
+	os::Resources cResources( os::this_image() );
+	os::ResStream* pcStream = cResources.GetResourceStream( pzName );
+	if( pcStream == NULL )
+		return( NULL );
+	os::BitmapImage* pcImage = new os::BitmapImage();
+	if( pcImage->Load( pcStream ) < 0 )
+	{
+		delete( pcImage );
+		pcImage = NULL;
+	}
+	delete( pcStream );
+	return( pcImage );
+}
+
+LoginImageView::LoginImageView( const os::Rect& cRect ) : View( cRect, "login_image_view" )
+{
+	m_pcImage = LoadPicture( "images/background.png" );
+	SetTabOrder( os::NO_TAB_ORDER );
 }
 
 LoginImageView::~LoginImageView()
 {
-	delete( pcImage );
+	delete( m_pcImage );
 }
 
-void LoginImageView::ResizeBackground()
+void LoginImageView::Paint( const os::Rect& cRect )
 {
-	os::Desktop cDesktop;
-	os::Point cPoint(cDesktop.GetResolution());
-	if (cPoint != pcImage->GetSize())
+	os::Point cSize = GetBounds().Size() + os::Point( 1, 1 );
+
+	if( m_pcImage == NULL )
 	{
-		pcImage->SetSize(cPoint);
+		FillRect( cRect, get_default_color( os::COL_NORMAL ) );
+		return;
 	}
-}
-
-void LoginImageView::Paint(const Rect& cRect)
-{
-	FillRect(GetBounds(),get_default_color(COL_NORMAL));
-	SetBgColor(get_default_color(COL_NORMAL));
-	SetFgColor(255,255,255);
-	SetDrawingMode(DM_OVER);
-	GetFont()->SetSize(25);
-	pcImage->Draw(Point(0,0),this);
-	DrawText(Rect(0,0,100,100),GetSystemInfo(),DTF_ALIGN_CENTER);
+	if( m_pcImage->GetSize() != cSize )
+		m_pcImage->SetSize( cSize );
+	SetDrawingMode( os::DM_COPY );
+	m_pcImage->Draw( cRect, cRect, this );
 }

@@ -1,154 +1,138 @@
-#include "mainwindow.h"
-#include "messages.h"
-#include "commonfuncs.h"
-#include "shutdown.h"
-#include "keymap.h"
-
-#include <crypt.h>
+#include <shadow.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
 #include <gui/requesters.h>
 
+#include "application.h"
+#include "keymap.h"
+#include "loginimageview.h"
+#include "loginview.h"
+#include "mainwindow.h"
+#include "messages.h"
+#include "shutdown.h"
 #include "resources/dlogin.h"
 
 using namespace os;
 
+enum { TIME_TIMER = 1 };
 
-MainWindow::MainWindow( const Rect& cRect, AppSettings* pcAppSettings )
-	: os::Window(cRect,"login_window", MSG_MAINWND_TITLE, WND_NO_BORDER | WND_BACKMOST, ALL_DESKTOPS )
+/* Whether it is the user's password. Without one in /etc/shadow the empty one
+   is right. */
+static bool CheckPassword( const String& zUser, const String& zPassword )
 {
-	/* Most of the work is done in Init() */
-	
-	pcSettings = pcAppSettings;
+	struct spwd* psUser = getspnam( zUser.c_str() );
+	if( psUser == NULL )
+		return( false );
+	if( psUser->sp_pwdp[0] == '\0' )
+		return( zPassword == "" );
+	const char* pzHash = crypt( zPassword.c_str(), psUser->sp_pwdp );
+	return( pzHash != NULL && strcmp( pzHash, psUser->sp_pwdp ) == 0 );
 }
 
-void MainWindow::Init()
+MainWindow::MainWindow( const Rect& cRect, App* pcApp, AppSettings* pcSettings )
+	: Window( cRect, "login_window", MSG_MAINWND_TITLE, WND_NO_BORDER | WND_BACKMOST, ALL_DESKTOPS )
 {
+	m_pcApp = pcApp;
+	m_pcSettings = pcSettings;
 
-	/*Get Resolution and divide width and height by two*/
-	IPoint cPoint = GetResolution();
-	float vWidth = cPoint.x/2;
-	float vHeight = cPoint.y/2;
-	
-	/*init both the login view and the login imageview*/
-	pcLoginImageView = new LoginImageView(GetBounds());
-	pcLoginView = new LoginView(Rect(vWidth-200,vHeight-80,vWidth+200,vHeight+80),this, pcSettings);
-
-	/*add both to the window, then add a timer to update the time*/
-	AddChild(pcLoginImageView);
-	AddChild(pcLoginView);
-	AddTimer( this, 12345, 1000000, false );  //update every second
-	
+	m_pcImageView = new LoginImageView( GetBounds() );
+	m_pcLoginView = new LoginView( GetLoginFrame( GetBounds().Size() ), this, pcSettings );
+	AddChild( m_pcImageView );
+	AddChild( m_pcLoginView );
+	m_pcLoginView->SelectFirstUser();
+	ShowTime();
 }
 
-void MainWindow::ScreenModeChanged( const os::IPoint& cRes, os::color_space eSpace )
+/* In the middle of the screen */
+Rect MainWindow::GetLoginFrame( const Point& cScreen )
 {
-	/*resize imageview, resize background, then paint whole view again*/
-	pcLoginImageView->ResizeTo(os::Point(cRes));
-	pcLoginImageView->ResizeBackground();
-	pcLoginImageView->Paint(pcLoginImageView->GetBounds());
-	
-	/*update the login view*/
-	pcLoginView->FrameSized(os::Point(cRes));
-	
-	/*make sure to move it to the center*/
-	float vWidth = cRes.x/2;
-	float vHeight = cRes.y/2;
-	pcLoginView->MoveTo(vWidth-200,vHeight-75);
-	
-	/*resize the window to fit everything*/
-	ResizeTo(os::Point(cRes));
+	Point cMiddle( floorf( cScreen.x / 2 ), floorf( cScreen.y / 2 ) );
+	return( Rect( cMiddle.x - 200, cMiddle.y - 85, cMiddle.x + 200, cMiddle.y + 85 ) );
 }
 
-void MainWindow::TimerTick(int nID)
+void MainWindow::ScreenModeChanged( const IPoint& cRes, color_space eSpace )
 {
-	if (nID == 12345)
+	ResizeTo( Point( cRes.x - 1, cRes.y - 1 ) );
+	m_pcImageView->SetFrame( GetBounds() );
+	m_pcImageView->Invalidate();
+	m_pcLoginView->SetFrame( GetLoginFrame( GetBounds().Size() ) );
+	Flush();
+}
+
+/* Shows the time and comes back when the next minute begins */
+void MainWindow::ShowTime()
+{
+	struct timespec sNow;
+
+	clock_gettime( CLOCK_REALTIME, &sNow );
+	m_pcLoginView->SetTime( sNow.tv_sec );
+	AddTimer( this, TIME_TIMER, ( 60 - sNow.tv_sec % 60 ) * 1000000LL - sNow.tv_nsec / 1000, true );
+}
+
+void MainWindow::TimerTick( int nID )
+{
+	if( nID == TIME_TIMER )
+		ShowTime();
+	else
+		Window::TimerTick( nID );
+}
+
+void MainWindow::Login()
+{
+	String zUser;
+	String zPassword;
+	Alert* pcAlert;
+
+	if( !m_pcLoginView->GetUserNameAndPass( &zUser, &zPassword ) )
 	{
-		pcLoginView->UpdateTime();
+		pcAlert = new Alert( MSG_ALERT_NOTSELECTED_TITLE, MSG_ALERT_NOTSELECTED_TEXT, Alert::ALERT_INFO, 0,
+							MSG_ALERT_NOTSELECTED_OK.c_str(), NULL );
+		pcAlert->Go( new Invoker() );
+		return;
 	}
+	if( !CheckPassword( zUser, zPassword ) )
+	{
+		pcAlert = new Alert( MSG_ALERT_WRONGPASS_TITLE, MSG_ALERT_WRONGPASS_TEXT + "\n", Alert::ALERT_WARNING, 0,
+							MSG_ALERT_WRONGPASS_OK.c_str(), NULL );
+		pcAlert->Go( new Invoker( new Message( M_BAD_PASS ), this ) );
+		return;
+	}
+	m_pcSettings->SetKeymapForUser( zUser, m_pcLoginView->GetKeymap() );
+	m_pcSettings->SetActiveUser( zUser );
+	m_pcSettings->Save();
+	m_pcApp->Login( zUser );
 }
 
-
-void MainWindow::HandleMessage( os::Message * pcMessage )
+void MainWindow::HandleMessage( Message* pcMessage )
 {
-	switch ( pcMessage->GetCode() )
+	switch( pcMessage->GetCode() )
 	{
 		case M_LOGIN:
-		{
-			/*time to try to log in*/
-			String cUser;
-			String cPass;
-			
-			if (pcLoginView->GetUserNameAndPass(&cUser,&cPass) == true) /*we can log in now*/
-			{
-				Authorize( cUser, cPass, pcLoginView->GetKeymap() );
-			}
-			
-			else /*a user is not selected*/
-			{
-				Alert* pcError = new Alert(MSG_ALERT_NOTSELECTED_TITLE, MSG_ALERT_NOTSELECTED_TEXT,Alert::ALERT_INFO,0,MSG_ALERT_NOTSELECTED_OK.c_str(),NULL);
-				pcError->Go(new Invoker());
-			}
-			
+			Login();
 			break;
-		}
-		
 		case M_SHUTDOWN:
 		{
-			/*call shutdown window*/
-			ShutdownWindow* pcShutdownWindow = new ShutdownWindow(this);
-			pcShutdownWindow->CenterInWindow(this);
-			pcShutdownWindow->Show();
-			pcShutdownWindow->MakeFocus();
+			ShutdownWindow* pcWindow = new ShutdownWindow();
+			pcWindow->CenterInWindow( this );
+			pcWindow->Show();
+			pcWindow->MakeFocus();
 			break;
 		}
-		
 		case M_BAD_PASS:
-		{
-			/*invalid password*/
-        	pcLoginView->ClearPassword();
-        	pcLoginView->FocusPassword();
-        	break;
-        }
-        
-        case M_SEL_CHANGED:
-        {
-			/* A user has selected a different icon */
-			/* Let the login view find the right keymap */
-			pcLoginView->HandleMessage( pcMessage );
-
-        	break;
-        }
-        
-		case KeymapSelector::M_SELECT:
-		{
-//			printf("%s\n", pcLoginView->GetKeymap().c_str());
-			os::Application::GetInstance()->SetKeymap(pcLoginView->GetKeymap().c_str());
+			m_pcLoginView->ClearPassword();
+			m_pcLoginView->FocusPassword();
 			break;
-		}
+		case M_SEL_CHANGED:
+			m_pcLoginView->UserSelected();
+			break;
+		case M_USER_CHOSEN:
+			m_pcLoginView->FocusPassword();
+			break;
+		case KeymapSelector::M_SELECT:
+			m_pcApp->SetKeymap( m_pcLoginView->GetKeymap().c_str() );
+			break;
+		default:
+			Window::HandleMessage( pcMessage );
 	}
 }
-
-bool MainWindow::OkToQuit()
-{
-	return( false );
-}
-
-void MainWindow::ClearPassword()
-{
-	pcLoginView->ClearPassword();
-}
-
-void MainWindow::Authorize( const String& zLoginName, const String& zPassword, const String& zKeymap )
-{
-	/* We pass the keymap here because we only want to save the keymap with the user once they have authenticated themself. */
-	os::Message cMsg( M_LOGIN );
-	cMsg.AddString( "login", zLoginName );
-	cMsg.AddString( "password", zPassword );
-	cMsg.AddString( "keymap", zKeymap );
-	Application::GetInstance()->PostMessage( &cMsg, Application::GetInstance() );
-}
-
-
-
-
-
-

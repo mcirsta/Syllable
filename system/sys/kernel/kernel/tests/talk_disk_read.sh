@@ -1,6 +1,6 @@
 # For image_talk.sh, own_disk_test: the second start of the system on the
 # disk finds what the first wrote (talk_disk_write.sh).
-say 'cd /boot/home && cat note && readlink link && stat -c "mode %%a time %%Y" note; cd /\n'
+say 'cd /boot/home/test && cat note && readlink link && stat -c "mode %%a time %%Y" note; cd /\n'
 expect "kept23"
 expect "note"
 expect "mode 640 time 1000000"
@@ -8,13 +8,13 @@ say 'tail -n 1 /etc/motd; [ ! -e /bin/hello ] && echo gone$((1+1))\n'
 expect "edited4"
 expect "gone2"
 # the attributes are there too
-say 'cd /boot/home && getfattr -d note | grep -v big; echo len$(getfattr -n user.big --only-values note | wc -c); getfattr -h -d link; cd /\n'
+say 'cd /boot/home/test && getfattr -d note | grep -v big; echo len$(getfattr -n user.big --only-values note | wc -c); getfattr -h -d link; cd /\n'
 expect 'user.author="Marius"'
 expect "len2000"
 expect 'user.of_link="1"'
-say 'getfattr -d /boot/home/note | grep -c gone; echo count$?\n'
+say 'getfattr -d /boot/home/test/note | grep -c gone; echo count$?\n'
 expect "count1"
-say 'attr /boot/home/note | grep -v big | sort\n'
+say 'attr /boot/home/test/note | grep -v big | sort\n'
 expect "author raw 6"
 expect "large int32 4 7"
 expect "rating int32 4 875770417"

@@ -1,9 +1,9 @@
 #include "application.h"
 
-int main( int argc, char *argv[] )
+int main()
 {
-	App *pcApp = new App( argc, argv );
+	App* pcApp = new App();
 
 	pcApp->Run();
-	return ( 0 );
+	return( 0 );
 }

@@ -1,6 +1,7 @@
 # For the talks with the application server (talk_window.sh, talk_aclock.sh,
-# talk_aterm.sh, talk_dock.sh, talk_desktop.sh): what starts it, moves QEMU's
-# mouse on its screen, looks at the pictures of it and counts what it does.
+# talk_aterm.sh, talk_dock.sh, talk_desktop.sh, talk_login.sh): what starts
+# it, moves QEMU's mouse on its screen, looks at the pictures of it and counts
+# what it does.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
 # server makes each move half as long again (the default speed)
@@ -151,4 +152,29 @@ idle()
 		n=$(tr -d '\r' < "$out" | sed -n "s/.*$program: \([0-9]* threads, waits [0-9]*\)$/\1/p" | tail -n 1)
 		[ "${n%% *}" != 0 ] && [ "${n##* }" -le $most ] || failed="$program does not get idle: $n, more than $most"
 	done
+}
+
+# desktop NAME: waits until the dock is on the screen, with the time in it
+desktop()
+{
+	shows $1
+	is plain "200 2 800 26" "no dock"
+	is drawn "1205 8 35 16" "no time in the dock"
+	is dark "600 100 50 50" "the login window is still there"
+}
+
+# again PROGRAM: waits until it runs with another process id than the one in
+# the shell's variable of its name, which it has then
+again()
+{
+	say "until n=\$(/boot/desk pid $1) && [ \$n != \"\$$1\" ]; do sleep 0.2; done; $1=\$n; echo $1\$((1+1))\\n"
+	expect "${1}2" 30
+}
+
+# asks NAME: waits until the login window is on the screen, with its users
+asks()
+{
+	shows $1
+	is plain "600 100 50 50" "no background of the login window"
+	is drawn "445 372 110 14" "no users in the login window"
 }

@@ -1,43 +1,18 @@
-#ifndef _SHUTDOWN_H
-#define _SHUTDOWN_H
+#ifndef SHUTDOWN_H
+#define SHUTDOWN_H
 
-#include <gui/window.h>
-#include <gui/layoutview.h>
-#include <gui/imageview.h>
 #include <gui/dropdownmenu.h>
-#include <gui/stringview.h>
-#include <gui/button.h>
+#include <gui/window.h>
 #include <util/message.h>
 
-using namespace os;
-
-class ShutdownWindow : public Window
+class ShutdownWindow : public os::Window
 {
-public:	
-	ShutdownWindow(Window*);
-	
-	bool OkToQuit();
-	void HandleMessage(Message*);
-	void Layout();
-	String GetTagLine();
-	void AddDropItems();
-	void Quit(int);
+public:
+	ShutdownWindow();
+
+	void HandleMessage( os::Message* pcMessage );
 private:
-	LayoutView* pcLayoutView;
-	
-	DropdownMenu* pcShutDrop;
-	StringView* pcShutString;
-	
-	ImageView* pcImageView;
-	StringView* pcTagString;
-	
-	Button* pcOkButton;
-	Button* pcCancelButton;
-	
-	Window* pcParentWindow;
+	os::DropdownMenu* m_pcAction;
 };
 
-#endif	
-
-
-
+#endif

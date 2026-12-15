@@ -67,8 +67,10 @@ Registrar::Registrar()
 	m_cUsers.clear();
 	m_pcAppMonitor = NULL;
 	
-	/* Load the database of root */
-	LoadTypes( "root", GetMsgPort(), -1 );
+	/* Load the database of the user whose session it is. init starts the
+	   registrar with the session, as that user. */
+	struct passwd* psUser = getpwuid( getuid() );
+	LoadTypes( psUser != NULL ? psUser->pw_name : "root", GetMsgPort(), -1 );
 	
 	/* Who sees the event asks for the list: the port has to be there before
 	   it. The messages wait until Run(). */
@@ -1475,9 +1477,29 @@ bool Registrar::OkToQuit()
 	return( false );
 }
 
+/* What SIGTERM, the end of the session, sends to the registrar. It is made
+   beforehand: a signal handler may do no more than send it. */
+static port_id g_hEndPort;
+static uint8_t* g_pEndMessage;
+static size_t g_nEndSize;
+
+static void EndSession( int nSignal )
+{
+	send_msg( g_hEndPort, os::M_TERMINATE, g_pEndMessage, g_nEndSize );
+}
+
 int main()
 {
 	Registrar* pcServer = new Registrar();
+
+	/* It comes after all that the programs of the session have sent */
+	os::Message cEnd( os::M_TERMINATE );
+	g_hEndPort = pcServer->GetMsgPort();
+	g_nEndSize = cEnd.GetFlattenedSize();
+	g_pEndMessage = new uint8_t[g_nEndSize];
+	cEnd.Flatten( g_pEndMessage, g_nEndSize );
+	signal( SIGTERM, EndSession );
+
 	pcServer->Run();
 	return( 0 );
 }

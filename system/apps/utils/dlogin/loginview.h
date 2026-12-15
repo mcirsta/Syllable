@@ -1,74 +1,44 @@
+#ifndef LOGIN_VIEW_H
+#define LOGIN_VIEW_H
 
-#ifndef _LOGIN_VIEW_H
-#define _LOGIN_VIEW_H
-
-#include <gui/frameview.h>
-#include <gui/layoutview.h>
+#include <time.h>
 #include <gui/button.h>
-#include <gui/stringview.h>
 #include <gui/iconview.h>
-#include <gui/window.h>
-#include <util/datetime.h>
+#include <gui/layoutview.h>
+#include <gui/stringview.h>
 #include <gui/textview.h>
-#include <util/message.h>
-#include <util/settings.h>
+#include <gui/window.h>
 
-#include "keymap.h"
 #include "appsettings.h"
+#include "keymap.h"
 
-using namespace os;
-
-class LoginView : public View
+class LoginView : public os::View
 {
-public:	
-	LoginView(Rect cRect, Window*, AppSettings* pcAppSettings );
-	
-	void UpdateTime();
-	void PopulateIcons();
-	void AllAttached();
-	bool GetUserNameAndPass(String*,String*);
+public:
+	LoginView( const os::Rect& cRect, os::Window* pcWindow, AppSettings* pcSettings );
+
+	void SetTime( time_t nTime );
+	/* The one who logged in last; else the first who is not the super user */
+	void SelectFirstUser();
+	/* Another user was selected: the keymap is the one that they had */
+	void UserSelected();
+	bool GetUserNameAndPass( os::String* pzName, os::String* pzPassword );
 	void ClearPassword();
-	void FindUser(const String&);
 	void FocusPassword();
-	void SetKeymapForUser( const String& );
-	void Reload();
-	
+
 	os::String GetKeymap()
 	{
-		return pcKeymapSelector->GetKeymap();
+		return( m_pcKeymapSelector->GetKeymap() );
 	}
-	
-	void HandleMessage(os::Message* pcMessage);	
 private:
-	void Layout();
-	
-	LayoutView* pcLayoutView;
-	
-	StringView* pcDateString;
-	
-	StringView* pcPassString;
-	TextView* pcPassText;
-	
-	KeymapSelector* pcKeymapSelector;
-	
-	Button* pcLoginButton;
-	Button* pcShutdownButton;
-	
-	IconView* pcUserIconView;
+	void AddUsers();
+	int GetSelected();
 
-	Window* pcParentWindow;
-	
-	AppSettings* pcSettings;
-};	
+	os::IconView* m_pcUsers;
+	os::TextView* m_pcPassword;
+	KeymapSelector* m_pcKeymapSelector;
+	os::StringView* m_pcTime;
+	AppSettings* m_pcSettings;
+};
 
 #endif
-
-
-
-
-
-
-
-
-
-

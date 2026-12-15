@@ -2,33 +2,27 @@
 #define APPLICATION_H
 
 #include <util/application.h>
-#include <storage/file.h>
+#include <util/string.h>
 
 #include "appsettings.h"
-#include "mainwindow.h"
 
-class App:public os::Application
+class MainWindow;
+
+class App : public os::Application
 {
 public:
-	App( int nArgc, char* apzArgv[] );
-	
-	void HandleMessage(Message*);
-	void Authorize( const String& zUserName, const String& zPassword, const String& zKeymap );
-	void AutoLogin( const String& zUserName );
-	
-	void LoadSettings();
-	
+	App();
+
+	/* The user whose password was right: their session starts. */
+	void Login( const os::String& zUser );
+
 	bool OkToQuit()
 	{
-		return false;
+		return( false );
 	}
-	
-	AppSettings* GetSettings();
 private:
+	AppSettings m_cSettings;
 	MainWindow* m_pcMainWindow;
-	
-	AppSettings* m_pcSettings;
 };
 
 #endif
-

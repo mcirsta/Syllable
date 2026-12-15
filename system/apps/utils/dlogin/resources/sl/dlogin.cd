@@ -1,7 +1,7 @@
 //
 //	DLogin String Catalog
 //
-//	Translated by: Matic 'MicKY' Gradiöer
+//	Translated by: Matic 'MicKY' Gradi≈°er
 //
 
 MSG_MAINWND_TITLE=0							Prijava:
@@ -11,8 +11,8 @@ MSG_MAINWND_BUTTON_LOGIN					_Prijava
 MSG_MAINWND_BUTTON_SHUTDOWN					_Zaustavitev
 
 MSG_SHUTDOWNWND_TITLE=200					Izklop ali ponovni zagon?
-MSG_SHUTDOWNWND_TEXT						Kaj ûelite narediti:
-MSG_SHUTDOWNWND_BUTTON_CANCEL				_PrekliËi
+MSG_SHUTDOWNWND_TEXT						Kaj ≈æelite narediti:
+MSG_SHUTDOWNWND_BUTTON_CANCEL				_Prekliƒçi
 MSG_SHUTDOWNWND_BUTTON_OK					_V redu
 MSG_SHUTDOWNWND_DROPDOWN_SHUTDOWN			Izklop
 MSG_SHUTDOWNWND_DROPDOWN_REBOOT				Ponovni zagon
@@ -22,14 +22,14 @@ MSG_ALERT_NOTSELECTED_TEXT					Pred prijavo morete izbrati ikono uporabnika.
 MSG_ALERT_NOTSELECTED_OK					V redu
 
 MSG_ALERT_WRONGPASS_TITLE=2000				Prijava ni uspela
-MSG_ALERT_WRONGPASS_TEXT					NapaËno geslo.
+MSG_ALERT_WRONGPASS_TEXT					Napaƒçno geslo.
 MSG_ALERT_WRONGPASS_OK						Oprostite
 
 MSG_ALERT_NOUSER_TITLE=3000					Prijava ni uspela
-MSG_ALERT_NOUSER_TEXT						Takönega uporabnika,\n\nni v tem\nsistemu.
+MSG_ALERT_NOUSER_TEXT						Tak≈°nega uporabnika,\n\nni v tem\nsistemu.
 MSG_ALERT_NOUSER_OK							V redu
 
-MSG_ALERT_CANTFINDUSERS_TITLE=4000			Ne morem naloûiti seznama uporabnikov
-MSG_ALERT_CANTFINDUSERS_TEXT				Ne morem naloûiti seznama uporabnikov. Prosimo, kontaktirajte Syllable skupino razvijalcev.
+MSG_ALERT_CANTFINDUSERS_TITLE=4000			Ne morem nalo≈æiti seznama uporabnikov
+MSG_ALERT_CANTFINDUSERS_TEXT				Ne morem nalo≈æiti seznama uporabnikov. Prosimo, kontaktirajte Syllable skupino razvijalcev.
 MSG_ALERT_CANTFINDUSERS_OK					Oh, ne!!!
 

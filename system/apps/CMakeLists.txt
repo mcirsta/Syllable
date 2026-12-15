@@ -87,6 +87,9 @@ add_app(aclock utils/aclock SOURCES main.cpp gui/clockview.cpp ICON icon48x48.pn
     DESKTOP aclock.desktop)
 add_app(aterm utils/aterm SOURCES main.cpp pty.cpp tview.cpp settings.cpp swindow.cpp
     ICON icon48x48.png DESKTOP aterm.desktop)
+add_app(dlogin utils/dlogin SOURCES main.cpp application.cpp mainwindow.cpp loginview.cpp
+    loginimageview.cpp shutdown.cpp keymap.cpp appsettings.cpp
+    PICTURES images/background.png images/default.png)
 add_app(Dock desktop/dock SOURCES Dock.cpp DockMenu.cpp
     PICTURES Syllable.png logout.png window.png folder.png)
 add_app(Clock desktop/dock_plugins/clock DOCK_PLUGIN

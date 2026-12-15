@@ -51,6 +51,15 @@ expect "0"
 say 'echo kept$((1+1)) > /tmp/file && read line < /tmp/file && echo $line\n'
 expect "kept2"
 
+# so are the homes of the users on the CD, where the rest cannot be written;
+# only root may read the passwords
+say 'touch /home/file && rm /home/file && stat -c "mode %%a %%U" /home /tmp /run /etc/shadow /root/\n'
+expect "mode 755 root"
+expect "mode 1777 root"
+expect "mode 755 root"
+expect "mode 600 root"
+expect "mode 700 root"
+
 # the port is a terminal
 say '[ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo term$((1+1))\n'
 expect "term2"
