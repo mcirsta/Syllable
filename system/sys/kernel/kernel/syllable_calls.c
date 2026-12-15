@@ -25,9 +25,7 @@
  * plus 4096, and once given it is never changed. The C library has their
  * functions in src/syllable, with the names Syllable has always had, and
  * their numbers as SYS_syllable_* in src/syllable/syscall_syllable.h, apart
- * from Linux's. They mean what they mean in the old native interface
- * (syscall.s), where most of them also are, at other numbers.
- * docs/system-calls.md tells the three kinds apart.
+ * from Linux's. docs/system-calls.md tells the two kinds apart.
  */
 
 #include <kernel/types.h>

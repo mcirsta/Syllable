@@ -20,9 +20,9 @@
 /*
  * A Linux program is mapped into memory by its program headers and nothing
  * else is done with it: no symbols are read and nothing is relocated, as
- * kernel/elf.c does for the programs of the old interface. A program that
- * needs libraries names an interpreter, the dynamic loader of the C
- * library; the kernel maps that too and starts it instead of the program.
+ * kernel/elf.c does for the kernel's drivers. A program that needs
+ * libraries names an interpreter, the dynamic loader of the C library; the
+ * kernel maps that too and starts it instead of the program.
  */
 
 #include <kernel/types.h>
@@ -274,15 +274,12 @@ static int load_interpreter( const char *pzPath, uint32 *pnBase, uint32 *pnEntry
  * sys_execve() has emptied, and its interpreter if it names one.
  * \param pzPath the program.
  * \param psProgram what the start-up stack and the first jump need.
- * \return 0; 1 if the file is not a Linux program (nothing is mapped then:
- *     it may be one for the old interface); or a negative error code.
+ * \return 0, or a negative error code: -ENOEXEC if the file is no program.
  */
 int load_linux_program( const char *pzPath, LinuxProgram_s *psProgram )
 {
 	ElfFile_s sElf;
 	char *pzInterpreter;
-	uint32 nFirst;
-	uint32 nLast;
 	uint32 nBias = 0;
 	int nError;
 	int i;
@@ -290,18 +287,13 @@ int load_linux_program( const char *pzPath, LinuxProgram_s *psProgram )
 	nError = open_elf_file( pzPath, &sElf );
 	if ( nError < 0 )
 	{
-		return ( ( nError == -ENOEXEC ) ? 1 : nError );
+		return ( nError );
 	}
-	/* A Linux program is linked at a fixed address (ET_EXEC), or it is
-	 * position independent and linked at address 0. The programs built
-	 * for the old system calls are ET_DYN too, but linked at the address
-	 * they run at.
-	 */
-	if ( sElf.sHeader.e_nType != ET_EXEC &&
-	     ( sElf.sHeader.e_nType != ET_DYN || segment_range( &sElf, &nFirst, &nLast ) == false || nFirst != 0 ) )
+	/* linked at a fixed address, or position independent */
+	if ( sElf.sHeader.e_nType != ET_EXEC && sElf.sHeader.e_nType != ET_DYN )
 	{
 		close_elf_file( &sElf );
-		return ( 1 );
+		return ( -ENOEXEC );
 	}
 	memset( psProgram, 0, sizeof( *psProgram ) );
 	psProgram->lp_nHeaderSize = sizeof( Elf32_PrgHeader_s );

@@ -51,6 +51,4 @@ void kernel_fault( SysCallRegs_s* psRegs, const char* pzFault );
 
 int exit_from_sys_call( void );
 
-#include <atheos/syscall.h>
-
 #endif	/* __F_KERNEL_SYSCALL_H__ */

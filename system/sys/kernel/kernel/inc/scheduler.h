@@ -240,13 +240,10 @@ struct _Process
 	uint32 pr_anTLDBitmap[TLD_SIZE / ( sizeof( int ) * 32 )];
 	bool pr_bUsedPriv;	/* The process has taken advantage of being root */
 	bool pr_bCanDump;
-	bool pr_bLinuxCalls;	/* The program uses the Linux-shaped system calls */
 	sem_id pr_hExecWait;	/* fork_and_wait() of the parent waits on it, or -1 */
 	bool pr_bExitGroup;	/* exit_group() was called: */
 	int pr_nExitGroupCode;	/* what every thread ends with */
 	WaitQueue_s *pr_psExitWaitList;	/* the first thread, waiting in exit() for the others */
-
-	AIOContext_s *pr_psAioContext;
 };
 
 

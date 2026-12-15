@@ -37,7 +37,6 @@
 #include <inc/areas.h>
 #include <inc/sysbase.h>
 #include <inc/smp.h>
-#include <inc/aio.h>
 
 extern MultiArray_s g_sProcessTable;
 extern MultiArray_s g_sThreadTable;	// Global thread table
@@ -401,15 +400,9 @@ int sys_exit( int nErrorCode )
 {
 	Process_s *psProc = CURRENT_PROC;
 
-	if( psProc->pr_psAioContext != NULL )
-		aio_stop( psProc );
-
 	sys_kill_proc( psProc->tc_hProcID, SIGKILL );
-	if ( psProc->pr_bLinuxCalls )
-	{
-		/* exit_group(): the first thread ends last */
-		wait_for_other_threads( true );
-	}
+	/* exit_group(): the first thread ends last */
+	wait_for_other_threads( true );
 
 	return ( do_exit( ( nErrorCode & 0xff ) << 8 ) );
 }
@@ -588,7 +581,8 @@ void end_exec_wait( Process_s *psProc )
 /**
  * Makes a new process that is a copy of the caller.
  * \param psRegs the registers of the caller's system call.
- * \param pzName the name of the new process, or NULL for the caller's.
+ * \param pzName the name of the new process, from the kernel, or NULL for
+ *     the caller's.
  * \param nStack the stack pointer of the new process, or 0 for the
  *     caller's.
  * \param bWaitForExec do not return in the caller before the new process
@@ -675,7 +669,6 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 	
 	psProc->pr_nUID = psParent->pr_nUID;
 	psProc->pr_nEUID = psParent->pr_nEUID;
-	psProc->pr_bLinuxCalls = psParent->pr_bLinuxCalls;
 	psProc->pr_nBrk = psParent->pr_nBrk;
 	psProc->pr_nSUID = psParent->pr_nSUID;
 	psProc->pr_nFSUID = psParent->pr_nFSUID;
@@ -697,10 +690,7 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 
 	if ( pzName != NULL )
 	{
-		if ( strncpy_from_user( psProc->tc_zName, pzName, OS_NAME_LENGTH ) < 0 )
-		{
-			printk( "fork() got invalid pointer (%p) from user space\n", pzName );
-		}
+		strncpy( psProc->tc_zName, pzName, OS_NAME_LENGTH - 1 );
 	}
 	else
 	{
@@ -865,10 +855,7 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 
 thread_id sys_Fork( SysCallRegs_s *psRegs )
 {
-	/* fork() of the Linux-shaped calls has no arguments */
-	const char *const pzName = CURRENT_PROC->pr_bLinuxCalls ? NULL : ( const char * )psRegs->ebx;
-
-	return ( do_fork( psRegs, pzName, 0, false ) );
+	return ( do_fork( psRegs, NULL, 0, false ) );
 }
 
 /** Starts a kernel process with a name of its own (Fork() in init.c). */

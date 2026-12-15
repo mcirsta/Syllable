@@ -26,7 +26,6 @@
 #include <kernel/stdlib.h>
 #include <kernel/malloc.h>
 #include <kernel/schedule.h>
-#include <atheos/syscall.h>
 #include <atheos/sigcontext.h>
 #include <posix/errno.h>
 #include <posix/wait.h>
@@ -409,159 +408,6 @@ int sys_linux_rt_sigreturn( SysCallRegs_s *psRegs )
 	return ( restore_linux_context( psRegs, &pFrame[SIG_RT_FRAME_CONTEXT], sMask ) );
 }
 
-/*
- * POSIX 3.3.1.3:
- *  "Setting a signal action to SIG_IGN for a signal that is pending
- *   shall cause the pending signal to be discarded, whether or not
- *   it is blocked."
- *
- *  "Setting a signal action to SIG_DFL for a signal that is pending
- *   and whose default action is to ignore the signal (for example,
- *   SIGCHLD), shall cause the pending signal to be discarded, whether
- *   or not it is blocked"
- *
- * Note the silly behaviour of SIGCHLD: SIG_IGN means that the signal
- * isn't actually ignored, but does automatic child reaping, while
- * SIG_DFL is explicitly said by POSIX to force the signal to be ignored..
- */
-
-int sys_sig_return( SysCallRegs_s *psRegs )
-{
-	Thread_s *psThread = CURRENT_THREAD;
-	SigContext_s sContext;
-
-	memcpy( &sContext, ( void * )psRegs->oldesp, sizeof( sContext ) );
-
-	psThread->tr_sSigBlock.__val[0]	= sContext.oldmask & _BLOCKABLE;
-	psThread->tr_sSigBlock.__val[1]	= sContext.oldmask2;
-	psThread->tr_nCR2 = sContext.cr2;
-
-	/* The program can write the frame: the segment registers and the
-	 * flags that belong to the kernel are not taken from it. */
-	psRegs->eip = sContext.eip;
-	psRegs->ecx = sContext.ecx;
-	psRegs->edx = sContext.edx;
-	psRegs->oldesp = sContext.esp;
-	psRegs->ebp = sContext.ebp;
-	psRegs->edi = sContext.edi;
-	psRegs->esi = sContext.esi;
-
-	if ( sContext.fpstate )
-		restore_i387( sContext.fpstate );
-
-	psRegs->eflags = ( psRegs->eflags & ~EFLG_USER ) | ( sContext.eflags & EFLG_USER );
-
-	psRegs->orig_eax = -1;	/* Disable syscall checks */
-
-	return ( sContext.eax );
-}
-
-/*****************************************************************************
- * NAME:
- * DESC:
- *	Set up a signal frame. Make the stack look the way iBCS2 expects
- *	it to look.
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-void AddSigHandlerFrame( Thread_s *psThread, SysCallRegs_s * psRegs, SigAction_s * psHandler, int nSigNum, sigset_t sOldBlockMask )
-{
-	uint32 *pStack = ( uint32 * )signal_stack( psThread, psRegs, psHandler );
-	uint32 *pCode;
-	uint32 *pFpuState;
-	uint32 *pSigInfo;	// pointer to siginfo_t on stack
-	uint32 *pStackTop;	// top of stack after parameters pushed
-
-	if ( psThread->tr_psProcess->pr_bLinuxCalls )
-	{
-		add_linux_sig_frame( psRegs, psHandler, nSigNum, sOldBlockMask );
-		return;
-	}
-
-	pStack -= (23 + 3 + 156);    // SigContext_s + trampoline + FPUState_s
-	pStackTop = pStack - 2;		// return trampoline and signal number
-	
-	
-
-	if ( psHandler->sa_flags & SA_SIGINFO )
-	{
-		pStack -= 32;			// size of siginfo_t struct
-		pStackTop = pStack - 9;		// 2nd and 3rd arg and ucontext
-		pCode = pStack + 22;
-		pSigInfo = pStack + 181;	// siginfo_t struct
-		verify_mem_area( pStackTop, PAGE_SIZE, true );
-		pStackTop[0] = ( uint32 )pCode;	// return trampoline address
-		pStackTop[1] = nSigNum;
-		pStackTop[2] = ( uint32 )pSigInfo;
-		pStackTop[3] = ( uint32 )(&pStackTop[4]);
-		pStackTop[4] = 0x0;		// uc_flags
-		pStackTop[5] = 0x0;		// uc_link
-		pStackTop[6] = 0x0;		// stack_t.ss_sp
-		pStackTop[7] = 0x0;		// stack_t.ss_size
-		pStackTop[8] = 0x0;		// stack_t.ss_flags
-		pSigInfo[0]  = nSigNum;		// si_signo
-		pSigInfo[1]  = 0x0;		// si_errno
-		pSigInfo[2]  = 0x0;		// si_code
-		// TODO fill in the rest of siginfo for different signals
-	}
-	else
-	{
-		pStackTop = pStack - 2;		// return trampoline and signal
-		verify_mem_area( pStackTop, PAGE_SIZE, true );
-		pCode = pStack + 22;
-		pStackTop[0] = ( uint32 )( &pCode[1] );	// only pop 1 arg
-		pStackTop[1] = nSigNum;
-	}
-
-	pFpuState = pStack + 25;
-
-	pStack[0] = psRegs->gs;
-	pStack[1] = psRegs->fs;
-	pStack[2] = psRegs->es;
-	pStack[3] = psRegs->ds;
-	pStack[4] = psRegs->edi;
-	pStack[5] = psRegs->esi;
-	pStack[6] = psRegs->ebp;
-	pStack[7] = psRegs->oldesp;
-	pStack[8] = psRegs->ebx;
-	pStack[9] = psRegs->edx;
-	pStack[10] = psRegs->ecx;
-	pStack[11] = psRegs->eax;
-	pStack[12] = nSigNum;
-	pStack[13] = 0;			// error code
-	pStack[14] = psRegs->eip;
-	pStack[15] = psRegs->cs;
-	pStack[16] = psRegs->eflags;
-	pStack[17] = psRegs->oldesp;
-	pStack[18] = psRegs->oldss;
-	pStack[19] = ( uint32 )pFpuState;
-	pStack[20] = sOldBlockMask.__val[0];
-	pStack[21] = CURRENT_THREAD->tr_nCR2;
-	pStack[22] = sOldBlockMask.__val[1];
-
-	pCode[0] = 0x1cc48390;	/* add $0x1c,%esp */
-	pCode[1] = 0x0000b858;	/* popl %eax ; movl $,%eax */
-	pCode[2] = 0x80cd0000;	/* int $0x80 */
-	( ( uint32 * )( ( ( uintptr_t )pCode ) + 6 ) )[0] = __NR_sig_return;
-
-	if ( save_i387( (struct _fpstate * )pFpuState ) == 0 )
-	{
-		pStack[19] = 0;		// FPU hasn't been used
-	}
-
-	psRegs->oldesp = ( uint32 )pStackTop;
-	psRegs->eip = ( uint32 )psHandler->sa_handler;
-/*
-  psRegs->cs = 0x10;
-  psRegs->oldss = 0x20;
-  psRegs->ds = 0x20;
-  psRegs->es = 0x20;
-  psRegs->fs = 0x20;
-  psRegs->gs = 0x20;
-  */
-}
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -602,7 +448,7 @@ static void handle_signal( int nSigNum, SigAction_s * psHandler, SysCallRegs_s *
 		}
 	}
 
-	AddSigHandlerFrame( psThread, psRegs, psHandler, nSigNum, sOldBlockMask );
+	add_linux_sig_frame( psRegs, psHandler, nSigNum, sOldBlockMask );
 
 	if ( psHandler->sa_flags & SA_ONESHOT )
 	{
@@ -747,10 +593,10 @@ int handle_signals( SysCallRegs_s *psRegs )
 		current->flags |= PF_SIGNALED;
 		*/
 //      psThread->tr_nExitCode = nSigNum;
-						/* A signal that ends one thread of a Linux program ends
+						/* A signal that ends one thread of a program ends
 						 * the program, and is what its parent is told.
 						 */
-						if ( psThread->tr_psProcess->pr_bLinuxCalls && psThread->tr_psProcess->pr_bExitGroup == false &&
+						if ( psRegs != NULL && psThread->tr_psProcess->pr_bExitGroup == false &&
 						     atomic_read( &psThread->tr_psProcess->pr_nLivingThreadCount ) > 1 )
 						{
 							psThread->tr_psProcess->pr_nExitGroupCode = nSigNum;
@@ -761,7 +607,7 @@ int handle_signals( SysCallRegs_s *psRegs )
 						   from an interrupt, interrupts are off, as
 						   Linux has them on before it ends a task */
 						sti();
-						if ( psThread->tr_psProcess->pr_bLinuxCalls )
+						if ( psRegs != NULL )
 						{
 							/* the others were sent SIGKILL, above or
 							   by the thread that ended the program */
@@ -1425,6 +1271,21 @@ void ( *sys_signal( const int nSigNum, void ( *const pHandler ) ( int ) ) ) ( in
 /**
  * Sets and returns the action for a signal. Both structures are in kernel
  * memory; either may be NULL.
+ */
+/*
+ * POSIX 3.3.1.3:
+ *  "Setting a signal action to SIG_IGN for a signal that is pending
+ *   shall cause the pending signal to be discarded, whether or not
+ *   it is blocked."
+ *
+ *  "Setting a signal action to SIG_DFL for a signal that is pending
+ *   and whose default action is to ignore the signal (for example,
+ *   SIGCHLD), shall cause the pending signal to be discarded, whether
+ *   or not it is blocked"
+ *
+ * Note the silly behaviour of SIGCHLD: SIG_IGN means that the signal
+ * isn't actually ignored, but does automatic child reaping, while
+ * SIG_DFL is explicitly said by POSIX to force the signal to be ignored..
  */
 int do_sigaction( int nSigNum, const SigAction_s *psAction, SigAction_s *psOldAct )
 {

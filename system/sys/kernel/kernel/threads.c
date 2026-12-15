@@ -24,7 +24,6 @@
 #include <kernel/stdlib.h>
 #include <kernel/schedule.h>
 #include <kernel/malloc.h>
-#include <atheos/syscall.h>
 #include <atheos/time.h>
 #include <posix/errno.h>
 #include <macros.h>
@@ -37,7 +36,6 @@
 #include <inc/sysbase.h>
 #include <inc/smp.h>
 #include <inc/array.h>
-#include <inc/aio.h>
 
 MultiArray_s g_sThreadTable;	// Global thread table
 
@@ -802,172 +800,6 @@ int sys_SetThreadExitCode( const thread_id hThread, const int nCode )
 	return ( nError );
 }
 
-/*****************************************************************************
- * NAME:
- * DESC:
- * NOTE:
- * SEE ALSO:
- ****************************************************************************/
-
-thread_id do_spawn_thread( const char *const pzName, void *const pfEntry, const int nPri, int nStackSize, void *const pData, bool bKernel )
-{
-	Thread_s *psParentThread = CURRENT_THREAD;
-	Process_s *psParent = psParentThread->tr_psProcess;
-	thread_id hNewThread = -1;
-	Thread_s *psNewThread;
-	AreaInfo_s sAreaInfo;
-	uint32 *pnUserStack;
-	int nFlg;
-	uint8 *pCode;
-	uint32 anStackInit[5];
-	uint8 *pExitFunction;
-	int *pErrnoPtr;
-	int nError;
-
-	if ( nStackSize == 0 )
-	{
-		nStackSize = DEFAULT_STACK_SIZE;
-	}
-	else if ( nStackSize < 32 * 1024 )
-	{
-		nStackSize = 32 * 1024;
-	}
-	nStackSize += TLD_SIZE;
-	nStackSize = ( nStackSize + PAGE_SIZE - 1 ) & PAGE_MASK;
-
-	psNewThread = Thread_New( psParent );
-
-	if ( psNewThread == NULL )
-	{
-		nError = -ENOMEM;
-		goto error1;
-	}
-	psNewThread->tr_zName[OS_NAME_LENGTH - 1] = '\0';
-	if( bKernel )
-		strncpy( psNewThread->tr_zName, pzName, OS_NAME_LENGTH - 1 );
-	else
-	{
-		nError = strncpy_from_user( psNewThread->tr_zName, pzName, OS_NAME_LENGTH - 1 );
-		if ( nError < 0 )
-		{
-			goto error2;
-		}
-	}
-
-	psNewThread->tr_nUMask = psParentThread->tr_nUMask;
-	psNewThread->tr_nUStackSize = nStackSize;
-	psNewThread->tr_pUserStack = NULL;
-	psNewThread->tr_nStackArea = create_area( "stack", &psNewThread->tr_pUserStack, psNewThread->tr_nUStackSize, psNewThread->tr_nUStackSize, AREA_ANY_ADDRESS | AREA_FULL_ACCESS, AREA_NO_LOCK );
-
-	if ( psNewThread->tr_nStackArea < 0 )
-	{
-		nError = psNewThread->tr_nStackArea;
-		goto error2;
-	}
-	get_area_info( psNewThread->tr_nStackArea, &sAreaInfo );
-	psNewThread->tr_pThreadData = ( ( ( uint8 * )sAreaInfo.pAddress ) - TLD_SIZE ) + psNewThread->tr_nUStackSize;
-	pnUserStack = ( ( uint32 * )psNewThread->tr_pThreadData ) - 1;
-
-	psNewThread->tr_nPriority = nPri;
-	psNewThread->tr_pData = NULL;
-	psNewThread->tr_hDataSender = -1;
-
-	pCode = ( uint8 * )&pnUserStack[-5];
-
-	/*  [0] - alignment to 16 bytes
-	 *  [1]
-	 *  [2]
-	 *  [3] - exit function
-	 *  [4]
-	 *  [5]
-	 *  [6] - thread entry point arg
-	 *  [7] - exit return pointer
-	 */
-
-	anStackInit[0] = ( uint32 )pCode;
-	anStackInit[1] = ( uint32 )pData;
-	pExitFunction = ( uint8 * )( anStackInit + 2 );
-
-
-	// movl   %eax,%ebx
-	pExitFunction[0] = 0x89;
-	pExitFunction[1] = 0xc3;
-
-	// movl   $__NR_exit_thread,%eax
-	pExitFunction[2] = 0xb8;
-	( ( uint32 * )&pExitFunction[3] )[0] = __NR_exit_thread;
-
-	// int $0x80
-	pExitFunction[7] = 0xcd;
-	pExitFunction[8] = 0x80;
-
-	if( bKernel )
-		memcpy( pnUserStack - 7, anStackInit, 5 * 4 );
-	else
-	{
-		nError = memcpy_to_user( pnUserStack - 7, anStackInit, 5 * 4 );
-		if ( nError < 0 )
-		{
-			goto error2;
-		}
-	}
-	
-	/* Prepare kernel stack */
-	SysCallRegs_s* psRegs = (SysCallRegs_s*)( psNewThread->tc_plKStack - sizeof( SysCallRegs_s ) / 4 - 1 );
-	memset( psRegs, 0, sizeof( SysCallRegs_s ) );
-		
-	psRegs->ds = DS_USER;
-	psRegs->es = DS_USER;
-	psRegs->fs = DS_USER;
-	psRegs->gs = DS_USER;
-	psRegs->eip = (uint32)pfEntry;
-	psRegs->cs = CS_USER;
-	psRegs->eflags = 0x203246;
-	psRegs->oldesp = (uint32)&pnUserStack[-7];
-	psRegs->oldss = DS_USER;
-
-	psNewThread->tr_pESP = ( void* )psRegs;
-	psNewThread->tr_pEIP = exit_from_sys_call;
-
-	psNewThread->tr_nState = TS_WAIT;
-
-      again:
-	nFlg = cli();
-	sched_lock();
-	psNewThread->tr_hThreadID = MArray_Insert( &g_sThreadTable, psNewThread, true );
-	hNewThread = psNewThread->tr_hThreadID;
-	sched_unlock();
-	put_cpu_flags( nFlg );
-
-	if ( hNewThread == -ENOMEM )
-	{
-		shrink_caches( 65536 );
-		goto again;
-	}
-
-	pErrnoPtr = ( int * )( psNewThread->tr_pThreadData + TLD_ERRNO );
-	if( bKernel )
-	{
-		memcpy( psNewThread->tr_pThreadData + TLD_THID, &psNewThread->tr_hThreadID, sizeof( psNewThread->tr_hThreadID ) );
-		memcpy( psNewThread->tr_pThreadData + TLD_PRID, &psParent->tc_hProcID, sizeof( psParent->tc_hProcID ) );
-		memcpy( psNewThread->tr_pThreadData + TLD_ERRNO_ADDR, &pErrnoPtr, sizeof( pErrnoPtr ) );
-		memcpy( psNewThread->tr_pThreadData + TLD_BASE, &psNewThread->tr_pThreadData, sizeof( psNewThread->tr_pThreadData ) );
-	}
-	else
-	{
-		memcpy_to_user( psNewThread->tr_pThreadData + TLD_THID, &psNewThread->tr_hThreadID, sizeof( psNewThread->tr_hThreadID ) );
-		memcpy_to_user( psNewThread->tr_pThreadData + TLD_PRID, &psParent->tc_hProcID, sizeof( psParent->tc_hProcID ) );
-		memcpy_to_user( psNewThread->tr_pThreadData + TLD_ERRNO_ADDR, &pErrnoPtr, sizeof( pErrnoPtr ) );
-		memcpy_to_user( psNewThread->tr_pThreadData + TLD_BASE, &psNewThread->tr_pThreadData, sizeof( psNewThread->tr_pThreadData ) );
-	}
-
-	return ( hNewThread );
-      error2:
-	Thread_Delete( psNewThread );
-      error1:
-	return ( nError );
-}
-
 /**
  * Starts a new thread of the calling process that goes on where the caller
  * is: with the registers of the caller's system call, 0 as its result, and
@@ -1067,21 +899,6 @@ thread_id clone_thread( SysCallRegs_s *psRegs, uint32 nStack, uint8 *pThreadData
 	put_cpu_flags( nFlg );
 
 	return ( hNewThread );
-}
-
-thread_id sys_spawn_thread( const char *const pzName, void *const pfEntry, const int nPri, int nStackSize, void *const pData )
-{
-	return do_spawn_thread( pzName, pfEntry, nPri, nStackSize, pData, false );
-}
-
-thread_id spawn_thread( const char *const pzName, void *const pfEntry, const int nPri, int nStackSize, void *const pData )
-{
-	return do_spawn_thread( pzName, pfEntry, nPri, nStackSize, pData, true );
-}
-
-thread_id old_spawn_thread( const char *const pzName, void *const pfEntry, const int nPri, void *const pData )
-{
-	return ( sys_spawn_thread( pzName, pfEntry, nPri, OLD_DEFAULT_STACK_SIZE, pData ) );
 }
 
 /*****************************************************************************

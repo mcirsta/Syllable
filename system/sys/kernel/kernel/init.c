@@ -59,7 +59,6 @@
 extern int _end;
 
 static MultiBootHeader_s g_sMultiBootHeader;
-static char *g_apzEnviron[256];	// Environment from init script
 char g_zSysPath[256] = "/boot/";
 static char g_zAppServerPath[256] = "/system/appserver", *g_pzAppserver = NULL;
 static char g_zBootMode[256] = "normal";
@@ -735,8 +734,7 @@ static void wait_for_children( void )
 static void boot_shell_main( void ) __attribute__ ( ( noinline, noreturn ) );
 static void boot_shell_main( void )
 {
-	char zSysLibPath[256];
-	int nPathLen;
+	char *apzEnviron[] = { NULL };	/* init makes its own */
 	int nStdIn;
 	int i;
 
@@ -759,32 +757,8 @@ static void boot_shell_main( void )
 	}
 
 
-	strcpy( zSysLibPath, "DLL_PATH=" );
-	sys_get_system_path( zSysLibPath + 9, 128 );
-	nPathLen = strlen( zSysLibPath );
-
-	if ( '/' != zSysLibPath[nPathLen - 1] )
-	{
-		zSysLibPath[nPathLen] = '/';
-		zSysLibPath[nPathLen + 1] = '\0';
-	}
-	strcat( zSysLibPath, "system/libraries/:/system/index/framework/libraries/" );
-
-	for ( i = 0; i < 255; ++i )
-	{
-		if ( g_apzEnviron[i] == NULL )
-		{
-			g_apzEnviron[i] = zSysLibPath;
-			g_apzEnviron[i + 1] = NULL;
-		}
-	}
-
 	printk( "Starting init...\n" );
-	/* Our own system has it in the usual place; the released one, which
-	 * the tests still boot, where it always was.
-	 */
-	execve( "/boot/sbin/init", g_apzBootShellArgs, g_apzEnviron );
-	execve( "/boot/system/programs/init", g_apzBootShellArgs, g_apzEnviron );
+	execve( "/boot/sbin/init", g_apzBootShellArgs, apzEnviron );
 	printk( "Failed to load boot shell\n" );
 
 	wait_for_children();

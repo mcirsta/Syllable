@@ -18,17 +18,11 @@
  */
 
 /*
- * A program is given these calls instead of the old native ones when
- * sys_execve() finds that it is linked as no program built for the old
- * interface is (load_linux_program()). docs/milestone-1.md has the plan:
- * this table grows until it is the only one.
- *
  * This file holds Linux's calls only, at Linux's numbers and with Linux's
  * meaning. Syllable's own calls, those Linux does not have, are numbered
  * from 4096 and live in syllable_calls.c; the C library has them in
- * src/syllable, under the names SYS_syllable_*. Calls of the same names in
- * the old native interface (syscall.s) are a third kind, for the released
- * programs only. docs/system-calls.md tells the three apart.
+ * src/syllable, under the names SYS_syllable_*. docs/system-calls.md tells
+ * the two apart.
  */
 
 #include <kernel/socket.h>
@@ -3113,19 +3107,12 @@ static const struct
 	{ g_apSyllableCalls, SYLLABLE_CALL_COUNT },	/* syllable_calls.c */
 };
 
-/**
- * Called from SysCallEntry. Returns NULL if the calling process uses the old
- * native calls, else the function for the call.
- */
-const void *get_linux_call( uint32 nNumber )
+/** Called from SysCallEntry. Returns the function for a call of a program. */
+const void *get_system_call( uint32 nNumber )
 {
 	uint32 nTable = nNumber >> 12;
 	uint32 nIndex = nNumber & 4095;
 
-	if ( CURRENT_PROC->pr_bLinuxCalls == false )
-	{
-		return ( NULL );
-	}
 	if ( nTable < sizeof( g_asCallTables ) / sizeof( g_asCallTables[0] ) && nIndex < g_asCallTables[nTable].ct_nCount && g_asCallTables[nTable].ct_apCalls[nIndex] != NULL )
 	{
 		return ( g_asCallTables[nTable].ct_apCalls[nIndex] );

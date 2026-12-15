@@ -73,9 +73,8 @@ static void free_arg_copy( ArgCopy_s *psNode )
 	}
 }
 
-static ArgCopy_s *copy_arg_list( char *const *argv, int *pnArgCnt, int *pnArgSize )
+static ArgCopy_s *copy_arg_list( char *const *argv, int *pnArgCnt )
 {
-	int nArgSize = sizeof( char * );
 	int nArgCount = 0;
 	ArgCopy_s *psNode;
 	ArgCopy_s *psFirstNode;
@@ -85,7 +84,6 @@ static ArgCopy_s *copy_arg_list( char *const *argv, int *pnArgCnt, int *pnArgSiz
 	if( argv == NULL )
 	{
 		*pnArgCnt = 0;
-		*pnArgSize = 0;
 		return( NULL );
 	}
 	
@@ -163,23 +161,13 @@ static ArgCopy_s *copy_arg_list( char *const *argv, int *pnArgCnt, int *pnArgSiz
 			psNode->apzArgs[i] = pzDst;
 			pzDst += psNode->anLengths[i] + 1;
 
-			nArgSize += psNode->anLengths[i] + 1 + sizeof( char * );	// string + NULL termination + pointer
 			nArgCount++;
 		}
 	}
-	*pnArgSize = nArgSize;
 	*pnArgCnt = nArgCount;
 	return ( psFirstNode );
 }
 
-
-static uint32 *init_stack( uint32 *pnStack, char **argv, char **envv )
-{
-	uint32 anBuffer[] = { 0x12345678, ( uint32 )argv, ( uint32 )envv, ( uint32 )( pnStack + 1 ) };
-
-	memcpy_to_user( pnStack - 3, anBuffer, 4 * sizeof( int ) );
-	return ( pnStack - 3 );
-}
 
 /** Copies the strings of a list to the user stack and stores their addresses. */
 static int copy_strings_to_stack( ArgCopy_s *psNode, uint32 **ppnVector, char **ppStrings )
@@ -292,20 +280,14 @@ int sys_execve( SysCallRegs_s *psRegs )
 	char *const *envv = ( char *const * )psRegs->edx;
 	Thread_s *psThread;
 	Process_s *psProc;
-	ElfImageInst_s *psImageInst = NULL;
 	LinuxProgram_s sProgram;
-	bool bLinux;
 	int nFile;
 	int nAllowed;
 	int nEnvCount;
-	int nEnvSize;
 	ArgCopy_s *psEnvCopy = NULL;
 	ArgCopy_s *psArgCopy = NULL;
-	ArgCopy_s *psArgNode;
 	Inode_s *psBinDir;
 	int nArgCount;
-	int nArgSize;
-	const char *pzLibraryPath;
 	char *pzPath;
 	int nError;
 	char zCommand[OS_NAME_LENGTH];
@@ -315,25 +297,8 @@ int sys_execve( SysCallRegs_s *psRegs )
 	uint32 *plEntryStack;
 	uint32 nFlg;
 	struct stat sStat;
-	int *pErrnoPtr;
 	int i;
 
-#ifdef __PROFILE_EXEC
-	int64 nStartTime;
-	int64 nEndTime;
-	int64 nTime1;
-	int64 nTime2;
-	int64 nTime3;
-	int64 nTime4;
-	int64 nTime5;
-	int64 nTime6;
-	int64 nTime7;
-	int64 nTime8;
-	int64 nTime9;
-
-	nStartTime = read_pentium_clock();
-	nTime1 = nStartTime;
-#endif
 	nError = strndup_from_user( a_pzPath, PATH_MAX, &pzPath );
 
 	if ( nError < 0 )
@@ -384,10 +349,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 		return ( nAllowed );
 	}
 
-#ifdef __PROFILE_EXEC
-	nTime1 = read_pentium_clock();
-#endif
-	psEnvCopy = copy_arg_list( envv, &nEnvCount, &nEnvSize );
+	psEnvCopy = copy_arg_list( envv, &nEnvCount );
 
 	if ( psEnvCopy == NULL && envv != NULL )
 	{
@@ -396,7 +358,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 		kfree( pzPath );
 		return ( -ENOMEM );
 	}
-	psArgCopy = copy_arg_list( argv, &nArgCount, &nArgSize );
+	psArgCopy = copy_arg_list( argv, &nArgCount );
 	if ( psArgCopy == NULL )
 	{
 		printk( "Error: execve() failed to clone argument list\n" );
@@ -405,9 +367,6 @@ int sys_execve( SysCallRegs_s *psRegs )
 		kfree( pzPath );
 		return ( -ENOMEM );
 	}
-#ifdef __PROFILE_EXEC
-	nTime2 = read_pentium_clock();
-#endif
 	/* past the point of no return: the program's file, for "^/" paths
 	 * and /proc/self/exe
 	 */
@@ -419,27 +378,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 	psProc->pr_psIoContext->ic_nBinNode = sStat.st_ino;
 	close_all_images( psProc->pr_psImageContext );
 
-#ifdef __PROFILE_EXEC
-	nTime3 = read_pentium_clock();
-#endif
 	empty_mem_context( psProc->tc_psMemSeg );
-
-#ifdef __PROFILE_EXEC
-	nTime4 = read_pentium_clock();
-#endif
-	pzLibraryPath = NULL;
-
-	for ( psArgNode = psEnvCopy; psArgNode != NULL; psArgNode = psArgNode->psNext )
-	{
-		for ( i = 0; i < psArgNode->nCount; ++i )
-		{
-			if ( strncmp( psArgNode->apzArgs[i], "DLL_PATH=", 9 ) == 0 )
-			{
-				pzLibraryPath = psArgNode->apzArgs[i] + 9;
-				break;
-			}
-		}
-	}
 
 	if ( psArgCopy->nCount > 0 )
 	{
@@ -451,24 +390,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 	else
 		zCommand[0] = '\0';
 
-#ifdef __PROFILE_EXEC
-	nTime5 = read_pentium_clock();
-#endif
-	/* A Linux program is mapped by its program headers. Anything else
-	 * goes to the loader of the old interface, for the super user only:
-	 * its calls let every program restart the machine, set the clock or
-	 * write to the devices on the PCI bus.
-	 */
 	nError = load_linux_program( pzPath, &sProgram );
-	bLinux = ( nError == 0 );
-	if ( nError == 1 )
-	{
-		nError = is_root( false ) ? load_image_inst( psProc->pr_psImageContext, pzPath, NULL, IM_APP_SPACE, &psImageInst, pzLibraryPath ) : -ENOEXEC;
-	}
-
-#ifdef __PROFILE_EXEC
-	nTime6 = read_pentium_clock();
-#endif
 	if ( nError < 0 )
 	{
 		goto error;
@@ -476,7 +398,6 @@ int sys_execve( SysCallRegs_s *psRegs )
 
 	psProc->pr_nHeapArea = -1;
 	psProc->pr_nBrk = 0;
-	psProc->pr_bLinuxCalls = bLinux;
 
 	/* before the start-up stack, which tells the program its ids */
 	if ( sStat.st_mode & S_ISUID )
@@ -512,15 +433,8 @@ int sys_execve( SysCallRegs_s *psRegs )
 
 	get_area_info( nStackArea, &sAreaInfo );
 	psThread->tr_nStackArea = nStackArea;
-	psThread->tr_pThreadData = ( ( ( uint8 * )sAreaInfo.pAddress ) - TLD_SIZE ) + psThread->tr_nUStackSize;
-	plUserStack = ( ( uint32 * )psThread->tr_pThreadData ) - 1;
-
-	pErrnoPtr = ( int * )( psThread->tr_pThreadData + TLD_ERRNO );
-	memcpy_to_user( psThread->tr_pThreadData + TLD_THID, &psThread->tr_hThreadID, sizeof( psThread->tr_hThreadID ) );
-	memcpy_to_user( psThread->tr_pThreadData + TLD_PRID, &psThread->tr_psProcess->tc_hProcID, sizeof( psThread->tr_psProcess->tc_hProcID ) );
-	memcpy_to_user( psThread->tr_pThreadData + TLD_ERRNO_ADDR, &pErrnoPtr, sizeof( pErrnoPtr ) );
-	memcpy_to_user( psThread->tr_pThreadData + TLD_BASE, &psThread->tr_pThreadData, sizeof( psThread->tr_pThreadData ) );
-	memset( psProc->pr_anTLDBitmap, 0, sizeof( psProc->pr_anTLDBitmap ) );
+	psThread->tr_pThreadData = NULL;	/* until set_thread_area() */
+	plUserStack = ( uint32 * )( ( uint8 * )sAreaInfo.pAddress + psThread->tr_nUStackSize );
 
 	/* Signals with a handler go back to the default action. Ignored
 	 * signals stay ignored, and the mask and pending signals are kept. */
@@ -537,143 +451,45 @@ int sys_execve( SysCallRegs_s *psRegs )
 	psThread->tr_nAltStack = 0;
 	psThread->tr_nAltStackSize = 0;
 
+	plEntryStack = init_sysv_stack( plUserStack, psArgCopy, nArgCount, psEnvCopy, nEnvCount, &sProgram, pzPath );
+	free_arg_copy( psEnvCopy );
+	free_arg_copy( psArgCopy );
+	if ( plEntryStack == NULL )
 	{
-		char **apNewEnv = ( char ** )( ( ( int )plUserStack ) - ( ( nEnvSize + 3 ) & ~3 ) );
-		char *pEnvStrings = ( char * )&apNewEnv[nEnvCount + 1];
-		char **apNewArg;
-		char *pArgStrings;
-		uint32 nEntry;
-		int j = 0;
-		void *pNullPtr = NULL;
-
-		if ( psProc->pr_bLinuxCalls )
-		{
-			plEntryStack = init_sysv_stack( plUserStack, psArgCopy, nArgCount, psEnvCopy, nEnvCount, &sProgram, pzPath );
-			free_arg_copy( psEnvCopy );
-			free_arg_copy( psArgCopy );
-			if ( plEntryStack == NULL )
-			{
-				nError = -EFAULT;
-				goto error;
-			}
-		}
-		else
-		{
-			for ( psArgNode = psEnvCopy; psArgNode != NULL; psArgNode = psArgNode->psNext )
-			{
-				for ( i = 0; i < psArgNode->nCount; ++i )
-				{
-					nError = memcpy_to_user( &apNewEnv[j], &pEnvStrings, sizeof( pEnvStrings ) );
-					if ( nError < 0 )
-					{
-						free_arg_copy( psEnvCopy );
-						free_arg_copy( psArgCopy );
-						goto error;
-					}
-					nError = memcpy_to_user( apNewEnv[j], psArgNode->apzArgs[i], psArgNode->anLengths[i] + 1 );
-					if ( nError < 0 )
-					{
-						free_arg_copy( psEnvCopy );
-						free_arg_copy( psArgCopy );
-						goto error;
-					}
-					pEnvStrings += psArgNode->anLengths[i] + 1;
-					j++;
-				}
-			}
-			memcpy_to_user( &apNewEnv[j], &pNullPtr, sizeof( pNullPtr ) );
-
-			free_arg_copy( psEnvCopy );
-
-#ifdef __PROFILE_EXEC
-			nTime7 = read_pentium_clock();
-#endif
-			plUserStack = ( uint32 * )( ( ( ( ( uint32 )apNewEnv ) + 3 ) & ~3 ) - 4 );
-
-			/* Copy arguments onto stack */
-
-			apNewArg = ( char ** )( ( ( int )plUserStack ) - ( ( nArgSize + 3 ) & ~3 ) );
-			pArgStrings = ( char * )&apNewArg[nArgCount + 1];
-
-			j = 0;
-			for ( psArgNode = psArgCopy; psArgNode != NULL; psArgNode = psArgNode->psNext )
-			{
-				for ( i = 0; i < psArgNode->nCount; ++i )
-				{
-					nError = memcpy_to_user( &apNewArg[j], &pArgStrings, sizeof( pArgStrings ) );
-					if ( nError < 0 )
-					{
-						free_arg_copy( psArgCopy );
-						goto error;
-					}
-					nError = memcpy_to_user( apNewArg[j], psArgNode->apzArgs[i], psArgNode->anLengths[i] + 1 );
-					if ( nError < 0 )
-					{
-						free_arg_copy( psArgCopy );
-						goto error;
-					}
-					pArgStrings += psArgNode->anLengths[i] + 1;
-					j++;
-				}
-			}
-			memcpy_to_user( &apNewArg[j], &pNullPtr, sizeof( pNullPtr ) );
-			free_arg_copy( psArgCopy );
-
-#ifdef __PROFILE_EXEC
-			nTime8 = read_pentium_clock();
-#endif
-			plUserStack = ( uint32 * )( ( ( ( ( uint32 )apNewArg ) + 3 ) & ~3 ) - 4 );
-
-			nEntry = 0;
-
-			plEntryStack = plUserStack;
-
-			plEntryStack = init_stack( plEntryStack, apNewArg, apNewEnv );
-		}
-
-		rename_thread( -1, zCommand );
-		rename_process( -1, zCommand );
-
-		psRegs->oldss = DS_USER;
-		psRegs->oldesp = ( uint32 )plEntryStack;
-		if ( bLinux )
-		{
-			psRegs->eip = sProgram.lp_nEntry;
-		}
-		else
-		{
-			psRegs->eip = ( uint32 )psImageInst->ii_nTextAddress + psImageInst->ii_psImage->im_nEntry - psImageInst->ii_psImage->im_nVirtualAddress;
-		}
-
-		psRegs->cs = CS_USER;
-
-		psRegs->ds = DS_USER;
-		psRegs->es = DS_USER;
-		psRegs->fs = DS_USER;
-
-		nFlg = cli();
-		psRegs->gs = GS_TLS;
-		set_cpu_gdt_desc_base( get_processor_id(), GS_TLS, ( uint32 )psThread->tr_pThreadData );
-
-		g_bKernelInitialized = true;
-
-		__asm__ __volatile__( "mov %0,%%ax; mov %%ax,%%gs"::"r"( psRegs->gs ):"ax" );
-
-		put_cpu_flags( nFlg );
-
-		kfree( pzPath );
-		end_exec_wait( psProc );
-
-		/* A kernel thread that becomes a program (init) leaves the frame
-		 * that made this call, above its registers (KASAN). */
-		kasan_unpoison_stack_above( psRegs );
-
-#ifdef __PROFILE_EXEC
-		nTime9 = read_pentium_clock();
-		printk( "%d (%d,%d,%d,%d,%d,%d,%d,%d)\n", ( int )( nTime9 - nStartTime ) / 466000, ( int )( nTime9 - nTime8 ) / 466000, ( int )( nTime8 - nTime7 ) / 466000, ( int )( nTime7 - nTime6 ) / 466000, ( int )( nTime6 - nTime5 ) / 466000, ( int )( nTime5 - nTime4 ) / 466000, ( int )( nTime4 - nTime3 ) / 466000, ( int )( nTime3 - nTime2 ) / 466000, ( int )( nTime2 - nTime1 ) / 466000, ( int )( nTime1 - nStartTime ) / 466000 );
-#endif
-		return ( 0 );
+		nError = -EFAULT;
+		goto error;
 	}
+
+	rename_thread( -1, zCommand );
+	rename_process( -1, zCommand );
+
+	psRegs->oldss = DS_USER;
+	psRegs->oldesp = ( uint32 )plEntryStack;
+	psRegs->eip = sProgram.lp_nEntry;
+	psRegs->cs = CS_USER;
+
+	psRegs->ds = DS_USER;
+	psRegs->es = DS_USER;
+	psRegs->fs = DS_USER;
+
+	nFlg = cli();
+	psRegs->gs = GS_TLS;
+	set_cpu_gdt_desc_base( get_processor_id(), GS_TLS, ( uint32 )psThread->tr_pThreadData );
+
+	g_bKernelInitialized = true;
+
+	__asm__ __volatile__( "mov %0,%%ax; mov %%ax,%%gs"::"r"( psRegs->gs ):"ax" );
+
+	put_cpu_flags( nFlg );
+
+	kfree( pzPath );
+	end_exec_wait( psProc );
+
+	/* A kernel thread that becomes a program (init) leaves the frame
+	 * that made this call, above its registers (KASAN). */
+	kasan_unpoison_stack_above( psRegs );
+
+	return ( 0 );
       error:
 	printk( "ERROR : execve(%s) failed. Too late to recover, will exit\n", pzPath );
 	kfree( pzPath );

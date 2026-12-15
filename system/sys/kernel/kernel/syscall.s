@@ -92,8 +92,6 @@ VM_MASK		= 0x00020000
 
 
 
-#include	<posix/errno.h>
-#include	<atheos/syscall.h>
 
 		
 /*
@@ -293,27 +291,12 @@ _C_SYM( SysCallEntry ):
 	ENTER_SYSCALL
 
 	pushl	EAX(%esp)
-	call	_C_SYM( get_linux_call )	/* NULL: the process uses the old calls */
+	call	_C_SYM( get_system_call )
 	addl	$4,%esp
-	testl	%eax,%eax
-	jz	old_sys
 
-	call	*%eax
-	movl	%eax,EAX(%esp)
-	jmp	ret_from_sys_call1
-
-old_sys:
-	movl	EAX(%esp),%eax;
-
-	movl	$-ENOSYS,EAX(%esp)
-	cmpl	$__NR_SysCallCount, %eax
-	jae	no_sys
-
-	leal	SysCallTable,%edx
-	call	*(%edx, %eax, 4)	/* Call the actual function	*/
+	call	*%eax			/* Call the actual function	*/
 	movl	%eax,EAX(%esp)		/* Save the return value	*/
 
-no_sys:
 _C_SYM( exit_from_sys_call ):
 ret_from_sys_call1:
 	cmpw	$USER_CS, CS(%esp)
@@ -660,16 +643,10 @@ FRAME_CALL_ENTRY( _frame_fork, kernel_fork )
 FRAME_CALL_ENTRY( _frame_execve, sys_execve )
 FRAME_CALL_ENTRY( _frame_call_v86, sys_call_v86 )
 
-_sys_nosys:
-	movl	$-ENOSYS, %eax
-	ret
-
-SYSCALL_WITH_REGS( _sys_do_schedule, DoSchedule )
-	.global	_sys_execve	/* also in the table of linux_calls.c */
+	.global	_sys_execve	/* these are in the table of linux_calls.c */
 	.global	_sys_Fork
 SYSCALL_WITH_REGS( _sys_execve, sys_execve )
 SYSCALL_WITH_REGS( _sys_Fork, sys_Fork )
-SYSCALL_WITH_REGS( _sys_sig_return, sys_sig_return )
 	.global	_sys_linux_sigreturn
 	.global	_sys_linux_rt_sigreturn
 SYSCALL_WITH_REGS( _sys_linux_sigreturn, sys_linux_sigreturn )
@@ -680,251 +657,3 @@ SYSCALL_WITH_REGS( _sys_linux_sigaltstack, sys_linux_sigaltstack )
 SYSCALL_WITH_REGS( _sys_linux_clone, sys_linux_clone )
 	.global	_sys_linux_vfork
 SYSCALL_WITH_REGS( _sys_linux_vfork, sys_linux_vfork )
-
-SysCallTable:
-	
-.long	_sys_nosys			/* 0 */
-.long	_C_SYM( sys_open )
-.long	_C_SYM( sys_close )
-.long	_C_SYM( sys_read )
-.long	_C_SYM( sys_write )
-.long	_sys_Fork			/* 5 */
-.long	_C_SYM( sys_exit )
-.long	_C_SYM( sys_rename )
-.long	_C_SYM( sys_getdents )
-.long	_C_SYM( sys_alarm )
-.long	_C_SYM( sys_wait4 )		/* 10 */
-.long	_C_SYM( sys_fstat )
-.long	_C_SYM( sys_FileLength )
-.long	_C_SYM( sys_old_seek )
-.long	_C_SYM( sys_mkdir )
-.long	_C_SYM( sys_rmdir )		/* 15 */
-.long	_C_SYM( sys_dup )
-.long	_C_SYM( sys_dup2 )
-.long	_C_SYM( sys_fchdir )
-.long	_C_SYM( sys_chdir )
-.long	_C_SYM( sys_unlink )		/* 20 */
-.long	_C_SYM( sys_rewinddir )
-.long	_C_SYM( sys_get_thread_info )
-.long	_C_SYM( sys_get_thread_proc )
-.long	_C_SYM( sys_get_next_thread_info )
-.long	_C_SYM( sys_get_thread_id )	/* 25 */
-.long	_C_SYM( sys_send_data )
-.long	_C_SYM( sys_receive_data )
-.long	_C_SYM( sys_thread_data_size )
-.long	_C_SYM( sys_has_data )
-.long	_C_SYM( sys_SetThreadExitCode )	/* 30 */
-.long	_C_SYM( old_spawn_thread )
-.long	_C_SYM( sys_spawn_thread )
-.long	_C_SYM( sys_get_raw_system_time )
-.long	_C_SYM( sys_get_raw_real_time )
-.long	_C_SYM( sys_get_raw_idle_time )	/* 35 */
-.long	_C_SYM( sys_umask )
-.long	_C_SYM( sys_mknod )
-.long	_C_SYM( sys_reboot )
-.long	_C_SYM( sys_GetToken )
-.long	_C_SYM( sys_lseek )		/* 40 */
-.long	_C_SYM( sys_utime )
-.long	_C_SYM( sys_select )
-.long	_C_SYM( sys_exit_thread )
-.long	_C_SYM( sys_initialize_fs )
-.long	_C_SYM( sys_DebugPrint )		/* 45 */
-.long	_C_SYM( sys_realint )
-.long	_C_SYM( sys_get_system_path )
-.long	_C_SYM( sys_get_app_server_port )
-.long	_C_SYM( sys_MemClear )
-.long	_C_SYM( sys_mount )		/* 50 */
-.long	_C_SYM( sys_unmount )
-.long	_C_SYM( sys_create_area )
-.long	_C_SYM( sys_remap_area )
-.long	_C_SYM( sys_get_area_info )
-.long	_C_SYM( sys_sbrk )		/* 55 */
-.long	_C_SYM( sys_get_vesa_info )
-.long	_C_SYM( sys_get_vesa_mode_info )
-.long	_C_SYM( sys_set_real_time )
-.long	_C_SYM( sys_create_port )
-.long	_C_SYM( sys_delete_port )	/* 60 */
-.long	_C_SYM( sys_send_msg )
-.long	_C_SYM( sys_get_msg )
-.long	_C_SYM( sys_raw_send_msg_x )
-.long	_C_SYM( sys_raw_get_msg_x )
-.long	_C_SYM( sys_debug_write )	/* 65 */
-.long	_C_SYM( sys_debug_read )
-.long	_C_SYM( sys_get_system_info )
-	
-.long	_C_SYM( sys_create_semaphore )
-.long	_C_SYM( sys_delete_semaphore )
-.long	_C_SYM( sys_lock_semaphore )	/* 70 */
-.long	_C_SYM( sys_raw_lock_semaphore_x )
-.long	_C_SYM( sys_unlock_semaphore_x )
-.long	_C_SYM( sys_get_semaphore_info )
-
-	
-.long	_C_SYM( sys_clone_area )
-.long	_sys_execve			/* 75 */
-.long	_C_SYM( sys_delete_area )
-.long	_C_SYM( sys_chmod )
-.long	_C_SYM( sys_fchmod )
-.long	_C_SYM( sys_GetTime )
-.long	_C_SYM( sys_SetTime )		/* 80 */
-.long	_C_SYM( sys_old_load_library )
-.long	_C_SYM( sys_unload_library )
-.long	_C_SYM( sys_load_library )
-.long	_C_SYM( sys_get_symbol_address )
-.long	_C_SYM( sys_chown )		/* 85 */
-.long	_C_SYM( sys_fchown )
-.long	_C_SYM( sys_raw_read_pci_config )
-.long	_C_SYM( sys_raw_write_pci_config )
-.long	_C_SYM( sys_get_pci_info )
-.long	_sys_nosys /*_C_SYM( sys_signal )*/		/* 90 */
-.long	_sys_sig_return
-.long	_C_SYM( sys_kill )
-.long	_C_SYM( sys_sigaction )
-.long	_C_SYM( sys_sigaddset )
-.long	_C_SYM( sys_sigdelset )		/* 95 */
-.long	_C_SYM( sys_sigemptyset )
-.long	_C_SYM( sys_sigfillset )
-.long	_C_SYM( sys_sigismember )
-.long	_C_SYM( sys_sigpending )
-.long	_C_SYM( sys_sigprocmask )	/* 100 */
-.long	_C_SYM( sys_sigsuspend )
-.long	_C_SYM( old_Delay )
-.long	_C_SYM( sys_set_thread_priority )
-.long	_C_SYM( sys_suspend_thread )
-.long	_C_SYM( sys_resume_thread )	/* 105 */
-.long	_C_SYM( sys_wait_for_thread )
-.long	_C_SYM( sys_snooze )
-.long	_sys_nosys			/* _C_SYM( sys_Permit ) */
-.long	_C_SYM( sys_killpg )
-.long	_C_SYM( sys_kill_proc )	/* 110 */
-.long	_C_SYM( sys_get_process_id )
-.long	_C_SYM( sys_sync )
-.long	_C_SYM( sys_fsync )
-.long	_C_SYM( sys_isatty )
-.long	_C_SYM( sys_fcntl )		/* 115 */
-.long	_C_SYM( sys_ioctl )
-.long	_C_SYM( sys_pipe )
-.long	_C_SYM( sys_access )
-.long	_sys_nosys			/* C_SYM( sys_set_strace_level ) */
-.long	_C_SYM( sys_symlink )		/* 120 */
-.long	_C_SYM( sys_readlink )
-.long	_sys_nosys	/* call_v86 */
-.long	_C_SYM( sys_stat )
-.long	_C_SYM( sys_lstat )
-.long	_C_SYM( sys_setpgid )		/* 125 */
-.long	_C_SYM( sys_getpgid )
-.long	_C_SYM( sys_getpgrp )
-.long	_C_SYM( sys_getppid )
-.long	_C_SYM( sys_getsid )
-.long	_C_SYM( sys_setsid )		/* 130 */
-.long	_C_SYM( sys_getegid )
-.long	_C_SYM( sys_geteuid )
-.long	_C_SYM( sys_getgid )
-.long	_C_SYM( sys_getgroups )
-.long	_C_SYM( sys_getuid )		/* 135 */
-.long	_C_SYM( sys_setgid )
-.long	_C_SYM( sys_setuid )
-.long	_C_SYM( sys_set_app_server_port )
-.long	_C_SYM( sys_rename_thread )
-
-.long	_C_SYM( sys_get_mount_point_count )	/* 140 */
-.long	_C_SYM( sys_get_mount_point )
-.long	_C_SYM( sys_get_fs_info )
-
-.long	_C_SYM( sys_open_attrdir )
-.long	_C_SYM( sys_close_attrdir )
-.long	_C_SYM( sys_rewind_attrdir )	/* 145 */
-.long	_C_SYM( sys_read_attrdir )
-.long	_C_SYM( sys_remove_attr )
-.long   _sys_nosys
-.long	_C_SYM( sys_stat_attr )
-.long	_C_SYM( sys_write_attr )	/* 150 */
-.long	_C_SYM( sys_read_attr )
-.long	_C_SYM( sys_get_image_info )
-.long	_C_SYM( sys_freadlink )
-.long	_C_SYM( sys_get_directory_path )
-.long	_C_SYM( sys_socket )		/* 155 */
-.long	_C_SYM( sys_closesocket )
-.long	_C_SYM( sys_bind )
-.long	_C_SYM( sys_sendmsg )
-.long	_C_SYM( sys_recvmsg )
-.long	_C_SYM( sys_connect )		/* 160 */
-.long	_C_SYM( sys_listen )
-.long	_C_SYM( sys_accept )
-.long	_C_SYM( sys_setsockopt )
-.long	_C_SYM( sys_getsockopt )
-.long	_C_SYM( sys_getpeername )	/* 165 */
-.long	_C_SYM( sys_shutdown )
-.long	_C_SYM( sys_based_open )
-.long	_C_SYM( sys_getsockname )
-
-.long	_C_SYM( sys_setregid )
-.long	_C_SYM( sys_setgroups )		/* 170 */
-.long	_C_SYM( sys_setreuid )
-.long	_C_SYM( sys_setresuid )
-.long	_C_SYM( sys_getresuid )
-.long	_C_SYM( sys_setresgid )
-.long	_C_SYM( sys_getresgid )		/* 175 */
-.long	_C_SYM( sys_setfsuid )
-.long	_C_SYM( sys_setfsgid )
-.long	_C_SYM( sys_chroot )
-
-.long	_C_SYM( sys_open_indexdir )
-.long	_C_SYM( sys_rewind_indexdir )	/* 180 */
-.long	_C_SYM( sys_read_indexdir )
-.long	_C_SYM( sys_create_index )
-.long	_C_SYM( sys_remove_index )
-.long	_C_SYM( sys_stat_index )
-.long   _C_SYM( sys_probe_fs )		/* 185 */
-.long   _C_SYM( sys_get_next_semaphore_info )
-.long   _C_SYM( sys_get_port_info )
-.long   _C_SYM( sys_get_next_port_info )
-	
-.long   _C_SYM( sys_read_pos )
-.long   _C_SYM( sys_readv )		/* 190 */
-.long   _C_SYM( sys_readv_pos )
-.long   _C_SYM( sys_write_pos )
-.long   _C_SYM( sys_writev )
-.long   _C_SYM( sys_writev_pos )
-.long	_C_SYM( sys_alloc_tld )		/* 195 */
-.long	_C_SYM( sys_free_tld )
-.long	_C_SYM( sys_watch_node )
-.long	_C_SYM( sys_delete_node_monitor )
-.long	_C_SYM( sys_open_image_file )
-.long	_C_SYM( sys_find_module_by_address ) /* 200 */
-.long	_C_SYM( sys_based_mkdir )
-.long	_C_SYM( sys_based_rmdir )
-.long	_C_SYM( sys_based_unlink )
-.long	_C_SYM( sys_based_symlink )
-
-.long	_C_SYM( apm_poweroff )
-
-.long	_C_SYM( sys_make_port_public )
-.long	_C_SYM( sys_make_port_private )
-.long	_C_SYM( sys_find_port )
-
-.long	_sys_nosys	/* strace */
-.long	_sys_nosys	/* strace_exclude */
-.long	_sys_nosys	/* strace_include */
-.long	_sys_nosys	/* ptrace */
-.long	_C_SYM( sys_ftruncate )
-.long	_C_SYM( sys_truncate )
-.long	_C_SYM( sys_sigaltstack )
-
-.long	_C_SYM( sys_get_tld_addr )
-
-.long	_C_SYM( sys_get_msg_size ) 
-.long	_sys_do_schedule
-
-.long	_sys_nosys	/* _C_SYM( sys_event ) */
-
-.long	_C_SYM( sys_setitimer )
-.long	_C_SYM( sys_getitimer )
-
-.long	_C_SYM( sys_mmap )
-.long	_C_SYM( sys_munmap )
-.long	_C_SYM( sys_mprotect )
-.long	_C_SYM( sys_msync )
-
-.long	_C_SYM( sys_aio_worker )
-.long	_C_SYM( sys_aio_request )	/* 227 */
