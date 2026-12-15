@@ -29,6 +29,9 @@ fi
 qemu=$!
 cat "$work/com1.out" > "$out" &
 reader=$!
+# a mistake in TALK can end this shell: not without QEMU, which the test
+# would wait for
+trap 'kill $qemu $reader $monitor_reader 2> /dev/null' EXIT
 exec 3> "$work/com1.in"
 if [ -n "$QEMU_MONITOR" ]
 then
@@ -140,6 +143,7 @@ do
 	sleep 0.2
 done
 
+trap - EXIT
 exec 3>&-
 kill $qemu 2> /dev/null
 wait $qemu 2> /dev/null
