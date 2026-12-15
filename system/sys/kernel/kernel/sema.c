@@ -670,14 +670,26 @@ static status_t do_delete_semaphore( sem_id hSema )
 		}
 #endif
 		remove_semaphore( hSema );
+
+		/* Wake up all waiting threads. This is done before the lock of the
+		 * list is given up: a thread that finds its semaphore gone leaves
+		 * its node, which is on its stack, in the queue and returns, and it
+		 * cannot look for the semaphore until the lock is free. */
+		wake_up_queue( true, psSema->ss_psWaitQueue, 0, true );
+		if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
+		{
+			RWWaiter_s *psWaiter;
+
+			for ( psWaiter = ( ( RWLock_s * ) psSema )->rw_psWaiters; psWaiter != NULL; psWaiter = psWaiter->rww_psNext )
+			{
+				wake_up_queue( true, psWaiter->rww_psWaitQueue, 0, true );
+			}
+		}
 	}
 	spinunlock_enable( &g_sSemListSpinLock, nFlg );
 
 	if ( psSema != NULL )
 	{
-		/* Wake up all waiting threads */
-		wake_up_queue( true, psSema->ss_psWaitQueue, 0, true );
-
 		/* Delete holder and waiter queues for reader-writer lock */
 		if ( ( psSema->ss_nFlags & SEM_STYLE_MASK ) == SEMSTYLE_RWLOCK )
 		{
@@ -688,8 +700,6 @@ static status_t do_delete_semaphore( sem_id hSema )
 			while ( ( psWaiter = psRWLock->rw_psWaiters ) != NULL )
 			{
 				psRWLock->rw_psWaiters = psWaiter->rww_psNext;
-
-				wake_up_queue( true, psWaiter->rww_psWaitQueue, 0, true );
 
 				kfree( psWaiter );
 			}
