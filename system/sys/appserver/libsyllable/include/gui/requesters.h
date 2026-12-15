@@ -48,7 +48,7 @@ public:
     AlertView( const String& cText, va_list pButtons, Bitmap* pcBitmap = NULL );
     //AlertView( const String, cText, va_list pButtons, BitmapImage pcImage=NULL);
     virtual ~AlertView();
-    virtual Point GetPreferredSize( bool bLargest );
+    virtual Point GetPreferredSize( bool bLargest ) const;
     virtual void	 Paint( const Rect& cUpdateRect );
     virtual void	 AllAttached();
   

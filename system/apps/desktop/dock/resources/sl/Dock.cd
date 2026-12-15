@@ -1,7 +1,7 @@
 //
 //	Dock String Catalog
 //
-//	Translated by: Matic 'MicKY' Gradiöer
+//	Translated by: Matic 'MicKY' Gradi≈°er
 //
 
 MSG_MENU_CATEGORY_OTHER=1000			Ostalo
@@ -24,11 +24,11 @@ MSG_MENU_ABOUT_BUTTON_ADVANCED			Napredno...
 
 MSG_MENU_QUIT_MENU=3000					Izhod...
 MSG_MENU_QUIT_TITLE						Izhod
-MSG_MENU_QUIT_TEXT						Kaj ûelite narediti?
+MSG_MENU_QUIT_TEXT						Kaj ≈æelite narediti?
 MSG_MENU_QUIT_LOGOUT					Odjava
 MSG_MENU_QUIT_SHUTDOWN					Izklop
 MSG_MENU_QUIT_REBOOT					Ponovni zagon
-MSG_MENU_QUIT_CANCEL					PrekliËi
+MSG_MENU_QUIT_CANCEL					Prekliƒçi
 
 MSG_PLUGIN_ALERT_TITLE=4000				Menu
 MSG_PLUGIN_ALERT_TEXT					Prosimo, prekopirajte menujske dodatke v /system/extensions/dock\npreden jih dodajate v menu

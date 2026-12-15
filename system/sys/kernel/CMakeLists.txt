@@ -953,7 +953,7 @@ if(SYLLABLE_USERLAND)
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
     # them in the menu of the dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
-    set(app_files ${apps_root}/bin/aclock)
+    set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/Dock)
     set(desktop_files ${apps_root}/share/applications/aclock.desktop)
     add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${desktop_files}"
         -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
@@ -1059,10 +1059,11 @@ if(SYLLABLE_USERLAND)
     # had them in /system/fonts: base/ and Bitstream Vera's .ttf files
     set(fonts_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/fonts)
     file(GLOB font_files ${fonts_dir}/base/*.ttf ${fonts_dir}/vera/*.ttf)
-    # the icons that the registrar uses
+    # the icons that the registrar and the dock use
     set(icons_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/icons)
     set(icon_files ${icons_dir}/file.png ${icons_dir}/folder.png ${icons_dir}/disk.png
         ${icons_dir}/executable.png)
+    file(GLOB dock_icon_files ${icons_dir}/Dock/*.png)
     set(appserver_commands)
     foreach(file ${appserver_files})
         list(APPEND appserver_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/${file} ${appserver_root}/${file})
@@ -1118,9 +1119,10 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/fonts
         COMMAND ${CMAKE_COMMAND} -E copy ${font_files} ${image_dir}/root/usr/share/fonts
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/applications
-                ${image_dir}/root/usr/share/icons/syllable
+                ${image_dir}/root/usr/share/icons/syllable/Dock
         COMMAND ${CMAKE_COMMAND} -E copy ${desktop_files} ${image_dir}/root/usr/share/applications
         COMMAND ${CMAKE_COMMAND} -E copy ${icon_files} ${image_dir}/root/usr/share/icons/syllable
+        COMMAND ${CMAKE_COMMAND} -E copy ${dock_icon_files} ${image_dir}/root/usr/share/icons/syllable/Dock
         COMMAND xorriso -as mkisofs -quiet -R -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
@@ -1132,7 +1134,7 @@ if(SYLLABLE_USERLAND)
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
                 ${zlib_so} ${libpng_so} ${freetype_so}
                 ${appserver_built} ${translator_files} ${app_files} ${desktop_files}
-                ${registrar_root}/bin/registrar ${icon_files}
+                ${registrar_root}/bin/registrar ${icon_files} ${dock_icon_files}
                 ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
@@ -1324,6 +1326,8 @@ if(SYLLABLE_USERLAND)
         # the clock, the first application; desk counts how often it and the
         # server wake up
         add_disk_program_test(aclock_test desk aclock)
+        # the dock with the registrar: it starts the clock and switches to it
+        add_disk_program_test(dock_test desk dock)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)

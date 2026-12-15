@@ -27,7 +27,9 @@
 #include <util/message.h>
 #include <util/string.h>
 #include <util/looper.h>
+#include <util/image.h>
 #include <storage/path.h>
+#include <limits.h>
 #include <unistd.h>
 
 namespace os {
@@ -67,9 +69,16 @@ public:
 	virtual void ScreenModeChanged( const IPoint& cNewRes, color_space eColorSpace ) {};
 	virtual void DesktopActivated( int nDesktop, bool bActive ) {};
 		
-	image_id GetPluginId()
+	/* An address in the plugin, which os::Resources takes to reach its
+	   resources */
+	const void* GetPluginId()
 	{
-		return( m_nPlugin );
+		return( m_pImage );
+	}
+	/* For the dock: what dlopen() gave */
+	void* GetLibrary()
+	{
+		return( m_pLibrary );
 	}
 	os::Path GetPath()
 	{
@@ -84,10 +93,11 @@ public:
 		close( nFd );
 		return( os::Path( zPath ) );
 	}
-	void SetApp( os::Looper* pcApp, image_id nPlugin )
+	void SetApp( os::Looper* pcApp, void* pLibrary, const void* pImage )
 	{
 		m_pcApp = pcApp;
-		m_nPlugin = nPlugin;
+		m_pLibrary = pLibrary;
+		m_pImage = pImage;
 	}
 	os::Looper* GetApp()
 	{
@@ -100,16 +110,14 @@ public:
 		cMsg.AddPointer( "view", pcView );
 		m_pcApp->PostMessage( &cMsg, m_pcApp );
 	}
-	void RemoveView( os::View* pcView, thread_id nThreadId = -1 )
+	void RemoveView( os::View* pcView )
 	{
 		os::Message cMsg( DOCK_REMOVE_VIEW );
 		cMsg.AddPointer( "plugin", this );
 		cMsg.AddPointer( "view", pcView );
-		cMsg.AddInt32( "thread", nThreadId );
 		m_pcApp->PostMessage( &cMsg, m_pcApp );
-		
 	}
-	int SetViewCount( int nCount )
+	void SetViewCount( int nCount )
 	{
 		m_nViewCount = nCount;
 	}
@@ -127,7 +135,8 @@ public:
 	}
 private:
 	os::Looper*	m_pcApp;
-	image_id	m_nPlugin;
+	void*		m_pLibrary;
+	const void*	m_pImage;
 	int			m_nViewCount;
 	bool		m_bDeleted;
 };

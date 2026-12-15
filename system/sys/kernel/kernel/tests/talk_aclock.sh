@@ -21,20 +21,6 @@ face()
 		}'
 }
 
-# waits PROGRAM: prints what desk counted for PROGRAM last
-waits()
-{
-	tr -d '\r' < "$out" | sed -n "s/.*$1: [0-9]* threads, waits //p" | tail -n 1
-}
-
-# no more than MOST waits for PROGRAM
-at_most()
-{
-	[ -n "$failed" ] && return 1
-	n=$(waits "$1")
-	[ -n "$n" ] && [ "$n" -le "$2" ] || failed="$1 went to sleep \"$n\" times, more than $2"
-}
-
 # The server is not there yet: the clock waits for it, and a signal ends
 # the wait.
 say 'aclock & sleep 2; /boot/desk waits 2 aclock; echo waited$((1+1))\n'

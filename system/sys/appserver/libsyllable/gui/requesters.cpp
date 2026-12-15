@@ -1774,7 +1774,7 @@ void AlertView::AllAttached()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-Point AlertView::GetPreferredSize( bool bLargest )
+Point AlertView::GetPreferredSize( bool bLargest ) const
 {
 	return ( m->m_cMinSize );
 }

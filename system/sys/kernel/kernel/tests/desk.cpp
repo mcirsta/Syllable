@@ -1,5 +1,5 @@
-/* For aclock_test: what its talk needs of the desktop that no program of
- * the system has yet.
+/* For aclock_test and dock_test: what their talks need of the desktop that no
+ * program of the system has yet.
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
  *	time, which is how often something woke them
@@ -8,9 +8,12 @@
  *	translator, and prints its size and how many of its pixels are not
  *	transparent; then it saves the picture and reads it again, and gives
  *	data that is no picture
+ *   desk minimize
+ *	has the application server minimize all windows
+ *   desk logout
+ *	has the application server close the applications
  *   desk off
- *	has the application server close the applications and turn the
- *	system off
+ *	and turn the system off
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -139,16 +142,34 @@ static int icon( const char *pzProgram )
 	return ( 0 );
 }
 
-static int off()
+/* nAction: 0 to log out, 1 to turn the system off */
+static int close_windows( int nAction )
 {
 	os::Message cMsg( os::DR_CLOSE_WINDOWS );
 
-	cMsg.AddInt32( "action", 1 );
+	cMsg.AddInt32( "action", nAction );
 	if ( os::Messenger( get_app_server_port() ).SendMessage( &cMsg ) < 0 )
 	{
 		perror( "desk: the application server" );
 		return ( 1 );
 	}
+	return ( 0 );
+}
+
+static int minimize()
+{
+	os::Message cMsg( os::DR_MINIMIZE_ALL );
+	os::Message cReply;
+	int32_t nCount = 0;
+
+	cMsg.AddInt32( "desktop", 0 );
+	if ( os::Messenger( get_app_server_port() ).SendMessage( &cMsg, &cReply ) < 0 )
+	{
+		perror( "desk: the application server" );
+		return ( 1 );
+	}
+	cReply.FindInt32( "minimized", &nCount );
+	printf( "minimized %d\n", ( int )nCount );
 	return ( 0 );
 }
 
@@ -162,10 +183,18 @@ int main( int argc, char **argv )
 	{
 		return ( icon( argv[2] ) );
 	}
+	if ( argc == 2 && strcmp( argv[1], "minimize" ) == 0 )
+	{
+		return ( minimize() );
+	}
 	if ( argc == 2 && strcmp( argv[1], "off" ) == 0 )
 	{
-		return ( off() );
+		return ( close_windows( 1 ) );
 	}
-	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | icon PROGRAM | off\n" );
+	if ( argc == 2 && strcmp( argv[1], "logout" ) == 0 )
+	{
+		return ( close_windows( 0 ) );
+	}
+	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | icon PROGRAM | minimize | logout | off\n" );
 	return ( 2 );
 }

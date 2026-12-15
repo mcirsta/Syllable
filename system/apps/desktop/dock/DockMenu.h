@@ -16,27 +16,34 @@
  *  Software Foundation, Inc., 59 Temple Place - Suite 330, Boston,
  *  MA 02111-1307, USA
  */
- 
+
 #ifndef _DOCKMENU_H_
 #define _DOCKMENU_H_
 
 #include <gui/menu.h>
-#include <storage/path.h>
-#include <storage/nodemonitor.h>
+#include <storage/registrar.h>
 
-namespace os
+/* What the items of the menu send to the window of the dock */
+enum
 {
-	class RegistrarManager;
+	DOCK_QUIT = 10000,
+	DOCK_ABOUT,
+	DOCK_OPEN_APP,		/* with "file/path" */
 };
 
+/* The menu of the dock: the applications of the registrar, in a submenu for
+   each category, and what the dock itself offers. */
 class DockMenu : public os::Menu
 {
 public:
-	DockMenu( os::Handler* pcHandler, os::Rect cFrame, const char* pzName, os::MenuLayout_e eLayout );
+	DockMenu();
 	~DockMenu();
-	os::MenuItem* FindMenuItem( os::String zName );
-	void AddEntry( os::RegistrarManager* pcManager, os::String zApplicationName, os::String zCategory, os::Path cPath,  bool bUseDirIcon, os::Path cDir );
+
+	/* Fills the menu; not while it is open. pcManager is NULL if there is no
+	   registrar, and has to stay as long as the menu has its items. */
+	void Update( os::RegistrarManager* pcManager, os::Handler* pcTarget );
 private:
+	os::Menu* GetCategory( const os::String& zCategory );
 };
 
 #endif

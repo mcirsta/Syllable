@@ -18,35 +18,30 @@
  */
  
 
-#include <atheos/image.h>
+#include <dlfcn.h>
+#include <syllable/sysinfo.h>
 #include <appserver/protocol.h>
 #include <gui/requesters.h>
+#include <util/image.h>
 #include <util/settings.h>
-#include <iostream>
-#include <unistd.h>
-#include <signal.h>
-#include <math.h>
+#include <stdio.h>
 #include "Dock.h"
 #include "resources/Dock.h"
 
 #include <vector>
 
 
-enum 
+enum
 {
-	DOCK_QUIT = 10000,
-	DOCK_MENU_CLOSED,
-	DOCK_OPEN_APP,
-	DOCK_ABOUT,
+	DOCK_MENU_CLOSED = 11000,
 	DOCK_ABOUT_ALERT,
 	DOCK_QUIT_ALERT,
 	DOCK_WINDOW_EV,
 	DOCK_APP_LIST_EV
 };
 
-
-
-static os::Locker g_cWindowLock( "dock_lock" );
+/* Where the plugins are */
+#define PLUGIN_DIR "/usr/lib/syllable/dock"
 
 /* From the Photon Decorator */
 static os::Color32_s Tint( const os::Color32_s & sColor, float vTint )
@@ -89,21 +84,51 @@ DockView::DockView( DockWin* pcWin, os::Rect cFrame )
 	m_nCurrentIcon         = -1;
 	m_pcCurrentIcon        = NULL;
 	m_pcCurrentInfo        = NULL;
-	m_pcSyllableMenu       = NULL;
 	m_bSyllableMenuOpened  = false;
-	
-	/* Populate the app menu */
-	InvalidateSyllableMenu();
+	m_bSyllableMenuOld     = false;
+
+	m_pcSyllableMenu = new DockMenu();
+	m_pcSyllableMenu->SetCloseMessage( os::Message( DOCK_MENU_CLOSED ) );
+	m_pcSyllableMenu->SetCloseMsgTarget( m_pcWin );
+	/* The applications come with the event of the registrar */
+	m_pcSyllableMenu->Update( NULL, m_pcWin );
 }
 
 DockView::~DockView()
 {
+	delete( m_pcCurrentIcon );
+	if( m_pcCurrentInfo )
+		m_pcCurrentInfo->Close();
+	delete( m_pcSyllableMenu );
+}
+
+/* The frame of the icon at a place, counted from 0 */
+os::Rect DockView::GetIconFrame( int nIcon )
+{
+	if( m_pcWin->GetPosition() == os::ALIGN_TOP || m_pcWin->GetPosition() == os::ALIGN_BOTTOM )
+		return( os::Rect( 4 + nIcon * 30, 4, 4 + nIcon * 30 + 23, 4 + 23 ) );
+	return( os::Rect( 4, 4 + nIcon * 30, 4 + 23, 4 + nIcon * 30 + 23 ) );
+}
+
+/* The mouse is on no icon any more: the highlighted copy and the information
+   window go. */
+void DockView::DeselectIcon()
+{
+	if( m_nCurrentIcon < 0 )
+		return;
+	delete( m_pcCurrentIcon );
+	m_pcCurrentIcon = NULL;
+	if( m_pcCurrentInfo )
+		m_pcCurrentInfo->Close();
+	m_pcCurrentInfo = NULL;
+	Invalidate( GetIconFrame( m_nCurrentIcon ) );
+	m_nCurrentIcon = -1;
 }
 
 void DockView::Paint( const os::Rect& cUpdateRect )
 {
 	bool bHorizontal = m_pcWin->GetPosition() == os::ALIGN_TOP || m_pcWin->GetPosition() == os::ALIGN_BOTTOM;
-	uint32 nDesktopMask = 1 << m_pcWin->GetDesktop();
+	uint32_t nDesktopMask = 1 << m_pcWin->GetDesktop();
 	/* Draw the general background */
 	os::Color32_s sCurrentColor = BlendColours(get_default_color(os::COL_SHINE),  get_default_color(os::COL_NORMAL_WND_BORDER), 0.5f);
 	os::Color32_s sBottomColor = BlendColours(get_default_color(os::COL_SHADOW), get_default_color(os::COL_NORMAL_WND_BORDER), 0.5f);
@@ -181,26 +206,17 @@ void DockView::Paint( const os::Rect& cUpdateRect )
 	
 	/* Draw the icons */
 	SetDrawingMode( os::DM_BLEND );
-	g_cWindowLock.Lock();
 	uint nIcon = 0;
 	for( uint i = 0; i < m_pcWin->GetIcons().size(); i++ )
 	{
-		os::Rect cIconFrame;
-		os::Point cIconPos;
-		
 		if( !m_pcWin->GetIcons()[i]->GetVisible( nDesktopMask ) )
 			continue;
-			
-		if( bHorizontal )
+
+		os::Rect cIconFrame = GetIconFrame( nIcon );
+		os::Point cIconPos = cIconFrame.LeftTop();
+
+		if( cUpdateRect.DoIntersect( cIconFrame ) )
 		{
-			cIconFrame = os::Rect( 4 + nIcon * 30, 4, 4 + nIcon * 30 + 23, 4 + 23 );
-			cIconPos = os::Point( 4 + nIcon * 30, 4 );
-		} else {
-			cIconFrame = os::Rect( 4, 4 + nIcon * 30, 4 + 23, 4 + nIcon * 30 + 23 );
-			cIconPos = os::Point( 4, 4 + nIcon * 30 );
-		}
-		
-		if( cUpdateRect.DoIntersect( cIconFrame ) ) 
 			if( m_nCurrentIcon == (int)nIcon )
 				m_pcCurrentIcon->Draw( cIconPos, this );
 			else
@@ -209,55 +225,36 @@ void DockView::Paint( const os::Rect& cUpdateRect )
 					m_pcWin->GetIcons()[i]->GetMinimizedBitmap()->Draw( cIconPos, this );
 				else
 					m_pcWin->GetIcons()[i]->GetBitmap()->Draw( cIconPos, this );
-			}	
+			}
+		}
 		nIcon++;
 	}
-	g_cWindowLock.Unlock();
 	SetDrawingMode( os::DM_COPY );
 }
 
-void DockView::MouseMove( const os::Point& cNewPos, int nCode, uint32 nButtons, os::Message* pcData )
+void DockView::MouseMove( const os::Point& cNewPos, int nCode, uint32_t nButtons, os::Message* pcData )
 {
 	bool bIconFound = false;
-	bool bHorizontal = m_pcWin->GetPosition() == os::ALIGN_TOP || m_pcWin->GetPosition() == os::ALIGN_BOTTOM;
-	os::Rect cLastIconFrame;
-	if( bHorizontal ) {
-		cLastIconFrame = os::Rect( 4 + m_nCurrentIcon * 30, 4, 4 + m_nCurrentIcon * 30 + 23, 4 + 23 );
-	} else
-		cLastIconFrame = os::Rect( 4, 4 + m_nCurrentIcon * 30, 4 + 23, 4 + m_nCurrentIcon * 30 + 23 );
-	uint32 nDesktopMask = 1 << m_pcWin->GetDesktop();
+	uint32_t nDesktopMask = 1 << m_pcWin->GetDesktop();
 
 	if( nCode == os::MOUSE_INSIDE )
 	{
-		g_cWindowLock.Lock();
 		/* Check mouse position */
 		uint nIcon = 0;
 		for( uint i = 0; i < m_pcWin->GetIcons().size(); i++ )
 		{
-			os::Rect cIconFrame;
-			
 			if( !m_pcWin->GetIcons()[i]->GetVisible( nDesktopMask ) )
 				continue;
-			
-			if( bHorizontal ) {
-				cIconFrame = os::Rect( 4 + nIcon * 30, 4, 4 + nIcon * 30 + 23, 4 + 23 );
-			} else
-				cIconFrame = os::Rect( 4, 4 + nIcon * 30, 4 + 23, 4 + nIcon * 30 + 23 );
+
+			os::Rect cIconFrame = GetIconFrame( nIcon );
 			
 			if( cIconFrame.DoIntersect( cNewPos ) )
 			{
 				/* Select the current icon */
 				if( m_nCurrentIcon != (int)nIcon )
 				{
-					/* Update the previous icon and delete its highlighted icon and info window */
-					Invalidate( cLastIconFrame );
+					DeselectIcon();
 					m_nCurrentIcon = nIcon;
-					if( m_pcCurrentIcon )
-						delete( m_pcCurrentIcon );
-					m_pcCurrentIcon = NULL;
-					if( m_pcCurrentInfo )
-						m_pcCurrentInfo->Close();
-					m_pcCurrentInfo = NULL;
 					/* Create a highlighted copy of the current icon */
 					m_pcCurrentIcon = new os::BitmapImage( *m_pcWin->GetIcons()[i]->GetBitmap() );
 					m_pcCurrentIcon->ApplyFilter( os::BitmapImage::F_HIGHLIGHT );
@@ -300,46 +297,27 @@ void DockView::MouseMove( const os::Point& cNewPos, int nCode, uint32 nButtons, 
 			}
 			nIcon++;
 		}
-		g_cWindowLock.Unlock();
 	} 
 	
-	if( !bIconFound ) {
-		/* Check if any icon is still selected -> delete the highlighted icon and info window */
-		if( m_nCurrentIcon > -1 )
-		{
-			if( m_pcCurrentIcon )
-				delete( m_pcCurrentIcon );
-			m_pcCurrentIcon = NULL;
-			if( m_pcCurrentInfo )
-				m_pcCurrentInfo->Close();
-			m_pcCurrentInfo = NULL;
-			Invalidate( cLastIconFrame );
-			m_nCurrentIcon = -1;
-			Flush();
-		}
+	if( !bIconFound && m_nCurrentIcon > -1 )
+	{
+		DeselectIcon();
+		Flush();
 	}
 	os::View::MouseMove( cNewPos, nCode, nButtons, pcData );
 }
 
-void DockView::MouseUp( const os::Point & cPosition, uint32 nButton, os::Message * pcData )
+void DockView::MouseUp( const os::Point & cPosition, uint32_t nButton, os::Message * pcData )
 {
 	/* Check mouse position */
-	bool bHorizontal = m_pcWin->GetPosition() == os::ALIGN_TOP || m_pcWin->GetPosition() == os::ALIGN_BOTTOM;
-	os::Rect cIconFrame;
-	g_cWindowLock.Lock();
 	uint nIcon = 0;
-	uint32 nDesktopMask = 1 << m_pcWin->GetDesktop();
+	uint32_t nDesktopMask = 1 << m_pcWin->GetDesktop();
 	for( uint i = 0; i < m_pcWin->GetIcons().size(); i++ )
 	{
 		if( !m_pcWin->GetIcons()[i]->GetVisible( nDesktopMask ) )
 			continue;
 		
-		if( bHorizontal ) {
-			cIconFrame = os::Rect( 4 + nIcon * 30, 4, 4 + nIcon * 30 + 23, 4 + 23 );
-		}  else
-			cIconFrame = os::Rect( 4, 4 + nIcon * 30, 4 + 23, 4 + nIcon * 30 + 23 );
-			
-		if( cIconFrame.DoIntersect( cPosition ) )
+		if( GetIconFrame( nIcon ).DoIntersect( cPosition ) )
 		{
 			if( m_pcWin->GetIcons()[i]->GetID() != ICON_SYLLABLE )
 			{
@@ -365,7 +343,6 @@ void DockView::MouseUp( const os::Point & cPosition, uint32 nButton, os::Message
 		}
 		nIcon++;
 	}
-	g_cWindowLock.Unlock();
 	/* Check if it is a drag & drop event */
 	if( pcData != NULL )
 	{
@@ -379,26 +356,22 @@ void DockView::MouseUp( const os::Point & cPosition, uint32 nButton, os::Message
 }
 
 
-void DockView::InvalidateSyllableMenu()
+void DockView::SetSyllableMenuClosed()
 {
-	/* TODO: We should launch a new thread to do this.
-	   Otherwise, there could be a significant delay while we wait for the registrar,
-	   during which time the Dock will be unresponsive. */
-	if( m_pcSyllableMenu )
-	{
-		delete( m_pcSyllableMenu );
-		m_pcSyllableMenu = NULL;
-	}
+	m_bSyllableMenuOpened = false;
+	if( m_bSyllableMenuOld )
+		UpdateSyllableMenu();
+	Invalidate( os::Rect( 0, 0, 30, 30 ) );
+	Flush();
+}
 
-	m_pcSyllableMenu = new DockMenu( this, os::Rect(), "dock_menu", os::ITEMS_IN_COLUMN );
-	m_pcSyllableMenu->SetCloseMessage( os::Message( DOCK_MENU_CLOSED ) );
-	m_pcSyllableMenu->SetCloseMsgTarget( m_pcWin );
-	m_pcSyllableMenu->AddItem( new os::MenuSeparator() );
-	m_pcSyllableMenu->AddItem( new os::MenuItem( MSG_MENU_ABOUT_MENU, new os::Message( DOCK_ABOUT ),
-		 "", new os::BitmapImage( *m_pcWin->GetAboutIcon() ) ) );
-	m_pcSyllableMenu->AddItem( new os::MenuItem( MSG_MENU_QUIT_MENU, new os::Message( DOCK_QUIT ),
-		 "", new os::BitmapImage( *m_pcWin->GetLogoutIcon() ) ) );
-	m_pcSyllableMenu->SetTargetForItems( m_pcWin );
+/* The applications have changed. An open menu is left as it is until it is
+   closed. */
+void DockView::UpdateSyllableMenu()
+{
+	m_bSyllableMenuOld = m_bSyllableMenuOpened;
+	if( !m_bSyllableMenuOpened )
+		m_pcSyllableMenu->Update( m_pcWin->GetRegistrar(), m_pcWin );
 }
 
 DockWin::DockWin() : 
@@ -408,15 +381,8 @@ DockWin::DockWin() :
 	m_pcGetPluginsEv = NULL;
 	m_pcGetPosEv = NULL;
 
-	/* Get the registrar manager */
 	m_pcManager = NULL;
-	try
-	{
-		m_pcManager = os::RegistrarManager::Get();
-	} catch( ... )
-	{
-	}
-	
+
 	/* Position */
 	m_eAlign = os::ALIGN_TOP;
 	
@@ -429,26 +395,15 @@ DockWin::DockWin() :
 	
 	
 	/* Load default icons */
-	os::Resources cCol( get_image_id() );
+	os::Resources cCol( os::this_image() );
 	os::ResStream *pcStream = cCol.GetResourceStream( "window.png" );
 	m_pcDefaultWindowIcon = new os::BitmapImage( pcStream );
 	if( !( m_pcDefaultWindowIcon->GetSize() == os::Point( 24, 24 ) ) )
 		m_pcDefaultWindowIcon->SetSize( os::Point( 24, 24 ) );
-	
+	delete( pcStream );
+
 	pcStream = cCol.GetResourceStream( "Syllable.png" );
 	os::BitmapImage* pcLogo = new os::BitmapImage( pcStream );
-	delete( pcStream );
-	
-	pcStream = cCol.GetResourceStream( "logout.png" );
-	m_pcLogoutIcon = new os::BitmapImage( pcStream );
-	if( !( m_pcLogoutIcon->GetSize() == os::Point( 24, 24 ) ) )
-		m_pcLogoutIcon->SetSize( os::Point( 24, 24 ) );
-	delete( pcStream );
-	
-	pcStream = cCol.GetResourceStream( "Syllable.png" );
-	m_pcAboutIcon = new os::BitmapImage( pcStream );
-	if( !( m_pcAboutIcon->GetSize() == os::Point( 24, 24 ) ) )
-		m_pcAboutIcon->SetSize( os::Point( 24, 24 ) );
 	delete( pcStream );
 	
 	/* Create Syllable icon */
@@ -501,48 +456,42 @@ DockWin::~DockWin()
 {
 	/* Unregister events */
 	delete( m_pcWindowEv );
+	delete( m_pcAppListEv );
 	delete( m_pcGetPluginsEv );
 	delete( m_pcSetPluginsEv );
 	delete( m_pcGetPosEv );
 	delete( m_pcSetPosEv );
 	delete( m_pcDesktop );
+	delete( m_pcDefaultWindowIcon );
+	for( uint i = 0; i < m_pcIcons.size(); i++ )
+		delete( m_pcIcons[i] );
+	if( m_pcManager )
+		m_pcManager->Put();
 }
 
-
-void DockWin::Quit( int nAction )
+/* The registrar, NULL if it does not run. It may be started after the dock. */
+os::RegistrarManager* DockWin::GetRegistrar()
 {
-	
-	/* Close filetype manager */
-	if( m_pcManager ) {
-		
-		m_pcManager->Put();
-		m_pcManager = NULL;
+	if( m_pcManager == NULL )
+	{
+		try
+		{
+			m_pcManager = os::RegistrarManager::Get();
+		} catch( ... )
+		{
+		}
 	}
-	
-	/* Close all windows */
+	return( m_pcManager );
+}
+
+/* Has the application server close all windows, and turn the system off (1) or
+   start it again (2) */
+void DockWin::EndSession( int nAction )
+{
 	os::Messenger cMsg( os::Application::GetInstance()->GetServerPort() );
 	os::Message cMessage( os::DR_CLOSE_WINDOWS );
 	cMessage.AddInt32( "action", nAction );
 	cMsg.SendMessage( &cMessage );
-}
-
-int dock_logout_entry( void* pData )
-{
-	DockWin* pcWin = (DockWin*)(pData);
-	pcWin->Quit( 0 );
-	return( 0 );
-}
-int dock_shutdown_entry( void* pData )
-{
-	DockWin* pcWin = (DockWin*)(pData);
-	pcWin->Quit( 1 );
-	return( 0 );
-}
-int dock_reboot_entry( void* pData )
-{
-	DockWin* pcWin = (DockWin*)(pData);
-	pcWin->Quit( 2 );
-	return( 0 );
 }
 
 /* Returns the frame of the dock */
@@ -571,7 +520,10 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 	{
 		case DOCK_APP_LIST_EV:
 		{
-			m_pcView->InvalidateSyllableMenu();
+			/* A registrar that ends leaves the menu as it is */
+			bool bEnded;
+			if( pcMessage->FindBool( "event_unregistered", &bEnded ) != 0 )
+				m_pcView->UpdateSyllableMenu();
 			break;
 		}
 		case DOCK_WINDOW_EV:
@@ -580,42 +532,14 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 			break;
 		}
 		case DOCK_ABOUT_ALERT:
-		{
-			int32 nButton;
-			if( pcMessage->FindInt32( "which", &nButton ) == 0 )
-				if( nButton == 1 )
-				{
-					/* Open Syllable Manager */
-					if( fork() == 0 )
-					{
-						set_thread_priority( -1, 0 );
-						execlp( "/applications/system/information/System Information", "/applications/system/information/System Information", NULL );
-					}
-				}
 			break;
-		}
 		case DOCK_QUIT_ALERT:
 		{
-			/* Shutdown/logout or reboot */
-			int32 nCode;
-			if( pcMessage->FindInt32( "which", &nCode ) == 0 )
-			{
-				switch( nCode )
-				{
-					case 0:
-						/* Logout */
-						resume_thread( spawn_thread( "dock_logout", (void*)dock_logout_entry, 0, 0, this ) );
-						break;
-					case 1:
-						/* Shutdown */
-						resume_thread( spawn_thread( "dock_shutdown", (void*)dock_shutdown_entry, 0, 0, this ) );
-						break;
-					case 2:
-						/* Reboot */
-						resume_thread( spawn_thread( "dock_logout", (void*)dock_reboot_entry, 0, 0, this ) );
-						break;
-				}				
-			}
+			/* The buttons are in the order of the actions: logout, shutdown,
+			   reboot and, at the end, cancel */
+			int32_t nCode;
+			if( pcMessage->FindInt32( "which", &nCode ) == 0 && nCode >= 0 && nCode <= 2 )
+				EndSession( nCode );
 			break;
 		}
 		case DOCK_ABOUT:
@@ -624,34 +548,18 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 			system_info sSysInfo;
 			get_system_info( &sSysInfo );
 			
-			char zInfo[255];
-			os::String zWWWInfo;
-			os::String zBuildDateA;
-			os::String zBuildDateB;
-			
-			/* Ugly Workaround to make localization work. Someone should have a look at it... */	
-			os::String zBuildDateWorkaround;
-			zBuildDateWorkaround = os::String( "" );
+			/* A letter follows the version of a release in between */
+			char zVersion[64];
+			char zLetter[2] = "";
+			if( sSysInfo.nKernelVersion >> 48 )
+				zLetter[0] = 'a' + (int)( sSysInfo.nKernelVersion >> 48 );
+			snprintf( zVersion, sizeof( zVersion ), "Syllable %d.%d.%d%s", (int)( ( sSysInfo.nKernelVersion >> 32 ) & 0xffff ),
+				(int)( ( sSysInfo.nKernelVersion >> 16 ) & 0xffff ), (int)( sSysInfo.nKernelVersion & 0xffff ), zLetter );
+			os::String zInfo = os::String( zVersion ) + "\n\n" + MSG_MENU_ABOUT_BUILDDATE + " " + sSysInfo.zKernelBuildDate
+				+ "\n\n" + MSG_MENU_ABOUT_TEXTONE + " http://www.syllable.org " + MSG_MENU_ABOUT_TEXTTWO;
 
-			/* Build information text */
-			
-			zWWWInfo = os::String( MSG_MENU_ABOUT_TEXTONE + " http://www.syllable.org " + MSG_MENU_ABOUT_TEXTTWO );
-			zBuildDateA = os::String( zBuildDateWorkaround + "Syllable %d.%d.%d%c\n\n" + MSG_MENU_ABOUT_BUILDDATE + " %s\n\n%s" );
-			zBuildDateB = os::String( zBuildDateWorkaround + "Syllable %d.%d.%d\n\n" + MSG_MENU_ABOUT_BUILDDATE + " %s\n\n%s" );
-			
-			if( sSysInfo.nKernelVersion & 0xffff000000000000LL )
-			{
-				sprintf( zInfo, zBuildDateA.c_str(), ( int )( ( sSysInfo.nKernelVersion >> 32 ) & 0xffff ), ( int )( ( sSysInfo.nKernelVersion >> 16 ) & 0xffff ), 
-									( int )( sSysInfo.nKernelVersion & 0xffff ), 'a' + ( int )( sSysInfo.nKernelVersion >> 48 ), sSysInfo.zKernelBuildDate, zWWWInfo.c_str() );
-			}
-			else
-			{
-				sprintf( zInfo, zBuildDateB.c_str(), ( int )( ( sSysInfo.nKernelVersion >> 32 ) & 0xffff ), ( int )( ( sSysInfo.nKernelVersion >> 16 ) % 0xffff ),
-									 ( int )( sSysInfo.nKernelVersion & 0xffff ), sSysInfo.zKernelBuildDate, zWWWInfo.c_str() );
-			}
-			
 			os::Alert* pcAlert = new os::Alert( MSG_MENU_ABOUT_TITLE, zInfo, os::Alert::ALERT_INFO,
-												0, MSG_MENU_ABOUT_BUTTON_OK.c_str(), MSG_MENU_ABOUT_BUTTON_ADVANCED.c_str(), NULL );
+												0, MSG_MENU_ABOUT_BUTTON_OK.c_str(), NULL );
 			os::Invoker* pcInvoker = new os::Invoker( new os::Message( DOCK_ABOUT_ALERT ), this );
 			pcAlert->Go( pcInvoker );
 			
@@ -676,15 +584,9 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 			os::String zPath;
 			if( pcMessage->FindString( "file/path", &zPath.str() ) == 0 )
 			{
+				/* The path came from the registrar */
 				if( m_pcManager )
-				{
-					/* Tell the filetype manager to open it */
 					m_pcManager->Launch( NULL, zPath, true, MSG_OPENAPP );
-				} else if( fork() == 0 )
-				{
-					set_thread_priority( -1, 0 );
-					execlp( zPath.c_str(), zPath.c_str(), NULL );
-				}
 			}
 			break;
 		}
@@ -710,7 +612,7 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 			if( pcMessage->FindPointer( "view", (void**)&pcView ) == 0 && pcMessage->FindPointer( "plugin", (void**)&pcPlugin ) == 0 )
 			{
 				bool bRemoved = false;
-				for( int i = 0; i < m_pcPluginViews.size(); i++ )
+				for( uint i = 0; i < m_pcPluginViews.size(); i++ )
 				{
 					if( m_pcPluginViews[i] == pcView )
 					{
@@ -721,16 +623,13 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 						bRemoved = true;
 						if( pcPlugin->GetDeleted() && pcPlugin->GetViewCount() == 0 )
 						{
-							thread_id nThread = -1;
-							if( pcMessage->FindInt32( "thread", &nThread ) == 0 && nThread != -1 )
-								wait_for_thread( nThread );
 							DeletePlugin( pcPlugin );
 						}
 						break;
 					}
 				}
 				if( !bRemoved )
-					dbprintf( "Error: Tried to remove a non-added view\n" );			
+					fprintf( stderr, "Error: Tried to remove a non-added view\n" );			
 				UpdatePlugins();
 			}
 			break;
@@ -819,13 +718,14 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 		case os::DOCK_SET_POSITION:
 		{
 			/* Called by another application to set the position of the dock */
-			int32 nPos;
+			int32_t nPos;
 			if( pcMessage->FindInt32( "position", &nPos ) == 0 )
 			{
 				SetPosition( (os::alignment)nPos );
 			}
 			SaveSettings();
 			UpdatePositionEvent();
+			break;
 		}
 		case os::DOCK_REMOVE_PLUGIN:
 		{
@@ -858,10 +758,9 @@ void DockWin::AddPlugin( os::String zPath )
 			return;		
 	}
 	
-	/* Check if the plugin path is in "/system/extensions/dock" */
+	/* Check if the plugin is where they belong */
 	os::Path cPath( zPath.c_str() );
-	if( !( os::String( cPath.GetDir().GetPath() ) == "/system/extensions/dock" ||
-		   os::String( cPath.GetDir().GetPath() ) == "/boot/system/extensions/dock" ) )
+	if( !( os::String( cPath.GetDir().GetPath() ) == PLUGIN_DIR ) )
 	{
 		os::Alert* pcAlert = new os::Alert( "Dock", MSG_PLUGIN_ALERT_TEXT,
 													os::Alert::ALERT_INFO,
@@ -875,25 +774,27 @@ void DockWin::AddPlugin( os::String zPath )
 	if( zPath.CountChars() > 3 && zPath.c_str()[zPath.CountChars()-3] == '.' 
 		&& zPath.c_str()[zPath.CountChars()-2] == 's' && zPath.c_str()[zPath.CountChars()-1] == 'o' )
 	{
-		int nID;
 		/* Try to load the plugin */
-		if( ( nID = load_library( zPath.c_str(), IM_ADDON_SPACE ) ) >= 0 )
+		void* pLibrary = dlopen( zPath.c_str(), RTLD_NOW | RTLD_LOCAL );
+		if( pLibrary == NULL )
+			fprintf( stderr, "Error: Plugin %s: %s\n", zPath.c_str(), dlerror() );
+		else
 		{
-			os::init_dock_plugin* pInit;
-			if( get_symbol_address( nID, "init_dock_plugin", -1, (void**)&pInit ) == 0 )
+			os::init_dock_plugin* pInit = (os::init_dock_plugin*)dlsym( pLibrary, "init_dock_plugin" );
+			if( pInit != NULL )
 			{
-				os::Path cPath = os::Path( zPath.c_str() );
 				os::DockPlugin* pcPlugin = pInit();
-				pcPlugin->SetApp( this, nID );
+				pcPlugin->SetApp( this, pLibrary, (const void*)pInit );
 				if( pcPlugin->Initialize() != 0 )
 				{
-					dbprintf( "Error: Plugin %s failed to initialize\n", zPath.c_str() );
+					fprintf( stderr, "Error: Plugin %s failed to initialize\n", zPath.c_str() );
 				} else {
-					//dbprintf( "Plugin %s loaded %i\n", pcPlugin->GetIdentifier().c_str(), nID );
 					m_pcPlugins.push_back( pcPlugin );
 					SaveSettings();
 				}
 			}
+			else
+				dlclose( pLibrary );
 		}
 	}
 	UpdatePluginsEvent();
@@ -912,7 +813,7 @@ void DockWin::UpdatePlugins()
 		nCurrentPos = (int)GetBounds().bottom - 4;
 	
 	/* Update the positions of the plugins */
-	for( uint32 i = 0; i < m_pcPluginViews.size(); i++ )
+	for( uint32_t i = 0; i < m_pcPluginViews.size(); i++ )
 	{
 		if( bHorizontal ) {
 			m_pcPluginViews[i]->SetFrame( os::Rect( nCurrentPos - (int)m_pcPluginViews[i]->GetPreferredSize( false ).x, 3, nCurrentPos, 
@@ -930,7 +831,7 @@ void DockWin::UpdatePlugins()
 void DockWin::DeletePlugin( os::DockPlugin* pcPlugin )
 {
 	/* Find application */
-	for( uint32 i = 0; i < m_pcPlugins.size(); i++ )
+	for( uint32_t i = 0; i < m_pcPlugins.size(); i++ )
 	{
 		if( pcPlugin == m_pcPlugins[i] )
 		{
@@ -944,11 +845,10 @@ void DockWin::DeletePlugin( os::DockPlugin* pcPlugin )
 				pcPlugin->SetDeleted();
 				return;
 			}
-			image_id nPlugin = pcPlugin->GetPluginId();
+			void* pLibrary = pcPlugin->GetLibrary();
 			delete( m_pcPlugins[i] );
 			m_pcPlugins.erase( m_pcPlugins.begin() + i );
-			//dbprintf("Unload %i\n", nPlugin );
-			unload_library( nPlugin );
+			dlclose( pLibrary );
 			SaveSettings();
 			UpdatePluginsEvent();
 			return;
@@ -962,18 +862,19 @@ void DockWin::LoadSettings()
 	os::Settings* pcSettings = new os::Settings();
 	if( pcSettings->Load() != 0 )
 	{
+		delete( pcSettings );
 		SetPosition( os::ALIGN_TOP );
 		return;
 	}
 		
 	/* Load position */
-	int32 nPosition = pcSettings->GetInt32( "position", os::ALIGN_TOP );
+	int32_t nPosition = pcSettings->GetInt32( "position", os::ALIGN_TOP );
 	SetPosition( (os::alignment)nPosition );
 		
 	/* Load pugins */
-	int32 nPluginCount = pcSettings->GetInt32( "plugin_count", 0 );
+	int32_t nPluginCount = pcSettings->GetInt32( "plugin_count", 0 );
 	
-	for( int32 i = 0; i < nPluginCount; i++ )
+	for( int32_t i = 0; i < nPluginCount; i++ )
 	{
 		os::String zPath = pcSettings->GetString( "plugin", "", i );
 		if( !( zPath == os::String( "" ) ) )
@@ -995,7 +896,7 @@ void DockWin::SaveSettings()
 	/* Save plugins */
 	pcSettings->SetInt32( "plugin_count", m_pcPlugins.size() );
 
-	for( uint32 i = 0; i < m_pcPlugins.size(); i++ )
+	for( uint32_t i = 0; i < m_pcPlugins.size(); i++ )
 	{
 		pcSettings->SetString( "plugin", m_pcPlugins[i]->GetPath().GetPath(), i );
 	}
@@ -1005,13 +906,12 @@ void DockWin::SaveSettings()
 
 void DockWin::UpdateWindows( os::Message* pcMessage )
 {
-	g_cWindowLock.Lock();
 	
 	os::String zID;
 	bool bDummy;
 	os::String zTitle;
-	int64 nHandle;
-	int64 hMsgPort;
+	int64_t nHandle;
+	int64_t hMsgPort;
 	
 	pcMessage->FindString( "id", &zID );
 	
@@ -1023,17 +923,17 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 		{
 			if( m_pcIcons[i]->GetID() == zID )
 			{
+				/* The places of the icons behind it change */
+				m_pcView->DeselectIcon();
 				delete( m_pcIcons[i] );
 
 				m_pcIcons.erase( m_pcIcons.begin() + i );
 				m_pcView->Invalidate();
 				Flush();
-				g_cWindowLock.Unlock();
 				return;
 			}
 		}
-		dbprintf( "Error: Cannot remove entry %s\n", zID.c_str() );
-		g_cWindowLock.Unlock();
+		fprintf( stderr, "Error: Cannot remove entry %s\n", zID.c_str() );
 		return;
 	}
 			
@@ -1071,12 +971,13 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 		}
 		if( i == m_pcIcons.size() )
 		{
-			dbprintf( "Error: Cannot find entry %s\n", zID.c_str() );
-			g_cWindowLock.Unlock();
+			fprintf( stderr, "Error: Cannot find entry %s\n", zID.c_str() );
 			return;
 		}
 	}
 	pcIcon->SetTitle( zTitle );
+	uint32_t nDesktop = 1 << GetDesktop();
+	bool bWasVisible = pcIcon->GetVisible( nDesktop );
 
 	bool bDefaultIcon = true;
 	if( pcMessage->FindInt64( "icon_handle", &nHandle ) == 0 )
@@ -1102,7 +1003,7 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 			} catch( ... )
 			{
 				bDefaultIcon = true;
-				dbprintf( "Exception when creating bitmap!\n" );
+				fprintf( stderr, "Exception when creating bitmap!\n" );
 			}
 		}
 	}
@@ -1113,6 +1014,7 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 		os::IPoint( m_pcDefaultWindowIcon->GetSize() ), m_pcDefaultWindowIcon->GetColorSpace() );
 	}
 		
+	pcIcon->BitmapChanged();
 	bool bVisible;
 	if( pcMessage->FindBool( "visible", &bVisible ) == 0 )
 	{
@@ -1123,15 +1025,16 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 	if( pcMessage->FindBool( "minimized", &bMinimized ) == 0 )
 		pcIcon->SetMinimized( bMinimized );
 		
-	int64 nDesktopMask;
+	int64_t nDesktopMask;
 	if( pcMessage->FindInt64( "desktop_mask", &nDesktopMask ) == 0 )
 	{
 		pcIcon->SetDesktopMask( nDesktopMask );
 		//printf( "Desktop mask %x\n", (uint)nDesktopMask );
 	}
-			
+	/* The places of the icons behind it change */
+	if( pcIcon->GetVisible( nDesktop ) != bWasVisible )
+		m_pcView->DeselectIcon();
 
-	g_cWindowLock.Unlock();
 	m_pcView->Invalidate();
 	Flush();
 }
@@ -1146,11 +1049,11 @@ void DockWin::UpdateWindowArea()
 	if( m_eAlign == os::ALIGN_TOP )
 		cFrame = os::Rect( 0, 31, m_pcDesktop->GetResolution().x - 1, m_pcDesktop->GetResolution().y - 1 );
 	else if( m_eAlign == os::ALIGN_BOTTOM )
-		cFrame = os::Rect( 0, 0, m_pcDesktop->GetResolution().x - 1, m_pcDesktop->GetResolution().y - 31 );
+		cFrame = os::Rect( 0, 0, m_pcDesktop->GetResolution().x - 1, m_pcDesktop->GetResolution().y - 32 );
 	else if( m_eAlign == os::ALIGN_LEFT )
 		cFrame = os::Rect( 31, 0, m_pcDesktop->GetResolution().x - 1, m_pcDesktop->GetResolution().y - 1 );
 	else
-		cFrame = os::Rect( 0, 0, m_pcDesktop->GetResolution().x - 31, m_pcDesktop->GetResolution().y - 1 );
+		cFrame = os::Rect( 0, 0, m_pcDesktop->GetResolution().x - 32, m_pcDesktop->GetResolution().y - 1 );
 	
 	os::Message cReq( os::DR_SET_DESKTOP_MAX_WINFRAME );
 	os::Message cReply;
@@ -1186,7 +1089,7 @@ void DockWin::ScreenModeChanged( const os::IPoint& cNewRes, os::color_space eSpa
 	#if 0
 	/* Reload window list */
 	os::Message cWindows;
-	int32 nCount = m_pcDesktop->GetWindows( &cWindows );
+	int32_t nCount = m_pcDesktop->GetWindows( &cWindows );
 	
 	/* Update list */
 	UpdateWindows( &cWindows, nCount );
@@ -1218,6 +1121,7 @@ void DockWin::DesktopActivated( int nDesktop, bool bActive )
 	
 	UpdateWindowArea();
 	
+	m_pcView->DeselectIcon();
 	m_pcView->Invalidate();
 	Flush();
 }

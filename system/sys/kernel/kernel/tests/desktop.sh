@@ -1,5 +1,6 @@
-# For the talks with the application server (talk_window.sh, talk_aclock.sh):
-# what starts it and moves QEMU's mouse on its screen.
+# For the talks with the application server (talk_window.sh, talk_aclock.sh,
+# talk_dock.sh): what starts it, moves QEMU's mouse on its screen and looks
+# at the pictures of it.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
 # server makes each move half as long again (the default speed)
@@ -67,4 +68,32 @@ start_server()
 	expect "# "
 	say 'until [ "$(grep -c "^Probe input node" /boot/appserver.log)" = 4 ]; do sleep 0.2; done; sleep 2; echo up$((1+1))\n'
 	expect "up2" 60
+}
+
+# part FILE "X Y WIDTH HEIGHT": prints the pixels of that place in the
+# picture FILE, one in a line, as "ff 00 00" for a red one
+part()
+{
+	set -- "$1" $2
+	header=$(head -n 3 "$1" | wc -c)
+	row=$(($(sed -n '2s/ .*//p;2q' "$1") * 3))
+	tail -c +$((header + $3 * row + 1)) "$1" | head -c $(($5 * row)) | od -An -v -tx1 -w$row |
+		awk -v left=$2 -v width=$4 '{
+			for (i = left * 3 + 1; i < (left + width) * 3; i += 3)
+				print $i, $(i + 1), $(i + 2)
+		}'
+}
+
+# waits PROGRAM: prints what desk counted for PROGRAM last
+waits()
+{
+	tr -d '\r' < "$out" | sed -n "s/.*$1: [0-9]* threads, waits //p" | tail -n 1
+}
+
+# no more than MOST waits for PROGRAM
+at_most()
+{
+	[ -n "$failed" ] && return 1
+	n=$(waits "$1")
+	[ -n "$n" ] && [ "$n" -le "$2" ] || failed="$1 went to sleep \"$n\" times, more than $2"
 }

@@ -20,8 +20,6 @@
 #ifndef _DOCK_H_
 #define _DOCK_H_
 
-#include <atheos/areas.h>
-#include <atheos/kernel.h>
 #include <gui/window.h>
 #include <gui/view.h>
 #include <gui/desktop.h>
@@ -31,9 +29,7 @@
 #include <util/resources.h>
 #include <util/application.h>
 #include <util/message.h>
-#include <util/locker.h>
 #include <util/event.h>
-#include <storage/nodemonitor.h>
 #include <appserver/dockplugin.h>
 #include "DockMenu.h"
 #include <storage/registrar.h>
@@ -59,8 +55,11 @@ public:
 	}
 	~DockIcon()
 	{
+		delete( m_pcMinimizedBitmap );
 		delete( m_pcBitmap );
 	}
+	DockIcon( const DockIcon& ) = delete;
+	DockIcon& operator=( const DockIcon& ) = delete;
 	port_id GetMsgPort() { return( m_hMsgPort ); }
 	void SetMsgPort( port_id hPort ) { m_hMsgPort = hPort; }
 	os::String GetID() { return( m_zID ); }
@@ -82,12 +81,18 @@ public:
 		}
 		return( m_pcMinimizedBitmap );
 	}
-	int64 GetHandle()
+	/* The bitmap has changed: the minimized one is made again */
+	void BitmapChanged()
+	{
+		delete( m_pcMinimizedBitmap );
+		m_pcMinimizedBitmap = NULL;
+	}
+	int64_t GetHandle()
 	{
 		return( m_nHandle );
 	}
-	void SetHandle( int64 nHandle ) { m_nHandle = nHandle; }
-	bool GetVisible( uint32 nDesktopMask )
+	void SetHandle( int64_t nHandle ) { m_nHandle = nHandle; }
+	bool GetVisible( uint32_t nDesktopMask )
 	{
 		return( ( m_bVisible || m_bMinimized ) && ( nDesktopMask & m_nDesktopMask ) );
 	}
@@ -97,11 +102,11 @@ public:
 		return( m_bMinimized );
 	}
 	void SetMinimized( bool bMinimized ) { m_bMinimized = bMinimized; }
-	uint32 GetDesktopMask()
+	uint32_t GetDesktopMask()
 	{
 		return( m_nDesktopMask );
 	}
-	void SetDesktopMask( uint32 nMask ) { m_nDesktopMask = nMask; }
+	void SetDesktopMask( uint32_t nMask ) { m_nDesktopMask = nMask; }
 private:
 	os::String m_zID;
 	os::String m_zTitle;
@@ -109,9 +114,9 @@ private:
 	bool m_bMinimized;
 	os::BitmapImage* m_pcBitmap;
 	os::BitmapImage* m_pcMinimizedBitmap;
-	int64 m_nHandle;
+	int64_t m_nHandle;
 	port_id m_hMsgPort;
-	uint32 m_nDesktopMask;
+	uint32_t m_nDesktopMask;
 };
 
 class DockView : public os::View
@@ -120,17 +125,19 @@ public:
 	DockView( DockWin* pcWin, os::Rect cFrame );
 	~DockView();
 	virtual void Paint( const os::Rect& cUpdate );
-	virtual void MouseMove( const os::Point& cNewPos, int nCode, uint32 nButtons, os::Message* pcData );
-	virtual void MouseUp( const os::Point & cPosition, uint32 nButton, os::Message * pcData );
-	DockMenu* GetSyllableMenu() { return( m_pcSyllableMenu ); }
-	void SetSyllableMenuClosed() { Invalidate( os::Rect( 0, 0, 30, 30 ) ); Flush(); m_bSyllableMenuOpened = false; }
-	void InvalidateSyllableMenu();
+	virtual void MouseMove( const os::Point& cNewPos, int nCode, uint32_t nButtons, os::Message* pcData );
+	virtual void MouseUp( const os::Point & cPosition, uint32_t nButton, os::Message * pcData );
+	void SetSyllableMenuClosed();
+	void UpdateSyllableMenu();
+	void DeselectIcon();
 private:
+	os::Rect GetIconFrame( int nIcon );
 	int m_nCurrentIcon;
 	os::BitmapImage* m_pcCurrentIcon;
 	os::Window* m_pcCurrentInfo;
 	DockWin* m_pcWin;
 	bool m_bSyllableMenuOpened;
+	bool m_bSyllableMenuOld;	/* the applications changed while it was open */
 	DockMenu* m_pcSyllableMenu;
 };
 
@@ -140,7 +147,7 @@ public:
 	DockWin();
 	~DockWin();
 	os::Rect GetDockFrame();
-	virtual void Quit( int nAction );
+	void EndSession( int nAction );
 	virtual void HandleMessage( os::Message* pcMessage );
 	virtual bool OkToQuit();
 	void LoadSettings();
@@ -153,10 +160,9 @@ public:
 	virtual void ScreenModeChanged( const os::IPoint& cNewRes, os::color_space eSpace );
 	virtual void DesktopActivated( int nDesktop, bool bActive );
 	int GetDesktop() { return( m_pcDesktop->GetDesktop() ); }
-	std::vector<DockIcon*> GetIcons() { return( m_pcIcons ); }
-	os::BitmapImage* GetAboutIcon() { return( m_pcAboutIcon ); }
-	os::BitmapImage* GetLogoutIcon() { return( m_pcLogoutIcon ); }
-	std::vector<os::DockPlugin*> GetPlugins() { return( m_pcPlugins ); }
+	const std::vector<DockIcon*>& GetIcons() const { return( m_pcIcons ); }
+	os::RegistrarManager* GetRegistrar();
+	const std::vector<os::DockPlugin*>& GetPlugins() const { return( m_pcPlugins ); }
 	os::alignment GetPosition() { return( m_eAlign ); }
 	void SetPosition( os::alignment eAlign );
 	void UpdatePluginsEvent();
@@ -166,10 +172,6 @@ private:
 	DockView* m_pcView;
 	os::Desktop* m_pcDesktop;
 	os::BitmapImage* m_pcDefaultWindowIcon;
-	os::BitmapImage* m_pcAboutIcon;
-	os::BitmapImage* m_pcLogoutIcon;
-	//int32 m_nLastWindowCount;
-	//os::Message m_cLastWindows;
 	DockIcon* m_pcSyllableIcon;
 	std::vector<DockIcon*> m_pcIcons;
 	std::vector<os::DockPlugin*> m_pcPlugins;
@@ -196,67 +198,3 @@ private:
 };
 
 #endif
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
