@@ -121,8 +121,10 @@ void wait_for_other_threads( bool bOthersKilled )
 	sWaitNode.wq_hThread = psThread->tr_hThreadID;
 	for ( ;; )
 	{
-		/* Each other thread wakes it when it ends (do_exit()), after it
-		 * has counted itself out, under the scheduler's lock. */
+		/* Each other thread counts itself out when it ends (do_exit()),
+		 * and then wakes it with the scheduler's lock held. This thread
+		 * looks at the count and goes to wait in one step under that
+		 * lock, so a wake-up between the two is not lost. */
 		nFlg = cli();
 		sched_lock();
 		if ( atomic_read( &psProc->pr_nLivingThreadCount ) <= 1 )
