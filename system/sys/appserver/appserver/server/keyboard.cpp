@@ -318,7 +318,9 @@ int convert_key_code( char *pzDst, int nRawKey, int nQual, int *pnDeadKeyState )
 	return ( nLen );
 }
 
-void HandleKeyboard( bool bKeyEvent, int nKeyCode )
+/* A key went down or up, or (bKeyEvent is false) the time has come that the
+ * last call returned: when the key that is held is repeated, 0 for none. */
+bigtime_t HandleKeyboard( bool bKeyEvent, int nKeyCode )
 {
 	static bigtime_t nKeyDownTime = 0;
 	static uint8_t nLastKey = 0;
@@ -348,12 +350,13 @@ void HandleKeyboard( bool bKeyEvent, int nKeyCode )
 	{
 		bigtime_t nTime = monotonic_time();
 
-		if( nTime > nKeyDownTime )
+		if( nTime >= nKeyDownTime )
 		{
 			nKeyDownTime = nTime + ( AppserverConfig::GetInstance(  )->GetKeyRepeat(  ) * 1000 );
 			AppServer::GetInstance()->SendKeyCode( nLastKey, g_nQual | QUAL_REPEAT );
 		}
 	}
+	return ( nKeyDownTime );
 }
 
 bool SetKeymap( const std::string & cKeymapPath )

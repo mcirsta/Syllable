@@ -54,6 +54,7 @@ private:
     friend void InitInputSystem();
     static void EventLoopEntry( void* pData );
     static void EventLoop();
+    static os::Message* WaitForEvent( bigtime_t nTimeOut );
     static int32_t Loop( void* pData );
   
     static os::MessageQueue s_cEventQueue;

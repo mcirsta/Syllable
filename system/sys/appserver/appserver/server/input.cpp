@@ -23,6 +23,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <errno.h>
+#include <pthread.h>
 
 
 #include "monotonic_time.h"
@@ -43,6 +45,24 @@ MessageQueue InputNode::s_cEventQueue;
 Point InputNode::s_cMousePos( 0, 0 );
 uint32_t InputNode::s_nMouseButtons = 0;
 std::atomic<int> InputNode::s_nMouseMoveEventCount( 0 );
+
+/* Guards the event queue and the state of the mouse. The condition is
+ * signalled for each event that goes into the queue; its waits are timed by
+ * monotonic_time()'s clock. */
+static struct EventLock
+{
+	EventLock()
+	{
+		pthread_condattr_t sAttr;
+
+		pthread_condattr_init( &sAttr );
+		pthread_condattr_setclock( &sAttr, CLOCK_MONOTONIC );
+		pthread_cond_init( &m_hCond, &sAttr );
+		pthread_condattr_destroy( &sAttr );
+	}
+	pthread_mutex_t m_hMutex = PTHREAD_MUTEX_INITIALIZER;
+	pthread_cond_t m_hCond;
+} g_cEventLock;
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -129,7 +149,7 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 {
 	int32_t nButton = 0;
 
-	s_cEventQueue.Lock();
+	pthread_mutex_lock( &g_cEventLock.m_hMutex );
 
 	pcEvent->AddInt32( "_qualifiers", GetQualifiers() );
 	pcEvent->AddInt64( "_timestamp", monotonic_time() );
@@ -194,10 +214,42 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 	pcEvent->AddPoint( "_scr_pos", s_cMousePos );
 
 	s_cEventQueue.AddMessage( pcEvent );
-	s_cEventQueue.Unlock();
+	pthread_cond_signal( &g_cEventLock.m_hCond );
+	pthread_mutex_unlock( &g_cEventLock.m_hMutex );
+}
 
+//----------------------------------------------------------------------------
+// NAME:
+// DESC:
+//	Waits for the next event, until nTimeOut (monotonic_time()) at most if
+//	that is not 0. Returns NULL when that time has come.
+// NOTE:
+// SEE ALSO:
+//----------------------------------------------------------------------------
 
-//  resume_thread( g_hEventThread );
+Message *InputNode::WaitForEvent( bigtime_t nTimeOut )
+{
+	Message *pcEvent;
+	int nError = 0;
+
+	pthread_mutex_lock( &g_cEventLock.m_hMutex );
+	while( ( pcEvent = s_cEventQueue.NextMessage() ) == NULL && nError != ETIMEDOUT )
+	{
+		if( nTimeOut == 0 )
+		{
+			pthread_cond_wait( &g_cEventLock.m_hCond, &g_cEventLock.m_hMutex );
+		}
+		else
+		{
+			struct timespec sTime;
+
+			sTime.tv_sec = nTimeOut / 1000000;
+			sTime.tv_nsec = ( nTimeOut % 1000000 ) * 1000;
+			nError = pthread_cond_timedwait( &g_cEventLock.m_hCond, &g_cEventLock.m_hMutex, &sTime );
+		}
+	}
+	pthread_mutex_unlock( &g_cEventLock.m_hMutex );
+	return ( pcEvent );
 }
 
 //----------------------------------------------------------------------------
@@ -209,48 +261,43 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 
 void InputNode::EventLoop()
 {
+	bigtime_t nRepeatTime = 0;	/* when the key that is held comes again, or 0 */
+
 	for( ;; )
 	{
-		Message *pcEvent;
-		int nKeyCode = 0;
+		Message *pcEvent = WaitForEvent( nRepeatTime );
 
-		for( ;; )
+		if( pcEvent == NULL )
 		{
-			s_cEventQueue.Lock();
-			pcEvent = s_cEventQueue.NextMessage();
-			s_cEventQueue.Unlock();
-			if( pcEvent != NULL && pcEvent->GetCode() == M_MOUSE_MOVED )
-			{
-				if( --s_nMouseMoveEventCount != 0 )
-				{
-					delete pcEvent;
-
-					continue;
-				}
-				g_cLayerGate.Close();
-				g_pcDispDrv->SetMousePos( static_cast < IPoint > ( s_cMousePos ) );
-				g_cLayerGate.Open();
-			} 
-			break;
+			nRepeatTime = HandleKeyboard( false, 0 );
+			continue;
 		}
-		
-		if( pcEvent != NULL )
+		if( pcEvent->GetCode() == M_MOUSE_MOVED )
 		{
-			if( pcEvent->GetCode() == M_KEY_DOWN || pcEvent->GetCode() == M_KEY_UP )
+			/* only the last of the moves that wait is shown */
+			if( --s_nMouseMoveEventCount != 0 )
 			{
-				pcEvent->FindInt32( "_key", &nKeyCode );
-				HandleKeyboard( true, nKeyCode );
-			} else {
-				AppServer::GetInstance()->ResetEventTime(  );
-				SrvWindow::HandleInputEvent( pcEvent );
+				delete pcEvent;
+
+				continue;
 			}
-			delete pcEvent;
+			g_cLayerGate.Close();
+			g_pcDispDrv->SetMousePos( static_cast < IPoint > ( s_cMousePos ) );
+			g_cLayerGate.Open();
+		}
+		if( pcEvent->GetCode() == M_KEY_DOWN || pcEvent->GetCode() == M_KEY_UP )
+		{
+			int nKeyCode = 0;
+
+			pcEvent->FindInt32( "_key", &nKeyCode );
+			nRepeatTime = HandleKeyboard( true, nKeyCode );
 		}
 		else
 		{
-			HandleKeyboard( false, nKeyCode );
-			usleep( 10000 );
+			AppServer::GetInstance()->ResetEventTime(  );
+			SrvWindow::HandleInputEvent( pcEvent );
 		}
+		delete pcEvent;
 	}
 }
 
