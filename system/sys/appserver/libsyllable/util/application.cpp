@@ -642,7 +642,8 @@ status_t Application::GetFontStyle( const char *pzFamily, int nIndex, char *pzSt
 		const char *pzStyleName = "";
 
 		cReply.FindString( "style", &pzStyleName );
-		cReply.FindInt( "flags", pnFlags );
+		if( pnFlags != NULL )
+			cReply.FindInt( "flags", pnFlags );
 		strcpy( pzStyle, pzStyleName );
 		return ( 0 );
 	}

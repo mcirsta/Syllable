@@ -93,7 +93,7 @@ class	Message
 public:
     Message( int nCode = 0 );
     Message( const Message& cMsg );
-    Message( const void* pFlattenedData );
+    explicit Message( const void* pFlattenedData );
     ~Message();
 
     int		GetCode( void )	const {	return( m_nCode );	}

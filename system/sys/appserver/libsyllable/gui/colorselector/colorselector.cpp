@@ -81,7 +81,7 @@ ColorSelector::ColorSelector( const Rect& cRect, const String& cName, Message* p
 	/* HSV Tab */
 	LayoutNode*	pcHSVRootNode = new HLayoutNode( "" );
 
-	m->m_pcColorWheel = new ColorWheel( GetBounds(), "m_pcColorWheel", new Message( MSG_COLORWHEEL ), 0x000000, CF_FOLLOW_ALL );
+	m->m_pcColorWheel = new ColorWheel( GetBounds(), "m_pcColorWheel", new Message( MSG_COLORWHEEL ), 0x000000 );
 	m->m_pcColorWheel->SetForceCircular();
 	pcHSVRootNode->AddChild( m->m_pcColorWheel );
 

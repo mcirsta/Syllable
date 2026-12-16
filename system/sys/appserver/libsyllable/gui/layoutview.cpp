@@ -745,7 +745,8 @@ static float SpaceOut( uint nCount, float vTotalSize, float vTotalMinSize, float
 			{
 				continue;
 			}
-			float vWeight = avWeights[i] / vTotalWeight;
+			/* without any weight nobody gets more than the least */
+			float vWeight = ( vTotalWeight > 0.0f ) ? avWeights[i] / vTotalWeight : 0.0f;
 
 			avFinalSizes[i] = avMinSizes[i] + vExtraSpace * vWeight;
 			if( avFinalSizes[i] >= avMaxSizes[i] )

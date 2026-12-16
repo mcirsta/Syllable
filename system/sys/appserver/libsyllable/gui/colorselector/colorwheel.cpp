@@ -286,6 +286,7 @@ void ColorWheel::_MakeWheelBuffer( )
 			Invalidate();
 		}
 	} else {
+		delete m->m_pcWheelBuffer;
 		m->m_pcWheelBuffer = NULL;
 	}
 }

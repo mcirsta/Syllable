@@ -1245,7 +1245,7 @@ View *Window::_GetPrevTabView( View * pcCurrent )
 	{
 		View *pcView = dynamic_cast < View * >( ( *i ).second );
 
-		if( pcView == NULL || pcView == pcCurrent )
+		if( pcView == NULL || pcView == pcCurrent || !pcView->IsVisible() )
 		{
 			continue;
 		}
@@ -1293,9 +1293,9 @@ View *Window::_GetNextTabView( View * pcCurrent )
 //		x++;
 		View *pcView = dynamic_cast < View * >( ( *i ).second );
 
-		if( pcView == NULL || pcView == pcCurrent )
+		if( pcView == NULL || pcView == pcCurrent || !pcView->IsVisible() )
 		{
-//			fprintf( stderr, "- %ld = pcCurrent or NULL\n", x );
+//			fprintf( stderr, "- %ld = pcCurrent, hidden or NULL\n", x );
 			continue;
 		}
 		int nOrder = pcView->GetTabOrder();

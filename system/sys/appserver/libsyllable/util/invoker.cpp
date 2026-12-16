@@ -166,7 +166,7 @@ status_t Invoker::SetMessage( Message * pcMsg )
 	m_pcMessage = pcMsg;
 	if( pcOld != NULL )
 	{
-		MessageChanged( pcOld );
+		MessageChanged( *pcOld );
 		delete pcOld;
 	}
 	else

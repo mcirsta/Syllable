@@ -122,8 +122,6 @@ Slider::Slider( const Rect & cFrame, const String & cName, Message * pcMsg, uint
 
 Slider::~Slider()
 {
-	delete m;
-
 	if( m->m_pcRenderBitmap != NULL )
 	{
 		delete m->m_pcRenderBitmap;
@@ -132,6 +130,7 @@ Slider::~Slider()
 	{
 		delete m->m_pcRenderView;
 	}
+	delete m;
 }
 
 /** Sets the background color to the one of the parent view

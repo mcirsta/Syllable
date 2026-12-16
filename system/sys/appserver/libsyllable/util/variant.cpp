@@ -427,7 +427,7 @@ int64_t Variant::AsInt64() const
 		{
 			int64_t nValue;
 
-			if( sscanf( m_uData.pzString, "%Ld", &nValue ) == 1 )
+			if( sscanf( m_uData.pzString, "%lld", &nValue ) == 1 )
 			{
 				return ( nValue );
 			}
@@ -573,7 +573,7 @@ String Variant::AsString() const
 		cValue.Format( "%d", m_uData.nInt32 );
 		break;
 	case T_INT64:
-		cValue.Format( "%Ld", m_uData.nInt64 );
+		cValue.Format( "%lld", m_uData.nInt64 );
 		break;
 	case T_BOOL:
 		cValue.Format( "%s", ( m_uData.bBool ) ? "true" : "false" );
