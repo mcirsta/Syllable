@@ -23,6 +23,10 @@
 #include <ctype.h>
 #include <malloc.h>
 #include <string.h>
+#include <errno.h>
+#include <unistd.h>
+
+#include <appserver/defaults.h>
 
 #include "config.h"
 #include "server.h"
@@ -37,20 +41,17 @@ AppserverConfig::AppserverConfig()
 {
 	s_pcInstance = this;
 
-	m_cKeymapPath = "/usr/share/keymaps/American";
-	m_nKeyDelay = 300LL;
-	m_nKeyRepeat = 30LL;
-	m_nDoubleClickDelay = 500000LL;
-	m_nMouseSpeed = 1.5f;
-	m_nMouseAcceleration = 0.0f;
+	m_cKeymapPath = std::string( "/usr/share/keymaps/" ) + DEFAULT_KEYMAP;
+	m_nKeyDelay = DEFAULT_KEY_DELAY;
+	m_nKeyRepeat = DEFAULT_KEY_REPEAT;
+	m_nDoubleClickDelay = DEFAULT_DOUBLE_CLICK;
+	m_nMouseSpeed = DEFAULT_MOUSE_SPEED;
+	m_nMouseAcceleration = DEFAULT_MOUSE_ACCELERATION;
 	m_bMouseSwapButtons = false;
 	m_bPopupSelectedWindows = false;
 
-	AddFontConfig( DEFAULT_FONT_REGULAR, os::font_properties( "Nimbus Sans L", "Regular", FPF_SYSTEM | FPF_SMOOTHED, 8.0f ) );
-	AddFontConfig( DEFAULT_FONT_BOLD, os::font_properties( "Nimbus Sans L", "Bold", FPF_SYSTEM | FPF_SMOOTHED, 8.0f ) );
-	AddFontConfig( DEFAULT_FONT_FIXED, os::font_properties( "Bitstream Vera Sans Mono", "Roman", FPF_SYSTEM | FPF_MONOSPACED | FPF_SMOOTHED, 8.5f ) );
-	AddFontConfig( DEFAULT_FONT_WINDOW, os::font_properties( "Nimbus Sans L", "Regular", FPF_SYSTEM | FPF_SMOOTHED, 8.0f ) );
-	AddFontConfig( DEFAULT_FONT_TOOL_WINDOW, os::font_properties( "Nimbus Sans L", "Regular", FPF_SYSTEM | FPF_SMOOTHED, 7.0f ) );
+	for( const auto& sFont : DEFAULT_FONTS )
+		AddFontConfig( sFont.pzName, os::font_properties( sFont.pzFamily, sFont.pzStyle, sFont.nFlags, sFont.vSize ) );
 
 	m_bDirty = false;
 }
@@ -622,7 +623,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 		{
 			bigtime_t nValue;
 
-			if( sscanf( zLineBuf, "DoubleClickDelay = %Ld\n", &nValue ) == 1 )
+			if( sscanf( zLineBuf, "DoubleClickDelay = %lld\n", &nValue ) == 1 )
 			{
 				m_nDoubleClickDelay = nValue;
 			}
@@ -635,7 +636,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 		{
 			bigtime_t nValue;
 
-			if( sscanf( zLineBuf, "KeyDelay = %Ld\n", &nValue ) == 1 )
+			if( sscanf( zLineBuf, "KeyDelay = %lld\n", &nValue ) == 1 )
 			{
 				m_nKeyDelay = nValue;
 			}
@@ -648,7 +649,7 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 		{
 			bigtime_t nValue;
 
-			if( sscanf( zLineBuf, "KeyRepeat = %Ld\n", &nValue ) == 1 )
+			if( sscanf( zLineBuf, "KeyRepeat = %lld\n", &nValue ) == 1 )
 			{
 				m_nKeyRepeat = nValue;
 			}
@@ -722,6 +723,14 @@ int AppserverConfig::SaveConfig()
 {
 	FILE *hFile = fopen( "/etc/appserver.conf.new", "w" );
 
+	/* Without a place to write, as on a CD, the settings last until the end */
+	m_bDirty = false;
+	if( hFile == NULL )
+	{
+		fprintf( stderr, "Error: cannot write the settings to /etc/appserver.conf.new: %s\n", strerror( errno ) );
+		return ( -1 );
+	}
+
 	for( int i = 0; i < 32; ++i )
 	{
 		screen_mode sMode;
@@ -792,12 +801,15 @@ int AppserverConfig::SaveConfig()
 
 	fprintf( hFile, "\n" );
 
-	fprintf( hFile, "WndDecorator     = %s\n", m_cWindowDecoratorPath.c_str() );
+	if( !m_cWindowDecoratorPath.empty() )	/* else it is the built-in one */
+	{
+		fprintf( hFile, "WndDecorator     = %s\n", m_cWindowDecoratorPath.c_str() );
+	}
 	fprintf( hFile, "Keymap           = %s\n", m_cKeymapPath.c_str() );
 	fprintf( hFile, "PopupSelWin      = %s\n", ( m_bPopupSelectedWindows ) ? "true" : "false" );
-	fprintf( hFile, "DoubleClickDelay = %Ld\n", m_nDoubleClickDelay );
-	fprintf( hFile, "KeyDelay         = %Ld\n", m_nKeyDelay );
-	fprintf( hFile, "KeyRepeat        = %Ld\n", m_nKeyRepeat );
+	fprintf( hFile, "DoubleClickDelay = %lld\n", m_nDoubleClickDelay );
+	fprintf( hFile, "KeyDelay         = %lld\n", m_nKeyDelay );
+	fprintf( hFile, "KeyRepeat        = %lld\n", m_nKeyRepeat );
 	fprintf( hFile, "MouseSpeed         = %f\n", m_nMouseSpeed );
 	fprintf( hFile, "MouseAcceleration  = %f\n", m_nMouseAcceleration );
 	fprintf( hFile, "MouseSwapButtons   = %s\n", ( m_bMouseSwapButtons ) ? "true" : "false" );
@@ -811,9 +823,13 @@ int AppserverConfig::SaveConfig()
 		fprintf( hFile, "Color %02d = %03d %03d %03d %03d\n", i, sColor.red, sColor.green, sColor.blue, sColor.alpha );
 	}
 
-	fclose( hFile );
+	bool bWritten = !ferror( hFile );
 
-	rename( "/etc/appserver.conf.new", "/etc/appserver.conf" );
-	m_bDirty = false;
+	if( fclose( hFile ) != 0 || !bWritten || rename( "/etc/appserver.conf.new", "/etc/appserver.conf" ) < 0 )
+	{
+		fprintf( stderr, "Error: cannot write the settings to /etc/appserver.conf: %s\n", strerror( errno ) );
+		unlink( "/etc/appserver.conf.new" );
+		return ( -1 );
+	}
 	return ( 0 );
 }

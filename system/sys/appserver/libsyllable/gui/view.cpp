@@ -32,6 +32,7 @@
 #include <gui/font.h>
 #include <gui/bitmap.h>
 
+#include <appserver/defaults.h>
 #include <appserver/protocol.h>
 
 
@@ -40,25 +41,7 @@ using namespace os;
 int View::s_nNextTabOrder = 0;
 
 
-static Color32_s g_asDefaultColors[] = {
-	Color32_s( 0xaa, 0xaa, 0xaa, 0xff ),	// COL_NORMAL
-	Color32_s( 0xff, 0xff, 0xff, 0xff ),	// COL_SHINE
-	Color32_s( 0x00, 0x00, 0x00, 0xff ),	// COL_SHADOW
-	Color32_s( 0x66, 0x88, 0xbb, 0xff ),	// COL_SEL_WND_BORDER
-	Color32_s( 0x78, 0x78, 0x78, 0xff ),	// COL_NORMAL_WND_BORDER
-	Color32_s( 0x00, 0x00, 0x00, 0xff ),	// COL_MENU_TEXT
-	Color32_s( 0x00, 0x00, 0x00, 0xff ),	// COL_SEL_MENU_TEXT
-	Color32_s( 0xcc, 0xcc, 0xcc, 0xff ),	// COL_MENU_BACKGROUND
-	Color32_s( 0x66, 0x88, 0xbb, 0xff ),	// COL_SEL_MENU_BACKGROUND
-	Color32_s( 0x78, 0x78, 0x78, 0xff ),	// COL_SCROLLBAR_BG
-	Color32_s( 0xaa, 0xaa, 0xaa, 0xff ),	// COL_SCROLLBAR_KNOB
-	Color32_s( 0x78, 0x78, 0x78, 0xff ),	// COL_LISTVIEW_TAB
-	Color32_s( 0xff, 0xff, 0xff, 0xff ),	// COL_LISTVIEW_TAB_TEXT
-	Color32_s( 0x00, 0x00, 0x00, 0xff ),    // COL_ICON_TEXT
-	Color32_s( 0xBA, 0xC7, 0xE3, 0xff ),    // COL_ICON_SELECTED
-	Color32_s( 0xff, 0xff, 0xff, 0xff ),	// COL_ICON_BACKGROUND
-	Color32_s( 0x00, 0xCC, 0x00, 0xff ),    // COL_FOCUS
-};
+static Color32_s g_asDefaultColors[COL_COUNT] = { DEFAULT_COLORS };
 
 /** Get the value of one of the standard system colors.
  * \par Description:

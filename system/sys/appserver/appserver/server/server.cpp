@@ -871,19 +871,24 @@ void AppServer::Run( void )
 	{
 		uint32_t nCode;
 
-		if( get_msg( m_hRequestPort, &nCode, pBuffer, e_MessageSize ) >= 0 )
-		{
-			if( AppserverConfig::GetInstance()->IsDirty(  ) )
-			{
-				static bigtime_t nLastSaved = 0;
-				bigtime_t nCurTime = monotonic_time();
+		/* Changed settings are written once a second while messages come, or
+		   when none has come for half a second */
+		const bool bDirty = AppserverConfig::GetInstance()->IsDirty(  );
+		const bool bMessage = get_msg_x( m_hRequestPort, &nCode, pBuffer, e_MessageSize, bDirty ? 500000 : INFINITE_TIMEOUT ) >= 0;
 
-				if( nCurTime > nLastSaved + 1000000 )
-				{
-					AppserverConfig::GetInstance()->SaveConfig(  );
-					nLastSaved = nCurTime;
-				}
+		if( bDirty )
+		{
+			static bigtime_t nLastSaved = 0;
+			bigtime_t nCurTime = monotonic_time();
+
+			if( !bMessage || nCurTime > nLastSaved + 1000000 )
+			{
+				AppserverConfig::GetInstance()->SaveConfig(  );
+				nLastSaved = nCurTime;
 			}
+		}
+		if( bMessage )
+		{
 			switch ( nCode )
 			{
 			case ( uint32_t )-1:	/* the kernel: a process has ended */
