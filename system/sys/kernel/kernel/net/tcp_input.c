@@ -47,11 +47,15 @@
  *	To avoid having the input thread deleting a connection handled by the output thread or visa versa
  *	we mark the connection as busy whenever we fetch it from a list, and makes sure nobody
  *	touches a busy connection.
+ *	The mark is set and cleared with the connection list locked. Who finds a busy connection
+ *	waits in tcp_wait_not_busy(), and tcp_release() or tcb_dealloc() wakes it.
  */
 
 
 static TCPCtrl_s *g_psFirstTCP = NULL;
 sem_id g_hConnListMutex = -1;
+static sem_id g_hTCPBusyQueue = -1;	/* waits for a connection that is busy */
+static sem_id g_hTCPEventQueue = -1;	/* tcp_out() waits here for the next event */
 
 
 static TCPEvent_s *g_psFirstTimerEvent = NULL;
@@ -122,10 +126,45 @@ const char *tcp_state_str( int nState )
 }
 
 
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	Waits until a connection is no longer busy.
+ * NOTE:
+ *	Called with g_hConnListMutex locked once, and returns with it unlocked.
+ *	It may have been another connection, and the one waited for may be gone:
+ *	the caller has to look it up again.
+ * SEE ALSO:
+ ****************************************************************************/
+
+void tcp_wait_not_busy( void )
+{
+	unlock_and_suspend_ex( g_hTCPBusyQueue, g_hConnListMutex, SEM_NOSIG, INFINITE_TIMEOUT );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	Gives back a connection that the caller has marked busy and locked.
+ * NOTE:
+ *	The mutex goes first: another thread may delete the connection as soon
+ *	as it is not busy.
+ * SEE ALSO:
+ ****************************************************************************/
+
+void tcp_release( TCPCtrl_s *psTCPCtrl )
+{
+	UNLOCK( psTCPCtrl->tcb_hMutex );
+
+	LOCK( g_hConnListMutex );
+	atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
+	wakeup_sem( g_hTCPBusyQueue, true );
+	UNLOCK( g_hConnListMutex );
+}
+
 TCPCtrl_s *tcp_lookup( uint32 nLocalAddr, uint16 nLocalPort, uint32 nRemoteAddr, uint16 nRemotePort )
 {
 	TCPCtrl_s *psTCPCtrl;
-	int nRetries = 0;
 	int nHash = tcp_hash_full( nLocalAddr, nLocalPort, nRemoteAddr, nRemotePort );
 
       again:
@@ -150,14 +189,7 @@ TCPCtrl_s *tcp_lookup( uint32 nLocalAddr, uint16 nLocalPort, uint32 nRemoteAddr,
       found:
 	if ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_BUSY )
 	{
-		UNLOCK( g_hConnListMutex );
-		snooze( 1000 );
-//      printk( "tcp_demux() Wait for connection to become unbusy\n" );
-		if ( nRetries++ > 5000 )
-		{
-			printk( "Error: tcp_demux() tcp connection stuck in busy state\n" );
-			return ( NULL );
-		}
+		tcp_wait_not_busy();
 		goto again;
 	}
 	atomic_or( &psTCPCtrl->tcb_flags, TCBF_BUSY );
@@ -383,11 +415,11 @@ int tcp_create_event( TCPCtrl_s *psTCPCtrl, int nEvent, bigtime_t nDelay, bool b
 			}
 		}
 	}
-	UNLOCK( g_hConnListMutex );
 	if ( bWakeup )
 	{
-		wakeup_thread( g_hTCPTimerThread, false );
+		wakeup_sem( g_hTCPEventQueue, false );
 	}
+	UNLOCK( g_hConnListMutex );
 	return ( 0 );
 }
 
@@ -438,23 +470,9 @@ TCPCtrl_s *tcp_get_event( int *pnEvent )
 		psEvent = g_psFirstTimerEvent;
 		if ( psEvent == NULL || nCurTime < psEvent->te_nExpireTime )
 		{
-			bigtime_t nDelay;
+			bigtime_t nDelay = ( psEvent == NULL ) ? INFINITE_TIMEOUT : psEvent->te_nExpireTime - nCurTime;
 
-			if ( psEvent == NULL )
-			{
-				nDelay = 200000;
-			}
-			else
-			{
-				nDelay = psEvent->te_nExpireTime - nCurTime;
-			}
-			if ( ( ( int64 )nDelay ) < 0 )
-			{
-				printk( "Error: tcp_get_event() got negative timeout %d\n", ( int )nDelay );
-				nDelay = 0;
-			}
-			UNLOCK( g_hConnListMutex );
-			snooze( nDelay );
+			unlock_and_suspend_ex( g_hTCPEventQueue, g_hConnListMutex, SEM_NOSIG, nDelay );
 			LOCK( g_hConnListMutex );
 			continue;
 		}
@@ -466,8 +484,7 @@ TCPCtrl_s *tcp_get_event( int *pnEvent )
 				psEvent = psEvent->te_psNext;
 				continue;
 			}
-			UNLOCK( g_hConnListMutex );
-			snooze( 1000 );
+			tcp_wait_not_busy();
 			LOCK( g_hConnListMutex );
 			psEvent = NULL;
 			break;
@@ -755,6 +772,7 @@ int tcb_dealloc( TCPCtrl_s *psTCPCtrl, bool bForceUnlink )
 	// Remove from global list.
 	tcb_unlink_connection( psTCPCtrl );
 	delete_semaphore( psTCPCtrl->tcb_hMutex );
+	wakeup_sem( g_hTCPBusyQueue, true );
 	UNLOCK( g_hConnListMutex );
 	kfree( psTCPCtrl );
 	return ( 0 );
@@ -1530,8 +1548,7 @@ bool __tcp_abort( TCPCtrl_s *psTCPCtrl, int error, const char *pzCallerFunc, int
 		tcp_wakeup( READERS | WRITERS, psTCPCtrl );
 
 		tcp_free_buffers( psTCPCtrl );
-		atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
-		UNLOCK( psTCPCtrl->tcb_hMutex );
+		tcp_release( psTCPCtrl );
 		return ( false );
 	}
 }
@@ -2286,8 +2303,7 @@ void tcp_in( PacketBuf_s *psPkt, int nDataLen )
 //      printk( "Non syn packet to TCPS_LISTEN socket %d\n", ntohs( psTcpHdr->tcp_dport ) );
 		tcp_reset( psPkt );
 		free_pkt_buffer( psPkt );
-		atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
-		UNLOCK( psTCPCtrl->tcb_hMutex );
+		tcp_release( psTCPCtrl );
 		return;
 	}
 	if ( tcp_ok( psTCPCtrl, psPkt ) == false )
@@ -2303,8 +2319,7 @@ void tcp_in( PacketBuf_s *psPkt, int nDataLen )
 			switch ( psTCPCtrl->tcb_nState )
 			{
 			case TCPS_LISTEN:
-				atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
-				UNLOCK( psTCPCtrl->tcb_hMutex );
+				tcp_release( psTCPCtrl );
 				break;	/* "parent" TCB still in LISTEN */
 			case TCPS_SYNSENT:
 				tcp_set_state( psTCPCtrl, TCPS_CLOSED );
@@ -2432,8 +2447,7 @@ void tcp_in( PacketBuf_s *psPkt, int nDataLen )
 			break;
 		}
 	}
-	atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
-	UNLOCK( psTCPCtrl->tcb_hMutex );
+	tcp_release( psTCPCtrl );
 	free_pkt_buffer( psPkt );
 }
 
@@ -2447,6 +2461,8 @@ void tcp_in( PacketBuf_s *psPkt, int nDataLen )
 int init_tcp()
 {
 	g_hConnListMutex = create_semaphore( "tcp_conn_list_mutex", 1, SEM_RECURSIVE );
+	g_hTCPBusyQueue = create_semaphore( "tcp_busy", 0, 0 );
+	g_hTCPEventQueue = create_semaphore( "tcp_event", 0, 0 );
 
 	register_debug_cmd( "ls_tcp", "List existing TCP connections", dbg_list_connections );
 	init_tcp_out();

@@ -139,9 +139,7 @@ static int tcp_close( Socket_s *psSocket )
 	LOCK( g_hConnListMutex );
 	if ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_BUSY )
 	{
-		printk( "tcp_close() wait for connection to become ready\n" );
-		UNLOCK( g_hConnListMutex );
-		snooze( 100000 );
+		tcp_wait_not_busy();
 		goto again;
 	}
 	atomic_or( &psTCPCtrl->tcb_flags, TCBF_BUSY );
@@ -187,8 +185,7 @@ static int tcp_close( Socket_s *psSocket )
 				psTCPCtrl->tcb_rcvbuf = NULL;
 				tcp_wakeup( WRITERS, psTCPCtrl );
 			}
-			UNLOCK( psTCPCtrl->tcb_hMutex );
-			atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
+			tcp_release( psTCPCtrl );
 		}
 	}
 	return ( nError );
@@ -550,10 +547,8 @@ static int tcp_accept( Socket_s *psSocket, struct sockaddr *psAddr, int *pnSize 
 		{
 			if ( atomic_read( &psClient->tcb_flags ) & TCBF_BUSY )
 			{
-				UNLOCK( g_hConnListMutex );
 				UNLOCK( psTCPCtrl->tcb_hMutex );
-				snooze( 1000 );
-				printk( "tcp_accept() wait for client to become ready\n" );
+				tcp_wait_not_busy();
 				goto retry;
 			}
 			*ppsTmp = psClient->tcb_psNextClient;

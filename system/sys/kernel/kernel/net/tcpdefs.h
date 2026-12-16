@@ -4,7 +4,6 @@
 #include <kernel/tcp.h>
 
 extern sem_id g_hConnListMutex;
-extern thread_id g_hTCPTimerThread;
 
 #define	TCPMAXURG  MAXNETBUF	/* maximum urgent data buffer size      */
 #define	TCPUQLEN	5	/* TCP urgent queue lengths             */
@@ -249,5 +248,7 @@ TCPCtrl_s *tcb_alloc( void );
 int tcb_dealloc( TCPCtrl_s *psTCPCtrl, bool bForceUnlink );
 void tcp_add_to_hash( TCPCtrl_s *psTCPCtrl );
 TCPCtrl_s *tcp_lookup( uint32 nLocalAddr, uint16 nLocalPort, uint32 nRemoteAddr, uint16 nRemotePort );
+void tcp_wait_not_busy( void );
+void tcp_release( TCPCtrl_s *psTCPCtrl );
 
 #endif // __F_TCP_H__

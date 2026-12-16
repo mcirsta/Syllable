@@ -34,7 +34,6 @@
 
 #include <net/tcpdefs.h>
 
-thread_id g_hTCPTimerThread = -1;
 
 enum
 { TSF_NEWDATA, TSF_REXMT, TSF_KEEPALIVE };
@@ -557,8 +556,7 @@ static int tcp_out( void *pData )
 		if ( psTCPCtrl->tcb_nState <= TCPS_CLOSED )
 		{
 			printk( "Error: tcp_out() got tcp with TCPS_CLOSED state!\n" );
-			atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
-			UNLOCK( psTCPCtrl->tcb_hMutex );
+			tcp_release( psTCPCtrl );
 			continue;
 		}
 		if ( nEvent == DELETE )
@@ -656,8 +654,7 @@ static int tcp_out( void *pData )
 
 			}
 		}
-		atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_BUSY );
-		UNLOCK( psTCPCtrl->tcb_hMutex );
+		tcp_release( psTCPCtrl );
 	}
 	return ( 0 );
 }
@@ -671,7 +668,6 @@ static int tcp_out( void *pData )
 
 int init_tcp_out( void )
 {
-	g_hTCPTimerThread = spawn_kernel_thread( "tcp_out", tcp_out, 1, 0, NULL );
-	wakeup_thread( g_hTCPTimerThread, false );
+	wakeup_thread( spawn_kernel_thread( "tcp_out", tcp_out, 1, 0, NULL ), false );
 	return ( 0 );
 }
