@@ -18,6 +18,8 @@
  *  MA 02111-1307, USA
  */
 
+#include <math.h>
+
 #include <gui/frameview.h>
 #include <gui/font.h>
 
@@ -171,7 +173,8 @@ void FrameView::Paint( const Rect & cUpdateRect )
 	bool bHasStrLabel = m_pcLabelView == NULL && m_cLabelString.size() > 0;
 	bool bHasLabel = bHasStrLabel || m_pcLabelView != NULL;
 
-	cBounds.top = m_cLabelSize.y * 0.5f - 1.0f;
+	// A whole pixel: what is beside the label ends right above the line
+	cBounds.top = roundf( m_cLabelSize.y * 0.5f - 1.0f );
 	float x1 = 5.0f;
 	float x2 = x1 + m_cLabelSize.x + 10.0f;
 

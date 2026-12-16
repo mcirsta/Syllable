@@ -57,7 +57,6 @@ class Locale::Private
 				String cString;
 				if( cSettings.FindString( "LANG", &cString, i ) == 0 ) {
 					m_cLang.push_back( cString );
-					fprintf( stderr, "Preferred Language: %s (prio %d)\n", cString.c_str(), i );
 				}
 			}
 		} catch( ... ) {
@@ -241,7 +240,8 @@ Catalog* Locale::GetLocalizedCatalog( const String& cName )
 		bDef = true;
 	}
 
-	for( size_t i = 0; i < m->m_cLang.size(); i++ ) {
+	// The English texts are the ones that have just been loaded
+	for( size_t i = 0; i < m->m_cLang.size() && m->m_cLang[i] != "en"; i++ ) {
 		pcStream = GetResourceStream( m->m_cLang[i] + String("/") + cName );
 		if( pcStream ) {
 			pcCatalog->Load( pcStream );
@@ -272,7 +272,8 @@ Catalog* Locale::GetLocalizedSystemCatalog( const String& cName )
 		bDef = true;
 	}
 
-	for( size_t i = 0; i < m->m_cLang.size(); i++ ) {
+	// The English texts are the ones that have just been loaded
+	for( size_t i = 0; i < m->m_cLang.size() && m->m_cLang[i] != "en"; i++ ) {
 		pcStream = GetSystemResourceStream( String("catalogs/") + m->m_cLang[i] + String("/") + cName );
 		if( pcStream ) {
 			pcCatalog->Load( pcStream );

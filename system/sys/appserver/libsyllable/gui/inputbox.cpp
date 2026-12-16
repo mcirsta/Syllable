@@ -8,7 +8,7 @@ class InputBox::Private
 public:
     Private(os::Messenger* pcTarget,const os::String& cLabel,const os::String& cText, const os::String& cOkBut, const os::String& cCancelBut,bool bNumeric)
     {
-		if(m_pcTarget == NULL)
+		if(pcTarget == NULL)
 		{
 			m_pcTarget = new os::Messenger(os::Application::GetInstance());
 			m_bCreatedTarget = true;
@@ -111,6 +111,9 @@ public:
 		pcRoot->AddChild(new os::VLayoutSpacer("inputbox_spacer1",3,3));
 		pcRoot->AddChild(pcButtonNode);
 		pcRoot->AddChild(new os::VLayoutSpacer("inputbox_spacer2",5,5));
+
+		// Wide enough for the title too
+		m_pcInputTextBox->SetMinPreferredSize(32,1);
 
 		m_pcLayoutView->SetRoot(pcRoot);
 
