@@ -108,7 +108,7 @@ void ata_port_select( ATA_port_s* psPort, uint8 nAdd )
 		ATA_WRITE_REG( psPort, ATA_REG_DEVICE, ATA_DEVICE_DEFAULT | ATA_DEVICE_SLAVE | nAdd )
 	
 	ATA_READ_REG( psPort, ATA_REG_CONTROL, nControl )
-	udelay( ATA_CMD_DELAY );
+	ndelay( ATA_CMD_DELAY );
 }
 
 /* Default read status */

@@ -216,7 +216,7 @@ static status_t ata_check_port( ATA_port_s* psPort )
 	else
 		ATA_WRITE_REG( psPort, ATA_REG_DEVICE, ATA_DEVICE_DEFAULT | ATA_DEVICE_SLAVE )
 	ATA_READ_REG( psPort, ATA_REG_CONTROL, nControl )
-	udelay( ATA_CMD_DELAY );
+	ndelay( ATA_CMD_DELAY );
 	
 	/* Reset */
 	ATA_WRITE_REG( psPort, ATA_REG_COUNT, 0x55 )
@@ -252,7 +252,7 @@ status_t ata_pci_reset( ATA_port_s* psMaster, ATA_port_s* psSlave )
 	/* Select master */
 	ATA_WRITE_REG( psMaster, ATA_REG_DEVICE, ATA_DEVICE_DEFAULT )
 	ATA_READ_REG( psMaster, ATA_REG_CONTROL, nControl )
-	udelay( ATA_CMD_DELAY );
+	ndelay( ATA_CMD_DELAY );
 	
 	/* Bus reset */
 	ATA_WRITE_REG( psMaster, ATA_REG_CONTROL, ATA_CONTROL_DEFAULT )
@@ -289,7 +289,7 @@ status_t ata_pci_reset( ATA_port_s* psMaster, ATA_port_s* psSlave )
 		/* Select */
 		ATA_WRITE_REG( psSlave, ATA_REG_DEVICE, ATA_DEVICE_DEFAULT | ATA_DEVICE_SLAVE )
 		ATA_READ_REG( psSlave, ATA_REG_CONTROL, nControl )
-		udelay( ATA_CMD_DELAY );
+		ndelay( ATA_CMD_DELAY );
 		ATA_READ_REG( psSlave, ATA_REG_COUNT, nCount )
 		ATA_READ_REG( psSlave, ATA_REG_LBA_LOW, nLbaLow )
 		

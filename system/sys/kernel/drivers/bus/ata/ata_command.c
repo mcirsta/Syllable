@@ -219,7 +219,7 @@ dma_again:
 	/* Put command */
 	ATA_WRITE_REG( psPort, ATA_REG_COMMAND, ATAPI_CMD_PACKET )
 	ATA_READ_REG( psPort, ATA_REG_CONTROL, nControl )
-	udelay( ATA_CMD_DELAY );
+	ndelay( ATA_CMD_DELAY );
 	
 	/* Wait */
 	if( ata_io_wait( psPort, ATA_STATUS_BUSY, 0 ) != 0 ) {
@@ -259,7 +259,7 @@ dma_again:
 				
 		kerndbg( KERN_DEBUG_LOW, "ATAPI command 0x%04x written. Length: %i\n", psCmd->nCmd[0], (int)psCmd->nTransferLength );
 		ATA_READ_REG( psPort, ATA_REG_CONTROL, nControl )
-		udelay( ATA_CMD_DELAY );
+		ndelay( ATA_CMD_DELAY );
 
 		/* Transfer data */
 		if( psCmd->nTransferLength > 0 && nDirection != NO_DATA )
@@ -678,7 +678,7 @@ dma_again:
 		ATA_WRITE_REG( psPort, ATA_REG_COMMAND, nCommand )
 		
 		ATA_READ_REG( psPort, ATA_REG_CONTROL, nControl )
-		udelay( ATA_CMD_DELAY );
+		ndelay( ATA_CMD_DELAY );
 		
 		/* Start transfer */
 		nReturn = psPort->sOps.start_dma( psPort );
@@ -701,7 +701,7 @@ dma_again:
 		/* Put command */
 		ATA_WRITE_REG( psPort, ATA_REG_COMMAND, nCommand )
 		ATA_READ_REG( psPort, ATA_REG_CONTROL, nControl )
-		udelay( ATA_CMD_DELAY );
+		ndelay( ATA_CMD_DELAY );
 		
 		if( ata_io_wait( psPort, ATA_STATUS_BUSY, 0 ) != 0 )
 		{

@@ -106,7 +106,7 @@ int ata_io_read( ATA_port_s* psPort, void *pBuffer, int nBytes )
 				if( nBytes - nTransfered  == 0)
 					return( nBytes );
 
-				udelay( ATA_CMD_DELAY );
+				ndelay( ATA_CMD_DELAY );
 				continue;
 			}
 		}
@@ -165,7 +165,7 @@ int ata_io_write( ATA_port_s* psPort, void *pBuffer, int nBytes )
 				if( nBytes - nTransfered  == 0)
 					return( nBytes );
 
-				udelay( ATA_CMD_DELAY );
+				ndelay( ATA_CMD_DELAY );
 				continue;
 			}
 		}

@@ -23,6 +23,7 @@
 #ifndef __ATA_PRIVATE_H_
 #define __ATA_PRIVATE_H_
 
+/* Nanoseconds until the status is valid after a command or a drive select */
 #define ATA_CMD_DELAY 400
 #define ATA_CMD_TIMEOUT 315000
 
