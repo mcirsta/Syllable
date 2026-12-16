@@ -69,7 +69,9 @@ static inline uint16 ip_fast_csum( uint8 * iph, uint32 ihl )
 	   are modified, we must also specify them as outputs, or gcc
 	   will assume they contain their original values. */
 	: "=r" (sum), "=r" (iph), "=r" (ihl)
-	: "1" (iph), "2" (ihl));
+	: "1" (iph), "2" (ihl)
+	/* it reads the header: what was stored there before must be there */
+	: "memory", "cc");
   return(sum);
 }
 

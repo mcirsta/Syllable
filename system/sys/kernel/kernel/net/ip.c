@@ -242,6 +242,7 @@ void icmp_in( PacketBuf_s *psPkt, int nPktSize )
 	{
 	case ICMP_ECHO:
 		icmp_send( psPkt, ICMP_ECHOREPLY, 0, psIpHdr->iph_nSrcAddr );
+		break;
 
 	case ICMP_ECHOREPLY:
 		{
@@ -249,6 +250,7 @@ void icmp_in( PacketBuf_s *psPkt, int nPktSize )
 			// generates ICMP packets via. raw sockets.  We do not
 			// need to worry about them here, so we ignore them.
 
+			free_pkt_buffer( psPkt );
 			break;
 		}
 

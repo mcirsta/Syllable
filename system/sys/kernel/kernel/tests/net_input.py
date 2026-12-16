@@ -135,7 +135,10 @@ def main():
                 return False
             ihl = (f[14] & 0xf) * 4
             icmp = f[14 + ihl:]
-            return len(icmp) >= 8 and icmp[0] == 0 and struct.unpack("!H", icmp[4:6])[0] == ident
+            # a host drops an answer whose checksums are wrong
+            size = struct.unpack("!H", f[16:18])[0]
+            return (len(icmp) >= 8 and icmp[0] == 0 and struct.unpack("!H", icmp[4:6])[0] == ident
+                    and checksum(f[14:14 + ihl]) == 0 and checksum(f[14 + ihl:14 + size]) == 0)
         return test
 
     # as long as the guest runs: a slow kernel, as that of the lock order
