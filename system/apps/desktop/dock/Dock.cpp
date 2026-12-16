@@ -830,6 +830,7 @@ void DockWin::UpdatePlugins()
 		} else
 			nCurrentPos -= (int)m_pcPluginViews[i]->GetPreferredSize( false ).y + 8;
 	} 
+	Flush();
 }
 
 void DockWin::DeletePlugin( os::DockPlugin* pcPlugin )
