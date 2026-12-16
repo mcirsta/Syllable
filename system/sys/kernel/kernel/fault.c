@@ -226,12 +226,9 @@ void print_register_values( SysCallRegs_s * psRegs )
 
 void print_registers( SysCallRegs_s * psRegs )
 {
-	int nFlg = cli();
-
 	print_register_values( psRegs );
+	/* It looks up areas, which takes locks */
 	trace_stack( psRegs->eip, ( uint32 * )psRegs->ebp );
-
-	put_cpu_flags( nFlg );
 }
 
 /* A fault in kernel code, after its report: the thread that made it is
