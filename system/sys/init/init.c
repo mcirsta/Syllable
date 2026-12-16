@@ -485,6 +485,10 @@ static void stop_program( int nProgram )
 	{
 		return;
 	}
+	/* A process that has only just been started has no group yet. The first
+	 * signal ends it before it gets one, the second all that it started.
+	 */
+	kill( hProcess, SIGKILL );
 	kill( -hProcess, SIGKILL );
 	while ( waitpid( hProcess, NULL, 0 ) < 0 && errno == EINTR )
 	{
