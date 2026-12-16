@@ -36,6 +36,22 @@ static void next_event( port_id hPort )
 	printf( "event code ok %d, event %d, data %p, name \"%.*s\", size ok %d\n", nCode == M_NODE_MONITOR, uMsg.sEvent.nw_nEvent,
 		uMsg.sEvent.nw_pUserData, uMsg.sEvent.nw_nNameLen, NWE_NAME( &uMsg.sEvent ),
 		uMsg.sEvent.nw_nTotalSize == sizeof( NodeWatchEvent_s ) + uMsg.sEvent.nw_nNameLen + uMsg.sEvent.nw_nPathLen );
+	if ( uMsg.sEvent.nw_nWhichPath != NWPATH_NONE )
+	{
+		printf( "  %s path \"%.*s\"\n", uMsg.sEvent.nw_nWhichPath == NWPATH_OLD ? "old" : "new",
+			uMsg.sEvent.nw_nPathLen, NWE_PATH( &uMsg.sEvent ) );
+	}
+}
+
+static void watch( const char *pzPath, port_id hPort, int nFlags, int nData )
+{
+	int nFile = open( pzPath, O_RDONLY );
+
+	if ( nFile < 0 || watch_node( nFile, hPort, nFlags | NWATCH_FULL_DST_PATH, ( void * )nData ) < 0 )
+	{
+		printf( "watch %s: %s\n", pzPath, strerror( errno ) );
+	}
+	close( nFile );
 }
 
 int main( void )
@@ -114,6 +130,24 @@ int main( void )
 	close( nFile );
 	next_event( hPort );
 	unlink( WATCHED "/after" );
+
+	/* with the path of the other directory: the one that a file leaves is
+	   told where it went, the one that it comes to where it was, and the
+	   file's own monitor where it is */
+	mkdir( WATCHED "/from", 0755 );
+	mkdir( WATCHED "/to", 0755 );
+	close( open( WATCHED "/from/file", O_WRONLY | O_CREAT, 0644 ) );
+	watch( WATCHED "/from", hPort, NWATCH_DIR, 1 );
+	watch( WATCHED "/to", hPort, NWATCH_DIR, 2 );
+	watch( WATCHED "/from/file", hPort, NWATCH_NAME, 3 );
+	rename( WATCHED "/from/file", WATCHED "/to/moved" );
+	for ( i = 0; i < 3; ++i )
+	{
+		next_event( hPort );
+	}
+	unlink( WATCHED "/to/moved" );
+	rmdir( WATCHED "/from" );
+	rmdir( WATCHED "/to" );
 	rmdir( WATCHED );
 	delete_port( hPort );
 

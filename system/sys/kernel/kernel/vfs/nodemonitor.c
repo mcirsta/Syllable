@@ -41,6 +41,11 @@
 #include <syllable/messages.h> /* For M_NODE_MONITOR */
 
 static int g_nLastMonitorID = 1;
+
+/* Guards the lists of monitors. File systems report changes in the middle of
+ * their own work, so nothing that calls one may be done with it held, which
+ * put_inode() and get_dirname() do.
+ */
 static sem_id g_hNodeMonitorMutex;
 
 static void add_monitor( Inode_s *psInode, NodeMonitor_s *psMonitor )
@@ -52,11 +57,12 @@ static void add_monitor( Inode_s *psInode, NodeMonitor_s *psMonitor )
 	atomic_inc( &psInode->i_nCount );
 }
 
-static void remove_monitor( Inode_s *psInode, NodeMonitor_s *psMonitor )
+/* Takes it from its inode, which the caller gives back without the mutex. */
+static void remove_monitor( NodeMonitor_s *psMonitor )
 {
 	NodeMonitor_s **ppsTmp;
 
-	for ( ppsTmp = &psInode->i_psFirstMonitor; NULL != *ppsTmp; ppsTmp = &( *ppsTmp )->nm_psNextInInode )
+	for ( ppsTmp = &psMonitor->nm_psInode->i_psFirstMonitor; NULL != *ppsTmp; ppsTmp = &( *ppsTmp )->nm_psNextInInode )
 	{
 		if ( *ppsTmp == psMonitor )
 		{
@@ -64,8 +70,21 @@ static void remove_monitor( Inode_s *psInode, NodeMonitor_s *psMonitor )
 			break;
 		}
 	}
-	psMonitor->nm_psInode = NULL;
-	put_inode( psInode );
+}
+
+/* Whether one of the monitors of the inode has all of these flags. */
+static bool is_watched( Inode_s *psInode, uint32 nFlags )
+{
+	NodeMonitor_s *psMonitor;
+
+	for ( psMonitor = psInode->i_psFirstMonitor; psMonitor != NULL; psMonitor = psMonitor->nm_psNextInInode )
+	{
+		if ( ( psMonitor->nm_nWatchFlags & nFlags ) == nFlags )
+		{
+			return ( true );
+		}
+	}
+	return ( false );
 }
 
 static int do_watch_node( bool bKernel, int nNode, int nPort, uint32 nFlags, void *pData )
@@ -132,11 +151,12 @@ static status_t do_delete_node_monitor( bool bKernel, int nMonitor )
 	}
 	if ( nError == 0 )
 	{
-		remove_monitor( psMonitor->nm_psInode, psMonitor );
+		remove_monitor( psMonitor );
 	}
 	UNLOCK( g_hNodeMonitorMutex );
 	if ( nError == 0 )
 	{
+		put_inode( psMonitor->nm_psInode );
 		kfree( psMonitor );
 	}
 	return ( nError );
@@ -153,7 +173,7 @@ status_t sys_delete_node_monitor( int nMonitor )
 }
 
 
-static NodeWatchEvent_s *create_full_path_event( NodeWatchEvent_s * psEvent, Inode_s *psInode, int nWhichPath, const char *pzName, int nNameLen )
+static NodeWatchEvent_s *create_full_path_event( NodeWatchEvent_s * psEvent, Inode_s *psInode, int nWhichPath )
 {
 	NodeWatchEvent_s *psFullPathEvent;
 	int nError;
@@ -194,6 +214,8 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 	Inode_s *psInode = NULL;
 	Inode_s *psOldDir = NULL;
 	Inode_s *psNewDir = NULL;
+	NodeWatchEvent_s *psFullOldPathEvent = NULL;
+	NodeWatchEvent_s *psFullNewPathEvent = NULL;
 	status_t nError;
 
 	if ( nNameLen > NAME_MAX )
@@ -247,6 +269,26 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 	psEvent->nw_nPathLen = 0;
 	memcpy( NWE_NAME( psEvent ), pzName, nNameLen );
 
+	if ( nEvent == NWEVENT_MOVED )
+	{
+		bool bNewPath;
+		bool bOldPath;
+
+		/* A monitor that comes after this gets the event without a path. */
+		LOCK( g_hNodeMonitorMutex );
+		bNewPath = is_watched( psOldDir, NWATCH_DIR | NWATCH_FULL_DST_PATH ) || is_watched( psInode, NWATCH_NAME | NWATCH_FULL_DST_PATH );
+		bOldPath = is_watched( psNewDir, NWATCH_DIR | NWATCH_FULL_DST_PATH );
+		UNLOCK( g_hNodeMonitorMutex );
+		if ( bNewPath )
+		{
+			psFullNewPathEvent = create_full_path_event( psEvent, psNewDir, NWPATH_NEW );
+		}
+		if ( bOldPath && psOldDir != psNewDir )
+		{
+			psFullOldPathEvent = create_full_path_event( psEvent, psOldDir, NWPATH_OLD );
+		}
+	}
+
 	LOCK( g_hNodeMonitorMutex );
 	switch ( nEvent )
 	{
@@ -281,37 +323,8 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 		}
 	case NWEVENT_MOVED:
 		{
-			NodeWatchEvent_s *psFullOldPathEvent = NULL;
-			NodeWatchEvent_s *psFullNewPathEvent = NULL;
 			NodeMonitor_s *psMonitor;
 
-			for ( psMonitor = psOldDir->i_psFirstMonitor; psMonitor != NULL; psMonitor = psMonitor->nm_psNextInInode )
-			{
-				if ( ( psMonitor->nm_nWatchFlags & ( NWATCH_DIR | NWATCH_FULL_DST_PATH ) ) == ( NWATCH_DIR | NWATCH_FULL_DST_PATH ) )
-				{
-					psFullNewPathEvent = create_full_path_event( psEvent, psNewDir, NWPATH_NEW, pzName, nNameLen );
-					break;
-				}
-			}
-			for ( psMonitor = psNewDir->i_psFirstMonitor; psMonitor != NULL; psMonitor = psMonitor->nm_psNextInInode )
-			{
-				if ( ( psMonitor->nm_nWatchFlags & ( NWATCH_DIR | NWATCH_FULL_DST_PATH ) ) == ( NWATCH_DIR | NWATCH_FULL_DST_PATH ) )
-				{
-					psFullOldPathEvent = create_full_path_event( psEvent, psNewDir, NWPATH_OLD, pzName, nNameLen );
-					break;
-				}
-			}
-			if ( psFullNewPathEvent == NULL )
-			{
-				for ( psMonitor = psInode->i_psFirstMonitor; psMonitor != NULL; psMonitor = psMonitor->nm_psNextInInode )
-				{
-					if ( ( psMonitor->nm_nWatchFlags & ( NWATCH_NAME | NWATCH_FULL_DST_PATH ) ) == ( NWATCH_DIR | NWATCH_FULL_DST_PATH ) )
-					{
-						psFullNewPathEvent = create_full_path_event( psEvent, psNewDir, NWPATH_NEW, pzName, nNameLen );
-						break;
-					}
-				}
-			}
 			for ( psMonitor = psOldDir->i_psFirstMonitor; psMonitor != NULL; psMonitor = psMonitor->nm_psNextInInode )
 			{
 				if ( psMonitor->nm_nWatchFlags & NWATCH_DIR )
@@ -369,14 +382,6 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 					}
 				}
 			}
-			if ( psFullOldPathEvent != NULL )
-			{
-				kfree( psFullOldPathEvent );
-			}
-			if ( psFullNewPathEvent != NULL )
-			{
-				kfree( psFullNewPathEvent );
-			}
 			nError = 0;
 			break;
 		}
@@ -421,6 +426,14 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 	}
 	UNLOCK( g_hNodeMonitorMutex );
       error:
+	if ( psFullOldPathEvent != NULL )
+	{
+		kfree( psFullOldPathEvent );
+	}
+	if ( psFullNewPathEvent != NULL )
+	{
+		kfree( psFullNewPathEvent );
+	}
 	if ( psInode != NULL )
 	{
 		put_inode( psInode );
@@ -438,15 +451,17 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 
 void nwatch_exit( IoContext_s * psCtx )
 {
+	NodeMonitor_s *psMonitor;
+
 	LOCK( g_hNodeMonitorMutex );
-	while ( psCtx->ic_psFirstMonitor != NULL )
+	while ( ( psMonitor = psCtx->ic_psFirstMonitor ) != NULL )
 	{
-		NodeMonitor_s *psMonitor = psCtx->ic_psFirstMonitor;
-
 		psCtx->ic_psFirstMonitor = psMonitor->nm_psNextInCtx;
-
-		remove_monitor( psMonitor->nm_psInode, psMonitor );
+		remove_monitor( psMonitor );
+		UNLOCK( g_hNodeMonitorMutex );
+		put_inode( psMonitor->nm_psInode );
 		kfree( psMonitor );
+		LOCK( g_hNodeMonitorMutex );
 	}
 	UNLOCK( g_hNodeMonitorMutex );
 }

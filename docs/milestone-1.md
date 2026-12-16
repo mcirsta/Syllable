@@ -498,6 +498,7 @@ The registrar gives a file its type by the end of its name, and the programs for
 It showed these faults, all from 0.6.7:
 
 - The kernel's message about a renamed file had a length that was never set, so a program that watched the folder could crash (`syllable_info_test`).
+- The kernel could stop for good when a program gave up watching a deleted file: the file was removed with the lock of the node monitors held, while AFS reports its changes to the monitors in the middle of its own work (found by the lock order checker in CI). The full path that a monitor can ask for was looked up with that lock held too, and was that of the wrong folder for a file that came in, and missing for a file that was itself watched.
 - The file browser and its view told each other about a new folder without end.
 - The list in the window "Open with" shifted a number by minus one for each line, which did no harm by luck (found by the checks of the Debug build).
 - A file that was to be replaced was deleted first, so it was lost when the copy failed or was cancelled.

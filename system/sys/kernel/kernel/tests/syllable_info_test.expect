@@ -8,6 +8,12 @@ event code ok 1, event 3, data 0x1234, name "renamed", size ok 1
 event code ok 1, event 2, data 0x1234, name "renamed", size ok 1
 delete_node_monitor 0
 no event: timed out
+event code ok 1, event 3, data 0x1, name "moved", size ok 1
+  new path "/tmp/watched/to"
+event code ok 1, event 3, data 0x2, name "moved", size ok 1
+  old path "/tmp/watched/from"
+event code ok 1, event 3, data 0x3, name "moved", size ok 1
+  new path "/tmp/watched/to"
 thread is mine 1, running 1
 waits counted 1, the same in getrusage 1
 no such thread: ESRCH
