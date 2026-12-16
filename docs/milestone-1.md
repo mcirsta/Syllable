@@ -472,4 +472,15 @@ One spinlock guarded all semaphores, so that processors waited for each other ov
 | 64 locks, `/tmp` | 1.0 | 1.7 | 3.0 | 5.0 | 7.1 |
 | no lock when free (item 173), `/tmp` | 1.9 | 3.9 | 7.7 | 15 | 26 |
 
-It is a model, not the kernel, and the worst case: every processor makes file calls all the time. It is also too good for several processors, as most locks of a file call are shared by all processes (item 173). Programs that compute are not touched by any of it. Not measured on real hardware. `semdelete_test` has four threads make, use and delete 1000 semaphores each at once, while the table grows. Next: item 173.
+It is a model, not the kernel, and the worst case: every processor makes file calls all the time. It is also too good for several processors, as most locks of a file call are shared by all processes (item 173). Programs that compute are not touched by any of it. Not measured on real hardware. `semdelete_test` has four threads make, use and delete 1000 semaphores each at once, while the table grows.
+
+Then a semaphore nobody waits for got Linux's way for a mutex (owner): its count and its holder are changed together with one compare-and-swap (`cmpxchg8b`), without a spinlock. It is still found by its number (owner), so only `sema.c` changed and every lock of the kernel and its drivers gets it. One bit beside the count says that the spinlock is needed: while a thread waits, while somebody holds the spinlock, and when the semaphore is deleted. The memory of a semaphore now stays with its number, so that looking at a deleted one is safe; at least 256 deleted ones are kept before a number is used again, about 32 KB. File calls take 23 to 38% fewer instructions than with the 64 spinlocks alone, and 34 to 59% fewer than before this work:
+
+| instructions, as a normal user | before | `%fs` and 64 spinlocks | now |
+|---|---|---|---|
+| `stat()` in `/tmp` | 14448 | 9629 | 6052 |
+| `stat()` on AFS | 24575 | 18848 | 13620 |
+| create a file in `/tmp` | 32784 | 20786 | 13294 |
+| create a file on AFS | 140942 | 103417 | 70124 |
+
+The functions of `sema.c` were also run as a native program, 8 threads on real processors that took and released shared, recursive and counting semaphores while one was deleted and made again, 62 million rounds: none was held twice and no thread was left asleep. Three faults put in on purpose were found at once. What limits several processors now is item 173.

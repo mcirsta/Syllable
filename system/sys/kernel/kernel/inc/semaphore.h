@@ -36,11 +36,23 @@ typedef struct _Semaphore Semaphore_s;
 struct _Semaphore
 {
 	char ss_zName[OS_NAME_LENGTH];
-	sem_id ss_hSemaID;
-	int32 ss_lNestCount;
+	/* The state: changed in one step by who takes or releases the semaphore
+	 * while nobody waits for it, see sem_change() in sema.c */
+	union
+	{
+		int32 ss_nState;	/* The first two fields below */
+		struct
+		{
+			uint32 ss_bSlow : 1;	/* Only who has the semaphore's spinlock changes the state */
+			int32 ss_lNestCount : 31;
+			thread_id ss_hHolder;	/* Last thread holding the semaphore */
+		};
+	} __attribute__(( aligned( 8 ) ));
+	sem_id ss_hSemaID;	/* 0: deleted, or not made yet */
 	uint32 ss_nFlags;
 	WaitQueue_s *ss_psWaitQueue;
-	thread_id ss_hHolder;	/* Last thread holding the semaphore            */
+	sem_id ss_hTableID;	/* The id this memory stays with, also when deleted */
+	Semaphore_s *ss_psNextFree;	/* Of the deleted ones */
 #ifdef __LOCK_ORDER_CHECK__
 	int ss_nLockClass;	/* For lockorder.c, 0: not checked */
 #endif
