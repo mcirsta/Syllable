@@ -5,10 +5,11 @@
  * is read from the master.
  *
  * Both ends are opened non-blocking, so a missing byte shows as "nothing"
- * and the test cannot hang.
+ * and the test cannot hang. Only test_modes() waits, with a second process.
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -173,6 +174,67 @@ static void test_names( void )
 	close( nOther );
 }
 
+#define MODE_ROUNDS	4000
+
+/* A character that comes while the reader turns line editing off, as a shell
+ * does before its prompt: the reader must get it, whether the terminal took it
+ * before or after that. One that nobody is woken for is pushed by another. */
+static void test_modes( void )
+{
+	struct termios sLine, sRaw;
+	int anGo[2], anDone[2];
+	int nPushed = 0;
+	int i;
+	char c = 0;
+
+	tcgetattr( g_nSlave, &sLine );
+	sRaw = sLine;
+	sRaw.c_lflag &= ~( ICANON | ECHO | ISIG );
+	pipe( anGo );
+	pipe( anDone );
+	fcntl( g_nSlave, F_SETFL, 0 );	/* the reader waits here */
+	if ( fork() == 0 )
+	{
+		for ( i = 0; i < MODE_ROUNDS; ++i )
+		{
+			struct pollfd sDone = { anDone[0], POLLIN, 0 };
+			volatile int nWait;
+
+			read( anGo[0], &c, 1 );
+			for ( nWait = ( i % 200 ) * 20; nWait > 0; --nWait )
+			{
+			}
+			write( g_nMaster, "x", 1 );
+			if ( poll( &sDone, 1, 2000 ) == 0 )
+			{
+				nPushed++;
+				write( g_nMaster, "y", 1 );
+			}
+			read( anDone[0], &c, 1 );
+		}
+		_exit( nPushed > 100 ? 100 : nPushed );
+	}
+	for ( i = 0; i < MODE_ROUNDS; ++i )
+	{
+		struct pollfd sSlave = { g_nSlave, POLLIN, 0 };
+		char anText[4];
+
+		tcsetattr( g_nSlave, TCSANOW, &sLine );
+		write( anGo[1], &c, 1 );
+		tcsetattr( g_nSlave, TCSANOW, &sRaw );
+		if ( i % 2 )
+		{
+			poll( &sSlave, 1, -1 );
+		}
+		read( g_nSlave, anText, sizeof( anText ) );
+		write( anDone[1], &c, 1 );
+	}
+	wait( &nPushed );
+	printf( "typed while the modes change\n  lost: %d\n", WEXITSTATUS( nPushed ) );
+	tcsetattr( g_nSlave, TCSAFLUSH, &sLine );
+	fcntl( g_nSlave, F_SETFL, O_NONBLOCK );
+}
+
 static int test( void )
 {
 	struct termios sTermios;
@@ -284,6 +346,7 @@ static int test( void )
 	printf( "foreground group: set %d\n", tcsetpgrp( g_nSlave, getpgrp() ) );
 
 	test_full();
+	test_modes();
 
 	printf( "master closed\n" );
 	signal( SIGHUP, handler );

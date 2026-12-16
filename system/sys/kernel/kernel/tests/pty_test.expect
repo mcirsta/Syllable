@@ -95,6 +95,8 @@ a line that does not fit
   taken: 1500, echo: 1023
   echo of erase and its end: "\x08 \x08\r\n"
   read: 1023
+typed while the modes change
+  lost: 0
 master closed
   signal: 1
   read: I/O error

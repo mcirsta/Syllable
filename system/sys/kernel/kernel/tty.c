@@ -415,6 +415,7 @@ int tty_read( Tty_s *psTty, char *pzBuf, size_t nLen, int nFlags )
 		}
 		nError = unlock_and_suspend( psTty->t_hReadQueue, psTty->t_hMutex );
 		LOCK( psTty->t_hMutex );
+		bNeedNewLine = ( psTty->t_sTermios.c_lflag & ICANON ) != 0;
 		if ( nError < 0 )
 		{
 			goto error;
@@ -470,7 +471,6 @@ int tty_read( Tty_s *psTty, char *pzBuf, size_t nLen, int nFlags )
 static int tty_queue_char( Tty_s *psTty, char nChar, int nFlags )
 {
 	struct termios *psTermios = &psTty->t_sTermios;
-	bool bNeedNewLine = ICanon;
 	int nError;
 
 	LOCK( psTty->t_hMutex );
@@ -503,7 +503,10 @@ static int tty_queue_char( Tty_s *psTty, char nChar, int nFlags )
 	psTty->t_pzBuffer[psTty->t_nWritePos++] = nChar;
 	psTty->t_nWritePos &= ( TTY_BUFFER_SIZE - 1 );
 
-	if ( false == bNeedNewLine || psTty->t_nNewLineCount > 0 )
+	/* The modes as they are now: looked at before the lock was held, they
+	 * could have changed, and a reader that waits for any character was not
+	 * woken for this one. */
+	if ( !ICanon || psTty->t_nNewLineCount > 0 )
 	{
 		wakeup_sem( psTty->t_hReadQueue, false );
 		tty_notify_select( psTty->t_psFirstReadSelReq );
