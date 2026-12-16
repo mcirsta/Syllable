@@ -90,7 +90,7 @@ public:
 			pz2++;
 		}
 		
-		return( x->m_zStrings[0].Length() <= y->m_zStrings[0].Length() );
+		return( x->m_zStrings[0].Length() < y->m_zStrings[0].Length() );
 	}
 private:
 	os::IconView* m_pcView;
@@ -140,7 +140,10 @@ public:
 		m_bVScrollBarVisible = true;
 		m_nLastKeyDownTime = 0;
 		m_nLastActiveIcon = -1;
-
+		m_vIconWidth = 0;
+		m_vIconHeight = 0;
+		m_nIconsPerRow = 1;
+		m_bMouseSelectedIcon = false;
 	}
 	
 	void Lock()
@@ -281,6 +284,8 @@ public:
 			m_vLastXPos = 0;
 			m_vLastYPos = 0;
 			AdjustScrollBars();
+			m_pcHScrollBar->SetValue( 0 );
+			m_pcVScrollBar->SetValue( 0 );
 			m_pcView->Invalidate();
 			m_pcView->Flush();
 			return;
@@ -335,20 +340,29 @@ public:
 			m_vLastXPos = ( nCurrent >= m_nIconsPerRow ? m_cIcons[m_nIconsPerRow-1]->m_cPosition.x : vX ) + m_vIconWidth;
 		}
 
-		/* Update scrollbar */
-		m_pcHScrollBar->SetMinMax( 0, m_vLastXPos - cViewFrame.Width() );
-		m_pcVScrollBar->SetMinMax( 0, m_vLastYPos - cViewFrame.Height() );
-		AdjustScrollBars();
-		m_pcHScrollBar->SetProportion( cViewFrame.Width() / m_vLastXPos );
-		m_pcHScrollBar->SetValue( 0 );
-		m_pcVScrollBar->SetProportion( cViewFrame.Height() / m_vLastYPos );
-		m_pcVScrollBar->SetValue( 0 );
+		UpdateScrollBars( cViewFrame );
 
 		/* Update view */
 		m_pcView->Invalidate();
 		m_pcView->Flush();
 	}
 	
+	/* Fits the scrollbars to the icons. What is seen stays in view, as a
+	 * directory is laid out again with each file that comes or goes. */
+	void UpdateScrollBars( const os::Rect& cViewFrame )
+	{
+		float vMaxX = std::max( 0.0f, m_vLastXPos - cViewFrame.Width() );
+		float vMaxY = std::max( 0.0f, m_vLastYPos - cViewFrame.Height() );
+
+		AdjustScrollBars();
+		m_pcHScrollBar->SetMinMax( 0, vMaxX );
+		m_pcHScrollBar->SetProportion( cViewFrame.Width() / m_vLastXPos );
+		m_pcHScrollBar->SetValue( std::min( m_pcHScrollBar->GetValue().AsFloat(), vMaxX ) );
+		m_pcVScrollBar->SetMinMax( 0, vMaxY );
+		m_pcVScrollBar->SetProportion( cViewFrame.Height() / m_vLastYPos );
+		m_pcVScrollBar->SetValue( std::min( m_pcVScrollBar->GetValue().AsFloat(), vMaxY ) );
+	}
+
 	/* Relayout the icons only if the number of icons per row has changed */
 	void LayoutIconsIfNecessary()
 	{
@@ -365,13 +379,7 @@ public:
 			nIconsPerRow = (int)cViewFrame.Height() / (int)( m_vIconHeight + 6 );
 		nIconsPerRow = std::max( nIconsPerRow, 1 );
 		
-		AdjustScrollBars();
-		m_pcHScrollBar->SetValue( 0 );
-		m_pcHScrollBar->SetMinMax( 0, m_vLastXPos - cViewFrame.Width() );
-		m_pcHScrollBar->SetProportion( cViewFrame.Width() / m_vLastXPos );
-		m_pcVScrollBar->SetValue( 0 );
-		m_pcVScrollBar->SetMinMax( 0, m_vLastYPos - cViewFrame.Height() );
-		m_pcVScrollBar->SetProportion( cViewFrame.Height() / m_vLastYPos );
+		UpdateScrollBars( cViewFrame );
 		
 		if( nIconsPerRow != m_nIconsPerRow )
 			LayoutIcons();
@@ -1795,6 +1803,7 @@ void IconView::Clear()
 		delete( m->m_cIcons[i] );
 	}
 	m->m_cIcons.clear();
+	m->m_nLastActiveIcon = -1;
 	m->Unlock();
 	m->LayoutIcons();
 }
@@ -1845,6 +1854,10 @@ void IconView::RemoveIcon( uint nIcon )
 	delete( m->m_cIcons[nIcon]->m_pcData );
 	delete( m->m_cIcons[nIcon] );
 	m->m_cIcons.erase( m->m_cIcons.begin() + nIcon );
+	if( m->m_nLastActiveIcon == int( nIcon ) )
+		m->m_nLastActiveIcon = -1;
+	else if( m->m_nLastActiveIcon > int( nIcon ) )
+		m->m_nLastActiveIcon--;
 	m->Unlock();
 }
 

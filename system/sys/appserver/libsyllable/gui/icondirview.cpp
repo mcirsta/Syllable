@@ -24,7 +24,6 @@
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <dirent.h>
 #include <string.h>
 #include <errno.h>
 #include <time.h>
@@ -42,6 +41,7 @@
 #include <gui/icondirview.h>
 #include <gui/menu.h>
 #include <gui/font.h>
+#include <gui/requesters.h>
 #include <util/application.h>
 #include <util/looper.h>
 #include <util/message.h>
@@ -53,29 +53,18 @@
 #include <storage/symlink.h>
 #include <storage/filereference.h>
 #include <storage/operations.h>
-#include <storage/volumes.h>
 #include <storage/memfile.h>
 #include <storage/file.h>
 
 #include "catalogs/libsyllable.h"
 
-#include <list>
+#include <map>
+#include <memory>
 #include <set>
-//#include <iostream>
+#include <utility>
 
 #define LAYOUT_TIME 800000
-
-static uint8_t g_aCDImage[] = {
-#include "pixmaps/cd.h"
-};
-
-static uint8_t g_aDiskImage[] = {
-#include "pixmaps/disk.h"
-};
-
-static uint8_t g_aFloppyImage[] = {
-#include "pixmaps/floppy.h"
-};
+#define CHANGE_TIME 500000
 
 uint8_t g_aFileImage[] = {
 #include "pixmaps/file.h"
@@ -89,35 +78,47 @@ using namespace os;
 
 namespace os_priv
 {
-	
-
+	/* Reads a directory and watches it, and tells the view what is there.
+	 * What an event of the kernel says is only a hint to look at a name: more
+	 * may have happened since. No more than a few messages are on their way
+	 * to the view, so that neither waits for room in the other's port.
+	 */
 	class DirKeeper:public Looper
 	{
 	    public:
 		enum
-		{ M_CHANGE_DIR = 1, M_COPY_FILES, M_MOVE_FILES, M_DELETE_FILES, M_RENAME_FILES, M_ENTRIES_ADDED, M_ENTRIES_REMOVED, M_ENTRIES_UPDATED, M_LAYOUT_UPDATED };
-		  DirKeeper( const Messenger & cTarget, const String& cPath );
+		{ M_CHANGE_DIR = 1, M_ENTRY_DONE, M_LAYOUT_DONE };
+		  DirKeeper( const Messenger & cTarget );
+		 ~DirKeeper();
 		virtual void HandleMessage( Message * pcMessage );
+		virtual void TimerTick( int nID );
 		virtual bool Idle();
-		void Stop();
-		status_t GetNode( os::String zPath, os::FSNode* pcNode, bool *pbBrokenLink );
-		Directory* GetCurrentDir() { return( m_pcCurrentDir ); }
-		bool IsReading() { return( m_eState == S_READDIR ); }
-   private:
-		
-		void SendAddMsg( const String& cName, dev_t nDevice, ino_t nInode );
-		void SendRemoveMsg( const String& cName, dev_t nDevice, ino_t nInode );
-		void SendUpdateMsg( const String& cName, dev_t nDevice, ino_t nInode, bool bReloadIcon );
-		void SendDriveAddMsg( const String& cName, const String& cPath );
+	   private:
+		struct Entry
+		{
+			struct stat m_sNode;	/* what has the name: for a link, the link */
+			struct stat m_sStat;	/* what it leads to */
+			bool m_bBrokenLink;
+			std::unique_ptr<NodeMonitor> m_pcMonitor;	/* of what it leads to */
+		};
+		typedef std::map<String, Entry> EntryMap;
 
-		enum state_t
-		{ S_IDLE, S_READDIR };
-		bool m_bRunning;
+		void ChangeDir( Message * pcMessage );
+		void NodeEvent( Message * pcMessage );
+		void Look( const String& cName );
+		EntryMap::iterator FindMoved( const struct stat& sNode );
+		void Watch( const String& cName, Entry* psEntry );
+		void SendEntry( int nCode, const String& cName, const Entry* psEntry, const String& cOldName = "" );
+
 		Messenger m_cTarget;
-		os::String m_cPath;
-		Directory *m_pcCurrentDir;
+		int32_t m_nGeneration;	/* of the view's ReRead() that this directory is for */
+		std::unique_ptr<Directory> m_pcCurrentDir;
 		NodeMonitor m_cMonitor;
-		state_t m_eState;
+		EntryMap m_cEntries;
+		std::set<String> m_cToLook;	/* names to look at now */
+		std::set<String> m_cChanged;	/* and at the next TimerTick() */
+		bool m_bReading;
+		bool m_bTimer;
 		int m_nPendingReplies;
 		bool m_bLayoutNecessary;
 		bool m_bWaitForLayoutReply;
@@ -128,498 +129,377 @@ namespace os_priv
 using namespace os_priv;
 
 
-DirKeeper::DirKeeper( const Messenger & cTarget, const String& cPath ):Looper( "dir_worker" ), m_cTarget( cTarget )
+DirKeeper::DirKeeper( const Messenger & cTarget ):Looper( "dir_worker" ), m_cTarget( cTarget )
 {
-	m_bRunning = false;
-	m_pcCurrentDir = NULL;
-	try
-	{
-		m_cPath = cPath;
-		m_pcCurrentDir = new Directory( cPath );
-		m_pcCurrentDir->Rewind();
-		m_cMonitor.SetTo( m_pcCurrentDir, NWATCH_DIR | NWATCH_NAME, this, this );
-	} catch( std::exception & )
-	{
-	}
-	m_eState = S_IDLE;
+	m_nGeneration = 0;
+	m_bReading = false;
+	m_bTimer = false;
 	m_nPendingReplies = 0;
 	m_bLayoutNecessary = false;
 	m_bWaitForLayoutReply = false;
-	m_nLastLayout = monotonic_time() - LAYOUT_TIME;
+	m_nLastLayout = 0;
 }
 
-status_t DirKeeper::GetNode( os::String zPath, os::FSNode* pcNode, bool* pbBrokenLink )
-{	
-	if( pcNode->SetTo( *m_pcCurrentDir, zPath, O_RDONLY | O_NONBLOCK ) >= 0 )
-	{
-		*pbBrokenLink = false;
-		return( 0 );
-	}
-	
-	if( pcNode->SetTo( *m_pcCurrentDir, zPath, O_RDONLY | O_NONBLOCK | O_NOFOLLOW ) >= 0 )
-	{
-		*pbBrokenLink = true;		
-		return( 0 );
-	}
-		
-	return( -EIO );
+DirKeeper::~DirKeeper()
+{
 }
 
 void DirKeeper::HandleMessage( Message * pcMessage )
 {
+	int32_t nGeneration = -1;
+
 	switch ( pcMessage->GetCode() )
 	{
 	case M_CHANGE_DIR:
-		{
-			String cNewPath;
-			pcMessage->FindString( "path", &cNewPath );
-			try
-			{
-				Stop();
-				m_cPath = cNewPath;
-				Directory *pcNewDir = new Directory( cNewPath );
-				delete m_pcCurrentDir;
-
-				m_pcCurrentDir = pcNewDir;
-				m_pcCurrentDir->Rewind();
-				
-				m_eState = S_READDIR;
-				if( !( cNewPath == "/" ) )
-					m_cMonitor.SetTo( m_pcCurrentDir, NWATCH_DIR | NWATCH_NAME, this, this );
-				else
-					m_cMonitor.Unset();
-				
-			}
-			catch( std::exception & )
-			{
-			}
-			
-			break;
-		}
-	case M_ENTRIES_ADDED:
-	case M_ENTRIES_UPDATED:
-	case M_ENTRIES_REMOVED:		
+		ChangeDir( pcMessage );
+		break;
+	case M_ENTRY_DONE:
+		pcMessage->FindInt32( "generation", &nGeneration );
+		if( nGeneration == m_nGeneration )
 		{
 			m_nPendingReplies--;
-			//printf("Pending now %i\n", m_nPendingReplies );
-			break;
 		}
-	case M_LAYOUT_UPDATED:
+		break;
+	case M_LAYOUT_DONE:
+		pcMessage->FindInt32( "generation", &nGeneration );
+		if( nGeneration == m_nGeneration )
 		{
 			m_bWaitForLayoutReply = false;
 			m_nLastLayout = monotonic_time();
-			break;
 		}
-	
+		break;
 	case M_NODE_MONITOR:
-		{
-			int32_t nEvent = -1;
-
-			pcMessage->FindInt32( "event", &nEvent );
-			switch ( nEvent )
-			{
-			case NWEVENT_CREATED:
-				{
-					String cName;
-					dev_t nDevice;
-					int64_t nInode;
-					
-					//std::cout<<"CREATE"<<std::endl;
-
-					pcMessage->FindInt( "device", &nDevice );
-					pcMessage->FindInt64( "node", &nInode );
-					pcMessage->FindString( "name", &cName );
-					SendAddMsg( cName, nDevice, nInode );
-					break;
-				}
-			case NWEVENT_DELETED:
-				{
-					dev_t nDevice;
-					int64_t nInode;
-					//std::cout<<"DELETE"<<std::endl;
-
-					String cName;
-
-					pcMessage->FindInt( "device", &nDevice );
-					pcMessage->FindInt64( "node", &nInode );
-					pcMessage->FindString( "name", &cName );
-					SendRemoveMsg( cName, nDevice, nInode );
-					break;
-				}
-			case NWEVENT_STAT_CHANGED:
-				{
-					dev_t nDevice;
-					int64_t nInode;
-
-					String cName;
-
-					pcMessage->FindInt( "device", &nDevice );
-					pcMessage->FindInt64( "node", &nInode );
-					pcMessage->FindString( "name", &cName );
-					SendUpdateMsg( cName, nDevice, nInode, false );
-					break;
-				}
-			case NWEVENT_ATTR_WRITTEN:
-			case NWEVENT_ATTR_DELETED:
-				{
-				/* Not implemented yet in the kernel/glibc */
-				break;
-				}
-			case NWEVENT_MOVED:
-				{
-					dev_t nDevice;
-					int64_t nOldDir;
-					int64_t nNewDir;
-					int64_t nInode;
-
-					String cName;
-
-					pcMessage->FindInt( "device", &nDevice );
-					pcMessage->FindInt64( "old_dir", &nOldDir );
-					pcMessage->FindInt64( "new_dir", &nNewDir );
-					pcMessage->FindInt64( "node", &nInode );
-					pcMessage->FindString( "name", &cName );
-
-
-					if( nInode == int64_t ( m_pcCurrentDir->GetInode() ) )
-					{
-//						printf( "%Ld moved from %Ld to %Ld\n", nInode, nOldDir, nNewDir );
-					}
-					else
-					{
-						if( nOldDir == nNewDir )
-						{
-							SendUpdateMsg( cName, nDevice, nInode, true );
-						}
-						else
-						{
-							if( nOldDir == int64_t ( m_pcCurrentDir->GetInode() ) )
-							{
-								SendRemoveMsg( cName, nDevice, nInode );
-							}
-							else
-							{
-								SendAddMsg( cName, nDevice, nInode );
-							}
-						}
-					}
-					break;
-				}
-			}
-		}
+		NodeEvent( pcMessage );
+		break;
 	default:
 		Looper::HandleMessage( pcMessage );
 		break;
 	}
 }
 
-void DirKeeper::SendUpdateMsg( const String& cName, dev_t nDevice, ino_t nInode, bool bReloadIcon )
+void DirKeeper::ChangeDir( Message * pcMessage )
 {
-	//std::cout<<"Update "<<cName.c_str()<<std::endl;
-	try
-	{
-		
-		bool bBrokenLink;
-		struct stat sStat;
-		
-		if( cName == "" )
-		{
-			bBrokenLink = false;
-			sStat.st_dev = nDevice;
-			sStat.st_ino = nInode;
-		} else
-		{
-			FSNode cNode;
-			if( GetNode( cName, &cNode, &bBrokenLink ) < 0 )
-				return;
-			cNode.GetStat( &sStat, false );
-		}
-			
-		
-		//std::cout<<"Update "<<cName<<" "<<sStat.st_dev<<" "<<sStat.st_ino<<" "<<nInode<<std::endl;
+	String cPath;
 
+	pcMessage->FindString( "path", &cPath );
+	pcMessage->FindInt32( "generation", &m_nGeneration );
 
-		//FileNode cFileNode( cName, cName, sStat, bBrokenLink, bReloadIcon );
-		
-		Message cMsg( IconDirectoryView::M_UPDATE_ENTRY );
-		cMsg.AddString( "name", cName );
-		cMsg.AddString( "path", cName );
-		cMsg.AddData( "stat", T_ANY_TYPE, &sStat, sizeof( sStat ) );
-		cMsg.AddBool( "broken_link", bBrokenLink );
-		cMsg.AddBool( "reload_icon", bReloadIcon );
-			
-			
-
-		m_nPendingReplies++;
-		m_cTarget.SendMessage( &cMsg );
-		//printf("Send Update %s %i %i!\n", cName.c_str(), (int)nInode, m_nPendingReplies);
-	} catch( std::exception & )
-	{
-		m_cTarget.SendMessage( IconDirectoryView::M_REREAD );
-	}
-	m_bLayoutNecessary = true;
-}
-
-void DirKeeper::SendAddMsg( const String& cName, dev_t nDevice, ino_t nInode )
-{
-	try
-	{
-		
-		FSNode cNode;
-		bool bBrokenLink = true;
-		os::NodeMonitor* pcMonitor = NULL;
-		struct stat sStat;
-		memset( &sStat, 0, sizeof( sStat ) );
-		
-		if( GetNode( cName, &cNode, &bBrokenLink ) >= 0 )
-			cNode.GetStat( &sStat, false );
-		else {
-			if( nDevice == -1 && nInode == -1 )
-				return;
-			sStat.st_dev = nDevice;
-			sStat.st_ino = nInode;
-		}
-		if( !bBrokenLink )
-			pcMonitor = new os::NodeMonitor( &cNode, NWATCH_STAT | NWATCH_ATTR, this, this );
-
-		//std::cout<<"Add "<<sStat.st_dev<<" "<<sStat.st_ino<<std::endl;
-		
-		
-		Message cMsg( IconDirectoryView::M_ADD_ENTRY );
-		cMsg.AddString( "name", cName );
-		cMsg.AddString( "path", cName );
-		cMsg.AddData( "stat", T_ANY_TYPE, &sStat, sizeof( sStat ) );
-		cMsg.AddBool( "broken_link", bBrokenLink );
-		cMsg.AddPointer( "node_monitor", pcMonitor );
-		
-		
-		m_nPendingReplies++;
-		m_cTarget.SendMessage( &cMsg );
-		//printf("Send add %s %i %i!\n", cName.c_str(), (int)sStat.st_ino, m_nPendingReplies);
-	}
-	catch( ... /*std::exception& */  )
-	{
-	}
-	m_bLayoutNecessary = true;
-}
-
-void DirKeeper::SendRemoveMsg( const String& cName, dev_t nDevice, ino_t nInode )
-{
-	struct stat sStat;
-	sStat.st_dev = nDevice;
-	sStat.st_ino = nInode;
-	
-	
-	Message cMsg( IconDirectoryView::M_REMOVE_ENTRY );
-	cMsg.AddInt32( "device", nDevice );
-	cMsg.AddInt64( "node", nInode );
-	
-	
-	m_nPendingReplies++;
-	m_cTarget.SendMessage( &cMsg );
-	m_bLayoutNecessary = true;
-	//printf("Send Remove %i %i!\n", (int)nInode, m_nPendingReplies);
-}
-
-
-void DirKeeper::SendDriveAddMsg( const String& cName, const String& cPath )
-{
-	try
-	{
-		
-		FSNode cNode( *m_pcCurrentDir, cPath, O_RDONLY | O_NONBLOCK );
-		struct stat sStat;
-
-		cNode.GetStat( &sStat, false );
-
-		
-		Message cMsg( IconDirectoryView::M_ADD_ENTRY );
-		cMsg.AddString( "name", cName );
-		cMsg.AddString( "path", cPath );
-		cMsg.AddData( "stat", T_ANY_TYPE, &sStat, sizeof( sStat ) );
-		cMsg.AddBool( "broken_link", false );
-		cMsg.AddPointer( "node_monitor", NULL );
-
-		m_nPendingReplies++;
-		m_cTarget.SendMessage( &cMsg );
-		
-	}
-	catch( ... /*std::exception& */  )
-	{
-	}
-	m_bLayoutNecessary = true;
-}
-
-void DirKeeper::Stop()
-{
-	Lock();
-	m_eState = S_IDLE;
-	m_bLayoutNecessary = false;
-	m_bWaitForLayoutReply = false;
 	m_cMonitor.Unset();
-	
+	m_cEntries.clear();
+	m_cToLook.clear();
+	m_cChanged.clear();
+	m_pcCurrentDir.reset( new Directory );
 	m_nPendingReplies = 0;
-	
-	/* Make sure we delete all pending messages */
-	SpoolMessages();	// Copy all messages from the message port to the message queue.
-	MessageQueue *pcQueue = GetMessageQueue();
-	MessageQueue cTmp;
-	Message* pcMsg;
-	pcQueue->Lock();
-	while( ( pcMsg = pcQueue->NextMessage() ) != NULL )
+	m_bWaitForLayoutReply = false;
+	m_nLastLayout = monotonic_time();
+
+	m_bReading = m_pcCurrentDir->SetPath( cPath ) >= 0;
+	m_bLayoutNecessary = false;
+	if( !m_bReading )
 	{
-		switch( pcMsg->GetCode() )
-		{
-			case M_ENTRIES_ADDED:
-			case M_ENTRIES_UPDATED:
-			case M_ENTRIES_REMOVED:
-			case M_NODE_MONITOR:
-				break;
-			default:
-				cTmp.AddMessage( pcMsg );
-		}
+		Message cMsg( IconDirectoryView::M_DIR_ERROR );
+
+		cMsg.AddInt32( "error", errno );
+		cMsg.AddInt32( "generation", m_nGeneration );
+		m_cTarget.SendMessage( &cMsg );
+		return;
 	}
-	
-	while( ( pcMsg = cTmp.NextMessage() ) != NULL )
-	{
-		pcQueue->AddMessage( pcMsg );
-	}
-	
-	pcQueue->Unlock();
-	Unlock();
+	/* before it is read, so that nothing is missed in between */
+	m_cMonitor.SetTo( m_pcCurrentDir.get(), NWATCH_DIR | NWATCH_NAME, this, this );
 }
 
-bool DirKeeper::Idle()
+void DirKeeper::NodeEvent( Message * pcMessage )
 {
-	switch ( m_eState )
+	int32_t nEvent = -1;
+	int64_t nInode = 0;
+	String cName;
+
+	pcMessage->FindInt32( "event", &nEvent );
+	pcMessage->FindInt64( "node", &nInode );
+	pcMessage->FindString( "name", &cName );
+
+	switch ( nEvent )
 	{
-	case S_READDIR:
+	case NWEVENT_CREATED:
+	case NWEVENT_DELETED:
+		m_cToLook.insert( cName );
+		break;
+	case NWEVENT_MOVED:
 		{
-			if( m_pcCurrentDir == NULL )
+			int64_t nOldDir = -1;
+			int64_t nNewDir = -1;
+
+			pcMessage->FindInt64( "old_dir", &nOldDir );
+			pcMessage->FindInt64( "new_dir", &nNewDir );
+			/* Only the new name is told. With a new name in this directory
+			 * Look() finds the icon of the old one; else it came or went, or
+			 * the new name was there or was read before this message. */
+			bool bLookAtOld = nOldDir != nNewDir || m_bReading || m_cEntries.count( cName ) != 0;
+
+			m_cToLook.insert( cName );
+			for( auto & cEntry : m_cEntries )
 			{
-				m_eState = S_IDLE;
-				return ( true );
-			}
-			os::String cName;
-			
-			if( m_cPath == "/" )
-			{
-				/* Show drives */
-				os::Volumes cVolumes;
-				os::String cMountPoint;
-				//char zTemp[PATH_MAX];
-				for( uint i = 0; i < cVolumes.GetMountPointCount(); i++ )
+				if( bLookAtOld && int64_t( cEntry.second.m_sNode.st_ino ) == nInode )
 				{
-					if( cVolumes.GetMountPoint( i, &cMountPoint ) == 0 ) {
-						fs_info sInfo;
-						if( cVolumes.GetFSInfo( i, &sInfo ) == 0 && ( sInfo.fi_flags & FS_IS_BLOCKBASED ) )
-						{
-						
-							os::String zVolumeName = sInfo.fi_volume_name;
-							if( ( zVolumeName == "" ) || ( zVolumeName == "/" ) )
-								zVolumeName = "Unknown";
-								
-							/* Remove '/' */
-							os::String cVolumePath = cMountPoint.substr( 1, cMountPoint.Length() - 1 );
-							SendDriveAddMsg( zVolumeName, cVolumePath );
-						}
-					}
-				}
-				m_eState = S_IDLE;
-				return ( true );
-			} 
-			else
-			{
-				/* Show files */
-				if( m_bLayoutNecessary )
-				{
-					if( m_nPendingReplies > 0 )
-					{
-						if( monotonic_time() - m_nLastLayout > LAYOUT_TIME && !m_bWaitForLayoutReply )
-						{
-							/* Update regulary */
-							Message cMsg( IconDirectoryView::M_LAYOUT );
-							m_cTarget.SendMessage( &cMsg );
-							m_bWaitForLayoutReply = true;
-							m_bLayoutNecessary = false;
-							m_nLastLayout = monotonic_time();
-						}
-					}
-				}
-			
-				if( m_nPendingReplies > 5 )
-					return( false );
-					
-				if( m_pcCurrentDir->GetNextEntry( &cName ) == 1 )
-				{
-					if( !( cName == "." ) && !( cName == ".." ) )
-					{
-						SendAddMsg( cName, -1, -1 );
-					}
-					return ( true );
-				}
-				else
-				{
-					m_eState = S_IDLE;
-					return ( true );
+					m_cToLook.insert( cEntry.first );
 				}
 			}
 			break;
 		}
-	case S_IDLE:
-		if( m_bLayoutNecessary )
+	case NWEVENT_STAT_CHANGED:
+	case NWEVENT_ATTR_WRITTEN:
+	case NWEVENT_ATTR_DELETED:
+		/* A file that is being written changes with each write(): it is
+		 * looked at now and then. */
+		for( auto & cEntry : m_cEntries )
 		{
-			if( m_nPendingReplies > 0 )
-				return( false );
-
-			/* Final layout */			
-			Message cMsg( IconDirectoryView::M_LAYOUT );
-			m_cTarget.SendMessage( &cMsg );
-			m_nLastLayout = monotonic_time();
-			m_bWaitForLayoutReply = true;
-			m_bLayoutNecessary = false;
+			if( int64_t( cEntry.second.m_sStat.st_ino ) == nInode )
+			{
+				m_cChanged.insert( cEntry.first );
+				if( nEvent != NWEVENT_STAT_CHANGED )
+				{
+					/* a type or an icon of its own */
+					cEntry.second.m_sStat.st_mtime = 0;
+				}
+			}
 		}
-		return ( false );
+		if( !m_cChanged.empty() && !m_bTimer )
+		{
+			m_bTimer = true;
+			AddTimer( this, 0, CHANGE_TIME );
+		}
+		break;
 	}
-	
-	
-	return ( false );
 }
 
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-DirectoryIconData::~DirectoryIconData()
+void DirKeeper::TimerTick( int nID )
 {
-	delete m_pcMonitor;
+	m_bTimer = false;
+	m_cToLook.insert( m_cChanged.begin(), m_cChanged.end() );
+	m_cChanged.clear();
+}
+
+/* Returns the entry of a node that has lost the name it had. */
+DirKeeper::EntryMap::iterator DirKeeper::FindMoved( const struct stat& sNode )
+{
+	EntryMap::iterator i;
+
+	for( i = m_cEntries.begin(); i != m_cEntries.end(); ++i )
+	{
+		struct stat sStat;
+
+		if( i->second.m_sNode.st_ino == sNode.st_ino && i->second.m_sNode.st_dev == sNode.st_dev &&
+			fstatat( m_pcCurrentDir->GetFileDescriptor(), i->first.c_str(), &sStat, AT_SYMLINK_NOFOLLOW ) < 0 )
+		{
+			break;
+		}
+	}
+	return ( i );
+}
+
+/* Only files and directories are opened: a device may do something then.
+ * What the user may not read is not watched (open item 81). */
+void DirKeeper::Watch( const String& cName, Entry* psEntry )
+{
+	FSNode cNode;
+
+	psEntry->m_pcMonitor.reset();
+	if( ( S_ISREG( psEntry->m_sStat.st_mode ) || S_ISDIR( psEntry->m_sStat.st_mode ) ) &&
+		cNode.SetTo( *m_pcCurrentDir, cName, O_PATH ) >= 0 )
+	{
+		psEntry->m_pcMonitor.reset( new NodeMonitor );
+		psEntry->m_pcMonitor->SetTo( &cNode, NWATCH_STAT | NWATCH_ATTR, this, this );
+	}
+}
+
+/* Tells the view what has this name now. */
+void DirKeeper::Look( const String& cName )
+{
+	int nDir = m_pcCurrentDir->GetFileDescriptor();
+	EntryMap::iterator i = m_cEntries.find( cName );
+	struct stat sNode;
+	struct stat sStat;
+
+	if( fstatat( nDir, cName.c_str(), &sNode, AT_SYMLINK_NOFOLLOW ) < 0 )
+	{
+		if( i != m_cEntries.end() )
+		{
+			m_cEntries.erase( i );
+			SendEntry( IconDirectoryView::M_REMOVE_ENTRY, cName, NULL );
+			m_bLayoutNecessary = true;
+		}
+		return;
+	}
+	bool bBrokenLink = fstatat( nDir, cName.c_str(), &sStat, 0 ) < 0;
+
+	if( bBrokenLink )
+	{
+		sStat = sNode;
+	}
+
+	if( i != m_cEntries.end() )
+	{
+		Entry & sEntry = i->second;
+		bool bOther = sEntry.m_sNode.st_ino != sNode.st_ino || sEntry.m_sNode.st_dev != sNode.st_dev;
+		bool bNewTarget = sEntry.m_sStat.st_ino != sStat.st_ino || sEntry.m_sStat.st_dev != sStat.st_dev ||
+			sEntry.m_bBrokenLink != bBrokenLink;
+
+		if( bOther )
+		{
+			/* something else was moved here: its old name is gone */
+			EntryMap::iterator j = FindMoved( sNode );
+
+			if( j != m_cEntries.end() )
+			{
+				m_cToLook.insert( j->first );
+			}
+		}
+		else if( !bNewTarget && sEntry.m_sStat.st_mode == sStat.st_mode && sEntry.m_sStat.st_size == sStat.st_size &&
+			sEntry.m_sStat.st_mtime == sStat.st_mtime )
+		{
+			return;
+		}
+		sEntry.m_sNode = sNode;
+		sEntry.m_sStat = sStat;
+		sEntry.m_bBrokenLink = bBrokenLink;
+		if( bOther || bNewTarget )
+		{
+			Watch( cName, &sEntry );
+		}
+		SendEntry( IconDirectoryView::M_UPDATE_ENTRY, cName, &sEntry );
+		return;
+	}
+
+	EntryMap::iterator cMoved = m_bReading ? m_cEntries.end() : FindMoved( sNode );
+	String cOldName;
+	Entry & sEntry = m_cEntries[cName];
+
+	m_bLayoutNecessary = true;
+	if( cMoved != m_cEntries.end() )
+	{
+		cOldName = cMoved->first;
+		sEntry.m_pcMonitor = std::move( cMoved->second.m_pcMonitor );
+		m_cEntries.erase( cMoved );
+	}
+	sEntry.m_sNode = sNode;
+	sEntry.m_sStat = sStat;
+	sEntry.m_bBrokenLink = bBrokenLink;
+	if( !sEntry.m_pcMonitor )
+	{
+		Watch( cName, &sEntry );
+	}
+	SendEntry( cOldName == "" ? IconDirectoryView::M_ADD_ENTRY : IconDirectoryView::M_UPDATE_ENTRY, cName, &sEntry, cOldName );
+}
+
+void DirKeeper::SendEntry( int nCode, const String& cName, const Entry* psEntry, const String& cOldName )
+{
+	Message cMsg( nCode );
+
+	cMsg.AddInt32( "generation", m_nGeneration );
+	cMsg.AddString( "name", cName );
+	cMsg.AddString( "old_name", cOldName == "" ? cName : cOldName );
+	if( psEntry != NULL )
+	{
+		cMsg.AddData( "stat", T_ANY_TYPE, &psEntry->m_sStat, sizeof( psEntry->m_sStat ) );
+		cMsg.AddBool( "broken_link", psEntry->m_bBrokenLink );
+	}
+	m_nPendingReplies++;
+	m_cTarget.SendMessage( &cMsg );
+}
+
+bool DirKeeper::Idle()
+{
+	bool bDone = !m_bReading && m_cToLook.empty();
+
+	/* when all is there, and now and then before that */
+	if( m_bLayoutNecessary && !m_bWaitForLayoutReply &&
+		( bDone ? m_nPendingReplies == 0 : monotonic_time() - m_nLastLayout > LAYOUT_TIME ) )
+	{
+		Message cMsg( IconDirectoryView::M_LAYOUT );
+
+		cMsg.AddInt32( "generation", m_nGeneration );
+		m_bWaitForLayoutReply = true;
+		m_bLayoutNecessary = false;
+		m_cTarget.SendMessage( &cMsg );
+	}
+
+	if( bDone || m_nPendingReplies > 5 )
+	{
+		return ( false );
+	}
+
+	if( !m_cToLook.empty() )
+	{
+		String cName = *m_cToLook.begin();
+
+		m_cToLook.erase( m_cToLook.begin() );
+		Look( cName );
+	}
+	else
+	{
+		String cName;
+
+		if( m_pcCurrentDir->GetNextEntry( &cName ) != 1 )
+		{
+			m_bReading = false;
+		}
+		else if( !( cName == "." ) && !( cName == ".." ) )
+		{
+			Look( cName );
+		}
+	}
+	return ( true );
+}
+
+/* What cannot be searched shows nothing of what is in it. */
+static int open_directory( Directory* pcDir, const Path& cPath )
+{
+	if( pcDir->SetPath( cPath.GetPath() ) < 0 )
+		return( -1 );
+	return( access( cPath.GetPath().c_str(), X_OK ) );
+}
+
+static bool get_trash_path( Path* pcPath )
+{
+	const char* pzHome = getenv( "HOME" );
+
+	if( pzHome == NULL )
+	{
+		errno = ENOENT;
+		return( false );
+	}
+	pcPath->SetTo( pzHome );
+	pcPath->Append( "Trash" );
+	return( true );
 }
 
 class IconDirectoryView::Private
 {
 public:
-	os::BitmapImage* GetDriveIcon( os::String zPath, fs_info* psInfo, bool bSmall ) const;
-	
 	typedef enum {
 		FILE_OP_MOVE,
 		FILE_OP_COPY,
 		FILE_OP_LINK,
 		FILE_OP_DUMMY
 	} file_op;
-	
-	int ProcessFileOps( os::Message* pcData, os::Path& cDestDir, file_op eAction, os::View* pcTarget );
-	
+
+	void FindRegistrar();
+	void ProcessFileOps( os::Message* pcData, const os::Path& cDestDir, file_op eAction, os::View* pcTarget );
+	void KeeperMessage( IconDirectoryView* pcView, os::Message* pcMessage );
+	int FindIcon( IconDirectoryView* pcView, const os::String& cName ) const;
+	void SetEntry( IconDirectoryView* pcView, int nIcon, const os::String& cName, os::Message* pcMessage );
+	std::vector < os::String > GetSelected( IconDirectoryView* pcView ) const;
+	os::Image* GetIcon( const os::String& cPath, bool bDirectory, const os::Point& cSize, os::String* pcType ) const;
+	void ShowDialog( IconDirectoryView* pcView, os::Window* pcDialog ) const;
+	void ShowError( int nText, const char* pzText, const os::String& cPath ) const;
+
 	Message*	        m_pcDirChangeMsg;
 	Path	        	m_cPath;
 	os_priv::DirKeeper* m_pcDirKeeper;
+	int32_t				m_nGeneration;	/* counts the ReRead()s, see KeeperMessage() */
 	bool				m_bLocked;
 	bool				m_bAutoLaunch;
 	os::Menu*			m_pcDirMenu;
-	os::Menu*			m_pcRootMenu;
-	os::Menu*			m_pcDiskMenu;
     os::Menu*			m_pcFileMenu;
     os::Menu*			m_pcTrashMenu;
     os::RegistrarManager* m_pcManager;
@@ -627,106 +507,204 @@ public:
     os::Catalog*		m_pcCatalog;
 };
 
-os::BitmapImage* IconDirectoryView::Private::GetDriveIcon( os::String zPath, fs_info* psInfo, bool bSmall ) const
+/* It may come after the view */
+void IconDirectoryView::Private::FindRegistrar()
 {
-	
-	os::BitmapImage* pcItemIcon = NULL;
-	os::Volumes cVolumes;
-	os::String cMountPoint;
-	
-	for( uint i = 0; i < cVolumes.GetMountPointCount(); i++ )
+	if( m_pcManager == NULL )
 	{
-		if( cVolumes.GetMountPoint( i, &cMountPoint ) == 0 ) {
-			if( zPath == cMountPoint )
-			{
-				fs_info sInfo;
-				if( cVolumes.GetFSInfo( i, &sInfo ) == 0 && ( sInfo.fi_flags & FS_IS_BLOCKBASED ) )
-				{
-					if( psInfo != NULL )
-						*psInfo = sInfo;
-					//std::cout<<os::Path( sInfo.fi_device_path ).GetDir().GetLeaf()<<std::endl;
-					os::String zDevice = os::Path( sInfo.fi_device_path ).GetDir().GetLeaf();
-					if( zDevice.Length() > 2 )
-					{
-						os::StreamableIO* pcSource = NULL;
-						if( zDevice[0] == 'c' && zDevice[1] == 'd' ) {
-							try {
-								pcSource = new os::File( "/system/icons/cdrom.png" );
-							} catch( ... ) {
-								pcSource = new MemFile( g_aCDImage, sizeof( g_aCDImage ) );
-							}
-						}
-						else if( zDevice[0] == 'f' && zDevice[1] == 'd' ) {
-							try {
-								pcSource = new os::File( "/system/icons/floppy.png" );
-							} catch( ... ) {
-								pcSource = new MemFile( g_aFloppyImage, sizeof( g_aFloppyImage ) );
-							}
-						}
-						else {
-							try {
-								pcSource = new os::File( "/system/icons/harddisk.png" );
-							} catch( ... ) {
-								pcSource = new MemFile( g_aDiskImage, sizeof( g_aDiskImage ) );
-							}
-						}
-						
-						pcItemIcon = new os::BitmapImage();
-									
-						pcItemIcon->Load( pcSource );
-						delete( pcSource );
-						
-					}
-				}
-			}
-		}
+		try
+		{
+			m_pcManager = RegistrarManager::Get();
+		} catch( ... ) {}
 	}
-	if( pcItemIcon == NULL )
-	{
-		/* Default icon */
-		MemFile* pcSource = new MemFile( g_aDiskImage, sizeof( g_aDiskImage ) );
-		pcItemIcon = new os::BitmapImage();
-		pcItemIcon->Load( pcSource );
-		delete( pcSource );
-	}
-	
-	if( bSmall ) {
-		if( pcItemIcon && !( pcItemIcon->GetSize() == os::Point( 24, 24 ) ) )
-			pcItemIcon->SetSize( os::Point( 24, 24 ) );
-	} else {
-		if( pcItemIcon && !( pcItemIcon->GetSize() == os::Point( 48, 48 ) ) )
-			pcItemIcon->SetSize( os::Point( 48, 48 ) );
-	}
-	
-	return( pcItemIcon );
 }
 
-int IconDirectoryView::Private::ProcessFileOps( os::Message* pcData, os::Path& cDstDir, file_op eAction, os::View* pcTarget )
+/* The icon of a file or directory, and its type if the registrar knows it. */
+os::Image* IconDirectoryView::Private::GetIcon( const os::String& cPath, bool bDirectory, const os::Point& cSize, os::String* pcType ) const
+{
+	os::Image* pcImage = NULL;
+
+	if( m_pcManager && m_pcManager->GetTypeAndIcon( cPath, cSize, pcType, &pcImage ) == 0 && pcImage != NULL )
+		return( pcImage );
+
+	os::BitmapImage* pcBitmap = new os::BitmapImage();
+	MemFile cSource( bDirectory ? g_aFolderImage : g_aFileImage, bDirectory ? sizeof( g_aFolderImage ) : sizeof( g_aFileImage ) );
+
+	pcBitmap->Load( &cSource );
+	if( pcBitmap->GetSize() != cSize )
+		pcBitmap->SetSize( cSize );
+	return( pcBitmap );
+}
+
+int IconDirectoryView::Private::FindIcon( IconDirectoryView* pcView, const os::String& cName ) const
+{
+	for( uint i = 0; i < pcView->GetIconCount(); i++ )
+	{
+		if( static_cast < DirectoryIconData * >( pcView->GetIconData( i ) )->m_zPath == cName )
+			return( i );
+	}
+	return( -1 );
+}
+
+std::vector < os::String > IconDirectoryView::Private::GetSelected( IconDirectoryView* pcView ) const
+{
+	std::vector < os::String > cPaths;
+
+	for( uint i = 0; i < pcView->GetIconCount(); i++ )
+	{
+		if( pcView->GetIconSelected( i ) )
+		{
+			Path cPath = m_cPath;
+
+			cPath.Append( static_cast < DirectoryIconData * >( pcView->GetIconData( i ) )->m_zPath );
+			cPaths.push_back( cPath.GetPath() );
+		}
+	}
+	return( cPaths );
+}
+
+void IconDirectoryView::Private::ShowDialog( IconDirectoryView* pcView, os::Window* pcDialog ) const
+{
+	if( pcView->GetWindow() )
+		pcDialog->CenterInWindow( pcView->GetWindow() );
+	pcDialog->Show();
+	pcDialog->MakeFocus();
+}
+
+/* pzText has a %s for the path and one for what errno says. */
+void IconDirectoryView::Private::ShowError( int nText, const char* pzText, const os::String& cPath ) const
+{
+	int nError = errno;
+	os::String cText;
+
+	cText.Format( m_pcCatalog->GetString( nText, pzText ).c_str(), cPath.c_str(), strerror( nError ) );
+	os::Alert* pcAlert = new os::Alert( m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_ERROR_TITLE, "Error" ), cText, os::Alert::ALERT_WARNING, 0,
+		m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_ERROR_CLOSE, "OK" ).c_str(), NULL );
+	pcAlert->Go( new os::Invoker( 0 ) );
+}
+
+/* Shows an entry of the directory as the message has it: with a new icon if
+ * nIcon is -1. */
+void IconDirectoryView::Private::SetEntry( IconDirectoryView* pcView, int nIcon, const os::String& cName, os::Message* pcMessage )
+{
+	const void* pStat;
+	struct stat sStat;
+	size_t nSize;
+	bool bBrokenLink = false;
+
+	if( pcMessage->FindData( "stat", T_ANY_TYPE, &pStat, &nSize ) != 0 || nSize != sizeof( sStat ) )
+		return;
+	memcpy( &sStat, pStat, sizeof( sStat ) );
+	pcMessage->FindBool( "broken_link", &bBrokenLink );
+
+	bool bLarge = pcView->GetView() == VIEW_ICONS || pcView->GetView() == VIEW_ICONS_DESKTOP;
+	os::Path cPath = m_cPath;
+	cPath.Append( cName );
+	os::String cType;
+	os::Image* pcImage = GetIcon( cPath.GetPath(), S_ISDIR( sStat.st_mode ), bLarge ? os::Point( 48, 48 ) : os::Point( 24, 24 ), &cType );
+	os::String cSize;
+
+	if( !S_ISDIR( sStat.st_mode ) )
+	{
+		if( sStat.st_size >= 1000000 )
+			cSize.Format( "%i Mb", ( int )( sStat.st_size / 1000000 + 1 ) );
+		else
+			cSize.Format( "%i Kb", ( int )( sStat.st_size / 1000 + 1 ) );
+	}
+
+	if( nIcon < 0 )
+	{
+		nIcon = pcView->AddIcon( pcImage, new DirectoryIconData );
+		pcView->AddIconString( nIcon, cName );
+		pcView->AddIconString( nIcon, cSize );
+		pcView->AddIconString( nIcon, cType );
+	} else {
+		pcView->SetIconImage( nIcon, pcImage );
+		pcView->SetIconString( nIcon, 0, cName );
+		pcView->SetIconString( nIcon, 1, cSize );
+		pcView->SetIconString( nIcon, 2, cType );
+	}
+
+	DirectoryIconData* pcData = static_cast < DirectoryIconData * >( pcView->GetIconData( nIcon ) );
+	pcData->m_zPath = cName;
+	pcData->m_sStat = sStat;
+	pcData->m_bBrokenLink = bBrokenLink;
+}
+
+/* What the dirkeeper thread has found. Each message is answered, so that it
+ * goes on; what it sent before the last ReRead() is for other icons. */
+void IconDirectoryView::Private::KeeperMessage( IconDirectoryView* pcView, os::Message* pcMessage )
+{
+	os::Message cReply( DirKeeper::M_ENTRY_DONE );
+	int32_t nGeneration = -1;
+	int32_t nError = 0;
+	os::String cName;
+	os::String cOldName;
+
+	pcMessage->FindInt32( "generation", &nGeneration );
+	if( nGeneration != m_nGeneration )
+		return;
+	pcMessage->FindString( "name", &cName );
+	pcMessage->FindString( "old_name", &cOldName );
+
+	switch( pcMessage->GetCode() )
+	{
+	case M_ADD_ENTRY:
+		SetEntry( pcView, -1, cName, pcMessage );
+		break;
+	case M_UPDATE_ENTRY:
+		SetEntry( pcView, FindIcon( pcView, cOldName ), cName, pcMessage );
+		break;
+	case M_REMOVE_ENTRY:
+		pcView->RemoveIcon( FindIcon( pcView, cName ) );
+		break;
+	case M_LAYOUT:
+		pcView->Layout();
+		cReply.SetCode( DirKeeper::M_LAYOUT_DONE );
+		break;
+	case M_DIR_ERROR:
+		pcMessage->FindInt32( "error", &nError );
+		errno = nError;
+		ShowError( ID_MSG_ICONDIRVIEW_ERROR_OPEN_DIR, "The directory %s cannot be opened: %s", m_cPath );
+		return;
+	}
+	if( m_pcDirKeeper )
+	{
+		cReply.AddInt32( "generation", nGeneration );
+		m_pcDirKeeper->PostMessage( &cReply, m_pcDirKeeper );
+	}
+}
+
+void IconDirectoryView::Private::ProcessFileOps( os::Message* pcData, const os::Path& cDstDir, file_op eAction, os::View* pcTarget )
 {
 	std::vector < os::String > cSrcPaths;
 	std::vector < os::String > cDstPaths;
 	const char* pzPath;
-	
+
 	for( int i = 0; pcData->FindString( "file/path", &pzPath, i ) == 0; ++i )
 	{
-		/* Check that none of the source items is the same as our destination */
-		if( os::String( pzPath ) == cDstDir )
-			return( 1 );	/* TODO: better handling of this case. Might be other files to copy. Ask user what to do? */
 		Path cSrcPath( pzPath );
 		Path cDstPath = cDstDir;
 
+		/* A directory cannot go into itself */
+		if( cSrcPath == cDstDir )
+			continue;
 		cDstPath.Append( cSrcPath.GetLeaf() );
 		cSrcPaths.push_back( pzPath );
 		cDstPaths.push_back( cDstPath.GetPath() );
 	}
-	//std::cout<<"Copy!"<<std::endl;
+	if( !cSrcPaths.size() )
+		return;
 	if( eAction == FILE_OP_LINK )
 	{
 		/* Create links */
 		for( uint i = 0; i < cSrcPaths.size(); i++ )
 		{
-//			printf( "Create link %s to %s\n", cDstPaths[i].c_str(), cSrcPaths[i].c_str() );
-			symlink( cSrcPaths[i].c_str(), cDstPaths[i].c_str() );
+			if( symlink( cSrcPaths[i].c_str(), cDstPaths[i].c_str() ) < 0 )
+			{
+				ShowError( ID_MSG_ICONDIRVIEW_ERROR_LINK, "The link %s cannot be created: %s", cDstPaths[i] );
+				break;
+			}
 		}
 	} else if( eAction == FILE_OP_COPY )
 	{
@@ -739,7 +717,6 @@ int IconDirectoryView::Private::ProcessFileOps( os::Message* pcData, os::Path& c
 		m_nJobsPending++;
 		move_files( cDstPaths, cSrcPaths, Messenger( pcTarget ), new os::Message( M_JOB_END ) );
 	}
-	return( 0 );
 }
 
 
@@ -765,13 +742,10 @@ IconDirectoryView::IconDirectoryView( const Rect & cFrame, const String& cPath, 
 	m->m_pcDirKeeper = NULL;
 	m->m_bLocked = false;
 	m->m_bAutoLaunch = true;
-	m->m_pcDirMenu = m->m_pcFileMenu = m->m_pcDiskMenu = m->m_pcRootMenu = m->m_pcTrashMenu = NULL;
+	m->m_nGeneration = 0;
+	m->m_pcDirMenu = m->m_pcFileMenu = m->m_pcTrashMenu = NULL;
 	m->m_pcManager = NULL;
-	
-	try
-	{
-		m->m_pcManager = RegistrarManager::Get();
-	} catch( ... ) {}
+	m->FindRegistrar();
 	
 	/* Get default single-click state */
 	os::Event cEvent;
@@ -800,9 +774,8 @@ IconDirectoryView::~IconDirectoryView()
 {
 	delete( m->m_pcDirMenu );
 	delete( m->m_pcFileMenu );
-	delete( m->m_pcRootMenu );
-	delete( m->m_pcDiskMenu );
 	delete( m->m_pcTrashMenu );
+	delete( m->m_pcDirChangeMsg );
 	if( m->m_pcManager )
 		m->m_pcManager->Put();
 	if( m->m_pcCatalog )
@@ -813,7 +786,7 @@ IconDirectoryView::~IconDirectoryView()
 void IconDirectoryView::AttachedToWindow()
 {
 	
-	m->m_pcDirKeeper = new DirKeeper( Messenger( this ), m->m_cPath.GetPath() );
+	m->m_pcDirKeeper = new DirKeeper( Messenger( this ) );
 	m->m_pcDirKeeper->Run();
 	IconView::AttachedToWindow();
 }
@@ -902,65 +875,21 @@ void IconDirectoryView::KeyDown( const char *pzString, const char *pzRawString, 
  *****************************************************************************/
 void IconDirectoryView::ReRead()
 {
-	//std::cout<<"REREAD"<<std::endl;
-	
-	if( m->m_pcDirKeeper )
-	{
-		m->m_pcDirKeeper->Lock();
-		m->m_pcDirKeeper->Stop();
-	}
+	m->FindRegistrar();
+
+	/* what the dirkeeper thread has sent until now is for the old icons */
+	m->m_nGeneration++;
 	Clear();
-	/* Make sure we delete all pending messages from the dirkeeper thread */
-	if( GetLooper() )
-	{
-		os::Looper* pcLooper = GetLooper();
-		pcLooper->SpoolMessages();	// Copy all messages from the message port to the message queue.
-		MessageQueue *pcQueue = pcLooper->GetMessageQueue();
-		MessageQueue cTmp;
-		Message *pcMsg;
 
-		pcQueue->Lock();
-
-		while( ( pcMsg = pcQueue->NextMessage() ) != NULL )
-		{
-			switch( pcMsg->GetCode() )
-			{
-				case M_ADD_ENTRY:
-				case M_UPDATE_ENTRY:
-				case M_REMOVE_ENTRY:
-				case M_LAYOUT:
-				case M_NEW_DIR:
-				case M_DELETE:
-				case M_RENAME:
-				case M_OPEN_WITH:
-				case M_INFO:
-				case M_MOVE_TO_TRASH:
-				case M_EMPTY_TRASH:
-				case M_REREAD:
-					break;
-				default:
-					cTmp.AddMessage( pcMsg );
-			}
-		}
-		
-		while( ( pcMsg = cTmp.NextMessage() ) != NULL )
-		{
-			pcQueue->AddMessage( pcMsg );
-		}
-		pcQueue->Unlock();
-	}
-		
-	Message cMsg( DirKeeper::M_CHANGE_DIR );
-
-	cMsg.AddString( "path", m->m_cPath.GetPath() );
 	if( m->m_pcDirKeeper )
 	{
+		Message cMsg( DirKeeper::M_CHANGE_DIR );
+
+		cMsg.AddString( "path", m->m_cPath.GetPath() );
+		cMsg.AddInt32( "generation", m->m_nGeneration );
 		m->m_pcDirKeeper->PostMessage( &cMsg, m->m_pcDirKeeper );
-		m->m_pcDirKeeper->Unlock();
 	}
-
 }
-
 
 
 /** Returns the current path.
@@ -996,33 +925,9 @@ void IconDirectoryView::SetPath( const String& cPath )
  *****************************************************************************/
 os::Image* IconDirectoryView::GetDirIcon() const
 {
-	/* Look if the path is a mountpoint */
-	os::Volumes cVolumes;
-	os::String cMountPoint;
-	for( uint i = 0; i < cVolumes.GetMountPointCount(); i++ )
-	{
-		if( cVolumes.GetMountPoint( i, &cMountPoint ) == 0 ) {
-			if( m->m_cPath.GetPath() == cMountPoint )
-				return( m->GetDriveIcon( m->m_cPath.GetPath(), NULL, GetView() != VIEW_ICONS 
-						&& GetView() != VIEW_ICONS_DESKTOP ) );
-		}
-	}
-	os::String zTempType;
-	os::Image* pcIcon;
-	
-	if( m->m_pcManager && m->m_pcManager->GetTypeAndIcon( m->m_cPath.GetPath(), os::Point( 24, 24 ),
-									&zTempType, &pcIcon ) == 0)
-	{		
-	} else {
-		os::BitmapImage* pcBitmap = new os::BitmapImage();
-		
-		MemFile* pcSource = new MemFile( g_aFolderImage, sizeof( g_aFolderImage ) );
-							
-		pcBitmap->Load( pcSource );
-		delete( pcSource );
-		pcIcon = pcBitmap;
-	}
-	return( pcIcon );
+	os::String cType;
+
+	return( m->GetIcon( m->m_cPath.GetPath(), true, os::Point( 24, 24 ), &cType ) );
 }
 
 //----------------------------------------------------------------------------
@@ -1078,31 +983,39 @@ void IconDirectoryView::Invoked( uint nIcon, os::IconData* pcIconData )
 		return;
 	}
 	
-	/* Check symlinks */
-	char zNewPath[PATH_MAX];
+	/* A link leads to another path */
 	os::Path cPath = m->m_cPath;
-	cPath.Append( pcData->m_zPath.c_str() );
-	os::FSNode cNode( cPath.GetPath(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW );
-	
-	if( cNode.IsLink() )
+	cPath.Append( pcData->m_zPath );
+	struct stat sStat;
+
+	if( lstat( cPath.GetPath().c_str(), &sStat ) == 0 && S_ISLNK( sStat.st_mode ) )
 	{
-		/* Read link */
-		os::SymLink cLink( cPath.GetPath(), O_RDONLY );
-		cLink.ConstructPath( m->m_cPath.GetPath(), &cPath );
-		strcpy( zNewPath, cPath.GetPath().c_str() );
-	} else {
-		strcpy( zNewPath, cPath.GetPath().c_str() );
+		os::SymLink cLink;
+
+		if( cLink.SetTo( cPath.GetPath(), O_RDONLY ) >= 0 )
+		{
+			cLink.ConstructPath( m->m_cPath.GetPath(), &cPath );
+		}
 	}
-	
+
+	/* Stay here if it cannot be read */
+	Directory cDir;
+
+	if( open_directory( &cDir, cPath ) < 0 )
+	{
+		m->ShowError( ID_MSG_ICONDIRVIEW_ERROR_OPEN_DIR, "The directory %s cannot be opened: %s", cPath );
+		return;
+	}
+
 	if( m->m_bLocked )
 	{
 		/* Just post message */
-		DirChanged( zNewPath );
+		DirChanged( cPath.GetPath() );
 		return;
 	}
-	
+
 	/* Change directory */
-	m->m_cPath = zNewPath;
+	m->m_cPath = cPath;
 	ReRead();
 
 	DirChanged( m->m_cPath.GetPath() );
@@ -1208,16 +1121,16 @@ void IconDirectoryView::DragSelection( os::Point cStartPoint )
 	
 	os::Image* pcIcon = NULL;		
 	
-	char zString[255];
+	String cText;
 	if( nNumObjects == 1 && GetIconImage( nLastSelected ) )
 	{
 		/* One file/directory */
-		strcpy( zString, GetIconString( nLastSelected, 0 ).c_str() );
+		cText = GetIconString( nLastSelected, 0 );
 		pcIcon = GetIconImage( nLastSelected );
 	} else {
 		/* Some objects */
 		os::BitmapImage* pcBitmapIcon = new os::BitmapImage();
-		sprintf( zString, m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_NUMBER_OF_OBJECTS_SELECTED, "%i Entries" ).c_str(), nNumObjects );
+		cText.Format( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_NUMBER_OF_OBJECTS_SELECTED, "%i Entries" ).c_str(), nNumObjects );
 		MemFile* pcSource = new MemFile( g_aFolderImage, sizeof( g_aFolderImage ) );
 		pcBitmapIcon->Load( pcSource );
 		if( GetView() == VIEW_LIST || GetView() == VIEW_DETAILS )
@@ -1226,7 +1139,7 @@ void IconDirectoryView::DragSelection( os::Point cStartPoint )
 		delete( pcSource );
 	}
 	if( pcIcon )
-		RenderIcon( zString, pcIcon, pcView, os::Point( 0, 0 ) );
+		RenderIcon( cText, pcIcon, pcView, os::Point( 0, 0 ) );
 	cImage.Sync();
 	if( nNumObjects != 1 )
 		delete( pcIcon );
@@ -1262,34 +1175,21 @@ void IconDirectoryView::OpenContextMenu( os::Point cPosition, bool bMouseOverIco
 	/* Create context menu */
 	if( !bMouseOverIcon )
 	{
-		
-		if( m->m_cPath.GetPath() == "/" )
-		{
-			//std::cout<<"Root menu!"<<std::endl;
-			if( !m->m_pcRootMenu ) {
-				m->m_pcRootMenu = new os::Menu( os::Rect(), "rootmenu", os::ITEMS_IN_COLUMN );
-				m->m_pcRootMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_MOUNT, "Mount..." ), new os::Message( M_MOUNT ) );
-				m->m_pcRootMenu->SetTargetForItems( this );
-			}
-			m->m_pcRootMenu->Open( ConvertToScreen( cPosition ) );
-		} else {
-			/* Directory menu */
-			//std::cout<<"Directory menu!"<<std::endl;
-			if( !m->m_pcDirMenu ) {
-				m->m_pcDirMenu = new os::Menu( os::Rect(), "dirmenu", os::ITEMS_IN_COLUMN );
-				m->m_pcDirMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_NEW_DIRECTORY, "New directory..." ), new os::Message( M_NEW_DIR ) );
-				Menu* pcPasteMenu = new os::Menu( os::Rect(), m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE, "Paste" ), os::ITEMS_IN_COLUMN );
-				pcPasteMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_COPY, "Copy items here" ), new os::Message( M_PASTE_COPY ) );
-				pcPasteMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_MOVE, "Move items here" ), new os::Message( M_PASTE_MOVE ) );
-				pcPasteMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_LINK, "Create links to items here" ), new os::Message( M_PASTE_LINK ) );
-				m->m_pcDirMenu->AddItem( pcPasteMenu );
-				m->m_pcDirMenu->SetTargetForItems( this );
-				pcPasteMenu->SetTargetForItems( this );
-			}
-			m->m_pcDirMenu->GetItemAt( 1 )->SetEnable( bPastable );
-			m->m_pcDirMenu->Open( ConvertToScreen( cPosition ) );
+		/* Directory menu */
+		if( !m->m_pcDirMenu ) {
+			m->m_pcDirMenu = new os::Menu( os::Rect(), "dirmenu", os::ITEMS_IN_COLUMN );
+			m->m_pcDirMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_NEW_DIRECTORY, "New directory..." ), new os::Message( M_NEW_DIR ) );
+			Menu* pcPasteMenu = new os::Menu( os::Rect(), m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE, "Paste" ), os::ITEMS_IN_COLUMN );
+			pcPasteMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_COPY, "Copy items here" ), new os::Message( M_PASTE_COPY ) );
+			pcPasteMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_MOVE, "Move items here" ), new os::Message( M_PASTE_MOVE ) );
+			pcPasteMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_PASTE_LINK, "Create links to items here" ), new os::Message( M_PASTE_LINK ) );
+			m->m_pcDirMenu->AddItem( pcPasteMenu );
+			m->m_pcDirMenu->SetTargetForItems( this );
+			pcPasteMenu->SetTargetForItems( this );
 		}
-	} else if( !( m->m_cPath.GetPath() == "/" ) )
+		m->m_pcDirMenu->GetItemAt( 1 )->SetEnable( bPastable );
+		m->m_pcDirMenu->Open( ConvertToScreen( cPosition ) );
+	} else
 	{
 		/* File or Trash menu */
 		int nSelectCount = 0;
@@ -1298,9 +1198,8 @@ void IconDirectoryView::OpenContextMenu( os::Point cPosition, bool bMouseOverIco
 		
 		/* Get the inode number of the trash folder */
 		struct stat sTrashStat;
-		os::Path cTrash( getenv( "HOME" ) );
-		cTrash.Append( "Trash" );
-		if( lstat( cTrash.GetPath().c_str(), &sTrashStat ) >= 0 )
+		os::Path cTrash;
+		if( get_trash_path( &cTrash ) && stat( cTrash.GetPath().c_str(), &sTrashStat ) >= 0 )
 			bHaveTrash = true;
 			
 		for( uint i = 0; i < GetIconCount(); i++ ) {
@@ -1349,19 +1248,7 @@ void IconDirectoryView::OpenContextMenu( os::Point cPosition, bool bMouseOverIco
 		m->m_pcFileMenu->GetItemAt( 3 )->SetEnable( bHaveTrash );
 		
 		m->m_pcFileMenu->Open( ConvertToScreen( cPosition ) );
-		
-	} else {
-		/* Drive menu */
-		if( !m->m_pcDiskMenu ) {
-			m->m_pcDiskMenu = new os::Menu( os::Rect(), "diskmenu", os::ITEMS_IN_COLUMN );
-			
-			m->m_pcDiskMenu->AddItem( m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_MENU_UNMOUNT, "Unmount" ), new os::Message( M_UNMOUNT ) );
-			m->m_pcDiskMenu->SetTargetForItems( this );
-		}
-		
-		m->m_pcDiskMenu->Open( ConvertToScreen( cPosition ) );
-	}
-	//std::cout<<"Context menu"<<std::endl;
+			}
 }
 
 //----------------------------------------------------------------------------
@@ -1376,477 +1263,98 @@ void IconDirectoryView::HandleMessage( Message * pcMessage )
 	switch ( pcMessage->GetCode() )
 	{
 	case M_ADD_ENTRY:
-		{
-			const char *pzName;
-			const char* pzPath;
-			const struct stat * psStat;
-			bool bBrokenLink;
-			size_t nSize;
-			os::NodeMonitor* pcMonitor;
-
-			
-				if( pcMessage->FindString( "name", &pzName ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindString( "path", &pzPath ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindData( "stat", T_ANY_TYPE, ( const void ** )&psStat, &nSize ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindBool( "broken_link", &bBrokenLink ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindPointer( "node_monitor", (void**)&pcMonitor ) != 0 )
-				{
-					break;
-				}
-				
-				try
-				{
-					os::Path cPath( m->m_cPath );
-					cPath.Append( pzPath );
-					os::Image* pcImage = NULL;
-					fs_info sInfo;
-					os::String zType( "" );
-					
-					if( m->m_cPath.GetPath() == "/" )
-						pcImage = m->GetDriveIcon( cPath.GetPath(), &sInfo, GetView() != VIEW_ICONS 
-							&& GetView() != VIEW_ICONS_DESKTOP);
-					else {
-						os::Point cRequestedSize;
-						if( GetView() != VIEW_ICONS && GetView() != VIEW_ICONS_DESKTOP )
-							cRequestedSize = os::Point( 24, 24 );
-						else
-							cRequestedSize = os::Point( 48, 48 );
-						if( m->m_pcManager && m->m_pcManager->GetTypeAndIcon( cPath.GetPath(), cRequestedSize,
-							&zType, &pcImage ) == 0)
-						{
-						} 
-						else
-						{
-							os::BitmapImage* pcBitmap = new os::BitmapImage();
-							MemFile* pcSource;
-							
-							if( S_ISDIR( psStat->st_mode ) )
-								pcSource = new MemFile( g_aFolderImage, sizeof( g_aFolderImage ) );
-							else
-								pcSource = new MemFile( g_aFileImage, sizeof( g_aFileImage ) );
-							pcBitmap->Load( pcSource );
-							delete( pcSource );
-							if( pcBitmap->GetSize() != cRequestedSize )
-								pcBitmap->SetSize( cRequestedSize );
-							pcImage = pcBitmap;
-						}
-					}
-					
-					char zSize[255];
-					if( m->m_cPath.GetPath() == "/" )
-						sprintf( zSize, m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_PERCENT_FREE, "%i%% free" ).c_str(),
-							( int )( sInfo.fi_free_blocks * 100 / sInfo.fi_total_blocks ) );
-					else if( psStat->st_size >= 1000000 )
-						sprintf( zSize, "%i Mb", ( int )( psStat->st_size / 1000000 + 1 ) );
-					else
-						sprintf( zSize, "%i Kb", ( int )( psStat->st_size / 1000 + 1 ) );
-					DirectoryIconData* pcData = new DirectoryIconData;
-					pcData->m_zPath = pzPath;
-					pcData->m_sStat = *psStat;
-					pcData->m_bBrokenLink = bBrokenLink;
-					pcData->m_pcMonitor = pcMonitor;
-					
-					uint nIcon = AddIcon( pcImage, pcData );
-					AddIconString( nIcon, pzName );
-					if( !S_ISDIR( psStat->st_mode ) || ( m->m_cPath.GetPath() == "/" ) )
-						AddIconString( nIcon, zSize );
-					else
-						AddIconString( nIcon, "" );
-					AddIconString( nIcon, zType );		
-				}
-				catch( std::exception & )
-				{
-				}
-			
-			if( m->m_pcDirKeeper )
-				m->m_pcDirKeeper->PostMessage( DirKeeper::M_ENTRIES_ADDED, m->m_pcDirKeeper, m->m_pcDirKeeper );
-			break;
-		}
 	case M_UPDATE_ENTRY:
-		{
-			const char *pzName;
-			const char* pzPath;
-			const struct stat * psStat;
-			struct stat sNewStat;
-			size_t nSize;
-			long long nNodeSize;
-//			int nCount = 0;
-			bool bBrokenLink;
-			bool bReloadIcon;
-			
-//			pcMessage->GetNameInfo( "stat", NULL, &nCount );
-//			for( int i = 0; i < nCount; ++i )
-//			{
-				if( pcMessage->FindString( "name", &pzName ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindString( "path", &pzPath ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindData( "stat", T_ANY_TYPE, ( const void ** )&psStat, &nSize ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindBool( "broken_link", &bBrokenLink ) != 0 )
-				{
-					break;
-				}
-				if( pcMessage->FindBool( "reload_icon", &bReloadIcon ) != 0 )
-				{
-					break;
-				}
-				try
-				{
-					//std::cout<<"UPDATE "<<bReloadIcon<<std::endl;
-					/* Check if we need to remove an old entry */
-					for( uint j = 0; j < GetIconCount(); j++ )
-					{
-						DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( j ) );
-	
-						if( GetIconString( j, 0 ) == pzName )
-						{
-							RemoveIcon( j );
-							break;
-						}
-					}
-					
-					for( uint j = 0; j < GetIconCount(); j++ )
-					{
-						DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( j ) );
-	
-						//std::cout<<pcData->m_sStat.st_ino<<" "<<psStat->st_ino<<" "<<pcData->m_sStat.st_dev<<" "<<psStat->st_dev<<std::endl;
-	
-						if( pcData->m_sStat.st_ino == psStat->st_ino && pcData->m_sStat.st_dev == psStat->st_dev )
-						{
-							os::Path cPath( m->m_cPath );
-							cPath.Append( pzPath );
-							os::Image* pcImage = NULL;
-							fs_info sInfo;
-							os::String zType( "" );
-							
-							/* Update the stat information if possible */
-							os::FSNode cNode;
-							if( m->m_pcDirKeeper->GetNode( GetIconString( j, 0 ), &cNode, &bBrokenLink ) == 0 )
-							{
-								cNode.GetStat( &sNewStat, false );	
-								nNodeSize = sNewStat.st_size;
-								
-								//std::cout<<"NEW "<<sNewStat.st_ino<<" "<<sNewStat.st_mode<<std::endl;
-							} else {
-								nNodeSize = psStat->st_size;
-								sNewStat = *psStat;
-							}
-							
-							
-							/* Update Icon if requested */
-							if( !( m->m_cPath.GetPath() == "/" ) && bReloadIcon )
-							{
-								
-								os::Point cRequestedSize;
-								if( GetView() != VIEW_ICONS && GetView() != VIEW_ICONS_DESKTOP )
-									cRequestedSize = os::Point( 24, 24 );
-								else
-									cRequestedSize = os::Point( 48, 48 );
-								if( m->m_pcManager && m->m_pcManager->GetTypeAndIcon( cPath.GetPath(), cRequestedSize,
-									&zType, &pcImage ) == 0 )
-								{
-									
-								} 
-								else
-								{
-									os::BitmapImage* pcBitmap = new os::BitmapImage();
-									MemFile* pcSource;
-							
-									if( S_ISDIR( psStat->st_mode ) )
-										pcSource = new MemFile( g_aFolderImage, sizeof( g_aFolderImage ) );
-									else
-										pcSource = new MemFile( g_aFileImage, sizeof( g_aFileImage ) );
-									pcBitmap->Load( pcSource );
-									delete( pcSource );
-									pcImage = pcBitmap;
-								}
-								SetIconImage( j, pcImage );
-							} 
-							
-							/* Set a new name if one is provided */
-							if( strcmp( pzName, "" ) != 0 )
-								SetIconString( j, 0, os::String( pzName ) );
-								
-							char zSize[255];
-							if( m->m_cPath.GetPath() == "/" ) {
-								//sprintf( zSize, m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_PERCENT_FREE, "%i%% free" ).c_str(), ( int )( sInfo.fi_free_blocks * 100 / sInfo.fi_total_blocks ) );
-							}
-							else if( nNodeSize >= 1000000 )
-								sprintf( zSize, "%i Mb", ( int )( nNodeSize / 1000000 + 1 ) );
-							else
-								sprintf( zSize, "%i Kb", ( int )( nNodeSize / 1000 + 1 ) );
-							if( !S_ISDIR( sNewStat.st_mode ) )
-								SetIconString( j, 1, zSize );
-							
-							if( strcmp( pzPath, "" ) != 0 )
-								pcData->m_zPath = pzPath;
-							pcData->m_sStat = sNewStat;
-							pcData->m_bBrokenLink = bBrokenLink;
-							break;
-						}
-					}
-				}
-				catch( std::exception & )
-				{
-				}
-//			}
-			if( m->m_pcDirKeeper )
-				m->m_pcDirKeeper->PostMessage( DirKeeper::M_ENTRIES_UPDATED, m->m_pcDirKeeper, m->m_pcDirKeeper );
-			
-			break;
-		}
 	case M_REMOVE_ENTRY:
-		{
-			dev_t nDevice;
-			int64_t nInode;
-			bool bFound = false;
-
-//			int nCount = 0;
-
-	//		pcMessage->GetNameInfo( "device", NULL, &nCount );
-
-//			for( int i = 0; i < nCount; ++i )
-//			{
-				pcMessage->FindInt( "device", &nDevice );
-				pcMessage->FindInt64( "node", &nInode );
-
-				uint j;
-				for( j = 0; j < GetIconCount(); j++ )
-				{
-					DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( j ) );
-	
-					if( pcData->m_sStat.st_ino == nInode && (dev_t)pcData->m_sStat.st_dev == nDevice )
-					{
-						bFound = true;
-						RemoveIcon( j );
-						break;
-					}
-				}
-//			}
-			
-			if( m->m_pcDirKeeper )
-				m->m_pcDirKeeper->PostMessage( DirKeeper::M_ENTRIES_REMOVED, m->m_pcDirKeeper, m->m_pcDirKeeper );
-			if( !bFound )
-			{
-				ReRead();
-			}
-			break;
-		}
 	case M_LAYOUT:
-	{
-//		bigtime_t nTime = monotonic_time();
-		Layout();
-//		printf( "Relayout took %i\n", (int)( monotonic_time() - nTime ) );
-		if( m->m_pcDirKeeper )
-			m->m_pcDirKeeper->PostMessage( DirKeeper::M_LAYOUT_UPDATED, m->m_pcDirKeeper, m->m_pcDirKeeper );
+	case M_DIR_ERROR:
+		m->KeeperMessage( this, pcMessage );
 		break;
-	}
-	case M_MOUNT:
-	{
-		Volumes cVolumes;
-		os::Window* pcDialog = cVolumes.MountDialog( this, new os::Message( M_REREAD ) );
-		if( GetWindow() )
-			pcDialog->CenterInWindow( GetWindow() );
-		pcDialog->Show();
-		pcDialog->MakeFocus();
-		break;
-	}
-	case M_UNMOUNT:
-	{
-		std::vector < std::string > cPaths;
-		for( uint i = 0; i < GetIconCount(); ++i )
-		{
-			if( GetIconSelected( i ) )
-			{
-				Path cPath = m->m_cPath;
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( i ) );
-
-				cPath.Append( pcData->m_zPath.c_str() );
-				//printf( "Unmount %s\n", cPath.GetPath().c_str() );
-				m->m_nJobsPending++;
-				Volumes cVolumes;
-				cVolumes.Unmount( cPath.GetPath(), this, new os::Message( M_JOB_END_REREAD ) );
-			}
-		}
-		break;
-	}
 	case M_NEW_DIR:
 	{
-		if( !( m->m_cPath.GetPath() == "/" ) )
+		Directory cDir;
+
+		if( open_directory( &cDir, m->m_cPath ) < 0 )
 		{
-			os::Window* pcDialog;
-			if( m->m_pcDirKeeper )
-			{
-				pcDialog = m->m_pcDirKeeper->GetCurrentDir()->CreateDirectoryDialog( this, NULL/*new os::Message( M_REREAD )*/, "Directory name" );
-				if( GetWindow() )
-					pcDialog->CenterInWindow( GetWindow() );
-				pcDialog->Show();
-				pcDialog->MakeFocus();
-			}
+			m->ShowError( ID_MSG_ICONDIRVIEW_ERROR_OPEN_DIR, "The directory %s cannot be opened: %s", m->m_cPath );
+			break;
 		}
+		m->ShowDialog( this, cDir.CreateDirectoryDialog( this, NULL, "Directory name" ) );
 		break;
 	}
 	case M_DELETE:
 	{
-		std::vector < os::String > cPaths;
-		for( uint i = 0; i < GetIconCount(); ++i )
-		{
-			if( GetIconSelected( i ) )
-			{
-				Path cPath = m->m_cPath;
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( i ) );
+		std::vector < os::String > cPaths = m->GetSelected( this );
 
-				cPath.Append( pcData->m_zPath.c_str() );
-				cPaths.push_back( cPath.GetPath() );
-			}
-		}
-		if( !( m->m_cPath.GetPath() == "/" ) && cPaths.size() ) {
+		if( cPaths.size() ) {
 			m->m_nJobsPending++;
 			delete_files( cPaths, Messenger( this ), new os::Message( M_JOB_END ) );
 		}
 		break;
 	}
 	case M_RENAME:
-	{
-		for( uint i = 0; i < GetIconCount(); ++i )
-		{
-			if( GetIconSelected( i ) )
-			{
-				Path cPath = m->m_cPath;
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( i ) );
-
-				cPath.Append( pcData->m_zPath.c_str() );
-				if( !( m->m_cPath.GetPath() == "/" ) )
-				{
-					os::Window* pcDialog;
-					try
-					{
-						FileReference cRef( cPath.GetPath() );
-						
-						pcDialog = cRef.RenameDialog( this, NULL/*new os::Message( M_REREAD )*/ );
-						if( GetWindow() )
-							pcDialog->CenterInWindow( GetWindow() );
-						pcDialog->Show();
-						pcDialog->MakeFocus();
-					} catch( ... )
-					{
-					}
-				}
-				break;
-			}
-		}
-		break;
-	}
 	case M_OPEN_WITH:
-	{
-		for( uint i = 0; i < GetIconCount(); ++i )
-		{
-			if( GetIconSelected( i ) )
-			{
-				Path cPath = m->m_cPath;
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( i ) );
-
-				cPath.Append( pcData->m_zPath.c_str() );
-				if( !( m->m_cPath.GetPath() == "/" ) && m->m_pcManager )
-				{
-					m->m_pcManager->Launch( GetWindow(), cPath, true, m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_WINDOW_OPEN_WITH, "Open with..." ), false );
-				}
-				break;
-			}
-		}
-		break;
-	}
 	case M_INFO:
 	{
-		for( uint i = 0; i < GetIconCount(); ++i )
-		{
-			if( GetIconSelected( i ) )
-			{
-				Path cPath = m->m_cPath;
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( i ) );
+		std::vector < os::String > cPaths = m->GetSelected( this );
 
-				cPath.Append( pcData->m_zPath.c_str() );
-				if( !( m->m_cPath.GetPath() == "/" ) && m->m_pcManager )
-				{
-					os::Window* pcDialog;
-					try
-					{
-						FileReference cRef( cPath.GetPath() );
-						pcDialog = cRef.InfoDialog( this, new os::Message( M_REREAD ) );
-						if( GetWindow() )
-							pcDialog->CenterInWindow( GetWindow() );
-						pcDialog->Show();
-						pcDialog->MakeFocus();
-					} catch( ... )
-					{
-					}
-				}
-				break;
-			}
+		if( !cPaths.size() )
+			break;
+		if( pcMessage->GetCode() == M_OPEN_WITH )
+		{
+			if( m->m_pcManager )
+				m->m_pcManager->Launch( GetWindow(), cPaths[0], true, m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_WINDOW_OPEN_WITH, "Open with..." ), false );
+			break;
+		}
+		try
+		{
+			FileReference cRef( cPaths[0] );
+
+			if( pcMessage->GetCode() == M_RENAME )
+				m->ShowDialog( this, cRef.RenameDialog( this, NULL ) );
+			else if( m->m_pcManager )
+				m->ShowDialog( this, cRef.InfoDialog( this, new os::Message( M_REREAD ) ) );
+		} catch( ... )
+		{
 		}
 		break;
 	}
 	case M_MOVE_TO_TRASH:
 	{
-		std::vector < os::String > cSrcPaths;
+		std::vector < os::String > cSrcPaths = m->GetSelected( this );
 		std::vector < os::String > cDstPaths;
-		for( uint i = 0; i < GetIconCount(); ++i )
-		{
-			if( GetIconSelected( i ) )
-			{
-				Path cSrcPath = m->m_cPath;
-				Path cDstPath( getenv( "HOME" ) );
-				cDstPath.Append( "Trash" );
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( i ) );
+		Path cTrash;
 
-				cSrcPath.Append( pcData->m_zPath.c_str() );
-				cDstPath.Append( pcData->m_zPath.c_str() );
-				
-				cSrcPaths.push_back( cSrcPath.GetPath() );
-				cDstPaths.push_back( cDstPath.GetPath() );
-			}
+		if( !cSrcPaths.size() || !get_trash_path( &cTrash ) )
+			break;
+		for( uint i = 0; i < cSrcPaths.size(); i++ )
+		{
+			Path cDstPath = cTrash;
+
+			cDstPath.Append( Path( cSrcPaths[i] ).GetLeaf() );
+			cDstPaths.push_back( cDstPath.GetPath() );
 		}
-		if( !( m->m_cPath.GetPath() == "/" ) && cSrcPaths.size() ) {
-			/* Start file move */
-			m->m_nJobsPending++;
-			move_files( cDstPaths, cSrcPaths, Messenger( this ), new os::Message( M_JOB_END ) );
-		}
+		/* Start file move */
+		m->m_nJobsPending++;
+		move_files( cDstPaths, cSrcPaths, Messenger( this ), new os::Message( M_JOB_END ) );
 		break;
 	}
 	case M_EMPTY_TRASH:
 	{
 		std::vector < os::String > cPaths;
-		Path cTrashPath( getenv( "HOME" ) );
-		cTrashPath.Append( "Trash" );
-		Directory* pcTrashDir = new Directory( cTrashPath );
+		Path cTrash;
+		Directory cDir;
 		String zEntry;
-		pcTrashDir->Rewind();
-		
-		while( pcTrashDir->GetNextEntry( &zEntry ) == 1 )
+
+		if( !get_trash_path( &cTrash ) || open_directory( &cDir, cTrash ) < 0 )
 		{
-			//std::cout<<zEntry.c_str()<<std::endl;
+			m->ShowError( ID_MSG_ICONDIRVIEW_ERROR_OPEN_DIR, "The directory %s cannot be opened: %s", cTrash );
+			break;
+		}
+		while( cDir.GetNextEntry( &zEntry ) == 1 )
+		{
 			if( !( zEntry == "." ) && !( zEntry == ".." ) )
 			{
-				Path cPath( cTrashPath );
+				Path cPath( cTrash );
 				cPath.Append( zEntry );
 				cPaths.push_back( cPath.GetPath() );
 			}
@@ -1864,19 +1372,10 @@ void IconDirectoryView::HandleMessage( Message * pcMessage )
 		cClipboard.Clear();
 		os::Message* pcMsg = cClipboard.GetData();
 
-		for( uint i = 0; i < GetIconCount(); ++i )
-		{
-			if( GetIconSelected( i ) )
-			{
-				os::Path cSrcPath = m->m_cPath;
-				DirectoryIconData *pcData = static_cast < DirectoryIconData * >( GetIconData( i ) );
+		std::vector < os::String > cPaths = m->GetSelected( this );
+		for( uint i = 0; i < cPaths.size(); ++i )
+			pcMsg->AddString( "file/path", cPaths[i] );
 
-				cSrcPath.Append( pcData->m_zPath.c_str() );
-				
-				pcMsg->AddString( "file/path", cSrcPath.GetPath() );
-			}
-		}
-		
 		cClipboard.Commit();
 		cClipboard.Unlock();
 		break;
@@ -1920,8 +1419,6 @@ void IconDirectoryView::HandleMessage( Message * pcMessage )
 	case M_JOB_END:
 		m->m_nJobsPending--;
 		break;
-	case M_JOB_END_REREAD:
-		m->m_nJobsPending--;
 	case M_REREAD:
 		ReRead();
 		break;
@@ -1974,15 +1471,20 @@ void IconDirectoryView::MouseUp( const Point & cPosition, uint32_t nButtons, Mes
 	}
 	
 	
-	//std::cout<<pzPath<<" "<<cDstDir.GetPath().c_str()<<std::endl;
-	
+	/* Moving icons around within the view, also onto one of themselves */
+	bool bStay = cDstDir == m->m_cPath;
+	const char *pzDragged;
 
-	/* Moving icons around within the view */
-	if( m->m_cPath == Path( pzPath ).GetDir() && ( ( cDstDir == m->m_cPath ) || ( cDstDir == Path( pzPath ) ) ) 
-		&& ( GetView() == VIEW_DETAILS || GetView() == VIEW_LIST ) )
+	for( int i = 0; !bStay && pcData->FindString( "file/path", &pzDragged, i ) == 0; i++ )
+	{
+		bStay = cDstDir == Path( pzDragged );
+	}
+	bStay = bStay && m->m_cPath == Path( pzPath ).GetDir();
+
+	if( bStay && ( GetView() == VIEW_DETAILS || GetView() == VIEW_LIST ) )
 		return( IconView::MouseUp( cPosition, nButtons, NULL ) );
 	
-	if( m->m_cPath == Path( pzPath ).GetDir() && ( ( cDstDir == m->m_cPath ) || ( cDstDir == Path( pzPath ) ) ) )
+	if( bStay )
 	{
 		/* Move icon position */
 		int i = 0;

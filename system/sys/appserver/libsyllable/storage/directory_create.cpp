@@ -40,6 +40,7 @@
 #include <string>
 
 #include "catalogs/libsyllable.h"
+#include "file_name.h"
 
 #define GS( x, def )		( m_pcCatalog ? m_pcCatalog->GetString( x, def ) : def )
 
@@ -48,11 +49,11 @@ using namespace os;
 
 struct NewDirParams_s
 {
-	NewDirParams_s( Directory* pcDir, const Messenger & cViewTarget, Message* pcMsg, String cDefaultName )
-	: m_pcDir( pcDir ), m_cViewTarget( cViewTarget ), m_pcMsg( pcMsg ), m_cDefaultName( cDefaultName )
+	NewDirParams_s( const Directory& cDir, const Messenger & cViewTarget, Message* pcMsg, String cDefaultName )
+	: m_cDir( cDir ), m_cViewTarget( cViewTarget ), m_pcMsg( pcMsg ), m_cDefaultName( cDefaultName )
 	{
 	}
-	Directory* m_pcDir;
+	Directory m_cDir;
 	Messenger m_cViewTarget;
 	Message* m_pcMsg;
 	String m_cDefaultName;
@@ -109,6 +110,7 @@ public:
 		SetDefaultButton( m_pcOk );
 		
 		m_pcInput->MakeFocus();
+		m_pcInput->SelectAll( false );
 		
 	}
 	
@@ -126,19 +128,15 @@ public:
 		{
 			case 0:
 			{
-				bool bError = false;
-				try {
-					os::Directory cNewDir;
-					if( m_psParams->m_pcDir->CreateDirectory( m_pcInput->GetBuffer()[0], &cNewDir, S_IRWXU|S_IRWXG|S_IRWXO ) != 0 ) 
-						bError = true;
-				}
-				catch( ... ) {
-					bError = true;
-				}
-				
+				os::String cName = m_pcInput->GetBuffer()[0];
+				bool bError = !is_file_name( cName ) ||
+					mkdirat( m_psParams->m_cDir.GetFileDescriptor(), cName.c_str(), S_IRWXU|S_IRWXG|S_IRWXO ) < 0;
+
 				if( bError ) {
+					int nError = errno;
 					os::String zBuffer;
-					zBuffer.Format( GS( ID_MSG_NEWDIR_ERROR_TEXT, "The directory %s could not be created!" ).c_str(),  m_pcInput->GetBuffer()[0].c_str() );
+					zBuffer.Format( GS( ID_MSG_NEWDIR_ERROR_TEXT, "The directory %s could not be created!" ).c_str(), cName.c_str() );
+					zBuffer += os::String( "\n" ) + strerror( nError );
 					os::Alert* pcAlert = new os::Alert( GS( ID_MSG_NEWDIR_ERROR_TITLE, "New directory" ), zBuffer, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_NEWDIR_ERROR_CLOSE, "Ok" ).c_str(), NULL );
 					pcAlert->Go( new os::Invoker( 0 ) );
 				}
@@ -183,9 +181,7 @@ private:
 
 Window* Directory::CreateDirectoryDialog( const Messenger & cMsgTarget, Message* pcCreateMsg, String cDefaultName )
 {
-	os::String cPath;
-	GetPath( &cPath );
-	NewDirParams_s *psParams = new NewDirParams_s( this, cMsgTarget, pcCreateMsg, cDefaultName );
+	NewDirParams_s *psParams = new NewDirParams_s( *this, cMsgTarget, pcCreateMsg, cDefaultName );
 	NewDirWin* pcWin = new NewDirWin( psParams, os::Rect( 0, 0, 250, 70 ) );
 	
 	return( pcWin );

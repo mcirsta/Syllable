@@ -47,21 +47,17 @@ class Bitmap;
 class Image;
 class Menu;
 class RegistrarManager;
-class NodeMonitor;
 
 class DirectoryIconData : public IconData
 {
 public:
 	DirectoryIconData()
 	{
-		m_pcMonitor = NULL;
 	}
-	~DirectoryIconData();
 
 	os::String m_zPath;
 	struct stat m_sStat;
 	bool m_bBrokenLink;
-	os::NodeMonitor* m_pcMonitor;
 private:
 	DirectoryIconData& operator=( const DirectoryIconData& );
 	DirectoryIconData( const DirectoryIconData& );
@@ -103,8 +99,8 @@ public:
 	virtual void  MouseMove( const Point& cNewPos, int nCode, uint32_t nButtons, Message* pcData );
     virtual void  KeyDown( const char* pzString, const char* pzRawString, uint32_t nQualifiers );
 private:
-	enum { M_ADD_ENTRY, M_UPDATE_ENTRY, M_REMOVE_ENTRY, M_LAYOUT, M_REREAD, M_MOUNT = 100, M_UNMOUNT, 
-    		M_NEW_DIR, M_DELETE, M_RENAME, M_OPEN_WITH, M_INFO, M_MOVE_TO_TRASH, M_EMPTY_TRASH, M_JOB_END, M_JOB_END_REREAD,
+	enum { M_ADD_ENTRY, M_UPDATE_ENTRY, M_REMOVE_ENTRY, M_LAYOUT, M_DIR_ERROR, M_REREAD,
+    		M_NEW_DIR = 100, M_DELETE, M_RENAME, M_OPEN_WITH, M_INFO, M_MOVE_TO_TRASH, M_EMPTY_TRASH, M_JOB_END,
     		M_PASTE_COPY, M_PASTE_MOVE, M_PASTE_LINK, M_COPY };
 
     IconDirectoryView& operator=( const IconDirectoryView& );

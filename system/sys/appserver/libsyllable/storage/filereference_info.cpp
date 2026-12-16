@@ -22,6 +22,7 @@
 #include <syllable/types.h>
 #include <syllable/filesystem.h>
 #include <gui/window.h>
+#include <gui/requesters.h>
 #include <gui/layoutview.h>
 #include <gui/dropdownmenu.h>
 #include <gui/button.h>
@@ -103,15 +104,16 @@ public:
 		m_cMessenger = cViewTarget;
 		m_pcChangeMsg = pcChangeMsg;
 		
-		/* Create file system node */
-		os::FSNode cNode;
-		if( cNode.SetTo( zFile ) != 0 )
+		/* Get stat: of the link itself if it leads nowhere */
+		if( stat( zFile.c_str(), &sStat ) < 0 && lstat( zFile.c_str(), &sStat ) < 0 )
 		{
-			throw errno_exception( "Failed to open node" );
+			throw errno_exception( "Failed to stat node" );
 		}
 		
-		/* Get stat */
-		cNode.GetStat( &sStat );
+		/* Only a file that can be read shows its attributes */
+		os::FSNode cNode;
+		if( S_ISREG( sStat.st_mode ) || S_ISDIR( sStat.st_mode ) )
+			cNode.SetTo( zFile );
 		
 		/* Calculate size string */
 		if( S_ISDIR( sStat.st_mode ) || S_ISLNK( sStat.st_mode ) )
@@ -159,6 +161,8 @@ public:
 					case ATTR_TYPE_STRING:
 					{
 						int nLength = cNode.ReadAttr( zAttribute, sInfo.ai_type, zBuffer, 0, 4095 );
+						if( nLength < 0 )
+							break;
 						zBuffer[nLength] = 0;						
 						sAttrib.zValue = zBuffer;
 					}
@@ -407,6 +411,7 @@ public:
 		os::Image* pcImage = m_pcImageView->GetImage();
 		m_pcImageView->SetImage( NULL );
 		delete( pcImage );
+		delete( m_pcChangeMsg );
 		if( m_pcCatalog )
 			m_pcCatalog->Release();
 	}
@@ -424,13 +429,7 @@ public:
 				if( nSelection == 1 )
 				{
 					/* Executable */
-					char zString[255] = "application/x-executable";
-					int nFd = open( m_zFile.c_str(), O_RDWR );
-					if( nFd >= 0 )
-					{
-						write_attr( nFd, "os::MimeType", ATTR_TYPE_STRING, zString, strlen( zString ) );
-						close( nFd );
-					}
+					SetType( "application/x-executable" );
 				}
 				else if( nSelection > 1 )
 				{
@@ -440,17 +439,9 @@ public:
 						os::RegistrarManager* pcManager = os::RegistrarManager::Get();
 						os::Message cMsg = pcManager->GetType( nSelection - 2 );
 						os::String zMimeType;
-						if( cMsg.FindString( "mimetype", &zMimeType ) == 0 )
-						{
-							/* Write it */
-							int nFd = open( m_zFile.c_str(), O_RDWR );
-							if( nFd >= 0 )
-							{
-								write_attr( nFd, "os::MimeType", ATTR_TYPE_STRING, zMimeType.c_str(), zMimeType.Length() );
-								close( nFd );
-							}
-						}
 						pcManager->Put();
+						if( cMsg.FindString( "mimetype", &zMimeType ) == 0 )
+							SetType( zMimeType );
 					} catch( ... )
 					{
 					}
@@ -470,6 +461,23 @@ public:
 	}
 	
 private:
+	/* Writes the type that the user has chosen */
+	void SetType( const os::String& zMimeType )
+	{
+		int nFd = open( m_zFile.c_str(), O_RDWR | O_CLOEXEC );
+		if( nFd >= 0 && write_attr( nFd, "os::MimeType", ATTR_TYPE_STRING, zMimeType.c_str(), zMimeType.Length() ) >= 0 )
+		{
+			close( nFd );
+			return;
+		}
+		os::String zText;
+		zText.Format( GS( ID_MSG_FILEINFO_ERROR_TYPE, "The type of %s cannot be changed:\n%s" ).c_str(), os::Path( m_zFile ).GetLeaf().c_str(), strerror( errno ) );
+		if( nFd >= 0 )
+			close( nFd );
+		os::Alert* pcAlert = new os::Alert( GS( ID_MSG_FILEINFO_WINDOW_TITLE, "Info" ), zText, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_FILEINFO_WINDOW_OK_BUTTON, "Ok" ).c_str(), NULL );
+		pcAlert->Go( new os::Invoker( 0 ) );
+	}
+
 	os::Messenger		m_cMessenger;
 	os::Message*		m_pcChangeMsg;
 	os::String			m_zFile;

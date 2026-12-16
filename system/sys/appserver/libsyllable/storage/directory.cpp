@@ -254,22 +254,7 @@ status_t Directory::FDChanged( int nNewFD, const struct stat & sStat )
  *****************************************************************************/
 status_t Directory::SetPath( const String& cPath, int nOpenMode )
 {
-	status_t nError;
-	
-	if(nError = FSNode::SetTo(cPath, nOpenMode) > 0)
-		return ( nError );
-	
-	if( S_ISDIR( GetMode( false ) ) == false )
-	{
-		throw errno_exception( "Node is not a directory", ENOTDIR );
-	}
-	m->m_hDirIterator = fdopendir( GetFileDescriptor() );
-	if( m->m_hDirIterator == NULL )
-	{
-		throw errno_exception( "Failed to create directory iterator" );
-	}
-	
-	return ( nError );
+	return ( FSNode::SetTo( cPath, nOpenMode ) );
 }
 
 /** Open a directory using a path.

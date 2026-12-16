@@ -41,6 +41,7 @@
 #include <string>
 
 #include "catalogs/libsyllable.h"
+#include "file_name.h"
 
 
 #define GS( x, def )		( m_pcCatalog ? m_pcCatalog->GetString( x, def ) : def )
@@ -75,6 +76,7 @@ public:
 		os::String cTitle;
 		cTitle.Format( GS( ID_MSG_RENAMEFILE_WINDOW_TITLE, "Rename %s" ).c_str(),
 			os::Path( psParams->m_cPath ).GetLeaf().c_str() );
+		SetTitle( cTitle );
 			
 		/* Create main view */
 		m_pcView = new os::LayoutView( GetBounds(), "main_view" );
@@ -109,12 +111,13 @@ public:
 	
 		AddChild( m_pcView );
 		
-		m_pcOk->SetTabOrder( 0 );
 		m_pcInput->SetTabOrder( 0 );
+		m_pcOk->SetTabOrder( 1 );
 		
 		SetDefaultButton( m_pcOk );
 		
-		m_pcOk->MakeFocus();
+		m_pcInput->MakeFocus();
+		m_pcInput->SelectAll( false );
 		
 		
 	}
@@ -134,47 +137,15 @@ public:
 		{
 			case 0:
 			{
-				bool bError = false;
-				os::String cPath;
-				cPath = m_psParams->m_cPath;
-				
-				try {
-					
-					
-					//printf( "%s %s %s\n", os::Path( cPath ).GetDir().GetPath().c_str(),
-					//					os::Path( cPath ).GetLeaf().c_str(),
-						//				m_pcInput->GetBuffer()[0].c_str() );
-										
-					if( os::Path( cPath ).GetLeaf() == m_pcInput->GetBuffer()[0] )
-					{
-						if( m_psParams->m_pcMsg )
-						{
-							m_psParams->m_pcMsg->AddBool( "success", true );
-							m_psParams->m_cViewTarget.SendMessage( m_psParams->m_pcMsg );
-						}
-				
-						PostMessage( os::M_QUIT );
-						break;
-					}
-				
-					try
-					{
-						FileReference cRef( cPath );
-						if( cRef.Rename( m_pcInput->GetBuffer()[0] ) != 0 )
-							bError = true;
-					} catch( ... )
-					{
-						bError = true;
-					}
-					
-				}
-				catch( ... ) {
-					bError = true;
-				}
-				
+				os::String cPath = m_psParams->m_cPath;
+				os::String cName = m_pcInput->GetBuffer()[0];
+				bool bError = !( os::Path( cPath ).GetLeaf() == cName ) && !Rename( cPath, cName );
+
 				if( bError ) {
+					int nError = errno;
 					os::String zBuffer;
 					zBuffer.Format( GS( ID_MSG_RENAMEFILE_ERROR_TEXT, "%s could not be renamed!" ).c_str(), os::Path( cPath ).GetLeaf().c_str() );
+					zBuffer += os::String( "\n" ) + strerror( nError );
 					os::Alert* pcAlert = new os::Alert( GS( ID_MSG_RENAMEFILE_ERROR_TITLE, "Rename" ), zBuffer, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_RENAMEFILE_ERROR_CLOSE, "Ok" ).c_str(), NULL );
 					pcAlert->Go( new os::Invoker( 0 ) );
 				}
@@ -195,6 +166,26 @@ public:
 	}
 	
 private:
+	/* Another file is not replaced, which rename() would do */
+	static bool Rename( const os::String& cPath, const os::String& cName )
+	{
+		struct stat sOld;
+		struct stat sNew;
+		os::Path cNewPath = os::Path( cPath ).GetDir();
+
+		if( !is_file_name( cName ) )
+			return( false );
+		cNewPath.Append( cName );
+		if( lstat( cPath.c_str(), &sOld ) < 0 )
+			return( false );
+		if( lstat( cNewPath.GetPath().c_str(), &sNew ) == 0 && ( sOld.st_dev != sNew.st_dev || sOld.st_ino != sNew.st_ino ) )
+		{
+			errno = EEXIST;
+			return( false );
+		}
+		return( rename( cPath.c_str(), cNewPath.GetPath().c_str() ) == 0 );
+	}
+
 	RenameFileParams_s* m_psParams;
 	os::LayoutView*		m_pcView;
 	os::Button*			m_pcOk;
