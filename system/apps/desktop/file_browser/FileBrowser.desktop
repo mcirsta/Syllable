@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=File Browser
+Name[da]=Filhåndtering
+Name[el]=Περιηγητής Αρχείων
+Name[es]=Navegador de archivos
+Name[hu]=Fájlkezelö
+Name[nl]=Bestandsbeheer
+Name[ru]=Файловый менеджер
+Name[sv]=Filhanterare
+Exec=FileBrowser
+Icon=FileBrowser
+Categories=System;FileManager;
+MimeType=inode/directory;

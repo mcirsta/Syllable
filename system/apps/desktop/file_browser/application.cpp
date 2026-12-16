@@ -17,7 +17,6 @@
  *  MA 02111-1307, USA
  */
  
-#include <iostream>
 #include "application.h"
 #include "mainwindow.h"
 
@@ -37,13 +36,3 @@ bool App::OkToQuit()
 {
 	return( true );
 }
-
-
-
-
-
-
-
-
-
-

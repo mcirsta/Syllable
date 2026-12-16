@@ -24,7 +24,6 @@
 enum
 {
 	M_CHANGE_DIR,
-	M_APP_QUIT,
 	M_BACK,
 	M_UP,
 	M_HOME,
@@ -37,11 +36,3 @@ enum
 };
 
 #endif
-
-
-
-
-
-
-
-

@@ -3,7 +3,7 @@
 COPTS = -c -fexceptions -ffast-math
 
 APPBIN = /system/programs
-OBJS = main.o application.o mainwindow.o toolbar.o
+OBJS = main.o application.o mainwindow.o
 
 CATALOGS = da de el es fr hu nl ru sv
 
@@ -32,7 +32,7 @@ FileBrowser: $(OBJS)
 	@echo Linking...
 	@$(CXX) $(OBJS) -o FileBrowser -lsyllable
 	@echo Adding resources...
-	@rescopy FileBrowser -r home.png up.png breaker.png view.png icon24x24.png icon48x48.png reload.png back.png 
+	@rescopy FileBrowser -r home.png up.png view.png icon24x24.png icon48x48.png reload.png back.png 
 	rescopy -a FileBrowser resources/FileBrowser.catalog
 	for CATALOG in $(CATALOGS);do \
 		echo $$CATALOG; \

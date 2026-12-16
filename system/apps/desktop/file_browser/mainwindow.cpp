@@ -19,204 +19,193 @@
  
 
 
-#include <iostream>
+#include <gui/desktop.h>
+#include <gui/menu.h>
+#include <gui/requesters.h>
+#include <gui/toolbar.h>
+#include <util/resources.h>
 #include <util/settings.h>
+#include <storage/fsnode.h>
+#include <storage/path.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
 #include "mainwindow.h"
 #include "messages.h"
 #include "resources/FileBrowser.h"
 
-void SetButtonImageFromResource( os::ImageButton* pcButton, os::String zResource )
+/* A picture of the program */
+static os::BitmapImage* LoadPicture( os::Resources* pcResources, const char* pzName )
 {
-	os::File cSelf( open_image_file( get_image_id() ) );
-	os::Resources cCol( &cSelf );		
-	os::ResStream *pcStream = cCol.GetResourceStream( zResource );
-	pcButton->SetImage( pcStream );
+	os::ResStream* pcStream = pcResources->GetResourceStream( pzName );
+	os::BitmapImage* pcImage = new os::BitmapImage( pcStream );
 	delete( pcStream );
+	return( pcImage );
 }
 
-MainWindow::MainWindow( os::String zPath ) : os::Window( os::Rect( 0, 0, 500, 400 ), "main_wnd", MSG_MAINWND_TITLE )
+MainWindow::MainWindow( const os::String& zPath ) : os::Window( os::Rect( 0, 0, 499, 399 ), "main_wnd", MSG_MAINWND_TITLE )
 {
-	
-	SetTitle( zPath );
 	CenterInScreen();
 	
 	/* Create toolbar */
-	m_pcToolBar = new os::ToolBar( os::Rect( 0, 0, GetBounds().Width(), 40 ), "" );
-	
-	os::HLayoutNode* pcNode = new os::HLayoutNode( "h_root" );
-	pcNode->SetBorders( os::Rect( 0, 4, 5, 4 ) );
-	
-	os::ImageButton* pcBreaker = new os::ImageButton(os::Rect(), "breaker", "",NULL,NULL, os::ImageButton::IB_TEXT_BOTTOM,false,false,false);
-    SetButtonImageFromResource( pcBreaker, "breaker.png" );
-    pcNode->AddChild( pcBreaker, 0.0f );
-    
-    m_pcBackButton = new os::ImageButton( os::Rect(), "back", "",new os::Message( M_BACK )
-									,NULL, os::ImageButton::IB_TEXT_BOTTOM, true, false, true );
-    m_pcBackButton->SetEnable( false );
-    SetButtonImageFromResource( m_pcBackButton, "back.png" );
-	pcNode->AddChild( m_pcBackButton, 0.0f );
-	os::ImageButton* pcUp = new os::ImageButton( os::Rect(), "up", "",new os::Message( M_UP )
-									,NULL, os::ImageButton::IB_TEXT_BOTTOM, true, false, true );
-    SetButtonImageFromResource( pcUp, "up.png" );
-	pcNode->AddChild( pcUp, 0.0f );
-	
-	os::ImageButton* pcReload = new os::ImageButton( os::Rect(), "reload", "",new os::Message( M_RELOAD )
-									,NULL, os::ImageButton::IB_TEXT_BOTTOM, true, false, true );
-	SetButtonImageFromResource( pcReload, "reload.png" );
-	pcNode->AddChild( pcReload, 0.0f );
-	
-	os::ImageButton* pcHome = new os::ImageButton( os::Rect(), "home", "",new os::Message( M_HOME )
-									,NULL, os::ImageButton::IB_TEXT_BOTTOM, true, false, true );
-	SetButtonImageFromResource( pcHome, "home.png" );
-	pcNode->AddChild( pcHome, 0.0f );
-	pcNode->AddChild( new os::HLayoutSpacer( "" ) );
-	
+	os::Resources cResources( os::this_image() );
+	os::Rect cFrame = GetBounds();
+	cFrame.bottom = 40;
+	os::ToolBar* pcToolBar = new os::ToolBar( cFrame, "toolbar", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP | os::CF_FOLLOW_RIGHT );
+	m_pcBackButton = new os::ImageButton( os::Rect(), "back", "", new os::Message( M_BACK ), LoadPicture( &cResources, "back.png" ),
+										os::ImageButton::IB_TEXT_BOTTOM, true, false, true );
+	m_pcBackButton->SetEnable( false );
+	pcToolBar->AddChild( m_pcBackButton, os::ToolBar::TB_FIXED_WIDTH );
+	pcToolBar->AddButton( "up", "", LoadPicture( &cResources, "up.png" ), new os::Message( M_UP ) );
+	pcToolBar->AddButton( "reload", "", LoadPicture( &cResources, "reload.png" ), new os::Message( M_RELOAD ) );
+	pcToolBar->AddButton( "home", "", LoadPicture( &cResources, "home.png" ), new os::Message( M_HOME ) );
+	pcToolBar->AddSeparator( "separator" );
 	
 	/* Create popupmenu */
-	os::Menu* pcPopupMenu = new os::Menu( os::Rect(), "", os::ITEMS_IN_COLUMN );
-	pcPopupMenu->AddItem( MSG_MENU_VIEW_ICONS, new os::Message( M_VIEW_ICONS ) );
-	pcPopupMenu->AddItem( MSG_MENU_VIEW_LIST, new os::Message( M_VIEW_LIST ) );
-	pcPopupMenu->AddItem( MSG_MENU_VIEW_DETAILS, new os::Message( M_VIEW_DETAILS ) );
-	pcPopupMenu->AddItem( new os::MenuSeparator() );
-	pcPopupMenu->AddItem( MSG_MENU_VIEW_SAVE, new os::Message( M_SAVE_WINDOW ) );
-	pcPopupMenu->AddItem( MSG_MENU_VIEW_SAVE_DEFAULT, new os::Message( M_SAVE_DEFAULT ) );
-	pcPopupMenu->SetTargetForItems( this );
+	os::Menu* pcMenu = new os::Menu( os::Rect(), "", os::ITEMS_IN_COLUMN );
+	pcMenu->AddItem( MSG_MENU_VIEW_ICONS, new os::Message( M_VIEW_ICONS ) );
+	pcMenu->AddItem( MSG_MENU_VIEW_LIST, new os::Message( M_VIEW_LIST ) );
+	pcMenu->AddItem( MSG_MENU_VIEW_DETAILS, new os::Message( M_VIEW_DETAILS ) );
+	pcMenu->AddItem( new os::MenuSeparator() );
+	pcMenu->AddItem( MSG_MENU_VIEW_SAVE, new os::Message( M_SAVE_WINDOW ) );
+	pcMenu->AddItem( MSG_MENU_VIEW_SAVE_DEFAULT, new os::Message( M_SAVE_DEFAULT ) );
+	pcMenu->SetTargetForItems( this );
+	pcToolBar->AddPopupMenu( "view", MSG_MENU_VIEW, LoadPicture( &cResources, "view.png" ), pcMenu );
 	
-	
-	os::BitmapImage* pcView = new os::BitmapImage();
-	os::File cSelf( open_image_file( get_image_id() ) );
-	os::Resources cCol( &cSelf );		
-	os::ResStream *pcStream = cCol.GetResourceStream( "view.png" );
-	pcView->Load( pcStream );
-	delete( pcStream );
-	
-	m_pcViewMenu = new os::PopupMenu( os::Rect( GetBounds().Width() - 70, 2,  GetBounds().Width() - 5, 32 ), "", MSG_MENU_VIEW, pcPopupMenu, pcView,
-						os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_RIGHT );
-	pcNode->AddChild( m_pcViewMenu );
-	
-	/* Create icon view */
-	m_pcView = new os::IconDirectoryView( os::Rect( 0, 41, GetBounds().Width(), GetBounds().Height() ), zPath, os::CF_FOLLOW_ALL );
-	m_pcView->SetDirChangeMsg( new os::Message( M_CHANGE_DIR ) );
+	/* Create icon view. It tells which directory is to be shown, and this
+	   window shows it with the style that it has. */
+	cFrame.top = cFrame.bottom + 1;
+	cFrame.bottom = GetBounds().bottom;
+	m_pcView = new os::IconDirectoryView( cFrame, zPath, os::CF_FOLLOW_ALL );
+	m_pcView->SetDirectoryLocked( true );
 
-	os::BitmapImage* pcDirIcon = static_cast<os::BitmapImage*>(m_pcView->GetDirIcon());
-	pcDirIcon->SetSize( os::Point( 24, 24 ) );
-	SetIcon( pcDirIcon->LockBitmap() );
-	delete( pcDirIcon );
-	m_cBackStack.push( zPath );
-	
-	m_pcToolBar->SetRoot( pcNode );
-	AddChild( m_pcToolBar );
+	AddChild( pcToolBar );
 	AddChild( m_pcView );
 	m_pcView->MakeFocus();	
 	
 	/* Load default folder style & window position; this will be overridden later by folder-specific settings, if any */
 	LoadDefault();
-
-	LoadWindow( false );  /* Load folder's saved style, window position */
-	m_pcView->ReRead();
+	LoadPosition( zPath );
+	ShowDirectory( zPath );
 }
 
-MainWindow::~MainWindow()
+/* Shows another directory, with the style that was saved for it */
+void MainWindow::ShowDirectory( const os::String& zPath )
 {
+	int32_t nStyle;
+	os::FSNode cNode;
+
 	m_pcView->Clear();
-}
-
-
-void MainWindow::LoadWindow( bool bStyleOnly )
-{
-	/* Load the window size and style from the attributes */
-	char zWindowString[255];
-	os::String cCurrentPath = m_pcView->GetPath();
-	memset( zWindowString, 0, 255 );
-	
-	try
+	/* not to be told of it, as we know: shown later, that would lead back here
+	   after the next directory */
+	m_pcView->SetDirChangeMsg( NULL );
+	m_pcView->SetPath( zPath );
+	m_pcView->SetDirChangeMsg( new os::Message( M_CHANGE_DIR ) );
+	SetTitle( zPath );
+	os::Image* pcIcon = m_pcView->GetDirIcon();
+	if( os::BitmapImage* pcImage = dynamic_cast<os::BitmapImage*>( pcIcon ) )
 	{
-		os::FSNode cNode( cCurrentPath );
-		if( !bStyleOnly )
-		{
-			if( cNode.ReadAttr( "os::WindowPosition", ATTR_TYPE_STRING, 
-					zWindowString, 0, 255 ) > 0 )
-			{
-				float vX = 0;
-				float vY = 0;
-				float vX2 = 0;
-				float vY2 = 0;
-			
-				sscanf( zWindowString, "%f %f %f %f", &vX, &vY, &vX2, &vY2 );
-				//printf( "%s %f %f %f %f\n", zWindowString, vX, vY, vX2, vY2 );
-			
-				if( vX < 0 ) vX = 0;
-				if( vY < 0 ) vY = 0;
-				if( vX2 < vX ) vX2 = vX + 100;
-				if( vY2 < vY ) vY2 = vY + 100;
-			
-				SetFrame( os::Rect( vX, vY, vX2, vY2 ) );
-			}
-		}
-		int32 nStyle;
-		if( cNode.ReadAttr( "os::WindowStyle", ATTR_TYPE_INT32, 
-					&nStyle, 0, sizeof( int32 ) ) == sizeof( int32 ) )
-		{
-			if( nStyle < 0 || nStyle > 2 )
-				nStyle = 0;
-			m_pcView->SetView( (os::IconView::view_type)nStyle );
-		}
-	} catch( ... )
-	{
+		SetIcon( pcImage->LockBitmap() );
+		pcImage->UnlockBitmap();
 	}
+	delete( pcIcon );
+	if( cNode.SetTo( zPath ) >= 0 &&
+		cNode.ReadAttr( "os::WindowStyle", ATTR_TYPE_INT32, &nStyle, 0, sizeof( nStyle ) ) == sizeof( nStyle ) &&
+		nStyle >= os::IconView::VIEW_ICONS && nStyle <= os::IconView::VIEW_DETAILS )
+		m_pcView->SetView( (os::IconView::view_type)nStyle );
+	m_pcView->ReRead();
+	m_pcBackButton->SetEnable( !m_cBackStack.empty() );
 }
 
+/* Goes to another directory, from which the user can go back */
+void MainWindow::ChangeDirectory( const os::String& zPath )
+{
+	os::String zOld = m_pcView->GetPath();
+
+	if( zPath == zOld )
+		return;
+	m_cBackStack.push( zOld );
+	ShowDirectory( zPath );
+}
+
+/* Puts the window where it was when the directory was saved, if that is on
+   the screen */
+void MainWindow::LoadPosition( const os::String& zPath )
+{
+	char zPosition[255] = "";
+	os::FSNode cNode;
+	os::Rect cFrame;
+
+	if( cNode.SetTo( zPath ) < 0 ||
+		cNode.ReadAttr( "os::WindowPosition", ATTR_TYPE_STRING, zPosition, 0, sizeof( zPosition ) - 1 ) <= 0 )
+		return;
+	if( sscanf( zPosition, "%f %f %f %f", &cFrame.left, &cFrame.top, &cFrame.right, &cFrame.bottom ) == 4 )
+		PutWindow( cFrame );
+}
+
+/* Moves the window to a frame that was saved, perhaps for another screen */
+void MainWindow::PutWindow( os::Rect cFrame )
+{
+	os::Point cScreen( os::Desktop().GetResolution() );
+
+	if( cFrame.Width() < 100 || cFrame.Height() < 100 )
+		return;
+	if( cFrame.left < 0 || cFrame.top < 0 || cFrame.left > cScreen.x - 50 || cFrame.top > cScreen.y - 50 )
+		return;
+	SetFrame( cFrame );
+}
+
+/* Saves the window size and style with the directory */
 void MainWindow::SaveWindow()
 {
-	/* Save the window size and style as an attribute */
-	char zWindowString[255];
-	os::String cCurrentPath = m_pcView->GetPath();
+	char zPosition[255];
+	os::Rect cFrame = GetFrame();
+	int32_t nStyle = m_pcView->GetView();
+	os::FSNode cNode;
 	
-	sprintf( zWindowString, "%f %f %f %f", GetFrame().left, GetFrame().top, 
-			GetFrame().right, GetFrame().bottom );
-	try
+	snprintf( zPosition, sizeof( zPosition ), "%f %f %f %f", cFrame.left, cFrame.top, cFrame.right, cFrame.bottom );
+	if( cNode.SetTo( m_pcView->GetPath() ) < 0 ||
+		cNode.WriteAttr( "os::WindowPosition", O_TRUNC, ATTR_TYPE_STRING, zPosition, 0, strlen( zPosition ) ) < 0 ||
+		cNode.WriteAttr( "os::WindowStyle", O_TRUNC, ATTR_TYPE_INT32, &nStyle, 0, sizeof( nStyle ) ) < 0 )
 	{
-		os::FSNode cNode( cCurrentPath );
-		cNode.WriteAttr( "os::WindowPosition", O_TRUNC, ATTR_TYPE_STRING, 
-				zWindowString, 0, strlen( zWindowString ) );
-		int32 nStyle = m_pcView->GetView();
-		cNode.WriteAttr( "os::WindowStyle", O_TRUNC, ATTR_TYPE_INT32, 
-				&nStyle, 0, sizeof( int32 ) );
-	} catch( ... )
-	{
+		os::String zText;
+		zText.Format( MSG_ERROR_SAVE.c_str(), m_pcView->GetPath().c_str(), strerror( errno ) );
+		os::Alert* pcAlert = new os::Alert( MSG_MAINWND_TITLE, zText, os::Alert::ALERT_WARNING, 0, MSG_ERROR_CLOSE.c_str(), NULL );
+		pcAlert->Go( new os::Invoker( 0 ) );
 	}
 }
 
 void MainWindow::LoadDefault()
 {
-	os::Settings* pcSettings = new os::Settings();
-	pcSettings->Load();
-	int32 nStyle = pcSettings->GetInt32( "default_style", 0 );
-	if( nStyle > 2 || nStyle < 0 ) nStyle = 0;
+	os::Settings cSettings;
+	cSettings.Load();
+	int32_t nStyle = cSettings.GetInt32( "default_style", os::IconView::VIEW_ICONS );
+	if( nStyle < os::IconView::VIEW_ICONS || nStyle > os::IconView::VIEW_DETAILS )
+		nStyle = os::IconView::VIEW_ICONS;
 	m_pcView->SetView( (os::IconView::view_type)nStyle );
-	os::Rect cFrame = pcSettings->GetRect( "default_window_position", GetFrame() );
-	int32 nOffset = pcSettings->GetInt32( "last_offset", -1 );   /* An offset so that new windows don't cover previous windows */
+	os::Rect cFrame = cSettings.GetRect( "default_window_position", GetFrame() );
+	int32_t nOffset = cSettings.GetInt32( "last_offset", -1 );   /* An offset so that new windows don't cover previous windows */
 	nOffset = (nOffset + 1) % 5;
-	pcSettings->SetInt32( "last_offset", nOffset );   /* Increment the offset & save it */
-	pcSettings->Save();
-	cFrame.left += 20*nOffset;
-	cFrame.right += 20*nOffset;
-	cFrame.top += 20*nOffset;
-	cFrame.bottom += 20*nOffset;
-	SetFrame( cFrame );
-	delete pcSettings;
+	cSettings.SetInt32( "last_offset", nOffset );   /* Increment the offset & save it */
+	cSettings.Save();
+	PutWindow( cFrame + os::Point( 20 * nOffset, 20 * nOffset ) );
 }
 
 void MainWindow::SaveDefault()
 {
 	/* Save the window style & position to the settings file as the default */
-	os::Settings* pcSettings = new os::Settings();
-	pcSettings->Load();
-	pcSettings->SetInt32( "default_style", m_pcView->GetView() );
-	pcSettings->SetRect( "default_window_position", GetFrame() );
-	pcSettings->SetInt32( "next_offset", 0 );   /* An offset so that new windows don't cover previous windows */
-	pcSettings->Save();
-	delete pcSettings;
+	os::Settings cSettings;
+	cSettings.Load();
+	cSettings.SetInt32( "default_style", m_pcView->GetView() );
+	cSettings.SetRect( "default_window_position", GetFrame() );
+	cSettings.SetInt32( "last_offset", -1 );   /* The next window opens there */
+	cSettings.Save();
+}
+
+void MainWindow::SetStyle( os::IconView::view_type eStyle )
+{
+	m_pcView->SetView( eStyle );
+	m_pcView->ReRead();  /* ReRead after view change to ensure that correct-sized icons are used */
 }
 
 void MainWindow::HandleMessage( os::Message* pcMessage )
@@ -226,61 +215,29 @@ void MainWindow::HandleMessage( os::Message* pcMessage )
 		case M_CHANGE_DIR:
 		{
 			os::String zPath;
-			if( pcMessage->FindString( "file/path", &zPath.str() ) != 0 )
-				break;
-			
-			m_pcView->SetPath( zPath );
-			m_pcView->Clear();
-			LoadWindow( true );
-			m_pcView->ReRead();
-			
-			/* Get the new directory icon */
-			os::BitmapImage* pcImage = static_cast<os::BitmapImage*>(m_pcView->GetDirIcon());
-			if( pcImage )
-			{
-				pcImage->SetSize( os::Point( 24, 24 ) );
-				SetIcon( pcImage->LockBitmap() );
-				delete( pcImage );
-			}
-			SetTitle( m_pcView->GetPath() );
-			m_cBackStack.push( m_pcView->GetPath() );
-			if( m_cBackStack.size() > 1 )
-				m_pcBackButton->SetEnable( true );
-			else
-				m_pcBackButton->SetEnable( false );
-			
+			if( pcMessage->FindString( "file/path", &zPath ) == 0 )
+				ChangeDirectory( zPath );
 			break;
 		}
 		case M_BACK:
 		{
-			if( m_cBackStack.size() > 1 )
+			if( !m_cBackStack.empty() )
 			{
+				os::String zPath = m_cBackStack.top();
 				m_cBackStack.pop();
-				os::String cNewPath = m_cBackStack.top();
-				m_cBackStack.pop();
-				os::Message* pcMsg = new os::Message( M_CHANGE_DIR );
-				pcMsg->AddString( "file/path", cNewPath );
-				PostMessage( pcMsg, this );
-				delete( pcMsg );
+				ShowDirectory( zPath );
 			}
 			break;
 		}
 		case M_UP:
 		{
-			os::Message* pcMsg = new os::Message( M_CHANGE_DIR );
-			os::Path cPath( m_pcView->GetPath().c_str() );
-			pcMsg->AddString( "file/path", cPath.GetDir().GetPath() );
-			PostMessage( pcMsg, this );
-			delete( pcMsg );
+			ChangeDirectory( os::Path( m_pcView->GetPath() ).GetDir().GetPath() );
 			break;
 		}
 		case M_HOME:
 		{
-			const char *pzHome = getenv( "HOME" );
-			os::Message* pcMsg = new os::Message( M_CHANGE_DIR );
-			pcMsg->AddString( "file/path", pzHome );
-			PostMessage( pcMsg, this );
-			delete( pcMsg );
+			const char* pzHome = getenv( "HOME" );
+			ChangeDirectory( pzHome != NULL ? pzHome : "/" );
 			break;
 		}
 		case M_RELOAD:
@@ -290,20 +247,17 @@ void MainWindow::HandleMessage( os::Message* pcMessage )
 		}
 		case M_VIEW_ICONS:
 		{
-			m_pcView->SetView( os::IconDirectoryView::VIEW_ICONS );
-			m_pcView->ReRead();  /* ReRead after view change to ensure that correct-sized icons are used */
+			SetStyle( os::IconView::VIEW_ICONS );
 			break;
 		}
 		case M_VIEW_LIST:
 		{
-			m_pcView->SetView( os::IconDirectoryView::VIEW_LIST );
-			m_pcView->ReRead();
+			SetStyle( os::IconView::VIEW_LIST );
 			break;
 		}
 		case M_VIEW_DETAILS:
 		{
-			m_pcView->SetView( os::IconDirectoryView::VIEW_DETAILS );
-			m_pcView->ReRead();
+			SetStyle( os::IconView::VIEW_DETAILS );
 			break;
 		}
 		case M_SAVE_WINDOW:
@@ -316,33 +270,16 @@ void MainWindow::HandleMessage( os::Message* pcMessage )
 			SaveDefault();
 			break;
 		}
-		case M_APP_QUIT:
-		{
-			OkToQuit();
-			break;
-		}
-		
-		break;
+		default:
+			os::Window::HandleMessage( pcMessage );
 	}
 }
+
 bool MainWindow::OkToQuit()
 {
+	/* not while files are copied or moved */
 	if( m_pcView->JobsPending() )
 		return( false );
 	os::Application::GetInstance()->PostMessage( os::M_QUIT );
 	return( true );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

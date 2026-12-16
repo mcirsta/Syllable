@@ -17,34 +17,28 @@
  *  MA 02111-1307, USA
  */
  
+#include <stdlib.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #include "application.h"
 
+/* FileBrowser [DIRECTORY]: without one the user's home */
 int main( int argc, char *argv[] )
 {
 	const char *pzHome = getenv( "HOME" );
-	App* pcApp = NULL;
+	os::String zPath = pzHome != NULL ? pzHome : "/";
 	struct stat sStat;
 	
-	if ( ( argc > 1 ) && ( lstat( argv[1], &sStat ) >= 0 ) )
+	if( argc > 1 && stat( argv[1], &sStat ) >= 0 && S_ISDIR( sStat.st_mode ) )
 	{
-		pcApp = new App( argv[1] );
+		zPath = argv[1];
+		char* pzDirectory = argv[1][0] != '/' ? getcwd( NULL, 0 ) : NULL;
+		if( pzDirectory != NULL )
+			zPath = os::String( pzDirectory ) + "/" + argv[1];
+		free( pzDirectory );
 	}
-	else
-	{
-		pcApp = new App( pzHome );
-	}
+
+	App* pcApp = new App( zPath );
 	pcApp->Run();
 	return( 0 );
 }
-
-
-
-
-
-
-
-
-
-
-
