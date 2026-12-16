@@ -1,7 +1,8 @@
 /*
  * Test program for the Linux system calls, built against musl:
  * sockets. A connection and datagrams over the loopback address, the
- * addresses the kernel reports, options, and the cases that must fail.
+ * addresses the kernel reports, options, connect() that does not wait or
+ * that signals end, and the cases that must fail.
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -9,12 +10,15 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#define CONNECTIONS	200
 
 static struct sockaddr_in loopback( int nPort )
 {
@@ -181,6 +185,126 @@ static void connection( void )
 	close( nFile );
 }
 
+/* A socket that listens on a port of its own, which goes into *psAddress. */
+static int listener( struct sockaddr_in *psAddress )
+{
+	socklen_t nSize = sizeof( *psAddress );
+	int nListen = socket( AF_INET, SOCK_STREAM, 0 );
+
+	*psAddress = loopback( 0 );
+	bind( nListen, ( struct sockaddr * )psAddress, nSize );
+	listen( nListen, 5 );
+	getsockname( nListen, ( struct sockaddr * )psAddress, &nSize );
+	return ( nListen );
+}
+
+static int socket_error( int nFile )
+{
+	int nError = -1;
+	socklen_t nSize = sizeof( nError );
+
+	getsockopt( nFile, SOL_SOCKET, SO_ERROR, &nError, &nSize );
+	return ( nError );
+}
+
+static const char *try_connect( int nFile, const struct sockaddr_in *psAddress )
+{
+	return ( ( connect( nFile, ( const struct sockaddr * )psAddress, sizeof( *psAddress ) ) == 0 ) ? "connected" : strerror( errno ) );
+}
+
+static void connect_without_waiting( void )
+{
+	struct sockaddr_in sAddress;
+	struct pollfd sPoll;
+	int nListen = listener( &sAddress );
+
+	sPoll.fd = socket( AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0 );
+	sPoll.events = POLLOUT;
+	printf( "without waiting: %s", try_connect( sPoll.fd, &sAddress ) );
+	printf( ", poll: %d", poll( &sPoll, 1, 10000 ) );
+	printf( ", error %d", socket_error( sPoll.fd ) );
+	printf( ", again: %s", try_connect( sPoll.fd, &sAddress ) );
+	printf( ", again: %s\n", try_connect( sPoll.fd, &sAddress ) );
+	close( sPoll.fd );
+	close( nListen );
+
+	sPoll.fd = socket( AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0 );
+	printf( "to a closed port: %s", try_connect( sPoll.fd, &sAddress ) );
+	printf( ", poll: %d", poll( &sPoll, 1, 10000 ) );
+	printf( ", error: %s", strerror( socket_error( sPoll.fd ) ) );
+	printf( ", again: %s\n", try_connect( sPoll.fd, &sAddress ) );
+	close( sPoll.fd );
+}
+
+static volatile sig_atomic_t g_nSignals;
+
+static void count_signal( int nSignal )
+{
+	g_nSignals++;
+}
+
+/* Connects again and again while another process sends signals. Each time
+ * connect() says that it is done there must be a connection. */
+static void connect_with_signals( const char *pzName, int nFlags )
+{
+	struct sigaction sAction = { .sa_handler = count_signal, .sa_flags = nFlags };
+	struct sockaddr_in sAddress;
+	int nListen = listener( &sAddress );
+	int nConnected = 0;
+	int nEnded = 0;
+	pid_t hChild;
+	int i;
+
+	sigaction( SIGUSR1, &sAction, NULL );
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		for ( ;; )
+		{
+			kill( getppid(), SIGUSR1 );
+			usleep( 100 );
+		}
+	}
+	for ( i = 0; i < CONNECTIONS; ++i )
+	{
+		int nFile = socket( AF_INET, SOCK_STREAM, 0 );
+		int nOther;
+		char cByte = 0;
+
+		while ( connect( nFile, ( struct sockaddr * )&sAddress, sizeof( sAddress ) ) < 0 )
+		{
+			if ( errno != EINTR )
+			{
+				printf( "connect: %s\n", strerror( errno ) );
+				break;
+			}
+			nEnded++;
+		}
+		if ( send( nFile, "x", 1, MSG_NOSIGNAL ) == 1 )
+		{
+			while ( ( nOther = accept( nListen, NULL, NULL ) ) < 0 && errno == EINTR )
+				;
+			while ( recv( nOther, &cByte, 1, 0 ) < 0 && errno == EINTR )
+				;
+			nConnected += ( cByte == 'x' );
+			close( nOther );
+		}
+		close( nFile );
+	}
+	kill( hChild, SIGKILL );
+	while ( waitpid( hChild, NULL, 0 ) < 0 && errno == EINTR )
+		;
+	signal( SIGUSR1, SIG_DFL );
+	close( nListen );
+	printf( "%s: %d of %d connected, signals came %d", pzName, nConnected, CONNECTIONS, g_nSignals > 0 );
+	if ( nFlags & SA_RESTART )
+	{
+		printf( ", calls that ended %d", nEnded );
+	}
+	printf( "\n" );
+	fprintf( stderr, "(%d signals, %d calls ended)\n", ( int )g_nSignals, nEnded );
+}
+
 static void datagrams( void )
 {
 	struct sockaddr_in sAddress = loopback( 0 );
@@ -253,6 +377,9 @@ int main( void )
 {
 	setvbuf( stdout, NULL, _IONBF, 0 );
 	connection();
+	connect_without_waiting();
+	connect_with_signals( "signals that restart calls", SA_RESTART );
+	connect_with_signals( "signals that end calls", 0 );
 	datagrams();
 	failures();
 	puts( "done" );

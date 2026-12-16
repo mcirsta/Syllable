@@ -1441,6 +1441,21 @@ static int tfinsert( TCPCtrl_s *psTCPCtrl, tcpseq seq, int datalen )
 /*****************************************************************************
  * NAME:
  * DESC:
+ *	Whether connect() asked for a connection, and the other side did not
+ *	yet answer.
+ * NOTE:
+ *	Called with the tcb_hMutex locked.
+ * SEE ALSO:
+ ****************************************************************************/
+
+bool tcp_is_connecting( TCPCtrl_s *psTCPCtrl )
+{
+	return ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_ACTIVE ) != 0 && ( psTCPCtrl->tcb_nState == TCPS_SYNSENT || psTCPCtrl->tcb_nState == TCPS_SYNRCVD ) );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
  *	Wake up threads that wait for sending/receiving data or waiting for
  *	incoming connections in accept()
  * NOTE:
@@ -1476,7 +1491,7 @@ int tcp_wakeup( int type, TCPCtrl_s *psTCPCtrl )
 
 		freelen = psTCPCtrl->tcb_nSndBufSize - psTCPCtrl->tcb_nSndCount;
 
-		if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SDONE ) || psTCPCtrl->tcb_nSndCount < psTCPCtrl->tcb_nSndBufSize )
+		if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SDONE ) || ( psTCPCtrl->tcb_nSndCount < psTCPCtrl->tcb_nSndBufSize && tcp_is_connecting( psTCPCtrl ) == false ) )
 		{
 			// Wake up guy's stuck in sendmsg()
 			if ( psTCPCtrl->tcb_hSendQueue >= 0 )
@@ -2096,6 +2111,7 @@ static int tcps_synsent( TCPCtrl_s *psTCPCtrl, PacketBuf_s *psPkt )
 		}
 		tcp_set_state( psTCPCtrl, TCPS_ESTABLISHED );
 		UNLOCK( psTCPCtrl->tcb_ocsem );	// Wake up thread stuck in connect()
+		tcp_wakeup( WRITERS, psTCPCtrl );	// and in select()
 	}
 	return ( false );
 }
@@ -2164,6 +2180,7 @@ static int tcps_synrcvd( TCPCtrl_s *psTCPCtrl, PacketBuf_s *psPkt )
 			tcp_create_event( psTCPCtrl, TCP_TE_KEEPALIVE, TCP_KEEPALIVE_TIME, true );
 		}
 		UNLOCK( psTCPCtrl->tcb_ocsem );
+		tcp_wakeup( WRITERS, psTCPCtrl );
 	}
 	UNLOCK( g_hConnListMutex );
 

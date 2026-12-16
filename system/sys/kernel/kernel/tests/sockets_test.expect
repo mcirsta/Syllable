@@ -11,6 +11,10 @@ write: 5 recvmsg: 9 [two ][parts]
 end of data: 0
 the other end: status 0
 connect to a closed port: -1 Connection refused
+without waiting: Operation in progress, poll: 1, error 0, again: connected, again: Socket is connected
+to a closed port: Operation in progress, poll: 1, error: Connection refused, again: Connection aborted
+signals that restart calls: 200 of 200 connected, signals came 1, calls that ended 0
+signals that end calls: 200 of 200 connected, signals came 1
 datagram bind: 0 port chosen 1
 sendto: 8 recvfrom: 8 datagram from loopback 1 port 1
 nothing to receive: -1 Resource temporarily unavailable

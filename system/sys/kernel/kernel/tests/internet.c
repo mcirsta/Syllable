@@ -11,10 +11,14 @@
  * which internet_test.sh has written to /run/resolv.conf, so that what it
  * answers is ours to say: named.test is 10.1.2.3, and nothing else is.
  *
- * internet interfaces | names | lookup | web
+ * "silent" connects to an address of the network that nobody has, so that
+ * no answer ever comes.
+ *
+ * internet interfaces | names | lookup | web | silent
  */
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netdb.h>
@@ -26,6 +30,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -267,6 +272,45 @@ static void lookup( void )
 	waitpid( nChild, &nStatus, 0 );
 }
 
+static void nothing( int nSignal )
+{
+}
+
+static void silent( void )
+{
+	struct itimerval sTimer = { { 0, 100000 }, { 0, 100000 } };
+	struct sigaction sAction = { .sa_handler = nothing };
+	struct sockaddr_in sAddress;
+	struct pollfd sPoll;
+	int nResult;
+
+	memset( &sAddress, 0, sizeof( sAddress ) );
+	sAddress.sin_family = AF_INET;
+	sAddress.sin_port = htons( 80 );
+	sAddress.sin_addr.s_addr = inet_addr( "10.0.2.14" );
+	sPoll.fd = socket( AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0 );
+	sPoll.events = POLLOUT;
+	nResult = connect( sPoll.fd, ( struct sockaddr * )&sAddress, sizeof( sAddress ) );
+	printf( "no answer: %d %s", nResult, strerror( errno ) );
+	printf( ", poll: %d", poll( &sPoll, 1, 100 ) );
+	nResult = connect( sPoll.fd, ( struct sockaddr * )&sAddress, sizeof( sAddress ) );
+	printf( ", again: %d %s\n", nResult, strerror( errno ) );
+
+	/* a call that waits is ended by a signal, and so is the next one */
+	sigaction( SIGALRM, &sAction, NULL );
+	setitimer( ITIMER_REAL, &sTimer, NULL );
+	fcntl( sPoll.fd, F_SETFL, 0 );
+	nResult = connect( sPoll.fd, ( struct sockaddr * )&sAddress, sizeof( sAddress ) );
+	printf( "with a signal: %d %s", nResult, strerror( errno ) );
+	close( sPoll.fd );
+	sPoll.fd = socket( AF_INET, SOCK_STREAM, 0 );
+	nResult = connect( sPoll.fd, ( struct sockaddr * )&sAddress, sizeof( sAddress ) );
+	printf( ", another: %d %s", nResult, strerror( errno ) );
+	nResult = connect( sPoll.fd, ( struct sockaddr * )&sAddress, sizeof( sAddress ) );
+	printf( ", again: %d %s\n", nResult, strerror( errno ) );
+	close( sPoll.fd );
+}
+
 static void web_server( void )
 {
 	static const char zRequest[] = "GET /hello.txt HTTP/1.1\r\nHost: webhost\r\n\r\n";
@@ -328,6 +372,10 @@ int main( int argc, char **argv )
 	else if ( argc == 2 && strcmp( argv[1], "web" ) == 0 )
 	{
 		web_server();
+	}
+	else if ( argc == 2 && strcmp( argv[1], "silent" ) == 0 )
+	{
+		silent();
 	}
 	else
 	{

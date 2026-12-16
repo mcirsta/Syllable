@@ -12,6 +12,7 @@ echo "no name server yet: $?"
 echo "nameserver 10.0.2.15" > /run/resolv.conf
 cat /etc/resolv.conf
 /test/internet lookup
+/test/internet silent
 echo "- no route"
 route -n
 /test/internet web

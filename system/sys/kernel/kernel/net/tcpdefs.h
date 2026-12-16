@@ -157,6 +157,7 @@ struct _TCPCtrl
 	tcpseq tcb_finseq;	/* FIN sequence number, or 0            */
 	tcpseq tcb_pushseq;	/* PUSH sequence number, or 0           */
 	bool tcb_bNonBlock;
+	bool tcb_bConnecting;	/* connect() began it, and did not yet tell how it ended */
 	bool tcb_bSendKeepalive;
 	TCPEvent_s tcp_asEvents[OE_COUNT];
 };
@@ -245,6 +246,7 @@ int tcp_wait( TCPCtrl_s *psTCPCtrl );
 uint16 tcp_cksum( PacketBuf_s *psPkt );
 int tcp_kick( TCPCtrl_s *psTCPCtrl );
 int tcp_wakeup( int type, TCPCtrl_s *psTCPCtrl );
+bool tcp_is_connecting( TCPCtrl_s *psTCPCtrl );
 bool __tcp_abort( TCPCtrl_s *psTCPCtrl, int error, const char *pzCallerFunc, int nLineNum );
 int tcp_sync( TCPCtrl_s *ptcb );
 TCPCtrl_s *tcb_alloc( void );

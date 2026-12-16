@@ -23,6 +23,8 @@ a name server of our own: 0
  nothere.test: -2 Name does not resolve
  webhost: 0 10.0.2.100
  gethostbyname: 10.1.2.3
+no answer: -1 Operation in progress, poll: 0, again: -1 Operation already in progress
+with a signal: -1 Interrupted system call, another: -1 Interrupted system call, again: -1 Interrupted system call
 - no route
 Kernel IP routing table
 Destination     Gateway         Genmask         Flags Metric Ref    Use Iface

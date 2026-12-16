@@ -598,7 +598,7 @@ static int tcp_out( void *pData )
 					if ( ++psTCPCtrl->tcb_rexmtcount >= TCP_KEEPALIVE_PROBES )
 					{
 						printk( "Too many unacked keepalive packets. Aborting connection to %d.%d.%d.%d:%d\n", psTCPCtrl->tcb_rip[0], psTCPCtrl->tcb_rip[1], psTCPCtrl->tcb_rip[2], psTCPCtrl->tcb_rip[3], psTCPCtrl->tcb_rport );
-						tcp_abort( psTCPCtrl, EPIPE );
+						tcp_abort( psTCPCtrl, ETIMEDOUT );
 						continue;
 					}
 					atomic_or( &psTCPCtrl->tcb_flags, TCBF_NEEDOUT );
@@ -614,7 +614,7 @@ static int tcp_out( void *pData )
 				psTCPCtrl->tcb_rexmtcount++;
 				if ( psTCPCtrl->tcb_nLastReceiveTime + TCP_RXMIT_TIMEOUT * 2LL < get_system_time() )
 				{
-					tcp_abort( psTCPCtrl, EPIPE );	// FIXME: Don't beleve that's the right error code
+					tcp_abort( psTCPCtrl, ETIMEDOUT );
 					continue;
 				}
 
@@ -635,7 +635,7 @@ static int tcp_out( void *pData )
 				psTCPCtrl->tcb_rexmtcount++;
 				if ( psTCPCtrl->tcb_nLastReceiveTime + TCP_RXMIT_TIMEOUT < get_system_time() )
 				{
-					tcp_abort( psTCPCtrl, EPIPE );	// FIXME: Don't beleve that's the right error code
+					tcp_abort( psTCPCtrl, ETIMEDOUT );
 					continue;
 				}
 				else

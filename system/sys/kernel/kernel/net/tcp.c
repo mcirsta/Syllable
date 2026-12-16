@@ -293,14 +293,28 @@ static int tcp_connect( Socket_s *psSocket, const struct sockaddr *psAddr, int n
 
 	LOCK( psTCPCtrl->tcb_hMutex );
 
-	if ( psTCPCtrl->tcb_nState != TCPS_CLOSED )
+	if ( psTCPCtrl->tcb_bConnecting )
 	{
-		if( psTCPCtrl->tcb_nState == TCPS_SYNSENT )
+		/* An earlier call began this connection, and did not wait for it
+		 * or was ended by a signal: this one waits for the same. */
+		if ( psTCPCtrl->tcb_bNonBlock && tcp_is_connecting( psTCPCtrl ) )
 		{
 			nError = -EALREADY;
 			goto error;
 		}
-		else if( psTCPCtrl->tcb_nState == TCPS_ESTABLISHED )
+		goto wait;
+	}
+
+	if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_ACTIVE ) == 0 )
+	{
+		/* a connection that failed leaves nothing to begin another with */
+		nError = ( psTCPCtrl->tcb_nError != 0 ) ? -psTCPCtrl->tcb_nError : -ECONNABORTED;
+		goto error;
+	}
+
+	if ( psTCPCtrl->tcb_nState != TCPS_CLOSED )
+	{
+		if( psTCPCtrl->tcb_nState == TCPS_ESTABLISHED )
 		{
 			nError = -EISCONN;
 			goto error;
@@ -364,26 +378,41 @@ static int tcp_connect( Socket_s *psSocket, const struct sockaddr *psAddr, int n
 	atomic_or( &psTCPCtrl->tcb_flags, TCBF_NEEDOUT | TCBF_FIRSTSEND );
 	psTCPCtrl->tcb_ostate = TCPO_IDLE;
 	psTCPCtrl->tcb_nState = TCPS_SYNSENT;
+	psTCPCtrl->tcb_bConnecting = true;
+	/* the other side has from now on to answer, not from when the socket was made */
+	psTCPCtrl->tcb_nLastReceiveTime = get_system_time();
 
 	tcp_add_to_hash( psTCPCtrl );
 
 	tcp_kick( psTCPCtrl );
 
 //  TcpActiveOpens++;
-	UNLOCK( psTCPCtrl->tcb_hMutex );
-
-	if(  psTCPCtrl->tcb_bNonBlock )
-		return -EINPROGRESS;
+	if ( psTCPCtrl->tcb_bNonBlock )
+	{
+		nError = -EINPROGRESS;
+		goto error;
+	}
+wait:
+	while ( tcp_is_connecting( psTCPCtrl ) )
+	{
+		UNLOCK( psTCPCtrl->tcb_hMutex );
+		nError = lock_semaphore( psTCPCtrl->tcb_ocsem, 0, INFINITE_TIMEOUT );
+		if ( nError < 0 )
+		{
+			/* a signal: the connection goes on being made */
+			return ( nError );
+		}
+		LOCK( psTCPCtrl->tcb_hMutex );
+	}
+	psTCPCtrl->tcb_bConnecting = false;
+	if ( psTCPCtrl->tcb_nError != 0 )
+	{
+		/* the other side refused or did not answer */
+		nError = -psTCPCtrl->tcb_nError;
+	}
 	else
 	{
-		nError = lock_semaphore( psTCPCtrl->tcb_ocsem, 0, INFINITE_TIMEOUT );
-		/* Not fatal */
-		if( nError == -EINTR )
-			nError = EOK;
-		/* the wait also ends when the other side refuses or does not answer */
-		if( nError >= 0 && psTCPCtrl->tcb_nError != 0 )
-			nError = -psTCPCtrl->tcb_nError;
-		return nError;
+		nError = ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_ACTIVE ) != 0 ) ? 0 : -ECONNABORTED;
 	}
 
 error:
@@ -1164,10 +1193,7 @@ static int tcp_add_select( Socket_s *psSocket, SelectRequest_s *psReq )
 		psReq->sr_psNext = psTCPCtrl->tcb_psFirstWriteSelReq;
 		psTCPCtrl->tcb_psFirstWriteSelReq = psReq;
 
-		if ( psTCPCtrl->tcb_nSndCount < psTCPCtrl->tcb_nSndBufSize || ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SDONE ) )
-		{
-			tcp_wakeup( WRITERS, psTCPCtrl );	// Acknowlege the request right away.
-		}
+		tcp_wakeup( WRITERS, psTCPCtrl );	// Acknowlege the request right away, if there is room.
 		nError = 0;
 		break;
 	case SELECT_EXCEPT:
