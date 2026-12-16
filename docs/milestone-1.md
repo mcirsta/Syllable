@@ -472,4 +472,4 @@ One spinlock guarded all semaphores, so that processors waited for each other ov
 | 64 locks, `/tmp` | 1.0 | 1.7 | 3.0 | 5.0 | 7.1 |
 | no lock when free (item 173), `/tmp` | 1.9 | 3.9 | 7.7 | 15 | 26 |
 
-It is a model, not the kernel, and the worst case: every processor makes file calls all the time. Programs that compute are not touched by any of it. Not measured on real hardware. `semdelete_test` has four threads make, use and delete 1000 semaphores each at once, while the table grows. Next: item 173.
+It is a model, not the kernel, and the worst case: every processor makes file calls all the time. It is also too good for several processors, as most locks of a file call are shared by all processes (item 173). Programs that compute are not touched by any of it. Not measured on real hardware. `semdelete_test` has four threads make, use and delete 1000 semaphores each at once, while the table grows. Next: item 173.
