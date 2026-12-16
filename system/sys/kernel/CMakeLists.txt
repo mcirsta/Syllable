@@ -567,7 +567,7 @@ set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
 set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
 set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
 set(SYLLABLE_GCC_PREFIX "" CACHE PATH "GCC for i386-linux-musl, from tools/build-gcc.sh")
-set(SYLLABLE_LIBS_SOURCE "" CACHE PATH "zlib, libpng and FreeType source, from tools/fetch-libs.sh")
+set(SYLLABLE_LIBS_SOURCE "" CACHE PATH "zlib, libpng, FreeType and libjpeg-turbo source, from tools/fetch-libs.sh")
 set(SYLLABLE_TZDATA_SOURCE "" CACHE PATH "The time-zone database, from tools/fetch-tzdata.sh")
 if(MUSL_PREFIX AND SYLLABLE_GCC_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE AND SYLLABLE_LIBS_SOURCE AND SYLLABLE_TZDATA_SOURCE)
     set(SYLLABLE_USERLAND yes)
@@ -804,13 +804,15 @@ if(SYLLABLE_USERLAND)
     unset(MUSL_TEST_EXPECT)
 endif()
 
-# zlib, libpng and FreeType, unchanged from upstream (tools/fetch-libs.sh),
-# for the application server, which draws text and pictures with them.
+# zlib, libpng, FreeType and libjpeg-turbo, unchanged from upstream
+# (tools/fetch-libs.sh), for the application server and libsyllable, which
+# draw text and pictures with them.
 # Each is built with its own CMake and our GCC, as a shared library, into
 # SYLLABLE_LIBS (include, lib); the image has them in /usr/lib, one copy
 # for every program that uses them (owner, 2026-12-15). FreeType reads
 # compressed fonts with zlib and fonts with pictures in them with libpng;
-# the rest it can use (HarfBuzz, Brotli, bzip2) is left out.
+# the rest it can use (HarfBuzz, Brotli, bzip2) is left out. Of
+# libjpeg-turbo only libjpeg is built, with its assembler code (nasm).
 if(SYLLABLE_USERLAND)
     set(SYLLABLE_LIBS ${CMAKE_CURRENT_BINARY_DIR}/libs)
     set(libs_build ${CMAKE_CURRENT_BINARY_DIR}/libs-build)
@@ -847,8 +849,12 @@ if(SYLLABLE_USERLAND)
     set(zlib_so ${SYLLABLE_LIBS}/lib/libz.so.1)
     set(libpng_so ${SYLLABLE_LIBS}/lib/libpng16.so.16)
     set(freetype_so ${SYLLABLE_LIBS}/lib/libfreetype.so.6)
+    set(libjpeg_so ${SYLLABLE_LIBS}/lib/libjpeg.so.62)
     add_library_port(zlib ${zlib_so} zlib-1.4
         -DZLIB_BUILD_STATIC=OFF -DZLIB_BUILD_TESTING=OFF)
+    add_library_port(libjpeg ${libjpeg_so} libjpeg-turbo-3.2.1
+        -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_TOOLS=OFF -DWITH_TESTS=OFF
+        -DREQUIRE_SIMD=ON)
     set(libs_depends ${zlib_so})
     add_library_port(libpng ${libpng_so} libpng-1.6.59
         -DPNG_STATIC=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DZLIB_ROOT=${SYLLABLE_LIBS}
@@ -930,10 +936,25 @@ if(SYLLABLE_USERLAND)
 
     # libsyllable's translators (../translators), which read and write
     # pictures: plugins in lib/syllable/translators, in the image's /usr
-    set(translator_files ${SYLLABLE_LIBS}/lib/syllable/translators/png)
+    set(translator_files ${SYLLABLE_LIBS}/lib/syllable/translators/png
+        ${SYLLABLE_LIBS}/lib/syllable/translators/jpeg)
     add_syllable_project(translators ${CMAKE_CURRENT_SOURCE_DIR}/../translators
-        ${SYLLABLE_LIBS} ${translator_files})
-    add_dependencies(translators libsyllable libpng)
+        ${SYLLABLE_LIBS} "${translator_files}")
+    add_dependencies(translators libsyllable libpng libjpeg)
+
+    # a program that writes JPEG pictures with the image's libjpeg and reads
+    # them with the translator
+    set(jpeg_test ${CMAKE_CURRENT_BINARY_DIR}/jpeg_test)
+    add_custom_command(OUTPUT ${jpeg_test}/jpeg
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${jpeg_test}
+        COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include
+                -o ${jpeg_test}/jpeg ${tests}/jpeg.cpp
+                -L${SYLLABLE_LIBS}/lib -lsyllable -ljpeg
+        DEPENDS ${tests}/jpeg.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8 ${libjpeg_so}
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
+        VERBATIM)
+    add_custom_target(jpeg_program ALL DEPENDS ${jpeg_test}/jpeg)
+    add_musl_program_test(jpeg ${jpeg_test}/jpeg)
 
     # catcomp and mkres make the resources of the applications: their
     # strings and icons; keymapconv makes a keymap of the application server
@@ -1060,7 +1081,7 @@ if(SYLLABLE_USERLAND)
     # An image of our own: a CD with init, the dynamically linked bash,
     # toybox, libc.so, which is also the loader, hello as a first program,
     # in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
-    # of our GCC that it needs, zlib, libpng and FreeType, the time
+    # of our GCC that it needs, zlib, libpng, FreeType and libjpeg, the time
     # zones in /usr/share/zoneinfo, and the application server,
     # /usr/bin/appserver, with its drivers for
     # the frame buffer, the keyboards and the mice in /usr/lib/appserver,
@@ -1143,6 +1164,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libsyllable.so.8 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libz.so.1 ${zlib_so}
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libpng16.so.16 ${libpng_so}
+        COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libjpeg.so.62 ${libjpeg_so}
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libfreetype.so.6 ${freetype_so}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/lib/appserver/video
                 ${image_dir}/root/usr/lib/appserver/input
@@ -1191,7 +1213,7 @@ if(SYLLABLE_USERLAND)
                 ${CMAKE_CURRENT_BINARY_DIR}/bash_dynamic/bash ${toybox_dir}/bin/toybox
                 ${MUSL_PREFIX}/lib/libc.a ${MUSL_PREFIX}/lib/libc.so
                 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
-                ${zlib_so} ${libpng_so} ${freetype_so}
+                ${zlib_so} ${libpng_so} ${freetype_so} ${libjpeg_so}
                 ${appserver_built} ${translator_files} ${app_files} ${dock_plugin_files} ${desktop_files}
                 ${registrar_root}/bin/registrar ${icon_files} ${dock_icon_files}
                 ${type_icon_files} ${wallpaper_files}

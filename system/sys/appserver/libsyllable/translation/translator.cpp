@@ -49,7 +49,8 @@ static const struct
 	size_t nMagicSize;
 } g_asKnownFormats[] =
 {
-	{ "png", "image/png", "\x89PNG\r\n\x1a\n", 8 }
+	{ "png", "image/png", "\x89PNG\r\n\x1a\n", 8 },
+	{ "jpeg", "image/jpeg", "\xff\xd8\xff", 3 }
 };
 
 

@@ -1,0 +1,26 @@
+TEST BEGIN
+colour: 333 x 217, whole, right
+in one piece: 333 x 217, whole, right
+in pieces of 7: 333 x 217, whole, right
+in passes: 333 x 217, whole, right
+in passes, pieces of 7: 333 x 217, whole, right
+grey: 100 x 50, whole, right
+cmyk: 100 x 50, whole, right
+cmyk, not inverted: 100 x 50, whole, right
+one pixel: 1 x 1, whole, right
+with a comment: 333 x 217, whole, right
+Corrupt JPEG data: premature end of data segment
+half: 333 x 217, whole, right in part
+Corrupt JPEG data: premature end of data segment
+half, in passes: 333 x 217, whole, right
+Corrupt JPEG data: 1 extraneous bytes before marker 0xd9
+JPEG datastream contains no image
+header only: refused
+JPEG datastream contains no image
+three bytes: refused
+Unsupported marker type 0x55
+nonsense: refused
+text: no translator, -2
+done
+exit status 0
+TEST END

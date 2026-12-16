@@ -1,419 +1,332 @@
-#include <stdio.h>
-#include <setjmp.h>
+/*  The JPEG translator: reads JPEG pictures with libjpeg-turbo.
+ *
+ *  This library is free software; you can redistribute it and/or
+ *  modify it under the terms of version 2 of the GNU Library
+ *  General Public License as published by the Free Software
+ *  Foundation.
+ */
 
-#include <atheos/kdebug.h>
+#include <limits.h>
+#include <setjmp.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <algorithm>
+#include <new>
+#include <vector>
 
 #include <util/circularbuffer.h>
 #include <translation/translator.h>
 
-#include <vector>
-
-extern "C" {
-#define XMD_H
 #include <jpeglib.h>
-#undef const
-}
-
 
 using namespace os;
 
-
-
-const int max_buf = 65536;
-
-
-static int min( int a, int b ) {
-    return( (a<b) ? a : b );
-}
-
-
-struct InputStream : public jpeg_source_mgr {
-    InputStream();
-
-    uint8 m_pBuffer[max_buf];
-
-    int 	 m_nValidBufferSize;
-    unsigned int m_nBytesToSkip;
-    bool 	 m_bEOF;
-    bool 	 m_bFinalPass;
-    bool	 m_bDecodingDone;
-};
-
-struct JPEGError : public jpeg_error_mgr {
-    jmp_buf setjmp_buffer;
-};
-
-void jpgt_error_exit( j_common_ptr pcInfo )
-{
-    JPEGError* psError = static_cast<JPEGError*>(pcInfo->err);
-    
-    char zErrMsg[ JMSG_LENGTH_MAX ];
-    (*pcInfo->err->format_message)( pcInfo, zErrMsg );
-
-    dbprintf( "Warning: jpeg translator: %s\n", zErrMsg );
-    longjmp( psError->setjmp_buffer, 1 );
-}
-
-
-static void jpgt_decompress_dummy( j_decompress_ptr )
-{
-}
-
-static boolean jpgt_fill_input_buffer( j_decompress_ptr pcInfo )
-{
-    InputStream* src = static_cast<InputStream*>(pcInfo->src);
-
-    if ( src->m_bEOF ) {
-	  /* Insert a fake EOI marker - as per jpeglib recommendation */
-	src->m_pBuffer[0] = (JOCTET) 0xFF;
-	src->m_pBuffer[1] = (JOCTET) JPEG_EOI;
-	src->bytes_in_buffer = 2;
-	return( true );
-    } else {
-	return( false );  /* I/O suspension mode */
-    }
-}
-
-static void jpgt_skip_input_data( j_decompress_ptr pcInfo, long nLen )
-{
-    if ( nLen <= 0 ) {
-	return;
-    }
-
-    InputStream* src = static_cast<InputStream*>(pcInfo->src);
-    src->m_nBytesToSkip += nLen;
-
-    uint nBytesToSkip = min(src->bytes_in_buffer, src->m_nBytesToSkip);
-
-
-    if ( nBytesToSkip < src->bytes_in_buffer ) {
-	memcpy( src->m_pBuffer, src->next_input_byte + nBytesToSkip, src->bytes_in_buffer - nBytesToSkip );
-    }
-    src->bytes_in_buffer  -= nBytesToSkip;
-    src->m_nValidBufferSize  = src->bytes_in_buffer;
-    src->m_nBytesToSkip -= nBytesToSkip;
-
-      /* adjust data for jpeglib */
-    pcInfo->src->next_input_byte = (JOCTET *) src->m_pBuffer;
-    pcInfo->src->bytes_in_buffer = (size_t) src->m_nValidBufferSize;
-}
-
-
-InputStream::InputStream()
-{
-    init_source	      = jpgt_decompress_dummy;
-    fill_input_buffer = jpgt_fill_input_buffer;
-    skip_input_data   = jpgt_skip_input_data;
-    resync_to_restart = jpeg_resync_to_restart;
-    term_source	      = jpgt_decompress_dummy;
-    
-    bytes_in_buffer  = 0;
-    m_nValidBufferSize = 0;
-    m_nBytesToSkip = 0;
-    m_bEOF	     = 0;
-    next_input_byte  = m_pBuffer;
-    m_bFinalPass     = false;
-    m_bDecodingDone  = false;
-}
-
-
+/* AddData() only keeps the data; Read() decodes it, no more rows than it is
+ * asked for, so that a large picture is not in memory twice. */
 class JPEGTrans : public Translator
 {
 public:
-    JPEGTrans();
-    virtual ~JPEGTrans();
+	JPEGTrans();
+	virtual ~JPEGTrans();
 
-    virtual void     SetConfig( const Message& cConfig );
-    virtual status_t AddData( const void* pData, size_t nLen, bool bFinal );
-    virtual ssize_t  AvailableDataSize();
-    virtual ssize_t  Read( void* pData, size_t nLen );
-    virtual void     Abort();
-    virtual void     Reset();
+	virtual void     SetConfig( const Message& cConfig ) {}
+	virtual status_t AddData( const void* pData, size_t nLen, bool bFinal );
+	virtual ssize_t  AvailableDataSize();
+	virtual ssize_t  Read( void* pData, size_t nLen );
+	virtual void     Abort() {}
+	virtual void     Reset() {}
+
 private:
-    BitmapHeader       m_sBitmapHeader;
-    BitmapFrameHeader  m_sCurrentFrame;
-    CircularBuffer     m_cOutBuffer;
-    bool	       m_bTopHeaderValid;
-    bool	       m_bTopHeaderRead;
-    bool	       m_bDone;
-    uint8*	       m_pLineBuffer;
-    uint32*	       m_pConvertedBuffer;    
-    enum {
-        STATE_INIT,
-        STATE_START_DECOMPRESS,
-        STATE_DECOMPRESSING,
-        STATE_DO_OUTPUT_SCAN,
-    } m_eState;
+	/* What libjpeg calls. It only knows the members that it was given. */
+	struct Source : public jpeg_source_mgr
+	{
+		size_t m_nSkip;		/* bytes to leave out that have not come yet */
+		bool   m_bFinal;	/* no more data will come */
+	};
+	struct Error : public jpeg_error_mgr
+	{
+		jmp_buf m_sReturn;
+	};
+	static void    ErrorExit( j_common_ptr psInfo );
+	static void    Nothing( j_decompress_ptr psInfo ) {}
+	static boolean FillInput( j_decompress_ptr psInfo );
+	static void    SkipInput( j_decompress_ptr psInfo, long nLen );
 
-    // structs for the jpeglib
-    struct jpeg_decompress_struct m_sDecompressStruct;
-    struct JPEGError	m_sJPGError;
-    struct InputStream  m_sJPGSource;
-    
+	void Decode( ssize_t nWanted );
+	bool DecodeHeader();
+	bool DecodeRow();
+	void ConvertCMYK();
+
+	enum { HEADER, START, ROWS, DONE, FAILED } m_eState;
+
+	jpeg_decompress_struct m_sInfo;
+	Error                  m_sError;
+	Source                 m_sSource;
+	std::vector<uint8_t>   m_cInput;
+	std::vector<uint8_t>   m_cRow;
+	CircularBuffer         m_cOutput;
 };
 
+/* libjpeg must not go on after an error */
+void JPEGTrans::ErrorExit( j_common_ptr psInfo )
+{
+	psInfo->err->output_message( psInfo );
+	longjmp( static_cast<Error*>( psInfo->err )->m_sReturn, 1 );
+}
 
+/* Called when all input was used. With false libjpeg goes back to where it can
+ * begin again, and waits. */
+boolean JPEGTrans::FillInput( j_decompress_ptr psInfo )
+{
+	static const JOCTET aEnd[] = { 0xff, JPEG_EOI };
+	Source* psSource = static_cast<Source*>( psInfo->src );
 
+	if( !psSource->m_bFinal )
+	{
+		return( FALSE );
+	}
+	/* The picture is cut off: it ends here, and the rest of it is grey. */
+	psSource->next_input_byte = aEnd;
+	psSource->bytes_in_buffer = sizeof( aEnd );
+	return( TRUE );
+}
+
+void JPEGTrans::SkipInput( j_decompress_ptr psInfo, long nLen )
+{
+	Source* psSource = static_cast<Source*>( psInfo->src );
+
+	if( nLen <= 0 )
+	{
+		return;
+	}
+	if( size_t( nLen ) > psSource->bytes_in_buffer )
+	{
+		psSource->m_nSkip = nLen - psSource->bytes_in_buffer;
+		nLen = psSource->bytes_in_buffer;
+	}
+	psSource->next_input_byte += nLen;
+	psSource->bytes_in_buffer -= nLen;
+}
 
 JPEGTrans::JPEGTrans()
 {
-    m_pLineBuffer       = NULL;
-    m_pConvertedBuffer	= NULL;
-    m_eState		= STATE_INIT;
-    m_bTopHeaderValid   = false;
-    m_bTopHeaderRead    = false;
-    m_bDone		= false;
-    
-    memset(&m_sDecompressStruct, 0, sizeof(m_sDecompressStruct));
-    m_sDecompressStruct.err = jpeg_std_error(&m_sJPGError);
+	m_eState = HEADER;
 
-    jpeg_create_decompress(&m_sDecompressStruct);
-    
-    m_sDecompressStruct.err = jpeg_std_error(&m_sJPGError);
-    m_sJPGError.error_exit  = jpgt_error_exit;
-    m_sDecompressStruct.src = &m_sJPGSource;
-    
+	memset( &m_sInfo, 0, sizeof( m_sInfo ) );
+	m_sInfo.err = jpeg_std_error( &m_sError );
+	m_sError.error_exit = ErrorExit;
+
+	if( setjmp( m_sError.m_sReturn ) )
+	{
+		jpeg_destroy_decompress( &m_sInfo );
+		throw std::bad_alloc();
+	}
+	jpeg_create_decompress( &m_sInfo );
+
+	m_sSource.next_input_byte = NULL;
+	m_sSource.bytes_in_buffer = 0;
+	m_sSource.init_source = Nothing;
+	m_sSource.fill_input_buffer = FillInput;
+	m_sSource.skip_input_data = SkipInput;
+	m_sSource.resync_to_restart = jpeg_resync_to_restart;
+	m_sSource.term_source = Nothing;
+	m_sSource.m_nSkip = 0;
+	m_sSource.m_bFinal = false;
+	m_sInfo.src = &m_sSource;
 }
 
 JPEGTrans::~JPEGTrans()
 {
-    delete[] m_pLineBuffer;
-    delete[] m_pConvertedBuffer;    
-    jpeg_destroy_decompress(&m_sDecompressStruct);
+	jpeg_destroy_decompress( &m_sInfo );
 }
 
-void JPEGTrans::SetConfig( const Message& cConfig )
+status_t JPEGTrans::AddData( const void* pData, size_t nLen, bool bFinal )
 {
+	const uint8_t* pBytes = static_cast<const uint8_t*>( pData );
+
+	if( m_eState == FAILED )
+	{
+		return( ERR_INVALID_DATA );
+	}
+	if( m_eState == DONE || m_sSource.m_bFinal )
+	{
+		return( ERR_OK );
+	}
+	size_t nSkip = std::min( nLen, m_sSource.m_nSkip );
+
+	m_sSource.m_nSkip -= nSkip;
+	m_cInput.erase( m_cInput.begin(), m_cInput.end() - m_sSource.bytes_in_buffer );
+	m_cInput.insert( m_cInput.end(), pBytes + nSkip, pBytes + nLen );
+	m_sSource.next_input_byte = m_cInput.data();
+	m_sSource.bytes_in_buffer = m_cInput.size();
+	m_sSource.m_bFinal = bFinal;
+	return( ERR_OK );
 }
 
-status_t JPEGTrans::AddData( const void* pData, size_t _nLen, bool bFinal )
+/* Returns false if it has to wait for more data. */
+bool JPEGTrans::DecodeHeader()
 {
-    m_bDone = bFinal;
-    if( m_sJPGSource.m_bEOF ) {
-        return( 0 );
-    }
-    if( setjmp( m_sJPGError.setjmp_buffer ) ) {
-	  // FIXME:: Signal the error
-        return -1;
-    }
-    size_t nLen = _nLen;
-    
-    while( nLen > 0 || (bFinal && m_sJPGSource.m_bEOF == false) ) {
-	int nCurLen = min( nLen, max_buf - m_sJPGSource.m_nValidBufferSize );
-	nLen -= nCurLen;
-
-	  // filling buffer with the new data
-	memcpy( m_sJPGSource.m_pBuffer + m_sJPGSource.m_nValidBufferSize, pData, nCurLen );
-	m_sJPGSource.m_nValidBufferSize += nCurLen;
-
-	if ( m_sJPGSource.m_nBytesToSkip ) {
-	    int nBytesToSkip = min( m_sJPGSource.m_nValidBufferSize, m_sJPGSource.m_nBytesToSkip );
-
-	    if ( nBytesToSkip < m_sJPGSource.m_nValidBufferSize) {
-		memcpy( m_sJPGSource.m_pBuffer, m_sJPGSource.m_pBuffer + nBytesToSkip, m_sJPGSource.m_nValidBufferSize - nBytesToSkip );
-	    }
-	
-	    m_sJPGSource.m_nValidBufferSize -= nBytesToSkip;
-	    m_sJPGSource.m_nBytesToSkip -= nBytesToSkip;
-
-	      // still more bytes to skip
-	    if ( m_sJPGSource.m_nBytesToSkip ) {
-		if( nCurLen <= 0 ) {
-		    printf( "Error: JPEGTrans::AddData() got negative m_nBytesToSkip\n" );
+	if( m_eState == HEADER )
+	{
+		if( jpeg_read_header( &m_sInfo, TRUE ) == JPEG_SUSPENDED )
+		{
+			return( false );
 		}
-		return( 0 );
-	    }
+		/* libjpeg makes our colours of all but those for printing. */
+		bool bCMYK = m_sInfo.jpeg_color_space == JCS_CMYK || m_sInfo.jpeg_color_space == JCS_YCCK;
+
+		m_sInfo.out_color_space = bCMYK ? JCS_CMYK : JCS_EXT_BGRA;
+		m_eState = START;
 	}
-	m_sDecompressStruct.src->next_input_byte = (JOCTET*) m_sJPGSource.m_pBuffer;
-	m_sDecompressStruct.src->bytes_in_buffer = (size_t) m_sJPGSource.m_nValidBufferSize;
-
-	if( m_eState == STATE_INIT ) {
-	    if( jpeg_read_header( &m_sDecompressStruct, true ) != JPEG_SUSPENDED ) {
-		m_eState = STATE_START_DECOMPRESS;
-	    } else {
-		if ( bFinal ) {
-		    m_sJPGSource.m_bEOF = true;
-		}
-	    }
+	/* Of a picture in several passes this reads all. */
+	if( !jpeg_start_decompress( &m_sInfo ) )
+	{
+		return( false );
 	}
 
-	if( m_eState == STATE_START_DECOMPRESS ) {
-	    m_sDecompressStruct.buffered_image      = true;
-	    m_sDecompressStruct.do_fancy_upsampling = false;
-	    m_sDecompressStruct.do_block_smoothing  = false;
-	    m_sDecompressStruct.dct_method          = JDCT_FASTEST;
-
-	      // FALSE: IO suspension
-	    if( jpeg_start_decompress(&m_sDecompressStruct) ) {
-		m_sBitmapHeader.bh_header_size = sizeof( m_sBitmapHeader );
-		m_sBitmapHeader.bh_data_size = 0;
-		m_sBitmapHeader.bh_bounds = IRect( 0, 0, m_sDecompressStruct.output_width - 1, m_sDecompressStruct.output_height - 1 );
-		m_sBitmapHeader.bh_frame_count = 1;
-		m_sBitmapHeader.bh_bytes_per_row = m_sDecompressStruct.output_width * 4;
-		m_sBitmapHeader.bh_color_space = CS_RGB32;
-
-
-		m_sCurrentFrame.bf_header_size   = sizeof(m_sCurrentFrame);
-		m_sCurrentFrame.bf_time_stamp    = 0;
-		m_sCurrentFrame.bf_color_space   = m_sBitmapHeader.bh_color_space;
-		m_sCurrentFrame.bf_frame	 = m_sBitmapHeader.bh_bounds;
-		m_sCurrentFrame.bf_bytes_per_row = m_sDecompressStruct.output_width * 4;
-		m_sCurrentFrame.bf_data_size     = m_sCurrentFrame.bf_bytes_per_row * (m_sCurrentFrame.bf_frame.Height() + 1);
-
-		m_bTopHeaderValid = true;
-		
-		m_pLineBuffer = new uint8[m_sDecompressStruct.output_width * m_sDecompressStruct.output_components];
-		if( m_sDecompressStruct.output_components == 3 )
-			m_pConvertedBuffer = new uint32[m_sDecompressStruct.output_width];
-		m_eState = STATE_DECOMPRESSING;
-	    } else {
-		if ( bFinal ) {
-		    m_sJPGSource.m_bEOF = true;
-		}
-	    }
+	/* More than 8 bits for a colour would need other functions, and the
+	 * size of a frame has to fit into an int. */
+	if( m_sInfo.data_precision > 8 ||
+		uint64_t( m_sInfo.output_width ) * m_sInfo.output_height > INT_MAX / 4 )
+	{
+		fprintf( stderr, "JPEG: a picture of %u x %u with %d bits is not supported\n",
+			m_sInfo.output_width, m_sInfo.output_height, m_sInfo.data_precision );
+		m_eState = FAILED;
+		return( false );
 	}
 
-	if( m_eState == STATE_DECOMPRESSING ) {
-	    m_sDecompressStruct.buffered_image = true;
-	    jpeg_start_output(&m_sDecompressStruct, m_sDecompressStruct.input_scan_number);
-	    m_eState = STATE_DO_OUTPUT_SCAN;
-	    m_cOutBuffer.Write( &m_sCurrentFrame, sizeof(m_sCurrentFrame) );
+	BitmapHeader sHeader = {};
+	BitmapFrameHeader sFrame = {};
+
+	sHeader.bh_header_size = sizeof( sHeader );
+	sHeader.bh_bounds = IRect( 0, 0, m_sInfo.output_width - 1, m_sInfo.output_height - 1 );
+	sHeader.bh_frame_count = 1;
+	sHeader.bh_bytes_per_row = m_sInfo.output_width * 4;
+	sHeader.bh_color_space = CS_RGB32;
+
+	sFrame.bf_header_size = sizeof( sFrame );
+	sFrame.bf_data_size = size_t( m_sInfo.output_width ) * 4 * m_sInfo.output_height;
+	sFrame.bf_color_space = CS_RGB32;
+	sFrame.bf_bytes_per_row = sHeader.bh_bytes_per_row;
+	sFrame.bf_frame = sHeader.bh_bounds;
+
+	m_cRow.resize( sHeader.bh_bytes_per_row );
+	m_cOutput.Write( &sHeader, sizeof( sHeader ) );
+	m_cOutput.Write( &sFrame, sizeof( sFrame ) );
+	m_eState = ROWS;
+	return( true );
+}
+
+/* Photoshop, and what follows it, writes these colours inverted, and says
+ * that it was here with a marker of its own. */
+void JPEGTrans::ConvertCMYK()
+{
+	int nInvert = m_sInfo.saw_Adobe_marker ? 0 : 255;
+
+	for( size_t i = 0; i < m_cRow.size(); i += 4 )
+	{
+		int nCyan = m_cRow[i] ^ nInvert;
+		int nMagenta = m_cRow[i + 1] ^ nInvert;
+		int nYellow = m_cRow[i + 2] ^ nInvert;
+		int nBlack = m_cRow[i + 3] ^ nInvert;
+
+		m_cRow[i] = nYellow * nBlack / 255;
+		m_cRow[i + 1] = nMagenta * nBlack / 255;
+		m_cRow[i + 2] = nCyan * nBlack / 255;
+		m_cRow[i + 3] = 255;
 	}
+}
 
-	if ( m_eState == STATE_DO_OUTPUT_SCAN ) {
-	    if( m_sJPGSource.m_bDecodingDone ) {
-		return( 0 );
-	    }
-	
-	    while( m_sDecompressStruct.output_scanline < m_sDecompressStruct.output_height ) {
-		if ( jpeg_read_scanlines(&m_sDecompressStruct, &m_pLineBuffer, 1) != 1 ) {
-		    break;
-		}
-		if ( m_sDecompressStruct.jpeg_color_space == JCS_GRAYSCALE ) {
-		    for ( uint x = 0 ; x < m_sDecompressStruct.output_width ; ++x ) {
-			for ( int i = 0 ; i < 3 ; ++i ) {
-			    m_cOutBuffer.Write( m_pLineBuffer + x, 1 );
-			}
-			uint8 nAlpha = 0xff;
-			m_cOutBuffer.Write( &nAlpha, 1 );
-		    }
-		} else if ( m_sDecompressStruct.num_components == 3 ) {
-		    for ( uint x = 0 ; x < m_sDecompressStruct.output_width ; ++x ) {
-		    m_pConvertedBuffer[x] = m_pLineBuffer[x*3+2] | ( m_pLineBuffer[x*3+1] << 8 )
-		    | ( m_pLineBuffer[x*3] << 16 ) | 0xff000000;
-		    }
-			m_cOutBuffer.Write( (uint8*)m_pConvertedBuffer, 4 * m_sDecompressStruct.output_width );		    
-		} else {
-		    for ( uint x = 0 ; x < m_sDecompressStruct.output_width ; ++x ) {
-			for ( int i = 0 ; i < 4 ; ++i ) {
-			    m_cOutBuffer.Write( m_pLineBuffer + x*4+(3-i), 1 );
-			}
-		    }
-		}
-	    }
+/* Returns false if it has to wait for more data. */
+bool JPEGTrans::DecodeRow()
+{
+	JSAMPROW pRow = m_cRow.data();
 
-	    if ( m_sDecompressStruct.output_scanline >= m_sDecompressStruct.output_height ) {
-		jpeg_finish_output(&m_sDecompressStruct);
-		m_sJPGSource.m_bFinalPass = jpeg_input_complete(&m_sDecompressStruct);
-		m_sJPGSource.m_bDecodingDone = m_sJPGSource.m_bFinalPass && m_sDecompressStruct.input_scan_number == m_sDecompressStruct.output_scan_number;
-
-		if ( m_sJPGSource.m_bDecodingDone == false ) {
-		    m_eState = STATE_DECOMPRESSING;
-		}
-	    }
-
-	    if ( m_eState == STATE_DO_OUTPUT_SCAN && m_sJPGSource.m_bDecodingDone ) {
-		jpeg_finish_decompress(&m_sDecompressStruct);
-		m_sJPGSource.m_bEOF = true;
-		return 0;
-	    }
+	if( jpeg_read_scanlines( &m_sInfo, &pRow, 1 ) != 1 )
+	{
+		return( false );
 	}
-	if ( m_sJPGSource.bytes_in_buffer ) {
-	    memcpy( m_sJPGSource.m_pBuffer, m_sJPGSource.next_input_byte, m_sJPGSource.bytes_in_buffer );
+	if( m_sInfo.out_color_space == JCS_CMYK )
+	{
+		ConvertCMYK();
 	}
-	m_sJPGSource.m_nValidBufferSize = m_sJPGSource.bytes_in_buffer;
-    }
-    return( 0 );
+	m_cOutput.Write( m_cRow.data(), m_cRow.size() );
+	if( m_sInfo.output_scanline == m_sInfo.output_height )
+	{
+		m_eState = DONE;
+	}
+	return( true );
+}
+
+/* Decodes until there are so many bytes to read, if it can. */
+void JPEGTrans::Decode( ssize_t nWanted )
+{
+	if( setjmp( m_sError.m_sReturn ) )
+	{
+		m_eState = FAILED;
+		return;
+	}
+	while( m_cOutput.Size() < nWanted && m_eState != DONE && m_eState != FAILED )
+	{
+		if( !( m_eState == ROWS ? DecodeRow() : DecodeHeader() ) )
+		{
+			break;
+		}
+	}
 }
 
 ssize_t JPEGTrans::AvailableDataSize()
 {
-    return( m_cOutBuffer.Size() );
+	Decode( 1 );
+	return( m_cOutput.Size() );
 }
 
 ssize_t JPEGTrans::Read( void* pData, size_t nLen )
 {
-    int nBytesRead = 0;
-    if ( m_bTopHeaderValid == false ) {
-	return( ERR_SUSPENDED );
-    }
-    if (  m_bTopHeaderRead == false ) {
-	if ( nLen < sizeof( BitmapHeader ) ) {
-	    errno = EINVAL;
-	    return( -1 );
+	Decode( nLen );
+
+	ssize_t nRead = m_cOutput.Read( pData, nLen );
+
+	if( nRead == 0 && nLen > 0 && m_eState != DONE )
+	{
+		return( m_eState == FAILED ? ERR_INVALID_DATA : ERR_SUSPENDED );
 	}
-	memcpy( pData, &m_sBitmapHeader, sizeof(m_sBitmapHeader) );
-	pData = ((char*)pData) + sizeof(m_sBitmapHeader);
-	nLen       -= sizeof(m_sBitmapHeader);
-	nBytesRead += sizeof(m_sBitmapHeader);
-	m_bTopHeaderRead = true;
-    }
-
-    uint nCurLen = m_cOutBuffer.Read( pData, nLen );
-    nBytesRead += nCurLen;
-    if ( nBytesRead == 0 && m_bDone == false ) {
-	return( ERR_SUSPENDED );
-    }
-    return( nBytesRead );
+	return( nRead );
 }
 
-void JPEGTrans::Abort()
-{
-}
-
-void JPEGTrans::Reset()
-{
-}
-
-class JPEGTransNode : public TranslatorNode
+class JPEGNode : public TranslatorNode
 {
 public:
-    virtual int Identify( const String& cSrcType, const String& cDstType, const void* pData, int nLen ) {
-	if ( nLen < 3 ) {
-	    return( TranslatorFactory::ERR_NOT_ENOUGH_DATA );
+	virtual int Identify( const String& cSrcType, const String& cDstType, const void* pData, int nLen )
+	{
+		if( nLen < 3 )
+		{
+			return( TranslatorFactory::ERR_NOT_ENOUGH_DATA );
+		}
+		return( memcmp( pData, "\xff\xd8\xff", 3 ) == 0 ? 0 : int( TranslatorFactory::ERR_UNKNOWN_FORMAT ) );
 	}
-	const uint8* p = (uint8*)pData;
-	if( p[0] == 0377 && p[1] == 0330 && p[2] == 0377 ) {
-	    return( 0 );
+	virtual TranslatorInfo GetTranslatorInfo()
+	{
+		static TranslatorInfo sInfo = { "image/jpeg", TRANSLATOR_TYPE_IMAGE, 1.0f };
+		return( sInfo );
 	}
-	return( TranslatorFactory::ERR_UNKNOWN_FORMAT );
-    }
-    virtual TranslatorInfo GetTranslatorInfo()
-    {
-	static TranslatorInfo sInfo = { "image/jpeg", TRANSLATOR_TYPE_IMAGE, 1.0f };
-	return( sInfo );
-    }
-    virtual Translator*	   CreateTranslator() {
-	return( new JPEGTrans );
-    }
+	virtual Translator* CreateTranslator()
+	{
+		return( new JPEGTrans );
+	}
 };
 
-
-
-extern "C" {
-#if 0
-}
-#endif
-
-int get_translator_count()
+extern "C"
 {
-    return( 1 );
-}
+	int get_translator_count()
+	{
+		return( 1 );
+	}
 
-TranslatorNode* get_translator_node( int nIndex )
-{
-    static JPEGTransNode sNode;
-    return( &sNode );
+	TranslatorNode* get_translator_node( int nIndex )
+	{
+		static JPEGNode cNode;
+		return( &cNode );
+	}
 }
-    
-};

@@ -502,3 +502,5 @@ It showed these faults, all from 0.6.7:
 - The list in the window "Open with" shifted a number by minus one for each line, which did no harm by luck (found by the checks of the Debug build).
 - A file that was to be replaced was deleted first, so it was lost when the copy failed or was cancelled.
 - The registrar wrote its settings at each login, also when nothing had changed.
+
+**JPEG pictures (2026-12-16).** libsyllable reads them with libjpeg-turbo (owner), which the image has as a shared library beside libpng. The translator is new, as 0.6.7's lost its place in a large piece of data and never ended with a file that was cut off; it decodes a row when it is asked for one, so a large picture is not in memory twice. `jpeg_test` writes pictures of all kinds and reads them back, whole, in small pieces, cut off and broken. `BitmapImage::Load()` took a short read for the end of a file, and never saw the end of one whose size is a multiple of 8 KB; the end is now a read of nothing.
