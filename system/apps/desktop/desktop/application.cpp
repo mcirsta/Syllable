@@ -41,11 +41,15 @@ bool App::OkToQuit()
 
 void App::HandleMessage( os::Message* pcMessage )
 {
+	/* What the one who asks wants to have the answer called */
+	int32_t nReplyCode = 0;
+	pcMessage->FindInt32( "reply_code", &nReplyCode );
+
 	switch( pcMessage->GetCode() )
 	{
 		case M_GET_SINGLE_CLICK:
 		{
-			os::Message cReply( 0 );
+			os::Message cReply( nReplyCode );
 			if( pcMessage->IsSourceWaiting() )
 			{
 				cReply.AddBool( "single_click", m_pcDesktop->GetSingleClick() );
@@ -63,7 +67,7 @@ void App::HandleMessage( os::Message* pcMessage )
 		}
 		case M_GET_DESKTOP_FONT_SHADOW:
 		{
-			os::Message cReply( 0 );
+			os::Message cReply( nReplyCode );
 			if( pcMessage->IsSourceWaiting() )
 			{
 				cReply.AddBool( "desktop_font_shadow", m_pcDesktop->GetDesktopFontShadow() );
@@ -81,7 +85,7 @@ void App::HandleMessage( os::Message* pcMessage )
 		}
 		case M_GET_BACKGROUND:
 		{
-			os::Message cReply( 0 );
+			os::Message cReply( nReplyCode );
 			if( pcMessage->IsSourceWaiting() )
 			{
 				cReply.AddString( "background_image", m_pcDesktop->GetBackground() );

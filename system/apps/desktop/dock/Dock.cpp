@@ -645,7 +645,9 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 			/* Called by another application to get a list of plugins */
 			if( !pcMessage->IsSourceWaiting() )
 				break;
-			os::Message cMsg( os::DOCK_GET_PLUGINS );
+			int32_t nCode = os::DOCK_GET_PLUGINS;
+			pcMessage->FindInt32( "reply_code", &nCode );
+			os::Message cMsg( nCode );
 			for( uint i = 0; i < GetPlugins().size(); i++ )
 				cMsg.AddString( "plugin", GetPlugins()[i]->GetPath().GetPath() );
 			pcMessage->SendReply( &cMsg );
@@ -710,7 +712,9 @@ void DockWin::HandleMessage( os::Message* pcMessage )
 			/* Called by another application to get the position of the dock */
 			if( !pcMessage->IsSourceWaiting() )
 				break;
-			os::Message cMsg( os::DOCK_GET_POSITION );		
+			int32_t nCode = os::DOCK_GET_POSITION;
+			pcMessage->FindInt32( "reply_code", &nCode );
+			os::Message cMsg( nCode );		
 			cMsg.AddInt32( "position", GetPosition() );
 			pcMessage->SendReply( &cMsg );
 			break;
