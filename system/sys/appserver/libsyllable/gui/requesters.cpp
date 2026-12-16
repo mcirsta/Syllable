@@ -17,6 +17,7 @@
  *  Software Foundation, Inc., 59 Temple Place - Suite 330, Boston,
  *  MA 02111-1307, USA
  */
+#include <errno.h>
 #include <stdio.h>
 #include <gui/requesters.h>
 #include <gui/desktop.h>
@@ -1261,7 +1262,8 @@ class Alert::Private
 	~Private() {
 		if( m_hMsgPort != -1 )
 		{
-			delete_port( m_hMsgPort );
+			/* for a Go() that still waits: no button was pressed */
+			send_msg( m_hMsgPort, ( uint32_t )-1, NULL, 0 );
 		}
 		if( m_pcInvoker )
 		{
@@ -1530,6 +1532,7 @@ void Alert::HandleMessage( Message * pcMessage )
 		if( m->m_hMsgPort >= 0 )
 		{
 			send_msg( m->m_hMsgPort, pcMessage->GetCode(), NULL, 0 );
+			PostMessage( M_QUIT );
 		}
 		else
 		{
@@ -1565,30 +1568,27 @@ void Alert::HandleMessage( Message * pcMessage )
 
 int Alert::Go()
 {
+	port_id hPort = create_port( "alert_port", DEFAULT_PORT_SIZE );
 	uint32_t nCode;
 	int nError;
 
-	m->m_hMsgPort = create_port( "alert_port", DEFAULT_PORT_SIZE );
+	m->m_hMsgPort = hPort;
 
 	Show();
 	MakeFocus();
-	if( m->m_hMsgPort < 0 )
+	if( hPort < 0 )
 	{
 		fprintf( stderr, "Alert::WaitForSelection() failed to create message port\n" );
 		PostMessage( M_QUIT );
 		return ( -1 );
 	}
-	nError = get_msg( m->m_hMsgPort, &nCode, NULL, 0 );
-	if( nError < 0 )
+	do
 	{
-		PostMessage( M_QUIT );
-		return ( -1 );
-	}
-	else
-	{
-		PostMessage( M_QUIT );
-		return ( nCode );
-	}
+		nError = get_msg( hPort, &nCode, NULL, 0 );
+	} while( nError < 0 && errno == EINTR );
+	/* The window may be gone now */
+	delete_port( hPort );
+	return ( nError < 0 ? -1 : int( nCode ) );
 }
 
 
@@ -1961,12 +1961,6 @@ ProgressView::ProgressView( const Rect & cFrame, bool bCanSkip ):View( cFrame, "
 		AddChild( m->m_pcSkip );
 	}
 
-	m->m_pcPathName->SetBgColor( 220, 220, 220 );
-	m->m_pcPathName->SetFgColor( 0, 0, 0 );
-
-	m->m_pcFileName->SetBgColor( 220, 220, 220 );
-	m->m_pcFileName->SetFgColor( 0, 0, 0 );
-
 	Layout( GetBounds() );
 }
 
@@ -1984,7 +1978,7 @@ ProgressView::~ProgressView()
 
 void ProgressView::Paint( const Rect & cUpdateRect )
 {
-	SetFgColor( 220, 220, 220 );
+	SetFgColor( get_default_color( COL_NORMAL ) );
 	FillRect( cUpdateRect );
 }
 

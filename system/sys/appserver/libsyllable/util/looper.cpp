@@ -1912,6 +1912,8 @@ void Looper::_Loop()
 				}
 				else
 				{
+					delete m->m_pcCurrentMessage;
+					m->m_pcCurrentMessage = NULL;
 					continue;
 				}
 			}

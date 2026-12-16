@@ -43,9 +43,9 @@ list(TRANSFORM util_sources PREPEND util/)
 set(storage_sources
     attribute.cpp directory.cpp directory_create.cpp file.cpp
     filereference.cpp filereference_info.cpp filereference_rename.cpp
-    fsnode.cpp memfile.cpp nodemonitor.cpp operation_copy.cpp
-    operation_delete.cpp operation_move.cpp path.cpp registrar.cpp
-    seekableio.cpp streamableio.cpp symlink.cpp tempfile.cpp volumes.cpp)
+    fsnode.cpp memfile.cpp nodemonitor.cpp operations.cpp path.cpp
+    registrar.cpp seekableio.cpp streamableio.cpp symlink.cpp tempfile.cpp
+    volumes.cpp)
 list(TRANSFORM storage_sources PREPEND storage/)
 
 add_library(syllable SHARED ${gui_sources} ${util_sources} ${storage_sources}
