@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <stdio.h>
 #include <setjmp.h>
 
@@ -213,6 +214,10 @@ int PNGTrans::InfoCallback()
     
     png_get_IHDR( m_psPNGStruct, m_psPNGInfo, &width, &height, &bit_depth, &color_type,
 		  &interlace_type, NULL, NULL);
+
+    /* the size of a frame has to fit into an int */
+    if ( uint64_t( width ) * height > INT_MAX / 4 )
+	png_error( m_psPNGStruct, "the picture is too large" );
 
     m_sBitmapHeader.bh_header_size = sizeof( m_sBitmapHeader );
     m_sBitmapHeader.bh_data_size = 0;
