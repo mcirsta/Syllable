@@ -73,6 +73,10 @@ struct irqaction
 #define INT_IRQ15	0x2f
 /* and up to INT_IRQ0 + IRQ_COUNT - 1 */
 
+/* Vectors of the local APIC for drivers, request_vector() */
+#define	INT_VECTOR0	0xe0
+#define	VECTOR_COUNT	4
+
 #define	INT_INVAL_PGT	0xf0	/* Used to broadcast page-table invalidations on SMP machines	*/
 #define	INT_SCHEDULE	0xf1	/* Driven by the local APIC timer on SMP machines		*/
 #define	INT_SPURIOUS	0xf2	/* Intel APIC spurious(?) interupt vector			*/
@@ -97,6 +101,9 @@ int set_irq_mode( int nIrqNum, uint32 nMode );
 int request_irq( int nIrqNum, irq_top_handler* pTopHandler, irq_bottom_handler* pBottomHandler,
 		 uint32 nFlags, const char* pzDevName, void* pData );
 int release_irq( int nIrqNum, int nHandle );
+
+int request_vector( irq_top_handler* pHandler, void* pData );
+void release_vector( int nVector );
   
 int reflect_irq_to_realmode( SysCallRegs_s* pCallsRegs, int num );
 

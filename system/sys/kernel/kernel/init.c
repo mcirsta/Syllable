@@ -140,6 +140,10 @@ extern void irq14( void );
 extern void irq15( void );
 extern void irq16( void );
 extern void irq17( void );
+extern void vector0( void );
+extern void vector1( void );
+extern void vector2( void );
+extern void vector3( void );
 extern void init_irq_ioapic( bool bUse );
 
 extern void TSIHand( void );
@@ -294,6 +298,11 @@ static void init_interrupt_table( void )
 	set_interrupt_gate( INT_SCHEDULE, smp_preempt );
 	set_interrupt_gate( INT_INVAL_PGT, smp_invalidate_pgt );
 	set_interrupt_gate( INT_SPURIOUS, smp_spurious_irq );
+
+	set_interrupt_gate( INT_VECTOR0 + 0, vector0 );
+	set_interrupt_gate( INT_VECTOR0 + 1, vector1 );
+	set_interrupt_gate( INT_VECTOR0 + 2, vector2 );
+	set_interrupt_gate( INT_VECTOR0 + 3, vector3 );
 
 	set_interrupt_gate( 0x20, TSIHand );
 

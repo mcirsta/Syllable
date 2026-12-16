@@ -598,6 +598,115 @@ void handle_irq( SysCallRegs_s * psRegs, int nIrqNum )
 	}
 }
 
+/* The handlers of the vectors for drivers. g_sIrqLock is for them too, but
+ * any processor may take such an interrupt, several at once. */
+static struct
+{
+	irq_top_handler *pHandler;	/* NULL when the vector is free */
+	void *pData;
+	int nRunning;			/* calls of the handler under way */
+} g_asVectors[VECTOR_COUNT];
+
+void handle_vector( SysCallRegs_s *psRegs, int nIndex )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	irq_top_handler *pHandler;
+	void *pData;
+	int nRet = 0;
+
+	if ( psThread != NULL )
+	{
+		psThread->tr_nIrqDepth++;
+	}
+	debug_delay_point();
+
+	spinlock( &g_sIrqLock );
+	pHandler = g_asVectors[nIndex].pHandler;
+	pData = g_asVectors[nIndex].pData;
+	if ( pHandler != NULL )
+	{
+		g_asVectors[nIndex].nRunning++;
+	}
+	spinunlock( &g_sIrqLock );
+
+	if ( pHandler != NULL )
+	{
+		nRet = pHandler( INT_VECTOR0 + nIndex, pData, psRegs );
+
+		spinlock( &g_sIrqLock );
+		g_asVectors[nIndex].nRunning--;
+		spinunlock( &g_sIrqLock );
+	}
+	apic_eoi();
+
+	if ( psThread != NULL )
+	{
+		psThread->tr_nIrqDepth--;
+	}
+	if ( nRet & IRQRET_SCHEDULE )
+	{
+		DoSchedule( psRegs );
+	}
+}
+
+//****************************************************************************/
+/** Gives a driver an interrupt vector of its own, for a device that raises
+ *  its interrupt at a processor's local APIC itself, without an IRQ.
+ * \ingroup Interrupts
+ * \param pHandler called with the vector and pData on the processor that
+ *     took the interrupt, with interrupts off. Returns IRQRET_SCHEDULE for
+ *     the scheduler to run at once, else 0.
+ * \return the vector, which the driver tells its device, -ENODEV when the
+ *     processors have no local APIC in use or -EBUSY when no vector is free.
+ *****************************************************************************/
+int request_vector( irq_top_handler *pHandler, void *pData )
+{
+	uint32 nFlags;
+	int i;
+
+	if ( g_bAPICPresent == false )
+	{
+		return ( -ENODEV );
+	}
+	nFlags = spinlock_disable( &g_sIrqLock );
+	for ( i = 0; i < VECTOR_COUNT; i++ )
+	{
+		/* One whose handler still runs is not yet released */
+		if ( g_asVectors[i].pHandler == NULL && g_asVectors[i].nRunning == 0 )
+		{
+			g_asVectors[i].pHandler = pHandler;
+			g_asVectors[i].pData = pData;
+			break;
+		}
+	}
+	spinunlock_enable( &g_sIrqLock, nFlags );
+	return ( i < VECTOR_COUNT ? INT_VECTOR0 + i : -EBUSY );
+}
+
+//****************************************************************************/
+/** Gives back a vector from request_vector(). The device must no longer raise
+ *  it. The handler is not running any more when this returns, so it may not
+ *  be called from the handler.
+ * \ingroup Interrupts
+ *****************************************************************************/
+void release_vector( int nVector )
+{
+	int nIndex = nVector - INT_VECTOR0;
+	uint32 nFlags;
+	bool bDone;
+
+	kassertw( nIndex >= 0 && nIndex < VECTOR_COUNT );
+
+	nFlags = spinlock_disable( &g_sIrqLock );
+	g_asVectors[nIndex].pHandler = NULL;
+	spinunlock_enable( &g_sIrqLock, nFlags );
+	do
+	{
+		nFlags = spinlock_disable( &g_sIrqLock );
+		bDone = g_asVectors[nIndex].nRunning == 0;
+		spinunlock_enable( &g_sIrqLock, nFlags );
+	} while ( bDone == false );
+}
 
 void init_irq_controller( void )
 {

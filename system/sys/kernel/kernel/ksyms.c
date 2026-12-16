@@ -193,6 +193,8 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( realint ),
 	KSYMBOL( request_irq ),
 	KSYMBOL( release_irq ),
+	KSYMBOL( request_vector ),
+	KSYMBOL( release_vector ),
 	KSYMBOL( enable_irq ),
 	KSYMBOL( disable_irq_nosync ),
 	KSYMBOL( irq_uses_ioapic ),

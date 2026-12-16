@@ -55,6 +55,10 @@
 	.global _C_SYM( smp_invalidate_pgt )
 	.global _C_SYM( smp_preempt )
 	.global _C_SYM( smp_spurious_irq )
+	.global _C_SYM( vector0 )
+	.global _C_SYM( vector1 )
+	.global _C_SYM( vector2 )
+	.global _C_SYM( vector3 )
 
 	.global	_C_SYM( TSIHand )
 	.global	_C_SYM( exc0 )
@@ -210,6 +214,41 @@ _C_SYM( smp_spurious_irq ):
 	pushl	$-1 /* %eax */
 	ENTER_SYSCALL
 	call	_C_SYM( do_smp_spurious_irq )
+	EXIT_SYSCALL
+
+# The vectors for drivers, request_vector()
+_C_SYM( vector0 ):
+	pushl	%eax
+	movl	$0x00,%eax
+	jmp	vector
+_C_SYM( vector1 ):
+	pushl	%eax
+	movl	$0x01,%eax
+	jmp	vector
+_C_SYM( vector2 ):
+	pushl	%eax
+	movl	$0x02,%eax
+	jmp	vector
+_C_SYM( vector3 ):
+	pushl	%eax
+	movl	$0x03,%eax
+	jmp	vector
+
+vector:
+	cli
+	ENTER_SYSCALL
+
+	movl	ORIG_EAX(%esp),%ebx
+	movl	%ebx,EAX(%esp)
+
+	movl	%esp,%edx
+	pushl	%eax		# push the number
+	pushl	%edx		# push pointer to stack frame
+
+	call	_C_SYM( handle_vector )
+
+	addl	$8,%esp
+
 	EXIT_SYSCALL
 	
 _C_SYM( smp_preempt ):
