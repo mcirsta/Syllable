@@ -702,6 +702,9 @@ ListViewContainer::ListViewContainer( ListView * pcListView, const Rect & cFrame
 	m_nLastHitRow = -1;
 	m_bMousDownSeen = false;
 	m_bDragIfMoved = false;
+	m_bMouseMoved = false;
+	m_bAutoScrollUp = false;
+	m_bAutoScrollDown = false;
 	m_bAutoScrollSelects = false;
 	m_bIsSelecting = false;
 	m_nModeFlags = nModeFlags;

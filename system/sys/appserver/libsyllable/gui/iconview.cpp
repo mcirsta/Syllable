@@ -1321,18 +1321,22 @@ public:
 		{
 			case os::VK_UP_ARROW:
 				m->SelectAdjacent( IconView::Private::ADJ_UP, nQualifiers & QUAL_SHIFT );
+				m->m_pcControl->SelectionChanged();
 				Flush();
 			break;
 			case os::VK_DOWN_ARROW:
 				m->SelectAdjacent( IconView::Private::ADJ_DOWN, nQualifiers & QUAL_SHIFT );
+				m->m_pcControl->SelectionChanged();
 				Flush();
 			break;
 			case os::VK_LEFT_ARROW:
 				m->SelectAdjacent( IconView::Private::ADJ_LEFT, nQualifiers & QUAL_SHIFT );
+				m->m_pcControl->SelectionChanged();
 				Flush();
 			break;
 			case os::VK_RIGHT_ARROW:
 				m->SelectAdjacent( IconView::Private::ADJ_RIGHT, nQualifiers & QUAL_SHIFT );
+				m->m_pcControl->SelectionChanged();
 				Flush();
 			break;
 			case os::VK_HOME:
@@ -1349,6 +1353,7 @@ public:
 					m->SelectAdjacent( IconView::Private::ADJ_DOWN, nQualifiers & QUAL_SHIFT );
 					/* This works because of how SelectAdjacent chooses an adjacent icon when m_nLastActiveIcon == -1 */
 				}
+				m->m_pcControl->SelectionChanged();
 				Flush();
 			break;
 			case os::VK_END:
@@ -1365,12 +1370,14 @@ public:
 					m->SelectAdjacent( IconView::Private::ADJ_UP, nQualifiers & QUAL_SHIFT );
 					/* This works because of how SelectAdjacent chooses an adjacent icon when m_nLastActiveIcon == -1 */
 				}
+				m->m_pcControl->SelectionChanged();
 				Flush();
 			break;
 			case os::VK_ESCAPE:
 				/* Clear selection, cancel find-as-you-type */
 				m->m_nLastKeyDownTime = 0;
 				m->DeselectAll();
+				m->m_pcControl->SelectionChanged();
 				Flush();
 			break;
 			case os::VK_PAGE_DOWN:
@@ -1471,6 +1478,7 @@ public:
 							{
 								m->m_pcControl->SetIconSelected( (i+nSearchOrigin) % nIconCount, true, true );  /* Select matching icon; deselect all others */
 								m->m_pcControl->ScrollToIcon( (i+nSearchOrigin) % nIconCount );
+								m->m_pcControl->SelectionChanged();
 								bFound = true;
 								break;
 							}

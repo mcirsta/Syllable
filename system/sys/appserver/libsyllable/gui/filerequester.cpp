@@ -92,6 +92,7 @@ public:
 	{
 		String cTitlePath = m_pcCatalog->GetString( ID_MSG_FILEREQUESTER_BROWSE_LOCATION_LABEL, "Searching in: " ) + m_pcDirView->GetPath();
 		win->SetTitle( cTitlePath );
+		m_cSelectedName = "";
 
 		if( m_pcTypeDrop->GetItemCount() >= 5 )
 		{
@@ -130,6 +131,7 @@ public:
 	LayoutView* m_pcRoot;
 	IconDirectoryView *m_pcDirView;
 	TextView *m_pcPathView;
+	String m_cSelectedName;		// what the selection left in it
 	Button *m_pcOkButton;
 	Button *m_pcCancelButton;
 	StringView *m_pcFileString;
@@ -445,6 +447,7 @@ void FileRequester::HandleMessage( Message * pcMessage )
 
 	case ID_SEL_CHANGED:
 		{
+			m->m_cSelectedName = "";
 			for( uint i = 0; i < m->m_pcDirView->GetIconCount(); i++ )
 			{
 				if( m->m_pcDirView->GetIconSelected( i ) )
@@ -455,6 +458,7 @@ void FileRequester::HandleMessage( Message * pcMessage )
 					{
 						m->m_pcPathView->Set( m->m_pcDirView->GetIconString( i, 0 ).c_str() );
 					}
+					m->m_cSelectedName = m->m_pcPathView->GetBuffer()[0];
 				}
 			}
 			break;
@@ -478,8 +482,37 @@ void FileRequester::HandleMessage( Message * pcMessage )
 	case ID_OK:
 	case ID_INVOKED:
 		{			
+			// A name that was typed counts, not what is selected, unless
+			// that is opened itself
+			String cTyped = m->m_pcPathView->GetBuffer()[0];
+			if( m->m_nMode != LOAD_REQ || pcMessage->GetCode() == ID_INVOKED || cTyped == m->m_cSelectedName )
+			{
+				cTyped = "";
+			}
+			if( !cTyped.empty() )
+			{
+				struct stat sStat;
+
+				if( cTyped[0] != '/' )
+				{
+					Path cPath = m->m_pcDirView->GetPath();
+					cPath.Append( cTyped );
+					cTyped = cPath.GetPath();
+				}
+				if( stat( cTyped.c_str(), &sStat ) < 0 )
+				{
+					break;
+				}
+				if( S_ISDIR( sStat.st_mode ) && m->m_nNodeType == NODE_FILE )
+				{
+					SetPath( cTyped + "/" );
+					m->PathChanged( this );
+					break;
+				}
+			}
+
 			// Works only with a file requester dialog and not a directory requester dialog
-			if( m->m_nNodeType == NODE_FILE )
+			if( m->m_nNodeType == NODE_FILE && cTyped.empty() )
 			{
 				// Check if one of the selected icons is directory
 				DirectoryIconData *pcData = m->GetFirstDirectory();
@@ -508,7 +541,11 @@ void FileRequester::HandleMessage( Message * pcMessage )
 
 			if( m->m_nMode == LOAD_REQ )
 			{
-				for( uint i = 0; i < m->m_pcDirView->GetIconCount(); i++ )
+				if( !cTyped.empty() )
+				{
+					pcMsg->AddString( "file/path", cTyped );
+				}
+				for( uint i = 0; cTyped.empty() && i < m->m_pcDirView->GetIconCount(); i++ )
 				{
 					Path cDirPath( m->m_pcDirView->GetPath() );
 
@@ -522,8 +559,12 @@ void FileRequester::HandleMessage( Message * pcMessage )
 						pcMsg->AddString( "file/path", cPath.GetPath() );
 					}
 				}
-				m->m_pcTarget->SendMessage( pcMsg );
-				Show( false );
+				// Without a file it stays open
+				if( m->m_nNodeType != NODE_FILE || pcMsg->GetNameInfo( "file/path" ) == 0 )
+				{
+					m->m_pcTarget->SendMessage( pcMsg );
+					Show( false );
+				}
 			}
 			else
 			{
