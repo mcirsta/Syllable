@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Dávid Horváth
+//
+
+MSG_TITLE=0						Beállítások
+MSG_BUTTON_APPLY				Alkalmaz
+MSG_BUTTON_UNDO					Visszavinás
+MSG_BUTTON_DEFAULT				Alapértelmezett
+
+// The entries
+MSG_APPEARANCE=100				Megjelenítés
+MSG_DESKTOP						Asztal
+MSG_DOCK						Dock
+MSG_FONT						Betükészlet
+MSG_KEYBOARD					Billentyüzet
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Színösszeállítás
+MSG_COLOR_NORMAL				Alkalmazás-panel
+MSG_COLOR_SHINE					Kiemelés
+MSG_COLOR_SHADOW				Árnyék
+MSG_COLOR_SEL_WND_BORDER		Aktív ablak
+MSG_COLOR_NORMAL_WND_BORDER		Ablakszegély
+MSG_COLOR_MENU_TEXT				Menü - felirat
+MSG_COLOR_SEL_MENU_TEXT			Menü - kiemelt felirat
+MSG_COLOR_MENU_BACKGROUND		Menü - háttér
+MSG_COLOR_SEL_MENU_BACKGROUND	Menü - kiemelés
+MSG_COLOR_SCROLLBAR_BG			Gördítösáv - háttér
+MSG_COLOR_SCROLLBAR_KNOB		Gördítösáv - csúszka
+MSG_COLOR_LISTVIEW_TAB			Legördülö menü
+MSG_COLOR_LISTVIEW_TAB_TEXT		Legördülö menü - felirat
+MSG_COLOR_ICON_TEXT				Ikon - felirat
+MSG_COLOR_ICON_SELECTED			Ikon - kiválasztott
+MSG_COLOR_ICON_BG				Ikon - háttér
+MSG_COLOR_FOCUS					Aktív elem
+
+MSG_DESKTOP_BACKGROUND=300		Háttér
+MSG_DESKTOP_NONE				Nincs
+MSG_DESKTOP_WINDOWS				Ablakok
+MSG_DESKTOP_POPUP				Kiválasztott ablak felugrása
+MSG_DESKTOP_SINGLE_CLICK		Egy kattintás használata
+MSG_DESKTOP_SHADOW				Ikonszövegek megjelenítése árnyékkal
+
+MSG_DOCK_PLACE=400				Pozíció
+MSG_DOCK_TOP					Fent
+MSG_DOCK_BOTTOM					Lent
+MSG_DOCK_LEFT					Bal
+MSG_DOCK_RIGHT					Jobb
+MSG_DOCK_PLUGINS				Pluginek
+
+MSG_FONT_FONTS=500				Betükészlet választása
+MSG_FONT_NORMAL					Normál
+MSG_FONT_BOLD					Kövér
+MSG_FONT_FIXED					Rögzített
+MSG_FONT_WINDOW					Ablak
+MSG_FONT_TOOLWINDOW				Eszközablak
+MSG_FONT_SMOOTH					Anti-Alias (élkerekítés)
+MSG_FONT_EXAMPLE				Példa a kiválasztott betükészletre
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Billentyüzet tipusa
+MSG_KEYBOARD_TEST				Próbaterület ("Alkalmaz" után)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Kezdeti késés
+MSG_KEYBOARD_INTERVAL			Ismétlési késés
+MSG_KEYBOARD_SHORT				Rövid
+MSG_KEYBOARD_LONG				Hosszú
+MSG_KEYBOARD_FAST				Gyors
+MSG_KEYBOARD_SLOW				Lassú
+MSG_KEYBOARD_MILLISECONDS		%.f msec
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

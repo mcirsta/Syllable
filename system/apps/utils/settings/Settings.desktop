@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[da]=Indstillinger
+Name[de]=Einstellungen
+Name[el]=Προτιμήσεις
+Name[es]=Preferencias
+Name[fr]=Préférences
+Name[hu]=Beállítások
+Name[nl]=Voorkeuren
+Name[ru]=Настройка
+Name[sl]=Nastavitve
+Name[sv]=Inställningar
+Exec=Settings
+Icon=Settings
+Categories=Settings;

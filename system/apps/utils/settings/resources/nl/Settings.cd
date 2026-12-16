@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Ruud Kuin - Kaj de Vos
+//
+
+MSG_TITLE=0						Herhalingsinstellingen
+MSG_BUTTON_APPLY				_Toepassen
+MSG_BUTTON_UNDO					_Herstellen
+MSG_BUTTON_DEFAULT				_Standaard
+
+// The entries
+MSG_APPEARANCE=100				Vormgeving
+MSG_DESKTOP						Bureaublad
+MSG_DOCK						Dokpaneel
+MSG_FONT						Lettertypes
+MSG_KEYBOARD					Toetsenbord
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Kleurschema
+MSG_COLOR_NORMAL				Toepassing
+MSG_COLOR_SHINE					Oplichten
+MSG_COLOR_SHADOW				Schaduw
+MSG_COLOR_SEL_WND_BORDER		Actief venster
+MSG_COLOR_NORMAL_WND_BORDER		Vensterrand
+MSG_COLOR_MENU_TEXT				Menutekst
+MSG_COLOR_SEL_MENU_TEXT			Menutekst oplichten
+MSG_COLOR_MENU_BACKGROUND		Menu-achtergrond
+MSG_COLOR_SEL_MENU_BACKGROUND	Menu oplichten
+MSG_COLOR_SCROLLBAR_BG			Schuifbalkachtergrond
+MSG_COLOR_SCROLLBAR_KNOB		Schuifbalkknop
+MSG_COLOR_LISTVIEW_TAB			Lijst
+MSG_COLOR_LISTVIEW_TAB_TEXT		Lijsttekst
+MSG_COLOR_ICON_TEXT				Ikoontekst
+MSG_COLOR_ICON_SELECTED			Ikoonselectie
+MSG_COLOR_ICON_BG				Ikoonachtergrond
+MSG_COLOR_FOCUS					Geselecteerd onderdeel
+
+MSG_DESKTOP_BACKGROUND=300		Achtergrond
+MSG_DESKTOP_NONE				Geen
+MSG_DESKTOP_WINDOWS				Opties
+MSG_DESKTOP_POPUP				Breng geselecteerd venster naar voren
+MSG_DESKTOP_SINGLE_CLICK		Gebruik enkelklik
+MSG_DESKTOP_SHADOW				Toon ikoonteksten met schaduw
+
+MSG_DOCK_PLACE=400				Positie
+MSG_DOCK_TOP					Boven
+MSG_DOCK_BOTTOM					Onder
+MSG_DOCK_LEFT					Links
+MSG_DOCK_RIGHT					Rechts
+MSG_DOCK_PLUGINS				Plug-ins
+
+MSG_FONT_FONTS=500				Lettertypes
+MSG_FONT_NORMAL					Normaal:
+MSG_FONT_BOLD					Vet:
+MSG_FONT_FIXED					Vaste breedte:
+MSG_FONT_WINDOW					Venster:
+MSG_FONT_TOOLWINDOW				Gereedschapsvenster
+MSG_FONT_SMOOTH					Randen glad maken
+MSG_FONT_EXAMPLE				Voorbeeld
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Indeling
+MSG_KEYBOARD_TEST				Testgebied (wijzigingen eerst toepassen)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Aanvangsvertraging:
+MSG_KEYBOARD_INTERVAL			Herhalingsvertraging:
+MSG_KEYBOARD_SHORT				Kort
+MSG_KEYBOARD_LONG				Lang
+MSG_KEYBOARD_FAST				Snel
+MSG_KEYBOARD_SLOW				Langzaam
+MSG_KEYBOARD_MILLISECONDS		%.f milliseconden
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

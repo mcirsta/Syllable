@@ -12,12 +12,12 @@ terminal()
 {
 	push 14 14
 	shows $1-menu
-	is icon "5 169 80 25" "no menu with three categories"
-	push 60 110
+	is icon "5 201 80 25" "no menu with three categories and the settings"
+	push 60 142
 	shows $1-tools
-	is icon "140 134 40 18" "no two applications in the category"
-	point 160 110
-	push 160 143
+	is icon "140 166 40 18" "no two applications in the category"
+	point 160 142
+	push 160 175
 	shows $1-window
 	is dark "300 300 100 50" "no window of the terminal"
 }
@@ -27,8 +27,8 @@ quit()
 {
 	push 14 14
 	shows menu
-	is icon "5 169 80 25" "no menu with three categories"
-	push 50 184
+	is icon "5 201 80 25" "no menu with three categories and the settings"
+	push 50 216
 	shows quit
 	is text "490 360 200 20" "no window to quit"
 	push $1 $2

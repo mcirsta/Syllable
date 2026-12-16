@@ -40,7 +40,7 @@ static const struct
 	const char* pzFile;
 	const char* pzMenu;
 } g_asCategories[] = {
-	{ "Settings", "Preferences" },
+	{ "Settings", "Settings" },
 	{ "Network", "Internet" },
 	{ "AudioVideo", "Media" },
 	{ "Audio", "Media" },

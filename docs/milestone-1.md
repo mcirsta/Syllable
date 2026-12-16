@@ -519,3 +519,18 @@ It showed these faults, all from 0.6.7:
 - A PNG picture whose size is too large for a number of 32 bits got a wrong one. Its translator refuses it now, as JPEG's does.
 - A list never set the two flags that say whether it scrolls by itself while something is selected, so what they were was chance. The Debug build ended a program that closed a window with a list, such as the file browser's "Open with".
 - The window for opening a file took no notice of a name that was typed in it: the program got a message without a file.
+
+**The settings (2026-12-16).** 0.6.7 had 16 programs for settings. The first six are now the entries of one, `/usr/bin/Settings` (191 KB, of which 100 KB are its code; the rest are icons and 11 translations): a list at the left, the page of the chosen entry beside it and three buttons for all pages, Default, Undo and Apply. A page is made when it is opened for the first time. `Settings NAME` opens one at once. It is in the dock's menu itself, in the place of the menu that had the programs. The defaults of what the application server has are in one file now, `appserver/defaults.h`, for the server, libsyllable and the pages. What the dock or the desktop program has not told is shown as switched off, and not sent to it.
+
+`settings_test` changes something on each page and looks at what it does: the right mouse button in the place of the left one, letters of another keymap, larger titles, a desktop without its picture, the dock at the bottom and at the right, without its clock and with it, a window in another colour. The clock is pulled out of the dock with the mouse, which the page shows, and comes back. Then it logs out, types the password with the keymap that was chosen, has the application server start again and looks whether everything is still so.
+
+It showed these faults, all from 0.6.7 unless it says otherwise:
+
+- The application server wrote a changed setting with the next message that it got, so that one was lost if none came before the machine was turned off. It writes it half a second later now in any case. It read and wrote the three delays in a way that musl does not know (`%Ld`), so they came back wrong.
+- A row of a layout with only views of a fixed size was not drawn, as their share of the rest was divided by zero.
+- `Invoker::SetMessage()` threw an exception, and `Application::GetFontStyle()` wrote to address 0 if the caller did not want the flags.
+- The wheel to choose a colour could be made 1.4 million pixels wide.
+- A slider used its memory after it had given it back.
+- The dock and the desktop program answered some questions without the code that the one who asked waits for, so that the answer was lost.
+- A keymap that was changed during a session was forgotten at the next login.
+- The Tab key could move to a control that was hidden.

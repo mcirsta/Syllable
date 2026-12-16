@@ -170,8 +170,6 @@ private:
 /* The name of a category in the language of the user */
 static os::String CategoryLabel( const os::String& zCategory )
 {
-	if( zCategory == "Preferences" )
-		return( MSG_MENU_CATEGORY_PREFERENCES );
 	if( zCategory == "Other" )
 		return( MSG_MENU_CATEGORY_OTHER );
 	if( zCategory == "Internet" )
@@ -221,10 +219,14 @@ void DockMenu::Update( os::RegistrarManager* pcManager, os::Handler* pcTarget )
 
 	if( pcManager != NULL )
 	{
-		/* They come sorted by category and name */
+		/* They come sorted by category and name. The settings are one program
+		   and have no submenu. */
 		os::RegistrarAppList cList = pcManager->GetAppList();
 		for( int i = 0; i < cList.GetCount(); i++ )
-			GetCategory( cList.GetCategory( i ) )->AddItem( new AppItem( pcManager, cList.GetName( i ), cList.GetPath( i ) ) );
+		{
+			os::Menu* pcMenu = cList.GetCategory( i ) == "Settings" ? this : GetCategory( cList.GetCategory( i ) );
+			pcMenu->AddItem( new AppItem( pcManager, cList.GetName( i ), cList.GetPath( i ) ) );
+		}
 		if( GetItemCount() > 0 )
 			AddItem( new os::MenuSeparator() );
 	}

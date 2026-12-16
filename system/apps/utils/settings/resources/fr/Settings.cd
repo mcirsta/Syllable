@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Christos KYRATZIS, Christos KYRATZIS - Jonathan Lestrelin
+//
+
+MSG_TITLE=0						Paramètres
+MSG_BUTTON_APPLY				_Appliquer
+MSG_BUTTON_UNDO					_Défaire
+MSG_BUTTON_DEFAULT				_Defaut
+
+// The entries
+MSG_APPEARANCE=100				Apparence
+MSG_DESKTOP						Bureau
+MSG_DOCK						Dock
+MSG_FONT						Police
+MSG_KEYBOARD					Clavier
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Schéma de couleurs
+MSG_COLOR_NORMAL				Application
+MSG_COLOR_SHINE					Surbrillance
+MSG_COLOR_SHADOW				Ombre
+MSG_COLOR_SEL_WND_BORDER		Fenêtre active
+MSG_COLOR_NORMAL_WND_BORDER		Bord de fenêtre
+MSG_COLOR_MENU_TEXT				Text de menu
+MSG_COLOR_SEL_MENU_TEXT			Text de menu en surbrillance
+MSG_COLOR_MENU_BACKGROUND		Arrière-plan de menu
+MSG_COLOR_SEL_MENU_BACKGROUND	Surbrillance de menu
+MSG_COLOR_SCROLLBAR_BG			Arrière-plan de barre de défilement
+MSG_COLOR_SCROLLBAR_KNOB		Bouton de défilement
+MSG_COLOR_LISTVIEW_TAB			Onglet de liste de vues (listview)
+MSG_COLOR_LISTVIEW_TAB_TEXT		Texte d'onglet de liste de vues (listview)
+MSG_COLOR_ICON_TEXT				Texte d'icône
+MSG_COLOR_ICON_SELECTED			Sélection d'icône
+MSG_COLOR_ICON_BG				Arrière-plan d'icône
+MSG_COLOR_FOCUS					Élément ayant le focus
+
+MSG_DESKTOP_BACKGROUND=300		Arrière-plan
+MSG_DESKTOP_NONE				Aucun
+MSG_DESKTOP_WINDOWS				Fenêtres
+MSG_DESKTOP_POPUP				Fenêtre Popup sélectionnée
+MSG_DESKTOP_SINGLE_CLICK		Utiliser l'interface mono-click
+MSG_DESKTOP_SHADOW				Afficher le texte d'icône avec ombre
+
+MSG_DOCK_PLACE=400				Position
+MSG_DOCK_TOP					Haut
+MSG_DOCK_BOTTOM					Bas
+MSG_DOCK_LEFT					Gauche
+MSG_DOCK_RIGHT					Droite
+MSG_DOCK_PLUGINS				Plugins
+
+MSG_FONT_FONTS=500				Sélection de police
+MSG_FONT_NORMAL					Normal
+MSG_FONT_BOLD					Gras
+MSG_FONT_FIXED					Fixe
+MSG_FONT_WINDOW					Fenêtre
+MSG_FONT_TOOLWINDOW				Fenêtre d'outil
+MSG_FONT_SMOOTH					A_nti-Aliasing (Adoucit les courbes)
+MSG_FONT_EXAMPLE				Exemple de la police sélectionnée
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Disposition du clavier
+MSG_KEYBOARD_TEST				Zone de Test (Appliquer d'abord les changements)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Délai initial
+MSG_KEYBOARD_INTERVAL			Délai de répétition
+MSG_KEYBOARD_SHORT				Court
+MSG_KEYBOARD_LONG				Long
+MSG_KEYBOARD_FAST				Rapide
+MSG_KEYBOARD_SLOW				Lent
+MSG_KEYBOARD_MILLISECONDS		%.f millisecs
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

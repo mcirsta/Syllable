@@ -93,6 +93,10 @@ add_app(aterm utils/aterm SOURCES main.cpp pty.cpp tview.cpp settings.cpp swindo
 add_app(AView utils/aview SOURCES main.cpp appwindow.cpp iview.cpp ICON icons/icon48x48.png
     PICTURES icons/fileopen.png icons/first.png icons/previous.png icons/next.png icons/last.png
     DESKTOP AView.desktop)
+add_app(Settings utils/settings SOURCES main.cpp mainwindow.cpp page.cpp appearance.cpp desktop.cpp dock.cpp
+    font.cpp keyboard.cpp mouse.cpp ICON ../../../other/icons/settings.png
+    PICTURES icons/appearance.png icons/desktop.png icons/dock.png icons/font.png icons/keyboard.png icons/mouse.png
+    DESKTOP Settings.desktop)
 add_app(dlogin utils/dlogin SOURCES main.cpp application.cpp mainwindow.cpp loginview.cpp
     loginimageview.cpp shutdown.cpp keymap.cpp appsettings.cpp
     PICTURES images/background.png images/default.png)

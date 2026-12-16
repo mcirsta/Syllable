@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Evaldas
+//
+
+MSG_TITLE=0						Settings
+MSG_BUTTON_APPLY				_Apply
+MSG_BUTTON_UNDO					_Undo
+MSG_BUTTON_DEFAULT				_Default
+
+// The entries
+MSG_APPEARANCE=100				Išvaizda
+MSG_DESKTOP						Darbalaukis
+MSG_DOCK						Dokas
+MSG_FONT						Font
+MSG_KEYBOARD					Keyboard
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Spalvų rinkinys
+MSG_COLOR_NORMAL				Programa
+MSG_COLOR_SHINE					Išryškinti
+MSG_COLOR_SHADOW				Šešėlis
+MSG_COLOR_SEL_WND_BORDER		Aktyvus Langas
+MSG_COLOR_NORMAL_WND_BORDER		Lango riba
+MSG_COLOR_MENU_TEXT				Meniu Tekstas
+MSG_COLOR_SEL_MENU_TEXT			Meniu Išryškintas Tekstas
+MSG_COLOR_MENU_BACKGROUND		Meniu Fonas
+MSG_COLOR_SEL_MENU_BACKGROUND	Meniu Išryškinimas
+MSG_COLOR_SCROLLBAR_BG			Slinkties Juostos Fonas
+MSG_COLOR_SCROLLBAR_KNOB		Slinkties Juostos Mygtukas
+MSG_COLOR_LISTVIEW_TAB			Sąrašo Vaizdo Skiltis
+MSG_COLOR_LISTVIEW_TAB_TEXT		Sąrašo Vaizdo Skilties Tekstas
+MSG_COLOR_ICON_TEXT				Piktogramos Tekstas
+MSG_COLOR_ICON_SELECTED			Pasirinkta Piktograma
+MSG_COLOR_ICON_BG				Piktogramos fonas
+MSG_COLOR_FOCUS					Pasirinktas elementas
+
+MSG_DESKTOP_BACKGROUND=300		Fonas
+MSG_DESKTOP_NONE				Joks
+MSG_DESKTOP_WINDOWS				Langai
+MSG_DESKTOP_POPUP				Iškelti pasirinktą langą
+MSG_DESKTOP_SINGLE_CLICK		Naudoti "vieno spragtelejimo" sąsają
+MSG_DESKTOP_SHADOW				Šešėliuoti piktogramų tekstą
+
+MSG_DOCK_PLACE=400				Padėtis
+MSG_DOCK_TOP					Viršuje
+MSG_DOCK_BOTTOM					Apačioje
+MSG_DOCK_LEFT					Kairėje
+MSG_DOCK_RIGHT					dešinėje
+MSG_DOCK_PLUGINS				Įjungti
+
+MSG_FONT_FONTS=500				Font Selection
+MSG_FONT_NORMAL					Normal
+MSG_FONT_BOLD					Bold
+MSG_FONT_FIXED					Fixed
+MSG_FONT_WINDOW					Window
+MSG_FONT_TOOLWINDOW				Tool Window
+MSG_FONT_SMOOTH					A_nti-Aliasing (Smooth font edges)
+MSG_FONT_EXAMPLE				Example of Selected Font
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Keyboard Layout
+MSG_KEYBOARD_TEST				Test Area (Apply changes first)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Initial Delay
+MSG_KEYBOARD_INTERVAL			Repeat Delay
+MSG_KEYBOARD_SHORT				Short
+MSG_KEYBOARD_LONG				Long
+MSG_KEYBOARD_FAST				Fast
+MSG_KEYBOARD_SLOW				Slow
+MSG_KEYBOARD_MILLISECONDS		%.f msecs
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Dmitry, Ilya Krol
+//
+
+MSG_TITLE=0						Настройки
+MSG_BUTTON_APPLY				_Применить
+MSG_BUTTON_UNDO					_Отменить
+MSG_BUTTON_DEFAULT				_По умолчанию
+
+// The entries
+MSG_APPEARANCE=100				Внешний вид
+MSG_DESKTOP						Рабочий стол
+MSG_DOCK						Панель задач
+MSG_FONT						Шрифт
+MSG_KEYBOARD					Клавиатура
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Цветовая схема
+MSG_COLOR_NORMAL				Приложение
+MSG_COLOR_SHINE					Выделение
+MSG_COLOR_SHADOW				Тень
+MSG_COLOR_SEL_WND_BORDER		Активное окно
+MSG_COLOR_NORMAL_WND_BORDER		Граница окна
+MSG_COLOR_MENU_TEXT				Текст меню
+MSG_COLOR_SEL_MENU_TEXT			Выделенный текст меню
+MSG_COLOR_MENU_BACKGROUND		Меню в фоне
+MSG_COLOR_SEL_MENU_BACKGROUND	Активное меню
+MSG_COLOR_SCROLLBAR_BG			Фон панели прокрутки
+MSG_COLOR_SCROLLBAR_KNOB		Ползунок прокрутки
+MSG_COLOR_LISTVIEW_TAB			Вкладка Listview
+MSG_COLOR_LISTVIEW_TAB_TEXT		Текст вкладки Listview
+MSG_COLOR_ICON_TEXT				Подпись к значку
+MSG_COLOR_ICON_SELECTED			Выбранный значок
+MSG_COLOR_ICON_BG				Значок в фоне
+MSG_COLOR_FOCUS					Выбранный элемент
+
+MSG_DESKTOP_BACKGROUND=300		Фон
+MSG_DESKTOP_NONE				Нет
+MSG_DESKTOP_WINDOWS				Окна
+MSG_DESKTOP_POPUP				Поднять выбранное окно
+MSG_DESKTOP_SINGLE_CLICK		Использовать одно нажатие мыши
+MSG_DESKTOP_SHADOW				Показывать тень от подписей к значкам
+
+MSG_DOCK_PLACE=400				Расположение
+MSG_DOCK_TOP					Сверху
+MSG_DOCK_BOTTOM					Снизу
+MSG_DOCK_LEFT					Слева
+MSG_DOCK_RIGHT					Справа
+MSG_DOCK_PLUGINS				Плагины
+
+MSG_FONT_FONTS=500				Выбор шрифта
+MSG_FONT_NORMAL					Обычный
+MSG_FONT_BOLD					Жирный
+MSG_FONT_FIXED					Моноширинный (вроде ;))
+MSG_FONT_WINDOW					Заголовки окон
+MSG_FONT_TOOLWINDOW				Окно инструментов
+MSG_FONT_SMOOTH					A_nti-Aliasing (Сглаживание краёв символов)
+MSG_FONT_EXAMPLE				Образец выбранного шрифта
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Раскладка клавиатуры
+MSG_KEYBOARD_TEST				Проверочное поле (Сначала примените произведённые изменения)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Первоначальная задержка реакции
+MSG_KEYBOARD_INTERVAL			Повторная реакция
+MSG_KEYBOARD_SHORT				Короткая
+MSG_KEYBOARD_LONG				Длинная
+MSG_KEYBOARD_FAST				Быстрая
+MSG_KEYBOARD_SLOW				Медленная
+MSG_KEYBOARD_MILLISECONDS		%.f мсек.
+
+MSG_MOUSE_SPEED=700				Скорость курсора
+MSG_MOUSE_ACCELERATION			Ускорение
+MSG_MOUSE_DOUBLECLICK			Двойной клик
+MSG_MOUSE_SWAP					Swap left & right buttons

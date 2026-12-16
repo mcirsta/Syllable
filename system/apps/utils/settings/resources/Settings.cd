@@ -1,0 +1,75 @@
+//
+//	Settings String Catalog
+//
+
+MSG_TITLE=0						Settings
+MSG_BUTTON_APPLY				_Apply
+MSG_BUTTON_UNDO					_Undo
+MSG_BUTTON_DEFAULT				_Default
+
+// The entries
+MSG_APPEARANCE=100				Appearance
+MSG_DESKTOP						Desktop
+MSG_DOCK						Dock
+MSG_FONT						Font
+MSG_KEYBOARD					Keyboard
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Colours
+MSG_COLOR_NORMAL				Application
+MSG_COLOR_SHINE					Highlight
+MSG_COLOR_SHADOW				Shadow
+MSG_COLOR_SEL_WND_BORDER		Active Window
+MSG_COLOR_NORMAL_WND_BORDER		Window Border
+MSG_COLOR_MENU_TEXT				Menu Text
+MSG_COLOR_SEL_MENU_TEXT			Menu Highlight Text
+MSG_COLOR_MENU_BACKGROUND		Menu Background
+MSG_COLOR_SEL_MENU_BACKGROUND	Menu Highlight
+MSG_COLOR_SCROLLBAR_BG			Scrollbar Background
+MSG_COLOR_SCROLLBAR_KNOB		Scrollbar Knob
+MSG_COLOR_LISTVIEW_TAB			Listview Tab
+MSG_COLOR_LISTVIEW_TAB_TEXT		Listview Tab Text
+MSG_COLOR_ICON_TEXT				Icon Text
+MSG_COLOR_ICON_SELECTED			Icon Selection
+MSG_COLOR_ICON_BG				Icon Background
+MSG_COLOR_FOCUS					Focused Item
+
+MSG_DESKTOP_BACKGROUND=300		Background
+MSG_DESKTOP_NONE				None
+MSG_DESKTOP_WINDOWS				Windows
+MSG_DESKTOP_POPUP				Popup selected window
+MSG_DESKTOP_SINGLE_CLICK		Use single-click interface
+MSG_DESKTOP_SHADOW				Show icontext with shadow
+
+MSG_DOCK_PLACE=400				Position
+MSG_DOCK_TOP					Top
+MSG_DOCK_BOTTOM					Bottom
+MSG_DOCK_LEFT					Left
+MSG_DOCK_RIGHT					Right
+MSG_DOCK_PLUGINS				Plugins
+
+MSG_FONT_FONTS=500				Font Selection
+MSG_FONT_NORMAL					Normal
+MSG_FONT_BOLD					Bold
+MSG_FONT_FIXED					Fixed
+MSG_FONT_WINDOW					Window
+MSG_FONT_TOOLWINDOW				Tool Window
+MSG_FONT_SMOOTH					A_nti-Aliasing (Smooth font edges)
+MSG_FONT_EXAMPLE				Example of Selected Font
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Keyboard Layout
+MSG_KEYBOARD_TEST				Test Area (Apply changes first)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Initial Delay
+MSG_KEYBOARD_INTERVAL			Repeat Delay
+MSG_KEYBOARD_SHORT				Short
+MSG_KEYBOARD_LONG				Long
+MSG_KEYBOARD_FAST				Fast
+MSG_KEYBOARD_SLOW				Slow
+MSG_KEYBOARD_MILLISECONDS		%.f msecs
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

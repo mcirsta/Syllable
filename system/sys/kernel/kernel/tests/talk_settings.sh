@@ -1,0 +1,272 @@
+# For image_talk.sh, settings_test: the settings (../apps/utils/settings),
+# which the dock's menu starts. Something is changed on each page: after Apply
+# it is in force and, for what the application server has, in its file; for
+# the dock, not before. Undo shows what is in force, Default what a new
+# system has. The keymap is the user's: they have it after the next login, and
+# the application server has what is in its file when it starts again.
+#
+# The window is in 327,153 to 953,633, its entries on the left, the page's
+# controls from 500,170 and the three buttons below them.
+
+. "${talk%/*}/desktop.sh"
+
+# a place of the wallpaper beside the window, and one of the dock at the top
+# and at the other edges of the screen, with nothing in them
+wallpaper="1000 600 60 60"
+top="200 2 800 26"
+bottom="200 772 800 26"
+right="1252 200 26 400"
+# the inner part of the box for the clock
+clock="513 251 7 7"
+
+# run COMMAND: in the shell on the serial port
+run()
+{
+	say "$1\\n"
+	expect "# " 60
+}
+
+# entry NAME Y WHAT PLACE: chooses the entry at Y, whose page looks so
+entry()
+{
+	push 400 $2
+	shows $1
+	is "$3" "$4" "no page $1"
+}
+
+# drag X Y X2 Y2: what is at the first place to the second
+drag()
+{
+	point $1 $2
+	monitor "mouse_button 1"
+	sleep 0.2
+	point $3 $4
+	monitor "mouse_button 0"
+	sleep 0.3
+}
+
+default()
+{
+	push 526 605
+}
+
+undo()
+{
+	push 846 605
+}
+
+apply()
+{
+	push 908 605
+}
+
+# saved LINE: waits until the application server's file has the line
+saved()
+{
+	say "until grep -q '^$1\$' /etc/appserver.conf; do sleep 0.2; done 2> /dev/null; echo saved\$((1+1))\\n"
+	expect "saved2" 30
+}
+
+# holds WRONG CHECK...: waits until CHECK likes the picture; WRONG says what is
+# wrong if it does not
+holds()
+{
+	[ -n "$failed" ] && return 1
+	wrong=$1
+	shift
+	sees "$@" || failed="$wrong in $picture"
+}
+
+# grey PLACE: whether the place has only greys and no black, as the dock
+grey()
+{
+	part "$picture" "$1" | awk '$1 != $2 || $2 != $3 || /^[0-3]/ { other = 1 } END { exit other || NR == 0 }'
+}
+
+# opened NAME: waits for the window, whose list of entries is white at its end
+opened()
+{
+	shows $1
+	holds "no window of the settings" all "^ff ff ff$" "340 450 140 150"
+}
+
+# window NAME PAGE: opens the settings from the shell
+window()
+{
+	run "Settings $2 > /dev/null 2>&1 &"
+	opened $1
+}
+
+# closes: with the window's button, waits until the program is gone
+closes()
+{
+	push 335 161
+	say 'while /boot/desk pid Settings > /dev/null; do sleep 0.2; done; echo closed$((1+1))\n'
+	expect "closed2" 30
+}
+
+# logout: with the dock's menu, Quit, and a button of its window
+logout()
+{
+	push 14 14
+	shows menu
+	is icon "5 201 80 25" "no menu with the settings"
+	push 50 216
+	shows quit
+	is text "490 360 200 20" "no window to quit"
+	push 553 427
+	again dlogin
+}
+
+again dlogin
+asks start
+keys "syllable"
+again registrar
+again Dock
+desktop session
+
+# the settings are in the menu itself
+push 14 14
+shows menu
+is icon "5 201 80 25" "no menu with the settings"
+push 60 110
+opened window
+
+# the mouse: with its buttons swapped the right one pushes the program's
+entry mouse 381 drawn "520 410 100 12"
+push 506 415
+apply
+saved "MouseSwapButtons *= true"
+point 526 605
+click 2
+point 908 605
+click 2
+saved "MouseSwapButtons *= false"
+
+# the keyboard: the Belgian keymap, which Undo forgets at first, and another
+# delay
+entry keyboard 343 drawn "512 230 50 8"
+push 540 304
+undo
+shows undone
+is plain "600 300 100 8" "Belgian is still selected"
+push 540 304
+drag 605 496 742 496
+apply
+saved "Keymap *= /usr/share/keymaps/Belgian"
+saved "KeyDelay *= [4-7][0-9][0-9]"
+push 700 422
+keys "qwerty"
+shows typed
+is drawn "511 417 30 11" "nothing in the field to try the keys"
+
+# the fonts: larger titles
+entry font 305 drawn "530 200 40 12"
+push 908 281
+apply
+saved 'DefaultFont: "System/Window" .* 8.50 0.00 0.00'
+
+# the desktop: no picture, which Undo forgets at first
+entry desktop 229 drawn "512 216 50 8"
+push 530 206
+undo
+apply
+sleep 1
+shows kept
+is bare "$wallpaper" "the wallpaper is gone, or another"
+push 530 206
+apply
+shows none
+is icon "$wallpaper" "the wallpaper is still there"
+default
+apply
+shows back
+is bare "$wallpaper" "the wallpaper is not back"
+
+# the dock: at the bottom without its clock, at the right with it
+entry dock 267 drawn "520 250 40 8"
+push 759 208
+shows places
+is drawn "690 236 45 10" "no places to choose from"
+push 720 238
+push 516 253
+shows chosen
+is bare "$top" "the dock has moved before Apply"
+is drawn "1205 8 35 16" "the clock has gone before Apply"
+apply
+shows low
+holds "no dock at the bottom" grey "$bottom"
+is icon "$top" "a dock at the top"
+is plain "1180 772 90 26" "the clock is still there"
+push 759 208
+push 720 262
+push 516 253
+apply
+shows right
+holds "no dock at the right" grey "$right"
+default
+apply
+shows home
+is bare "$top" "no dock at the top"
+is drawn "1205 8 35 16" "no clock in the dock"
+is drawn "$clock" "the page does not show the clock"
+
+# the clock is pulled out of the dock, which the page shows, and brought back
+drag 1220 14 1100 700
+shows pulled
+is plain "1205 8 35 16" "the clock is still in the dock"
+is plain "$clock" "the page still shows the clock"
+push 516 253
+apply
+shows put
+is drawn "1205 8 35 16" "the clock is not back"
+
+# the colours: that of the windows opened from now on
+entry appearance 191 drawn "480 200 100 14"
+push 600 500
+apply
+saved "Color 00 = 0[0-9][0-9] [01][0-9][0-9] 170 255"
+closes
+window blue dock
+is drawn "520 250 40 8" "no page dock"
+holds "the new window has not the new colour" all "^[0-6]. [0-9a]. aa$" "520 500 300 60"
+entry again 191 drawn "480 200 100 14"
+default
+apply
+saved "Color 00 = 170 170 170 255"
+closes
+
+# the password with the keymap chosen in the session
+logout
+asks logout
+keys "syllqble"
+again registrar
+again Dock
+desktop again
+
+# as NAME PLACE: whether the place is as in the picture NAME
+as()
+{
+	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/$1.ppm" "$2" | cksum)" ]
+}
+
+# The application server has the larger titles and the delays from its file
+# when it starts again.
+run 'kill -9 $(/boot/desk pid appserver)'
+again dlogin
+asks restarted
+# the new one has its pointer in the corner
+px=0
+py=0
+keys "syllqble"
+again registrar
+again Dock
+desktop last
+window dock2 dock
+is drawn "520 250 40 8" "no page dock"
+holds "the title is not as it was" as blue "345 154 150 14"
+entry keyboard2 343 drawn "512 230 50 8"
+holds "the delays are not as they were" as typed "505 440 430 140"
+
+# With nothing to do it sleeps.
+idle 5 0 Settings

@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Edgar Domingo de Albuquerque
+//
+
+MSG_TITLE=0						Configuração
+MSG_BUTTON_APPLY				_Aplicar
+MSG_BUTTON_UNDO					_Desfazer
+MSG_BUTTON_DEFAULT				_Padrão
+
+// The entries
+MSG_APPEARANCE=100				Aparência
+MSG_DESKTOP						Área de trabalho
+MSG_DOCK						Dock
+MSG_FONT						Fontes
+MSG_KEYBOARD					Teclado
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Esquema de Cores
+MSG_COLOR_NORMAL				Aplicativo
+MSG_COLOR_SHINE					Destaque
+MSG_COLOR_SHADOW				Sombreado
+MSG_COLOR_SEL_WND_BORDER		Janela Ativa
+MSG_COLOR_NORMAL_WND_BORDER		Borda da Janela
+MSG_COLOR_MENU_TEXT				Texto do Menu
+MSG_COLOR_SEL_MENU_TEXT			Texto em Destaque do Menu
+MSG_COLOR_MENU_BACKGROUND		Plano de Fundo do Menu
+MSG_COLOR_SEL_MENU_BACKGROUND	Destaque do Menu
+MSG_COLOR_SCROLLBAR_BG			Plano de Fundo da Barra de Rolagem
+MSG_COLOR_SCROLLBAR_KNOB		Guia da Barra de Rolagem
+MSG_COLOR_LISTVIEW_TAB			Guia da Lista de Visualização
+MSG_COLOR_LISTVIEW_TAB_TEXT		Texto da Guia da Lista de Visualização
+MSG_COLOR_ICON_TEXT				Texto do Ícone
+MSG_COLOR_ICON_SELECTED			Ícone Selecionado
+MSG_COLOR_ICON_BG				Plano de Fundo do Ícone
+MSG_COLOR_FOCUS					Item Selecionado
+
+MSG_DESKTOP_BACKGROUND=300		Plano de Fundo
+MSG_DESKTOP_NONE				Nenhuma
+MSG_DESKTOP_WINDOWS				Janelas
+MSG_DESKTOP_POPUP				Janela selecionada de PopUp
+MSG_DESKTOP_SINGLE_CLICK		Usar interface de um só clique
+MSG_DESKTOP_SHADOW				Mostrar texto dos ícones sombreados
+
+MSG_DOCK_PLACE=400				Posição
+MSG_DOCK_TOP					Topo
+MSG_DOCK_BOTTOM					Base
+MSG_DOCK_LEFT					Esquerda
+MSG_DOCK_RIGHT					Direita
+MSG_DOCK_PLUGINS				Extensões
+
+MSG_FONT_FONTS=500				Seleção de Fontes
+MSG_FONT_NORMAL					Normal
+MSG_FONT_BOLD					Negrito
+MSG_FONT_FIXED					Fixa
+MSG_FONT_WINDOW					Janela
+MSG_FONT_TOOLWINDOW				Janela de Ferramentas
+MSG_FONT_SMOOTH					A_nti-Aliasing (Bordas suaves)
+MSG_FONT_EXAMPLE				Exemplo da Fonte Selecionada
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Esquema de Teclado
+MSG_KEYBOARD_TEST				Área de Teste (Aplicar mudanças antes)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Intervalo Inicial
+MSG_KEYBOARD_INTERVAL			Repetição do Intervalo
+MSG_KEYBOARD_SHORT				Curto
+MSG_KEYBOARD_LONG				Longo
+MSG_KEYBOARD_FAST				Rápida
+MSG_KEYBOARD_SLOW				Lenta
+MSG_KEYBOARD_MILLISECONDS		%.f msegs
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Ioannis Koniaris
+//
+
+MSG_TITLE=0						Ρυθμίσεις
+MSG_BUTTON_APPLY				_Εφαρμογή
+MSG_BUTTON_UNDO					_Αναίρεση
+MSG_BUTTON_DEFAULT				_Προεπιλογή
+
+// The entries
+MSG_APPEARANCE=100				Εμφάνιση
+MSG_DESKTOP						Επιφάνεια Εργασίας
+MSG_DOCK						Προσάρτηση
+MSG_FONT						Γραμματοσειρά
+MSG_KEYBOARD					Πληκτρολόγιο
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Θέμα Χρώματος
+MSG_COLOR_NORMAL				Εφαρμογή
+MSG_COLOR_SHINE					Τονισμός
+MSG_COLOR_SHADOW				Σκιά
+MSG_COLOR_SEL_WND_BORDER		Ενεργό Παράθυρο
+MSG_COLOR_NORMAL_WND_BORDER		Περίγραμμα Παραθύρου
+MSG_COLOR_MENU_TEXT				Κείμενο Μενού
+MSG_COLOR_SEL_MENU_TEXT			Τονισμένο Κείμενο Μενού
+MSG_COLOR_MENU_BACKGROUND		Φόντο Μενού
+MSG_COLOR_SEL_MENU_BACKGROUND	Τονισμός Μενού
+MSG_COLOR_SCROLLBAR_BG			Φόντο Γραμμής Κύλισης
+MSG_COLOR_SCROLLBAR_KNOB		Κάθετη Επιλογή Γραμμής Κύλισης
+MSG_COLOR_LISTVIEW_TAB			Καρτέλα Προβολής Λίστας
+MSG_COLOR_LISTVIEW_TAB_TEXT		Κείμενο Καρτέλας Προβολής Λίστας
+MSG_COLOR_ICON_TEXT				Κείμενο Εικονιδίου
+MSG_COLOR_ICON_SELECTED			Επιλογή Εικονιδίου
+MSG_COLOR_ICON_BG				Φόντο Εικονιδίου
+MSG_COLOR_FOCUS					Εστιασμένο Αντικείμενο
+
+MSG_DESKTOP_BACKGROUND=300		Φόντο
+MSG_DESKTOP_NONE				Κανένα
+MSG_DESKTOP_WINDOWS				Παράθυρα
+MSG_DESKTOP_POPUP				Ανάδυση επιλεγμένου παραθύρου
+MSG_DESKTOP_SINGLE_CLICK		Χρήση διεπαφής μονού-κλικ
+MSG_DESKTOP_SHADOW				Εμφάνιση κειμένου εικονιδίων με σκιά
+
+MSG_DOCK_PLACE=400				Θέση
+MSG_DOCK_TOP					Κορυφή
+MSG_DOCK_BOTTOM					Βάση
+MSG_DOCK_LEFT					Αριστερά
+MSG_DOCK_RIGHT					Δεξιά
+MSG_DOCK_PLUGINS				Πρόσθετα
+
+MSG_FONT_FONTS=500				Επιλογή Γραμματοσειράς
+MSG_FONT_NORMAL					Κανονική
+MSG_FONT_BOLD					Έντονη
+MSG_FONT_FIXED					Σταθερή
+MSG_FONT_WINDOW					Παράθυρο
+MSG_FONT_TOOLWINDOW				Παράθυρο Εργαλείου
+MSG_FONT_SMOOTH					A_nti-Aliasing (Εξομάλυνση γωνιών γραμματοσειράς)
+MSG_FONT_EXAMPLE				Παράδειγμα Επιλεγμένης Γραμματοσειράς
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Διάταξη Πληκτρολογίου
+MSG_KEYBOARD_TEST				Περιοχή Δοκιμής (Πρώτα εφαρμογή αλλαγών)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Αρχική Καθυστέρηση
+MSG_KEYBOARD_INTERVAL			Καθυστέρηση Επανάληψης
+MSG_KEYBOARD_SHORT				Μικρή
+MSG_KEYBOARD_LONG				Μεγάλη
+MSG_KEYBOARD_FAST				Γρήγορη
+MSG_KEYBOARD_SLOW				Αργή
+MSG_KEYBOARD_MILLISECONDS		%.f msecs
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

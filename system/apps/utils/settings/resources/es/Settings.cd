@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Maximo Pech Jaramillo
+//
+
+MSG_TITLE=0						Configuración
+MSG_BUTTON_APPLY				_Aplicar
+MSG_BUTTON_UNDO					_Deshacer
+MSG_BUTTON_DEFAULT				_Predeterminado
+
+// The entries
+MSG_APPEARANCE=100				Apariencia
+MSG_DESKTOP						Escritorio
+MSG_DOCK						Barra de Tareas
+MSG_FONT						Fuente
+MSG_KEYBOARD					Teclado
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Esquema de colores
+MSG_COLOR_NORMAL				Aplicación
+MSG_COLOR_SHINE					Resaltar
+MSG_COLOR_SHADOW				Sombra
+MSG_COLOR_SEL_WND_BORDER		Ventana Activa
+MSG_COLOR_NORMAL_WND_BORDER		Borde de la Ventana
+MSG_COLOR_MENU_TEXT				Texto de Menú
+MSG_COLOR_SEL_MENU_TEXT			Texto de Menú Resaltado
+MSG_COLOR_MENU_BACKGROUND		Fondo de Menú
+MSG_COLOR_SEL_MENU_BACKGROUND	Menú Resaltado
+MSG_COLOR_SCROLLBAR_BG			Fondo de Barra de Desplazamiento
+MSG_COLOR_SCROLLBAR_KNOB		Deslizador de la Barra de Desplazamiento
+MSG_COLOR_LISTVIEW_TAB			Pestaña de Lista
+MSG_COLOR_LISTVIEW_TAB_TEXT		Texto de Pestaña de Lista
+MSG_COLOR_ICON_TEXT				Texto de Ícono
+MSG_COLOR_ICON_SELECTED			Selección de Ícono
+MSG_COLOR_ICON_BG				Fondo de Ícono
+MSG_COLOR_FOCUS					Elemento enfocado
+
+MSG_DESKTOP_BACKGROUND=300		Fondo
+MSG_DESKTOP_NONE				Ninguno
+MSG_DESKTOP_WINDOWS				Ventanas
+MSG_DESKTOP_POPUP				Elevar ventana seleccionada
+MSG_DESKTOP_SINGLE_CLICK		Usar interfaz de un sólo click
+MSG_DESKTOP_SHADOW				Mostrar con sombra texto de íconos
+
+MSG_DOCK_PLACE=400				Posición
+MSG_DOCK_TOP					Superior
+MSG_DOCK_BOTTOM					Inferior
+MSG_DOCK_LEFT					Izquierda
+MSG_DOCK_RIGHT					Derecha
+MSG_DOCK_PLUGINS				Plugins
+
+MSG_FONT_FONTS=500				Selección de Fuente
+MSG_FONT_NORMAL					Normal
+MSG_FONT_BOLD					Negritas
+MSG_FONT_FIXED					Mono-espaciada
+MSG_FONT_WINDOW					Ventana
+MSG_FONT_TOOLWINDOW				Ventana de Herramientas
+MSG_FONT_SMOOTH					A_nti-Aliasing (bordes suavizados)
+MSG_FONT_EXAMPLE				Ejemplo de Fuente Seleccionada
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Distribución del Teclado
+MSG_KEYBOARD_TEST				Área de Prueba (Aplicar cambios primero)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Retardo Inicial
+MSG_KEYBOARD_INTERVAL			Retardo de Repetición
+MSG_KEYBOARD_SHORT				Corto
+MSG_KEYBOARD_LONG				Largo
+MSG_KEYBOARD_FAST				Rápido
+MSG_KEYBOARD_SLOW				Lento
+MSG_KEYBOARD_MILLISECONDS		%.f msegs
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons

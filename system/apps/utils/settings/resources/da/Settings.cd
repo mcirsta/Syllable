@@ -1,0 +1,77 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: Flemming H. Sørensen
+//
+
+MSG_TITLE=0						Indstillinger
+MSG_BUTTON_APPLY				_Aktiver
+MSG_BUTTON_UNDO					_Gendan
+MSG_BUTTON_DEFAULT				_Standard
+
+// The entries
+MSG_APPEARANCE=100				Visuel Fremtoning
+MSG_DESKTOP						Skrivebord
+MSG_DOCK						Dock
+MSG_FONT						Skrifttype
+MSG_KEYBOARD					Tastatur
+MSG_MOUSE						Mouse
+
+MSG_COLOR_COLORS=200			Farveskema
+MSG_COLOR_NORMAL				Programmer
+MSG_COLOR_SHINE					Markering
+MSG_COLOR_SHADOW				Skygge
+MSG_COLOR_SEL_WND_BORDER		Aktiv Vindue
+MSG_COLOR_NORMAL_WND_BORDER		Vindues Kant
+MSG_COLOR_MENU_TEXT				Menu Tekst
+MSG_COLOR_SEL_MENU_TEXT			Markeret Menu Tekst
+MSG_COLOR_MENU_BACKGROUND		Menu Baggrund
+MSG_COLOR_SEL_MENU_BACKGROUND	Valgt Menu
+MSG_COLOR_SCROLLBAR_BG			Scrollbar Baggrund
+MSG_COLOR_SCROLLBAR_KNOB		Scrollbar Bar
+MSG_COLOR_LISTVIEW_TAB			Listview Tab
+MSG_COLOR_LISTVIEW_TAB_TEXT		Listview Tab Tekst
+MSG_COLOR_ICON_TEXT				Ikon Testt
+MSG_COLOR_ICON_SELECTED			Valgt Ikon
+MSG_COLOR_ICON_BG				Ikon Baggrund
+MSG_COLOR_FOCUS					Valgt Enhed
+
+MSG_DESKTOP_BACKGROUND=300		Baggrund
+MSG_DESKTOP_NONE				Ingen
+MSG_DESKTOP_WINDOWS				Vinduer
+MSG_DESKTOP_POPUP				Aktivt vindue øverst
+MSG_DESKTOP_SINGLE_CLICK		Brug enkelt-klick brugerflade
+MSG_DESKTOP_SHADOW				Vis ikon-tekst med skygger
+
+MSG_DOCK_PLACE=400				Position
+MSG_DOCK_TOP					Top
+MSG_DOCK_BOTTOM					Bund
+MSG_DOCK_LEFT					Venstre
+MSG_DOCK_RIGHT					Højre
+MSG_DOCK_PLUGINS				Indstiksmoduler
+
+MSG_FONT_FONTS=500				Valg af skrifttyper
+MSG_FONT_NORMAL					Normal
+MSG_FONT_BOLD					Fed
+MSG_FONT_FIXED					Fast
+MSG_FONT_WINDOW					Vindue
+MSG_FONT_TOOLWINDOW				Værktøjsvindue
+MSG_FONT_SMOOTH					A_nti-Aliasing (Bløde kanter)
+MSG_FONT_EXAMPLE				Eksempel
+MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
+
+MSG_KEYBOARD_KEYMAP=600			Tastatur Layout
+MSG_KEYBOARD_TEST				Test-boks (Aktiver ændringer først)
+MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_DELAY				Reaktionstid
+MSG_KEYBOARD_INTERVAL			Gentagelsestid
+MSG_KEYBOARD_SHORT				Kort
+MSG_KEYBOARD_LONG				Lang
+MSG_KEYBOARD_FAST				Hurtig
+MSG_KEYBOARD_SLOW				Langsom
+MSG_KEYBOARD_MILLISECONDS		%.f mili-sek.
+
+MSG_MOUSE_SPEED=700				Mouse speed
+MSG_MOUSE_ACCELERATION			Mouse acceleration
+MSG_MOUSE_DOUBLECLICK			Doubleclick
+MSG_MOUSE_SWAP					Swap left & right buttons
