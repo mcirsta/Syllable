@@ -121,8 +121,7 @@ void acpi_cstate_idle( int nProcessor )
 	{
 		case ACPI_STATE_C1:
 		{
-			put_cpu_flags( nFlags );
-			__asm__ volatile ( "hlt" );
+			__asm__ volatile ( "sti; hlt" );
 			nThreshold = 5;
 			break;			
 		}

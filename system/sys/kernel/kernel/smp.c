@@ -861,20 +861,26 @@ void idle_loop( void )
 			apic_timer_started();
 	}
 	
-	sti();
 	for(;;)
 	{
-		__asm__ volatile ( "nop" : : : "memory" );
+		/* The interrupt that ended the sleep may have woken a thread, which
+		 * runs now and not at the next tick. Interrupts stay off until the
+		 * processor sleeps: one that came before would not end the sleep. */
+		Schedule();
 		if( g_pIdleLoopHandler == NULL ) {
-			__asm__ volatile ( "hlt" );
+			__asm__ volatile ( "sti; hlt" : : : "memory" );
 		} else {
 			g_pIdleLoopHandler( nProcessor );
+			sti();
 		}
+		__asm__ volatile ( "nop" : : : "memory" );
+		cli();
 	}
 }
 
 /**
- * Overrides the idle handler.
+ * Overrides the idle handler. It is called with interrupts off and lets them
+ * in at the same moment as it puts the processor to sleep.
  * \param pHandler - Pointer to the handler function. The parameter is the processor id.
  * \ingroup CPU
  * \author Arno Klenke
