@@ -33,8 +33,9 @@ static void next_event( port_id hPort )
 		printf( "no event: %s\n", errno == ETIME ? "timed out" : strerror( errno ) );
 		return;
 	}
-	printf( "event code ok %d, event %d, data %p, name \"%.*s\"\n", nCode == M_NODE_MONITOR, uMsg.sEvent.nw_nEvent,
-		uMsg.sEvent.nw_pUserData, uMsg.sEvent.nw_nNameLen, NWE_NAME( &uMsg.sEvent ) );
+	printf( "event code ok %d, event %d, data %p, name \"%.*s\", size ok %d\n", nCode == M_NODE_MONITOR, uMsg.sEvent.nw_nEvent,
+		uMsg.sEvent.nw_pUserData, uMsg.sEvent.nw_nNameLen, NWE_NAME( &uMsg.sEvent ),
+		uMsg.sEvent.nw_nTotalSize == sizeof( NodeWatchEvent_s ) + uMsg.sEvent.nw_nNameLen + uMsg.sEvent.nw_nPathLen );
 }
 
 int main( void )

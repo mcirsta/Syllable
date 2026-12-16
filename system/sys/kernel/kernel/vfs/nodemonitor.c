@@ -244,6 +244,7 @@ status_t notify_node_monitors( int nEvent, dev_t nDevice, ino_t nOldDir, ino_t n
 	psEvent->nw_nOldDir = nOldDir;
 	psEvent->nw_nNewDir = nNewDir;
 	psEvent->nw_nNameLen = nNameLen;
+	psEvent->nw_nPathLen = 0;
 	memcpy( NWE_NAME( psEvent ), pzName, nNameLen );
 
 	LOCK( g_hNodeMonitorMutex );
