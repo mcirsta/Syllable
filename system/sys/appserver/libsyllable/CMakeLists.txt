@@ -10,13 +10,38 @@ project(libsyllable CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_EXTENSIONS ON)
 
-# English only: the header with the numbers of the strings, from the
-# catalog (catcomp and the translations are open item 105).
+# Its strings are resources in the library itself, in the section .aresources,
+# as those of the applications are (../../../apps/CMakeLists.txt, which tells
+# of CATCOMP and MKRES): catalogs/libsyllable.catalog in English, and
+# catalogs/<language>/libsyllable.catalog. It is read when a program asks for
+# the strings, and is no part of what is in the memory of every program.
 set(catalog_header ${CMAKE_CURRENT_BINARY_DIR}/catalogs/libsyllable.h)
-add_custom_command(OUTPUT ${catalog_header}
-    COMMAND ${CMAKE_COMMAND} -DCATALOG=${CMAKE_CURRENT_SOURCE_DIR}/catalogs/libsyllable.cd
-            -DHEADER=${catalog_header} -P ${CMAKE_CURRENT_SOURCE_DIR}/catalogs/catalog-header.cmake
-    DEPENDS catalogs/libsyllable.cd catalogs/catalog-header.cmake
+set(resources)
+set(resource_files)
+file(GLOB catalogs CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+    catalogs/libsyllable.cd catalogs/*/libsyllable.cd)
+foreach(catalog ${catalogs})
+    string(REGEX REPLACE "cd$" "catalog" made ${catalog})
+    get_filename_component(directory ${CMAKE_CURRENT_BINARY_DIR}/${catalog} DIRECTORY)
+    file(MAKE_DIRECTORY ${directory})
+    set(header)
+    set(header_option)
+    if(catalog STREQUAL "catalogs/libsyllable.cd")
+        set(header ${catalog_header})
+        set(header_option -h ${header})
+    endif()
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${made} ${header}
+        COMMAND ${CATCOMP} ${header_option} -o ${CMAKE_CURRENT_BINARY_DIR}/${made}
+                ${CMAKE_CURRENT_SOURCE_DIR}/${catalog}
+        DEPENDS ${CATCOMP} ${catalog}
+        VERBATIM)
+    list(APPEND resources ${made}=${CMAKE_CURRENT_BINARY_DIR}/${made})
+    list(APPEND resource_files ${CMAKE_CURRENT_BINARY_DIR}/${made})
+endforeach()
+set(resource_section ${CMAKE_CURRENT_BINARY_DIR}/libsyllable.res)
+add_custom_command(OUTPUT ${resource_section}
+    COMMAND ${MKRES} ${resource_section} ${resources}
+    DEPENDS ${MKRES} ${resource_files}
     VERBATIM)
 
 set(gui_sources
@@ -49,11 +74,14 @@ set(storage_sources
 list(TRANSFORM storage_sources PREPEND storage/)
 
 add_library(syllable SHARED ${gui_sources} ${util_sources} ${storage_sources}
-    translation/translator.cpp ${catalog_header})
-set_target_properties(syllable PROPERTIES SOVERSION 8)
+    translation/translator.cpp ${catalog_header} ${resource_section})
+set_target_properties(syllable PROPERTIES SOVERSION 8 LINK_DEPENDS ${resource_section})
 target_include_directories(syllable PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(syllable PRIVATE m)
 target_link_options(syllable PRIVATE -Wl,--no-undefined)
+add_custom_command(TARGET syllable POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} --add-section .aresources=${resource_section} $<TARGET_FILE:syllable>
+    VERBATIM)
 
 install(TARGETS syllable LIBRARY DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)

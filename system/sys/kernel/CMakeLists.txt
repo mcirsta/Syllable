@@ -881,13 +881,13 @@ if(SYLLABLE_USERLAND)
     # add_syllable_project(name source prefix files option...) builds the
     # CMake project in source, with the toolchain file above, and installs
     # it into prefix; files are those it installs that something here uses.
-    # It is built each time: its ninja builds what changed, and the install
-    # copies only what changed.
+    # It is configured again when its options change, and built each time:
+    # its ninja builds what changed, and the install copies only what changed.
     function(add_syllable_project name source prefix files)
         set(build ${libs_build}/${name})
         set(log ${libs_build}/${name}.log)
         add_custom_target(${name} ALL
-            COMMAND sh -c "( test -f ${build}/CMakeCache.txt || ${CMAKE_COMMAND} -S ${source} -B ${build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${prefix} \"$@\" ) > ${log} 2>&1 && ${CMAKE_COMMAND} --build ${build} >> ${log} 2>&1 && ${CMAKE_COMMAND} --install ${build} >> ${log} 2>&1 || { cat ${log}; exit 1; }" options ${ARGN}
+            COMMAND sh -c "( echo \"$*\" | cmp -s - ${build}/options || ${CMAKE_COMMAND} -S ${source} -B ${build} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \"-DCMAKE_CXX_FLAGS_DEBUG=-g ${SYLLABLE_UBSAN_TEXT}\" -DCMAKE_INSTALL_PREFIX=${prefix} \"$@\" && echo \"$*\" > ${build}/options ) > ${log} 2>&1 && ${CMAKE_COMMAND} --build ${build} >> ${log} 2>&1 && ${CMAKE_COMMAND} --install ${build} >> ${log} 2>&1 || { cat ${log}; exit 1; }" options ${ARGN}
             BYPRODUCTS ${files}
             COMMENT "Building ${name} (log: ${log})"
             VERBATIM)
@@ -895,9 +895,11 @@ if(SYLLABLE_USERLAND)
 
     # libsyllable (../appserver/libsyllable), the C++ library of Syllable's
     # programs, libsyllable.so.8, into SYLLABLE_LIBS. The image has it in
-    # /usr/lib.
+    # /usr/lib. resource_tools, below, makes the tools for its strings.
+    set(resource_tools ${CMAKE_CURRENT_BINARY_DIR}/resource-tools)
     add_syllable_project(libsyllable ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/libsyllable
-        ${SYLLABLE_LIBS} ${SYLLABLE_LIBS}/lib/libsyllable.so.8)
+        ${SYLLABLE_LIBS} ${SYLLABLE_LIBS}/lib/libsyllable.so.8
+        -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
 
     # a program of its messages, loopers, files and threads, linked with
     # the image's libsyllable.so.8
@@ -956,11 +958,10 @@ if(SYLLABLE_USERLAND)
     add_custom_target(jpeg_program ALL DEPENDS ${jpeg_test}/jpeg)
     add_musl_program_test(jpeg ${jpeg_test}/jpeg)
 
-    # catcomp and mkres make the resources of the applications: their
-    # strings and icons; keymapconv makes a keymap of the application server
-    # from its text. Static with musl, as the afs tools below: the same
-    # programs run on the build host and on Syllable.
-    set(resource_tools ${CMAKE_CURRENT_BINARY_DIR}/resource-tools)
+    # catcomp and mkres make the resources of libsyllable and of the
+    # applications: their strings and icons; keymapconv makes a keymap of the
+    # application server from its text. Static with musl, as the afs tools
+    # below: the same programs run on the build host and on Syllable.
     foreach(tool catalog/catcomp rescopy/mkres keymapconv/keymapconv)
         get_filename_component(name ${tool} NAME)
         set(source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/${tool}.cpp)
@@ -997,6 +998,7 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
         COMMENT "Making the keymaps"
         VERBATIM)
     add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres ${keymaps})
+    add_dependencies(libsyllable resource_tools)
 
     # The applications (../../apps), into apps_root/bin; the image has them
     # in /usr/bin, and in /usr/share/applications the .desktop files that put

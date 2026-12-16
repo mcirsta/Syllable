@@ -81,10 +81,10 @@ class Locale::Private
 	}
 
 	Resources* GetSystemResources() {
-		if( !m_pcCol ) {
-			m_pcCol = new Resources( this_image() );	// libsyllable's own
+		if( !m_pcSystemResource ) {
+			m_pcSystemResource = new Resources( this_image() );	// libsyllable's own
 		}
-		return m_pcCol;
+		return m_pcSystemResource;
 	}
 
 	std::vector<String> m_cLang;
