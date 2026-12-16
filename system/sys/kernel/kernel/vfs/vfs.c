@@ -2664,11 +2664,21 @@ ssize_t readv_pos_p( File_s *psFile, off_t nPos, const struct iovec *psVector, i
 
 				if ( nCurSize < 0 )
 				{
-					nError = nCurSize;
-					goto error;
+					/* what was read before counts */
+					if ( nError == 0 )
+					{
+						nError = nCurSize;
+					}
+					break;
 				}
 				nError += nCurSize;
 				if ( nCurSize != psVector[i].iov_len )
+				{
+					break;
+				}
+				/* A pipe or a terminal is not waited for again once
+				 * it gave something. */
+				if ( nError > 0 && psInode->i_psOperations->add_select_req != NULL )
 				{
 					break;
 				}
@@ -3256,8 +3266,12 @@ ssize_t writev_pos_p( File_s *psFile, off_t nPos, const struct iovec *psVector, 
 
 				if ( nCurSize < 0 )
 				{
-					nError = nCurSize;
-					goto error;
+					/* what was written before counts */
+					if ( nError == 0 )
+					{
+						nError = nCurSize;
+					}
+					break;
 				}
 				nError += nCurSize;
 				if ( nCurSize != psVector[i].iov_len )

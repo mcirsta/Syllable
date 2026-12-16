@@ -1423,6 +1423,11 @@ static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 			{
 				break;
 			}
+			/* a device that gave something is not waited for again */
+			if ( nError > 0 && psNode->fn_psOps->add_select_req != NULL )
+			{
+				break;
+			}
 		}
 	}
 	else

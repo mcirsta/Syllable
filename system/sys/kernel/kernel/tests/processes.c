@@ -1,16 +1,24 @@
 /*
  * The third program for the Linux system calls, run by
- * processes_test: fork, execve, waiting for a child, and a pipe.
+ * processes_test: fork, execve, waiting for a child, and pipes.
+ *
+ * The kernel also clears away the children of a parent that ignores SIGCHLD,
+ * while that parent makes no system call.
  *
  * The parent starts this program again as "child", with the child's standard
  * output on a pipe, and then starts a program of the system that is linked
  * with libc.so.
  */
 #include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -34,6 +42,86 @@ static int wait_for( const char *pzName, pid_t hChild )
 	}
 	printf( "%s: exited %d status %d\n", pzName, WIFEXITED( nStatus ), WEXITSTATUS( nStatus ) );
 	return 0;
+}
+
+#define IGNORED	10
+
+/* The children end while the parent runs outside the kernel, so that an
+ * interrupt is what finds their signals. */
+static void ignored_children( void )
+{
+	static volatile unsigned nSpin;
+	struct timespec sTime;
+	pid_t ahChildren[IGNORED];
+	long nEnd;
+	int nLeft = 0;
+	int i;
+
+	signal( SIGCHLD, SIG_IGN );
+	for ( i = 0; i < IGNORED; ++i )
+	{
+		ahChildren[i] = fork();
+		if ( ahChildren[i] == 0 )
+		{
+			usleep( 20000 );
+			_exit( 0 );
+		}
+		clock_gettime( CLOCK_MONOTONIC, &sTime );
+		nEnd = sTime.tv_sec * 1000 + sTime.tv_nsec / 1000000 + 100;
+		do
+		{
+			unsigned n;
+
+			for ( n = 0; n < 10000000; ++n )
+			{
+				nSpin++;
+			}
+			clock_gettime( CLOCK_MONOTONIC, &sTime );
+		} while ( sTime.tv_sec * 1000 + sTime.tv_nsec / 1000000 < nEnd );
+	}
+	for ( i = 0; i < IGNORED; ++i )
+	{
+		nLeft += ahChildren[i] < 0 || kill( ahChildren[i], 0 ) == 0;
+	}
+	signal( SIGCHLD, SIG_DFL );
+	printf( "ignored children: %d left\n", nLeft );
+}
+
+static void nothing( int nSignal )
+{
+}
+
+/* What a read or a write of a pipe returns when it cannot have or give all. */
+static void pipes( void )
+{
+	static char acBuffer[3 * 4096];
+	struct itimerval sTimer = { { 0, 50000 }, { 0, 50000 } };
+	struct sigaction sAction = { .sa_handler = nothing };
+	char acFirst[10];
+	char acSecond[10];
+	struct iovec asParts[2] = { { acFirst, 10 }, { acSecond, 10 } };
+	int anPipe[2];
+	int nResult;
+
+	pipe( anPipe );
+	printf( "pipes: read nothing %d", ( int )read( anPipe[0], acBuffer, 0 ) );
+	write( anPipe[1], "0123456789", 10 );
+	printf( ", two parts of which one is there %d", ( int )readv( anPipe[0], asParts, 2 ) );
+
+	/* a signal that comes when the pipe is full */
+	sigaction( SIGALRM, &sAction, NULL );
+	setitimer( ITIMER_REAL, &sTimer, NULL );
+	nResult = write( anPipe[1], acBuffer, sizeof( acBuffer ) );
+	printf( ", write until a signal comes %d", nResult );
+	nResult = write( anPipe[1], acBuffer, 1 );
+	printf( " and then %d %s", nResult, strerror( errno ) );
+	memset( &sTimer, 0, sizeof( sTimer ) );
+	setitimer( ITIMER_REAL, &sTimer, NULL );
+	fcntl( anPipe[0], F_SETFL, O_NONBLOCK );
+	printf( ", read %d", ( int )read( anPipe[0], acBuffer, sizeof( acBuffer ) ) );
+	printf( " and then %d\n", ( int )read( anPipe[0], acBuffer, sizeof( acBuffer ) ) );
+	close( anPipe[0] );
+	close( anPipe[1] );
 }
 
 int main( int argc, char **argv )
@@ -120,5 +208,7 @@ int main( int argc, char **argv )
 	printf( "missing: %s\n", strerror( errno ) );
 	hChild = waitpid( -1, NULL, WNOHANG );
 	printf( "no child: %d %s\n", ( int )hChild, strerror( errno ) );
+	pipes();
+	ignored_children();
 	return 0;
 }

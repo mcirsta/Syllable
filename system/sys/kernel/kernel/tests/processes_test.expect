@@ -7,5 +7,7 @@ another program
 echo: exited 1 status 0
 missing: No such file or directory
 no child: -1 No child process
+pipes: read nothing 0, two parts of which one is there 10, write until a signal comes 4096 and then -1 Interrupted system call, read 4096 and then -1
+ignored children: 0 left
 exit status 0
 TEST END

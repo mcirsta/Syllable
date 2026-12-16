@@ -352,6 +352,11 @@ static int pi_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void 
 	int nError;
 	int nCurLen;
 
+	if ( nLen == 0 )
+	{
+		return ( 0 );	/* nothing to wait for */
+	}
+
 	LOCK( psNode->pn_hMutex );
 
 	while ( psNode->pn_nBytesInBuffer <= 0 )
@@ -434,7 +439,8 @@ static int pi_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, cons
 			nError = unlock_and_suspend( psNode->pn_hWriteSema, psNode->pn_hMutex );
 			if ( nError < 0 )
 			{
-				return ( nError );
+				/* the caller must know what is in the pipe already */
+				return ( ( nBytesWritten > 0 ) ? nBytesWritten : nError );
 			}
 			LOCK( psNode->pn_hMutex );
 		}
@@ -483,7 +489,7 @@ static int pi_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, cons
 	return ( nBytesWritten );
       error:
 	UNLOCK( psNode->pn_hMutex );
-	return ( nError );
+	return ( ( nBytesWritten > 0 ) ? nBytesWritten : nError );
 }
 
 static int pi_ioctl( void *pVolume, void *pNode, void *pCookie, int nCmd, void *pBuf, bool bFromKernel )
