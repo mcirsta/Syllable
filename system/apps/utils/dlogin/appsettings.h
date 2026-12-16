@@ -13,7 +13,11 @@ public:
 	~AppSettings();
 
 	os::String GetActiveUser();
+	/* Who logs in now */
 	void SetActiveUser( const os::String& zUser );
+	/* The user may have chosen another keymap in the session, which has ended
+	   if there was one: the one in use now is theirs */
+	void EndSession( const os::String& zKeymap );
 
 	/* "" if it is not known */
 	os::String FindKeymapForUser( const os::String& zUser );

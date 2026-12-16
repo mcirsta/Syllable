@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <gui/desktop.h>
+#include <storage/path.h>
 
 #include "application.h"
 #include "mainwindow.h"
@@ -18,6 +19,10 @@
 App::App() : os::Application( "application/x-vnd.syllable-login_application" )
 {
 	SetCatalog( "dlogin.catalog" );
+
+	os::String zPath;
+	GetKeyboardConfig( &zPath, NULL, NULL );
+	m_cSettings.EndSession( os::Path( zPath ).GetLeaf() );
 
 	os::Desktop cDesktop;
 	os::IPoint cSize = cDesktop.GetResolution();

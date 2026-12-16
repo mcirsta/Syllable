@@ -40,8 +40,19 @@ String AppSettings::GetActiveUser()
 
 void AppSettings::SetActiveUser( const String& zUser )
 {
-	if( m_pcSettings != NULL )
-		m_pcSettings->SetString( "active_user", zUser );
+	if( m_pcSettings == NULL )
+		return;
+	m_pcSettings->SetString( "active_user", zUser );
+	m_pcSettings->SetBool( "session", true );
+}
+
+void AppSettings::EndSession( const String& zKeymap )
+{
+	if( m_pcSettings == NULL || !m_pcSettings->GetBool( "session", false ) )
+		return;
+	SetKeymapForUser( GetActiveUser(), zKeymap );
+	m_pcSettings->SetBool( "session", false );
+	Save();
 }
 
 /* The message "keymaps" in the file has a string for each user */
