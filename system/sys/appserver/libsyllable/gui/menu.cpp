@@ -1834,6 +1834,29 @@ void Menu::TimerTick( int nID )
 }
 
 /***************************************************************************
+ * NAME: HandleMessage()
+ * DESC: Inherited/Reimplemented from os::Handler
+ * NOTE: Look at os::Handler documentation
+ * SEE ALSO: _Close()
+ **************************************************************************/
+void Menu::HandleMessage( Message * pcMessage )
+{
+	if( pcMessage->GetCode() != M_MENU_CLOSED )
+	{
+		View::HandleMessage( pcMessage );
+		return;
+	}
+
+	m->m_pcRoot->m->m_pcMutex->Lock();
+	bool bInUse = m->m_bIsTracking || m->m_bHasOpenChilds;	// again
+	m->m_pcRoot->m->m_pcMutex->Unlock();
+	if( !bInUse )
+	{
+		MakeFocus( false );
+	}
+}
+
+/***************************************************************************
  * NAME: DetachedFromWindow()
  * DESC: Inherited from os::View 
  * NOTE: Look at os::View documentation for this function
@@ -2423,16 +2446,6 @@ void Menu::_Close( bool bCloseChilds, bool bCloseParent )
 			m->m_cCloseMsgTarget.SendMessage( &m->m_cCloseMsg );
 		}
 	}
-	#if 0
-	/* This causes a freeze */
-	if( m->m_bIsRootMenu && GetWindow() != NULL )
-	{
-		MakeFocus( false );
-	}
-	#endif
-
-
-	
 
 	if( bCloseParent )
 	{
@@ -2445,6 +2458,13 @@ void Menu::_Close( bool bCloseChilds, bool bCloseParent )
 	}
 	Flush();
 	m->m_bIsTracking = false;
+
+	// This may be the thread of a submenu's window: a menu bar (which Open()
+	// does not open) gives the focus back in the thread of its own window
+	if( m->m_bIsRootMenu && GetWindow() != NULL )
+	{
+		GetWindow()->PostMessage( M_MENU_CLOSED, this );
+	}
 }
 
 /***************************************************************************

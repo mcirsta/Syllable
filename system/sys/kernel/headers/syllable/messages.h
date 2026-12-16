@@ -109,6 +109,8 @@ enum {
 	M_COLOR_REQUESTER_CHANGED,
 	
 	M_CLIPBOARD_CHANGED,
+
+	M_MENU_CLOSED,		/* Menu to itself */
     
     /* Add new libsyllable message codes here. */
     

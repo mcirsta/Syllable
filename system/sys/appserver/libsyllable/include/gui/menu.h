@@ -157,6 +157,7 @@ public:
 
 //	From Handler:
     virtual void  		TimerTick( int nID );
+    virtual void  		HandleMessage( Message* pcMessage );
 
 //	From View:
     void				AttachedToWindow( void );
