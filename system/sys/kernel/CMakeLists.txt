@@ -1002,10 +1002,11 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
     # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
-    set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/aterm ${apps_root}/bin/Dock
-        ${apps_root}/bin/FileBrowser ${apps_root}/bin/desktop ${apps_root}/bin/dlogin)
+    set(app_files ${apps_root}/bin/AView ${apps_root}/bin/aclock ${apps_root}/bin/aterm
+        ${apps_root}/bin/Dock ${apps_root}/bin/FileBrowser ${apps_root}/bin/desktop ${apps_root}/bin/dlogin)
     set(dock_plugin_files ${apps_root}/lib/syllable/dock/Clock.so)
-    set(desktop_files ${apps_root}/share/applications/FileBrowser.desktop
+    set(desktop_files ${apps_root}/share/applications/AView.desktop
+        ${apps_root}/share/applications/FileBrowser.desktop
         ${apps_root}/share/applications/aclock.desktop
         ${apps_root}/share/applications/aterm.desktop)
     add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${dock_plugin_files};${desktop_files}"
@@ -1398,7 +1399,8 @@ if(SYLLABLE_USERLAND)
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
                 COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -Wall -I${SYLLABLE_LIBS}/include
                         -o ${program} ${tests}/${name}.cpp -L${SYLLABLE_LIBS}/lib -lsyllable
-                DEPENDS ${tests}/${name}.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8
+                        -Wl,--as-needed -lpng -ljpeg -lz
+                DEPENDS ${tests}/${name}.cpp ${SYLLABLE_LIBS}/lib/libsyllable.so.8 ${libpng_so} ${libjpeg_so}
                         ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
                 VERBATIM)
             add_custom_target(disk_program_${name} ALL DEPENDS ${program})
@@ -1418,6 +1420,8 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(login_test desk login -DDESKTOP=ON)
         # the desktop program and the file browser
         add_disk_program_test(folders_test desk folders -DDESKTOP=ON)
+        # the image viewer
+        add_disk_program_test(aview_test desk aview -DDESKTOP=ON)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)

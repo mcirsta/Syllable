@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Image Viewer
+Exec=AView
+Icon=AView
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;

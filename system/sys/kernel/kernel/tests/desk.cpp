@@ -1,5 +1,5 @@
-/* For aclock_test, dock_test, desktop_test and folders_test: what their talks
- * need of the desktop that no program of the system has.
+/* For aclock_test, dock_test, desktop_test, folders_test and aview_test: what
+ * their talks need of the desktop that no program of the system has.
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
  *	time, which is how often something woke them
@@ -23,14 +23,22 @@
  *   desk copy|move|replace|keep NEW OLD, desk delete PATH
  *	copies or moves a file or directory as the folder views do; replace
  *	and keep copy without asking when there is a file of that name
+ *   desk picture FILE.png|FILE.jpg WIDTH HEIGHT [BLOCK [ROWS]]
+ *	writes a picture with blocks of BLOCK x BLOCK pixels, 100 if it is not
+ *	given, red, green and blue in turn; a PNG file ends after about
+ *	ROWS rows
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <map>
 #include <vector>
+
+#include <jpeglib.h>
+#include <png.h>
 
 #include <syllable/msgport.h>
 #include <syllable/threads.h>
@@ -260,6 +268,80 @@ static int files( const char *pzWhat, const char *pzNew, const char *pzOld )
 	return ( 0 );
 }
 
+static int picture( const char *pzFile, int nWidth, int nHeight, int nBlock, int nRows )
+{
+	static const unsigned char anColours[3][3] = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 } };
+	const char *pzType = strrchr( pzFile, '.' );
+	bool bPng = pzType != NULL && strcmp( pzType, ".png" ) == 0;
+	FILE *psFile = fopen( pzFile, "wb" );
+	std::vector<unsigned char> cRow( nWidth * 3 );
+	unsigned char *pRow = cRow.data();
+
+	if ( psFile == NULL )
+	{
+		perror( pzFile );
+		return ( 1 );
+	}
+
+	png_structp psPng = png_create_write_struct( PNG_LIBPNG_VER_STRING, NULL, NULL, NULL );
+	png_infop psInfo = png_create_info_struct( psPng );
+	jpeg_compress_struct sJpeg;
+	jpeg_error_mgr sError;
+
+	sJpeg.err = jpeg_std_error( &sError );
+	jpeg_create_compress( &sJpeg );
+	if ( bPng )
+	{
+		png_init_io( psPng, psFile );
+		png_set_IHDR( psPng, psInfo, nWidth, nHeight, 8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
+			PNG_FILTER_TYPE_DEFAULT );
+		if ( nRows < nHeight )
+		{
+			/* libpng keeps what it has compressed until it has some KB,
+			 * which can be all of it */
+			png_set_compression_level( psPng, 0 );
+		}
+		png_write_info( psPng, psInfo );
+	}
+	else
+	{
+		jpeg_stdio_dest( &sJpeg, psFile );
+		sJpeg.image_width = nWidth;
+		sJpeg.image_height = nHeight;
+		sJpeg.input_components = 3;
+		sJpeg.in_color_space = JCS_RGB;
+		jpeg_set_defaults( &sJpeg );
+		jpeg_set_quality( &sJpeg, 95, TRUE );
+		jpeg_start_compress( &sJpeg, TRUE );
+	}
+	for ( int y = 0; y < std::min( nHeight, nRows ); ++y )
+	{
+		for ( int x = 0; x < nWidth; ++x )
+		{
+			memcpy( pRow + x * 3, anColours[( x / nBlock + y / nBlock ) % 3], 3 );
+		}
+		if ( bPng )
+		{
+			png_write_row( psPng, pRow );
+		}
+		else
+		{
+			jpeg_write_scanlines( &sJpeg, &pRow, 1 );
+		}
+	}
+	if ( bPng && nRows >= nHeight )
+	{
+		png_write_end( psPng, psInfo );
+	}
+	else if ( !bPng )
+	{
+		jpeg_finish_compress( &sJpeg );
+	}
+	png_destroy_write_struct( &psPng, &psInfo );
+	jpeg_destroy_compress( &sJpeg );
+	return ( fclose( psFile ) != 0 );
+}
+
 int main( int argc, char **argv )
 {
 	if ( argc >= 4 && strcmp( argv[1], "waits" ) == 0 )
@@ -299,7 +381,13 @@ int main( int argc, char **argv )
 	{
 		return ( close_windows( 0 ) );
 	}
+	if ( argc >= 5 && argc <= 7 && strcmp( argv[1], "picture" ) == 0 )
+	{
+		return ( picture( argv[2], atoi( argv[3] ), atoi( argv[4] ), argc > 5 ? atoi( argv[5] ) : 100,
+				argc > 6 ? atoi( argv[6] ) : atoi( argv[4] ) ) );
+	}
 	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off |\n"
-		"       copy|move|replace|keep NEW OLD | delete PATH\n" );
+		"       copy|move|replace|keep NEW OLD | delete PATH |\n"
+		"       picture FILE WIDTH HEIGHT [BLOCK [ROWS]]\n" );
 	return ( 2 );
 }

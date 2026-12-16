@@ -505,3 +505,17 @@ It showed these faults, all from 0.6.7:
 - The registrar wrote its settings at each login, also when nothing had changed.
 
 **JPEG pictures (2026-12-16).** libsyllable reads them with libjpeg-turbo (owner), which the image has as a shared library beside libpng. The translator is new, as 0.6.7's lost its place in a large piece of data and never ended with a file that was cut off; it decodes a row when it is asked for one, so a large picture is not in memory twice. `jpeg_test` writes pictures of all kinds and reads them back, whole, in small pieces, cut off and broken. `BitmapImage::Load()` took a short read for the end of a file, and never saw the end of one whose size is a multiple of 8 KB; the end is now a read of nothing.
+
+**The image viewer (2026-12-16).** A double click on a PNG or JPEG picture opens it in 0.6.7's AView, `/usr/bin/AView` (72 KB), which is in the dock's menu too. It fits the picture into the window, shows it from 10% to 400%, has the window take the picture's size, and goes through several pictures with the toolbar or the keys. The part that shows the picture was written anew: 0.6.7's scaled the picture that it had already scaled, so each change of size made it worse, lost its proportions when it fitted it, and crashed without a picture. A smaller picture is a copy made from the original one; a larger one costs no memory, as the application server enlarges the part that is to be seen. Its own status bar is gone for libsyllable's. New is that a picture is fitted into the window unless the user wants something else, and that a file that cannot be shown is named as such.
+
+`aview_test` opens both formats from the file browser and looks at the colours on the screen at every size, scrolled and fitted, goes through pictures of three pixels, of a billion, cut off and broken and one of 40000 rows at 400%, and opens one by its name. The viewer does not wake up while nothing happens.
+
+It showed these faults, all from 0.6.7:
+
+- A menu bar kept the keyboard after it was used, in every program: the next arrow key opened the menu again. The code to give it back was there, switched off because it caused a freeze: it ran in the thread of the menu's window. Now the menu bar does it in its own.
+- The application server drew an enlarged picture with other pixels when only a part of it was drawn again, so its lines could break at the edge of that part.
+- The size of a very large picture was more than the server's number could hold, so it made too little memory for it, and the program wrote beyond that.
+- Scaling a picture of a few pixels read beyond it.
+- A PNG picture whose size is too large for a number of 32 bits got a wrong one. Its translator refuses it now, as JPEG's does.
+- A list never set the two flags that say whether it scrolls by itself while something is selected, so what they were was chance. The Debug build ended a program that closed a window with a list, such as the file browser's "Open with".
+- The window for opening a file took no notice of a name that was typed in it: the program got a message without a file.

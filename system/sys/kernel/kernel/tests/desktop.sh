@@ -1,7 +1,7 @@
 # For the talks with the application server (talk_window.sh, talk_aclock.sh,
-# talk_aterm.sh, talk_dock.sh, talk_desktop.sh, talk_login.sh, talk_folders.sh):
-# what starts it, moves QEMU's mouse on its screen, looks at the pictures of it and counts
-# what it does.
+# talk_aterm.sh, talk_dock.sh, talk_desktop.sh, talk_login.sh, talk_folders.sh,
+# talk_aview.sh): what starts it, moves QEMU's mouse on its screen, looks at the
+# pictures of it and counts what it does.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
 # server makes each move half as long again (the default speed)
@@ -126,19 +126,31 @@ part()
 		}'
 }
 
+# all PATTERN PLACE: whether all pixels of the place in the last picture match
+all()
+{
+	set -- "$1" $2
+	[ "$(part "$picture" "$2 $3 $4 $5" | grep -c "$1")" = $(($4 * $5)) ]
+}
+
 # looks WHAT PLACE: whether the place in the last picture is dark (all
 # black), bright, as it was in dock.ppm (bare), or not (icon), or has black in
-# it (drawn) or none (plain), or has black writing in it (text)
+# it (drawn) or none (plain), or has black writing in it (text), or is all red,
+# green or blue, or like a window with nothing in it (empty)
 looks()
 {
 	case $1 in
-	dark)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" = 0 ] ;;
+	dark)	all "^00 00 00$" "$2" ;;
 	bright)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" -gt 200 ] ;;
 	bare)	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
 	icon)	[ "$(part "$picture" "$2" | cksum)" != "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
 	drawn)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" -gt 10 ] ;;
-	plain)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" = 0 ] ;;
+	plain)	all "\(^\| \)[4-9a-f]" "$2" ;;
 	text)	looks bright "$2" && looks drawn "$2" ;;
+	red)	all "^[ef]. 0. 0.$" "$2" ;;
+	green)	all "^0. [ef]. 0.$" "$2" ;;
+	blue)	all "^0. 0. [ef].$" "$2" ;;
+	empty)	all "^aa aa aa$" "$2" ;;
 	esac
 }
 

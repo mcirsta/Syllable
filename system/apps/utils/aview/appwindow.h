@@ -14,119 +14,69 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
-#include <atheos/types.h>
-#include <util/string.h>
-#include <util/message.h>
+#ifndef __F_AVIEW_NG_APPWINDOW_H_
+#define __F_AVIEW_NG_APPWINDOW_H_
+
+#include <vector>
+
 #include <gui/window.h>
-#include <gui/rect.h>
-#include <gui/point.h>
-#include <gui/image.h>
-#include <gui/scrollbar.h>
 #include <gui/menu.h>
 #include <gui/checkmenu.h>
 #include <gui/filerequester.h>
 #include <gui/imagebutton.h>
+#include <gui/statusbar.h>
 #include <gui/toolbar.h>
-#include <storage/file.h>
-
-#include <vector>
-#include <string>
+#include <util/message.h>
+#include <util/string.h>
 
 #include "iview.h"
-#include "statusbar.h"
-
-#ifndef __F_AVIEW_NG_APPWINDOW_H_
-#define __F_AVIEW_NG_APPWINDOW_H_
-
-enum nav_id
-{
-	NAV_PREV,
-	NAV_NEXT
-};
 
 using namespace os;
 
 class AViewWindow : public Window
 {
 	public:
-		AViewWindow( const Rect &cFrame, bool bFitToImage, bool bFitToWindow, char **ppzArgList, int nArgCount );
-		~AViewWindow();
-		void HandleMessage( Message *pcMessage );
-		bool OkToQuit( void );
-		void FrameSized( const Point &cDelta );
+		AViewWindow( const Rect &cFrame, bool bFitToImage, bool bFitToWindow, const std::vector<String> &cFiles );
+		virtual void HandleMessage( Message *pcMessage );
+		virtual bool OkToQuit( void );
 
-		status_t Load( uint nIndex );
-
-		void DisableNav( nav_id nId );
 	private:
-		void EnableNav( nav_id nId );
-		void HideIView( void );
-		void ResetWindow( void );
-		void DoResize( int nScaleBy );
-		void Scale( void );
-		void ResetResizeMenu( void );
-
-		BitmapImage* LoadImageFromResource( String zResource );
-		void SetButtonImageFromResource( ImageButton* pcButton, String zResource );
-
-		String m_sCurrentFilename;
+		ImageButton *AddButton( ToolBar *pcToolBar, const String &cName, const String &cText, int nMessage, const String &cPicture );
+		void ShowFiles( const std::vector<String> &cFiles );
+		void ShowFile( size_t nIndex );
+		void UpdateNav( void );
+		void SetZoom( void );
+		void FitWindow( void );
 
 		IView *m_pcIView;
-		Image *m_pcImage;
+		StatusBar *m_pcStatusBar;
+		FileRequester *m_pcLoadRequester;
 
-		Menu *m_pcMenuBar;
-		Menu *m_pcApplicationMenu;
-		Menu *m_pcFileMenu;
-		Menu *m_pcViewMenu;
+		CheckMenu *m_pcFitImageItem;
+		CheckMenu *m_pcFitWindowItem;
+		std::vector<CheckMenu *> m_cZoomItems;
 
-		CheckMenu *m_pcViewFitImageItem;
-		CheckMenu *m_pcViewFitWindowItem;
+		MenuItem *m_pcPrevItem;
+		MenuItem *m_pcNextItem;
+		MenuItem *m_pcFirstItem;
+		MenuItem *m_pcLastItem;
 
-		MenuItem *m_pcViewPrevItem;
-		MenuItem *m_pcViewNextItem;
-		MenuItem *m_pcViewFirstItem;
-		MenuItem *m_pcViewLastItem;
-
-		Menu *m_pcResizeMenu;
-
-		CheckMenu *m_pcResize10pcItem;
-		CheckMenu *m_pcResize25pcItem;
-		CheckMenu *m_pcResize50pcItem;
-		CheckMenu *m_pcResize75pcItem;
-		CheckMenu *m_pcResize100pcItem;
-		CheckMenu *m_pcResize150pcItem;
-		CheckMenu *m_pcResize200pcItem;
-		CheckMenu *m_pcResize400pcItem;
-
-		ImageButton *m_pcOpenButton;
-		ImageButton *m_pcBreakerButton;
 		ImageButton *m_pcFirstButton;
 		ImageButton *m_pcPrevButton;
 		ImageButton *m_pcNextButton;
 		ImageButton *m_pcLastButton;
 
-		ToolBar *m_pcToolBar;
-		StatusBar *m_pcStatusBar;
-		FileRequester *m_pcLoadRequester;
-
-		Invoker *m_pcAlertInvoker;
-
-		float m_vMenuHeight;
-
 		bool m_bFitToImage;
 		bool m_bFitToWindow;
+		int m_nZoom;
 
-		Point m_cOriginalSize;
-		int m_nScaleBy;
-
-		std::vector <std::string> m_vzFileList;
-		uint m_nCurrentIndex;
-
-		Point *m_pcMinWindowSize;
+		std::vector<String> m_cFiles;
+		size_t m_nCurrent;
 };
 
 #define AW_TOOLBAR_HEIGHT		48
-#define AW_STATUSBAR_HEIGHT		30
+#define AW_STATUSBAR_HEIGHT		24
+#define AW_MIN_WIDTH			300
+#define AW_MIN_HEIGHT			275
 
 #endif		// __F_AVIEW_NG_APPWINDOW_H_
-
