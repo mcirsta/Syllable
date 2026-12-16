@@ -29,6 +29,11 @@
 #ifndef _DEV_PV_HYPERVREG_H_
 #define _DEV_PV_HYPERVREG_H_
 
+#include <kernel/types.h>
+#include <kernel/bsd_compat.h>
+
+#define LONG_BIT	32
+
 struct hv_guid {
 	 unsigned char			data[16];
 } __packed;
@@ -174,6 +179,7 @@ struct hv_mon_param {
  */
 #define HYPERCALL_POST_MESSAGE		0x005c
 #define HYPERCALL_SIGNAL_EVENT		0x005d
+#define HYPERCALL_FAST			0x10000	/* the input is in registers */
 
 /*
  * Hypercall input parameters
@@ -298,7 +304,7 @@ struct vmbus_message {
 #define VMBUS_EVTFLAG_MASK	(LONG_BIT - 1)
 
 struct vmbus_evtflags {
-	ulong		evt_flags[VMBUS_EVTFLAGS_MAX];
+	uint32_t	evt_flags[VMBUS_EVTFLAGS_MAX];
 } __packed;
 
 /*
@@ -355,7 +361,17 @@ struct vmbus_bufring {
 	 */
 	volatile uint32_t	br_imask;
 
-	uint8_t			br_rsvd[4084];
+	/*
+	 * When the host waits for room in our RX bufring: how much it needs.
+	 * We then signal it once there is that much, which we promise it
+	 * with the feature bit in our TX bufring.
+	 */
+	volatile uint32_t	br_pending_snd_sz;
+	uint32_t		br_rsvd1[12];
+	uint32_t		br_features;
+#define VMBUS_BUFRING_PENDING_SND_SZ	0x0001
+
+	uint8_t			br_rsvd2[4028];
 	uint8_t			br_data[0];
 } __packed;
 
@@ -429,7 +445,7 @@ struct vmbus_chanmsg_hdr {
 struct vmbus_chanmsg_connect {
 	struct vmbus_chanmsg_hdr chm_hdr;
 	uint32_t	chm_ver;
-	uint32_t	chm_rsvd;
+	uint32_t	chm_vcpuid;	/* takes the messages, from 4.0 on */
 	uint64_t	chm_evtflags;
 	uint64_t	chm_mnf1;
 	uint64_t	chm_mnf2;
@@ -514,6 +530,12 @@ struct vmbus_chanmsg_gpadl_disconn {
 	uint32_t	chm_gpadl;
 } __packed;
 
+/* VMBUS_CHANMSG_GPADL_DISCONNRESP */
+struct vmbus_chanmsg_gpadl_disconnresp {
+	struct vmbus_chanmsg_hdr chm_hdr;
+	uint32_t	chm_gpadl;
+} __packed;
+
 /* VMBUS_CHANMSG_CHFREE */
 struct vmbus_chanmsg_chfree {
 	struct vmbus_chanmsg_hdr chm_hdr;
@@ -547,5 +569,10 @@ struct vmbus_chanmsg_choffer {
 } __packed;
 
 #define VMBUS_CHOFFER_FLAG1_HASMNF	0x01
+
+_Static_assert(sizeof(struct vmbus_bufring) == 4096, "bufring");
+_Static_assert(sizeof(struct vmbus_mnf) == 4096, "mnf");
+_Static_assert(sizeof(struct vmbus_message) == 256, "message");
+_Static_assert(sizeof(struct vmbus_evtflags) == 256, "evtflags");
 
 #endif	/* _DEV_PV_HYPERVREG_H_ */

@@ -25,134 +25,59 @@
  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <sys/cdefs.h>
-#ifdef __KERNEL_RCSID
-__KERNEL_RCSID(0, "$NetBSD: vmbusic.c,v 1.2 2019/10/01 18:00:08 chs Exp $");
-#endif
-#ifdef __FBSDID
-__FBSDID("$FreeBSD: head/sys/dev/hyperv/utilities/vmbus_ic.c 310317 2016-12-20 07:14:24Z sephe $");
-#endif
+#include <posix/errno.h>
+#include <kernel/types.h>
+#include <kernel/kdebug.h>
+#include <kernel/malloc.h>
+#include <macros.h>
 
-#include <sys/param.h>
-#include <sys/systm.h>
-#include <sys/kernel.h>
-#include <sys/device.h>
-#include <sys/kmem.h>
-#include <sys/reboot.h>
-
-#include <dev/hyperv/vmbusvar.h>
-#include <dev/hyperv/vmbusicreg.h>
-#include <dev/hyperv/vmbusicvar.h>
+#include "vmbusicreg.h"
+#include "vmbusicvar.h"
 
 #define VMBUS_IC_BRSIZE		(4 * PAGE_SIZE)
+#define VMBUS_IC_BUFSIZE	PAGE_SIZE	/* longer than any message */
 
 #define VMBUS_IC_VERCNT         2
 #define VMBUS_IC_NEGOSZ		\
     offsetof(struct vmbus_icmsg_negotiate, ic_ver[VMBUS_IC_VERCNT])
-__CTASSERT(VMBUS_IC_NEGOSZ < VMBUS_IC_BRSIZE);
 
-
-int
-vmbusic_probe(struct vmbus_attach_args *aa, const struct hyperv_guid *guid)
+/* Chooses versions among those that the host offers, as the answer */
+static int
+vmbusic_negotiate(struct vmbusic_softc *sc, void *data, uint32_t *dlen0)
 {
-
-	if (memcmp(aa->aa_type, guid, sizeof(*aa->aa_type)) != 0)
-		return 0;
-	return 1;
-}
-
-int
-vmbusic_attach(device_t dv, struct vmbus_attach_args *aa,
-    vmbus_channel_callback_t cb)
-{
-	struct vmbusic_softc *sc = device_private(dv);
-
-	sc->sc_dev = dv;
-	sc->sc_chan = aa->aa_chan;
-
-	sc->sc_buflen = VMBUS_IC_BRSIZE;
-	sc->sc_buf = kmem_alloc(sc->sc_buflen, KM_SLEEP);
-
-	/*
-	 * These services are not performance critical and do not need
-	 * batched reading. Furthermore, some services such as KVP can
-	 * only handle one message from the host at a time.
-	 * Turn off batched reading for all util drivers before we open the
-	 * channel.
-	 */
-	sc->sc_chan->ch_flags &= ~CHF_BATCHED;
-
-	if (vmbus_channel_open(sc->sc_chan, sc->sc_buflen, NULL, 0, cb, sc)) {
-		aprint_error_dev(dv, "failed to open channel\n");
-		kmem_free(sc->sc_buf, sc->sc_buflen);
-		sc->sc_buf = NULL;
-		return ENXIO;
-	}
-
-	return 0;
-}
-
-int
-vmbusic_detach(device_t dv, int flags)
-{
-	struct vmbusic_softc *sc = device_private(dv);
-	int error;
-
-	error = vmbus_channel_close(sc->sc_chan);
-	if (error != 0)
-		return error;
-
-	if (sc->sc_buf != NULL) {
-		kmem_free(sc->sc_buf, sc->sc_buflen);
-		sc->sc_buf = NULL;
-	}
-
-	if (sc->sc_log != NULL) {
-		sysctl_teardown(&sc->sc_log);
-		sc->sc_log = NULL;
-	}
-
-	return 0;
-}
-
-int
-vmbusic_negotiate(struct vmbusic_softc *sc, void *data, uint32_t *dlen0,
-    uint32_t fw_ver, uint32_t msg_ver)
-{
+	const uint32_t fw_ver = VMBUS_IC_FWVER, msg_ver = sc->sc_msgver;
 	struct vmbus_icmsg_negotiate *nego;
 	uint32_t sel_fw_ver = 0, sel_msg_ver = 0;
-	int i, cnt, dlen = *dlen0, error;
-	bool has_fw_ver, has_msg_ver = false;
+	int i, cnt, dlen = *dlen0;
+	bool has_fw_ver, has_msg_ver;
 
 	/*
 	 * Preliminary message verification.
 	 */
 	if (dlen < sizeof(*nego)) {
-		device_printf(sc->sc_dev, "truncated ic negotiate, len %d\n",
+		printk("vmbus: truncated ic negotiate, len %d\n",
 		    dlen);
-		return EINVAL;
+		return -EINVAL;
 	}
 	nego = data;
 
 	if (nego->ic_fwver_cnt == 0) {
-		device_printf(sc->sc_dev, "ic negotiate does not contain "
+		printk("vmbus: ic negotiate does not contain "
 		    "framework version %u\n", nego->ic_fwver_cnt);
-		return EINVAL;
+		return -EINVAL;
 	}
 	if (nego->ic_msgver_cnt == 0) {
-		device_printf(sc->sc_dev, "ic negotiate does not contain "
+		printk("vmbus: ic negotiate does not contain "
 		    "message version %u\n", nego->ic_msgver_cnt);
-		return EINVAL;
+		return -EINVAL;
 	}
 
 	cnt = nego->ic_fwver_cnt + nego->ic_msgver_cnt;
 	if (dlen < offsetof(struct vmbus_icmsg_negotiate, ic_ver[cnt])) {
-		device_printf(sc->sc_dev, "ic negotiate does not contain "
+		printk("vmbus: ic negotiate does not contain "
 		    "versions %d\n", dlen);
-		return EINVAL;
+		return -EINVAL;
 	}
-
-	error = EOPNOTSUPP;
 
 	/*
 	 * Find the best match framework version.
@@ -170,13 +95,13 @@ vmbusic_negotiate(struct vmbusic_softc *sc, void *data, uint32_t *dlen0,
 		}
 	}
 	if (!has_fw_ver) {
-		device_printf(sc->sc_dev, "failed to select framework "
+		printk("vmbus: failed to select framework "
 		    "version\n");
-		goto done;
+		return -EOPNOTSUPP;
 	}
 
 	/*
-	 * Fine the best match message version.
+	 * Find the best match message version.
 	 */
 	has_msg_ver = false;
 	for (i = nego->ic_fwver_cnt;
@@ -192,46 +117,9 @@ vmbusic_negotiate(struct vmbusic_softc *sc, void *data, uint32_t *dlen0,
 		}
 	}
 	if (!has_msg_ver) {
-		device_printf(sc->sc_dev, "failed to select message version\n");
-		goto done;
+		printk("vmbus: failed to select message version\n");
+		return -EOPNOTSUPP;
 	}
-
-	error = 0;
-done:
-	if (bootverbose || !has_fw_ver || !has_msg_ver) {
-		if (has_fw_ver) {
-			device_printf(sc->sc_dev,
-			    "sel framework version: %u.%u\n",
-			    VMBUS_ICVER_MAJOR(sel_fw_ver),
-			    VMBUS_ICVER_MINOR(sel_fw_ver));
-		}
-		for (i = 0; i < nego->ic_fwver_cnt; i++) {
-			device_printf(sc->sc_dev,
-			    "supp framework version: %u.%u\n",
-			    VMBUS_ICVER_MAJOR(nego->ic_ver[i]),
-			    VMBUS_ICVER_MINOR(nego->ic_ver[i]));
-		}
-
-		if (has_msg_ver) {
-			device_printf(sc->sc_dev,
-			    "sel message version: %u.%u\n",
-			    VMBUS_ICVER_MAJOR(sel_msg_ver),
-			    VMBUS_ICVER_MINOR(sel_msg_ver));
-		}
-		for (i = nego->ic_fwver_cnt;
-		    i < nego->ic_fwver_cnt + nego->ic_msgver_cnt; i++) {
-			device_printf(sc->sc_dev,
-			    "supp message version: %u.%u\n",
-			    VMBUS_ICVER_MAJOR(nego->ic_ver[i]),
-			    VMBUS_ICVER_MINOR(nego->ic_ver[i]));
-		}
-	}
-	if (error)
-		return error;
-
-	/* Record the selected versions. */
-	sc->sc_fwver = sel_fw_ver;
-	sc->sc_msgver = sel_msg_ver;
 
 	/* One framework version. */
 	nego->ic_fwver_cnt = 1;
@@ -252,20 +140,55 @@ done:
 	return 0;
 }
 
-int
-vmbusic_sendresp(struct vmbusic_softc *sc, struct vmbus_channel *chan,
-    void *data, uint32_t dlen, uint64_t rid)
+static void
+vmbusic_channel_cb(void *arg)
 {
-	struct vmbus_icmsg_hdr *hdr;
+	struct vmbusic_softc *sc = arg;
+	struct vmbus_icmsg_hdr *hdr = sc->sc_buf;
+	uint64_t rid;
+	uint32_t rlen;
 	int error;
 
-	KASSERTMSG(dlen >= sizeof(*hdr), "invalid data length %d", dlen);
-	hdr = data;
+	while ((error = hv_channel_recv(sc->sc_chan, sc->sc_buf,
+	    VMBUS_IC_BUFSIZE, &rlen, &rid, 0)) != -EAGAIN) {
+		if (error != 0 || rlen < sizeof(*hdr))
+			continue;
+		if (hdr->ic_type == VMBUS_ICMSG_TYPE_NEGOTIATE) {
+			if (vmbusic_negotiate(sc, hdr, &rlen) != 0)
+				continue;
+		} else if (!sc->sc_message(hdr, rlen)) {
+			printk("vmbus: %s: unhandled message type %u of %u "
+			    "bytes\n", sc->sc_name, hdr->ic_type, rlen);
+			continue;
+		}
 
-	hdr->ic_flags = VMBUS_ICMSG_FLAG_TRANSACTION|VMBUS_ICMSG_FLAG_RESPONSE;
-	error = vmbus_channel_send(chan, data, dlen, rid,
-	    VMBUS_CHANPKT_TYPE_INBAND, 0);
+		hdr->ic_flags = VMBUS_ICMSG_FLAG_TRANSACTION |
+		    VMBUS_ICMSG_FLAG_RESPONSE;
+		error = hv_channel_send(sc->sc_chan, hdr, rlen, rid,
+		    VMBUS_CHANPKT_TYPE_INBAND, 0);
+		if (error != 0)
+			printk("vmbus: %s: resp send failed: %d\n",
+			    sc->sc_name, error);
+		if (sc->sc_answered != NULL)
+			sc->sc_answered();
+	}
+}
+
+int
+vmbusic_attach(struct vmbusic_softc *sc)
+{
+	int error;
+
+	sc->sc_chan = hv_get_channel(sc->sc_name, 0);
+	if (sc->sc_chan == NULL)
+		return (-ENODEV);
+	sc->sc_buf = kmalloc(VMBUS_IC_BUFSIZE, MEMF_KERNEL | MEMF_OKTOFAIL);
+	if (sc->sc_buf == NULL)
+		return (-ENOMEM);
+
+	error = hv_channel_open(sc->sc_chan, VMBUS_IC_BRSIZE, NULL, 0,
+	    vmbusic_channel_cb, sc);
 	if (error != 0)
-		device_printf(sc->sc_dev, "resp send failed: %d\n", error);
-	return error;
+		kfree(sc->sc_buf);
+	return (error);
 }

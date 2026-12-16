@@ -32,6 +32,11 @@
 #ifndef _VMBUSICREG_H_
 #define _VMBUSICREG_H_
 
+#include "hypervreg.h"
+
+/* The framework version that the services share */
+#define VMBUS_IC_FWVER			VMBUS_IC_VERSION(3, 0)
+
 #define VMBUS_ICMSG_TYPE_NEGOTIATE	0
 #define VMBUS_ICMSG_TYPE_HEARTBEAT	1
 #define VMBUS_ICMSG_TYPE_KVP		2

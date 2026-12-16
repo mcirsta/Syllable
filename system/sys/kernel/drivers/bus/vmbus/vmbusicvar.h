@@ -37,32 +37,30 @@
 #ifndef	_VMBUSICVAR_H_
 #define	_VMBUSICVAR_H_
 
-#include <sys/sysctl.h>
+#include "hypervvar.h"
 
-#include <dev/hyperv/vmbusvar.h>
-
+/* A service of the host's that needs an answer to each of its messages */
 struct vmbusic_softc {
-	device_t		sc_dev;
-
-	struct vmbus_channel	*sc_chan;
-
-	void			*sc_buf;
-	size_t			sc_buflen;
-
-	uint32_t		sc_fwver;	/* framework version */
+	const char		*sc_name;	/* the channel's */
 	uint32_t		sc_msgver;	/* message version */
 
-	struct sysctllog	*sc_log;
+	/*
+	 * Deals with a message that is no negotiation, all of which is in
+	 * hdr, and makes it the answer. Called on the thread of
+	 * <kernel/deferred.h>.
+	 */
+	bool			(*sc_message)(struct vmbus_icmsg_hdr *hdr,
+				    uint32_t len);
+	/* What to do once that answer is sent, or NULL */
+	void			(*sc_answered)(void);
+
+	struct hv_channel	*sc_chan;
+	void			*sc_buf;
 };
 
-int	vmbusic_probe(struct vmbus_attach_args *, const struct hyperv_guid *);
-int	vmbusic_attach(device_t, struct vmbus_attach_args *,
-	    vmbus_channel_callback_t);
-int	vmbusic_detach(device_t, int);
+extern struct vmbusic_softc hvheartbeat;
+extern struct vmbusic_softc hvshutdown;
 
-int	vmbusic_negotiate(struct vmbusic_softc *, void *, uint32_t *, uint32_t,
-	    uint32_t);
-int	vmbusic_sendresp(struct vmbusic_softc *, struct vmbus_channel *,
-	    void *, uint32_t, uint64_t);
+int	vmbusic_attach(struct vmbusic_softc *);
 
 #endif	/* _VMBUSICVAR_H_ */
