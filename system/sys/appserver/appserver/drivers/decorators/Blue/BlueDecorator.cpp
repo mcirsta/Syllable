@@ -28,11 +28,10 @@ using namespace os;
 
 #define HIT_MAX_RESTORE 		HIT_ZOOM
 
-static SrvBitmap* g_pcDecor = NULL;
 static SrvBitmap* g_pcButtons = NULL;
 
 
-BlueDecorator::BlueDecorator( Layer* pcLayer, uint32 nWndFlags )
+BlueDecorator::BlueDecorator( Layer* pcLayer, uint32_t nWndFlags )
 :	WindowDecorator( pcLayer, nWndFlags )
 {
     m_nFlags = nWndFlags;
@@ -41,6 +40,7 @@ BlueDecorator::BlueDecorator( Layer* pcLayer, uint32 nWndFlags )
     m_bCloseState  = false;
     m_bMxRstrState = false;
     m_bMinimState  = false;
+    m_bDepthState  = false;
 
     m_sFontHeight = pcLayer->GetFontHeight();
   
@@ -53,7 +53,7 @@ BlueDecorator::~BlueDecorator()
 } 
 
 
-void BlueDecorator::LoadBitmap (SrvBitmap* bmp,uint8* raw,IPoint size)
+void BlueDecorator::LoadBitmap (SrvBitmap* bmp,const uint8_t* raw,IPoint size)
 {
 	int c=0;
 	int sz=size.x*size.y*3;
@@ -105,7 +105,7 @@ void BlueDecorator::FontChanged()
 	Layout();
 }
 
-void BlueDecorator::SetFlags( uint32 nFlags )
+void BlueDecorator::SetFlags( uint32_t nFlags )
 {
 	Layer* pcView = GetLayer();
 	m_nFlags = nFlags;
@@ -213,7 +213,7 @@ void BlueDecorator::SetFocusState( bool bHasFocus )
 	Render( m_cBounds );
 }
 
-void BlueDecorator::SetWindowFlags( uint32 nFlags )
+void BlueDecorator::SetWindowFlags( uint32_t nFlags )
 {
 	m_nFlags = nFlags;
 }
@@ -272,7 +272,7 @@ void BlueDecorator::Layout()
     m_cDragRect.bottom = 23;
 }
 
-void BlueDecorator::SetButtonState( uint32 nButton, bool bPushed )
+void BlueDecorator::SetButtonState( uint32_t nButton, bool bPushed )
 {
 	switch( nButton )
 	{
@@ -325,22 +325,6 @@ void BlueDecorator::SetMinimizeButtonState( bool bPushed )
 	{
 		DrawMinimize( m_cMinimizeRect, m_bHasFocus, m_bMinimState == 1 );
 	}
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-void BlueDecorator::DrawDecor (void)
-{
-	Layer* pcView = GetLayer();
-	
-	pcView->SetDrawingMode (DM_OVER);	
-	pcView->DrawBitMap (g_pcDecor, Rect (0,0,23,8),
-						Rect (7,8,7+23,8+8));
-	pcView->SetDrawingMode (DM_COPY);
 }
 
 //----------------------------------------------------------------------------
@@ -584,14 +568,10 @@ void BlueDecorator::DrawTitle ()
 		if (tw>(rc.Width()))
 		{	
 			std::string tmpstr;
-			char txt[300];			
-			float nWinWidth=rc.Width();
-			int nNumOfChars=strlen (m_cTitle.c_str());
-			float nCharWidth=ceil (tw/nNumOfChars);
-			int rem=(int)floor (nWinWidth/nCharWidth);
-			
-			snprintf (txt,rem,"%s",m_cTitle.c_str());	
-			tmpstr=m_cTitle.substr(0,rem);
+			SFontInstance* pcFont=pcView->m_pcFont->GetInstance();
+			int rem=(int)rc.Width()-pcFont->GetStringWidth ("...",3);
+
+			tmpstr=m_cTitle.substr(0,pcFont->GetStringLength (m_cTitle.c_str(),m_cTitle.size(),rem,false));
 			tmpstr+="...";
 			
 			pcView->DrawText (rc,tmpstr.c_str(),-1,DTF_ALIGN_LEFT);
@@ -616,16 +596,16 @@ void BlueDecorator::DrawTitle ()
 
 void BlueDecorator::Render( const Rect& cUpdateRect )
 {
+	if( m_nFlags & WND_NO_BORDER )
+		return;
+
 	FillBackGround();
 	DrawFrameBorders ();
 
-	// DECORATION*
-//	DrawDecor ();
-	                        	
 	DrawClose( m_cCloseRect, m_bHasFocus, m_bCloseState == 1 );
 	DrawMaxRestore( m_cMaxRestoreRect, m_bHasFocus, m_bMxRstrState == 1 );
 	DrawMinimize( m_cMinimizeRect, m_bHasFocus, m_bMinimState == 1 );
-	DrawDepth( m_cDepthRect, m_bHasFocus, m_bMinimState == 1 );
+	DrawDepth( m_cDepthRect, m_bHasFocus, m_bDepthState == 1 );
 
 	DrawTitle ();
 }
@@ -635,23 +615,16 @@ extern "C" int get_api_version()
     return( WNDDECORATOR_APIVERSION );
 }
 
-extern "C" WindowDecorator* create_decorator( Layer* pcLayer, uint32 nFlags )
+extern "C" WindowDecorator* create_decorator( Layer* pcLayer, uint32_t nFlags )
 {
-	if( g_pcDecor == NULL )
+	if( g_pcButtons == NULL )
 	{
-		static uint8 g_buttons[] = {
+		static const uint8_t g_buttons[] = {
 		#include "pixmaps/buttons.h"	
 		};
 
-		static uint8 g_decor[] = {
-		#include "pixmaps/decor/deco.h"	
-		};
-   	   	 
 		g_pcButtons = new SrvBitmap (300,18,CS_RGB32);
-		g_pcDecor   = new SrvBitmap (24,9,CS_RGB32); 
-	
 		BlueDecorator::LoadBitmap (g_pcButtons,g_buttons,IPoint (300,18));
-		BlueDecorator::LoadBitmap (g_pcDecor,g_decor,IPoint (24,9));
 	}
 
     return( new BlueDecorator( pcLayer, nFlags ) );
@@ -660,7 +633,8 @@ extern "C" WindowDecorator* create_decorator( Layer* pcLayer, uint32 nFlags )
 extern "C" int unload_decorator()
 {
 	if( g_pcButtons != NULL ) g_pcButtons->Release();
-	if( g_pcDecor != NULL ) g_pcDecor->Release();
+	/* the library may stay in memory, and be used again */
+	g_pcButtons = NULL;
 	return( 0 );
 }
 

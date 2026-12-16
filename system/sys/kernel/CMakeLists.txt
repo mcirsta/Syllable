@@ -920,7 +920,8 @@ if(SYLLABLE_USERLAND)
     # in /usr.
     set(appserver_root ${CMAKE_CURRENT_BINARY_DIR}/appserver-root)
     set(appserver_files bin/appserver)
-    foreach(plugin video/framebuffer input/keyboard input/usbkeyboard input/ps2mouse input/usbmouse)
+    foreach(plugin video/framebuffer input/keyboard input/usbkeyboard input/ps2mouse input/usbmouse
+            decorators/Blue)
         list(APPEND appserver_files lib/appserver/${plugin})
     endforeach()
     list(TRANSFORM appserver_files PREPEND ${appserver_root}/ OUTPUT_VARIABLE appserver_built)
@@ -1172,6 +1173,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libfreetype.so.6 ${freetype_so}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/lib/appserver/video
                 ${image_dir}/root/usr/lib/appserver/input
+                ${image_dir}/root/usr/lib/appserver/decorators
                 ${image_dir}/root/usr/lib/syllable/translators
                 ${image_dir}/root/usr/lib/syllable/dock
         ${appserver_commands}

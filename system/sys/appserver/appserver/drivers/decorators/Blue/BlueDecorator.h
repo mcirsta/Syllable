@@ -30,17 +30,17 @@ using namespace os;
 class BlueDecorator : public os::WindowDecorator
 {
 public:
-    BlueDecorator( Layer* pcLayer, uint32 nWndFlags );
+    BlueDecorator( Layer* pcLayer, uint32_t nWndFlags );
     virtual ~BlueDecorator();
 
     virtual hit_item HitTest( const Point& cPosition );
     virtual void FrameSized( const Rect& cNewFrame );
     virtual Rect GetBorderSize();
     virtual Point GetMinimumSize();
-    virtual void SetFlags( uint32 nFlags );
+    virtual void SetFlags( uint32_t nFlags );
     virtual void FontChanged();
     virtual void SetTitle( const char* pzTitle );
-    virtual void SetWindowFlags( uint32 nFlags );
+    virtual void SetWindowFlags( uint32_t nFlags );
     virtual void SetFocusState( bool bHasFocus );
 
     virtual void SetCloseButtonState( bool bPushed );
@@ -48,10 +48,10 @@ public:
     virtual void SetMaxRestoreState( bool bPushed );
     virtual void SetDepthButtonState( bool bPushed );
 
-    virtual void SetButtonState( uint32 nButton, bool bPushed );
+    virtual void SetButtonState( uint32_t nButton, bool bPushed );
     virtual void Render( const Rect& cUpdateRect );
 
-	static void LoadBitmap (SrvBitmap* bmp,uint8* raw,IPoint size);
+	static void LoadBitmap (SrvBitmap* bmp,const uint8_t* raw,IPoint size);
 
 private:
     void CalculateBorderSizes();
@@ -66,12 +66,10 @@ private:
 	void DrawFrameBorders (void); 
 	void DrawTitle (void);
     
-    void DrawDecor (void);
-
     os::font_height m_sFontHeight;
     Rect	    	m_cBounds;
     std::string	    m_cTitle;
-    uint32	    	m_nFlags;
+    uint32_t	    m_nFlags;
 
     Rect   m_cCloseRect;
     Rect   m_cMinimizeRect;
