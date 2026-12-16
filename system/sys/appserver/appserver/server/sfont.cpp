@@ -216,7 +216,7 @@ void SFontInstance::CalculateHeight()
 	{
 		FT_Error nError;
 
-		nError = FT_Load_Glyph( psSize->face, i, FT_LOAD_DEFAULT );
+		nError = FT_Load_Glyph( psSize->face, i, m_pcFont->GetLoadFlags() );
 
 		if( nError != 0 )
 		{
@@ -302,7 +302,7 @@ Glyph *SFontInstance::GetGlyph( int nIndex )
 	//	fprintf( stderr, "Oblique\n" );
 	}
 
-	nError = FT_Load_Glyph( psSize->face, nIndex, FT_LOAD_DEFAULT );
+	nError = FT_Load_Glyph( psSize->face, nIndex, m_pcFont->GetLoadFlags() );
 
 	if( nError != 0 )
 	{
@@ -748,6 +748,10 @@ SFont::SFont( FontFamily * pcFamily, FT_Face psFace ):m_cStyle( psFace->style_na
 
 	m_bFixedWidth = ( psFace->face_flags & FT_FACE_FLAG_FIXED_WIDTH ) != 0;
 	m_bScalable = ( psFace->face_flags & FT_FACE_FLAG_SCALABLE ) != 0;
+	/* TrueType fonts are fitted to the pixels by FreeType itself, and not by
+	   the programs in them: FreeType had those switched off until 2010, and
+	   the widths and shapes of the text would change. */
+	m_nLoadFlags = strcmp( FT_Get_Font_Format( psFace ), "TrueType" ) == 0 ? FT_LOAD_FORCE_AUTOHINT : FT_LOAD_DEFAULT;
 	m_bDeleted = false;
 
 	m_nGlyphCount = m_psFace->num_glyphs;

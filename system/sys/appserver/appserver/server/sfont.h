@@ -32,6 +32,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_SYNTHESIS_H
+#include FT_FONT_FORMATS_H
 
 #include <map>
 #include <vector>
@@ -105,6 +106,7 @@ public:
     bool		     IsScalable() const 		{ return( m_bScalable ); }
     int		 	     GetGlyphCount( void ) const	{ return( m_nGlyphCount );	}
     FT_Face		     GetTTFace( void ) const		{ return( m_psFace );		}
+    int32_t		     GetLoadFlags( void ) const		{ return( m_nLoadFlags );	}
     const os::Font::size_list_t& GetBitmapSizes() const { return( m_cBitmapSizes ); }
     int		 	     CharToUnicode( uint nChar );
     SFontInstance* 	     FindInstance( const FontProperty& cFP ) const;
@@ -117,6 +119,7 @@ private:
     FontFamily*					m_pcFamily;
     std::string					m_cStyle;
     FT_Face					m_psFace;
+    int32_t					m_nLoadFlags;
     int						m_nGlyphCount;
     bool					m_bFixedWidth;
     bool					m_bScalable;

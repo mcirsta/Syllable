@@ -42,6 +42,7 @@ AppserverConfig::AppserverConfig()
 	s_pcInstance = this;
 
 	m_cKeymapPath = std::string( "/usr/share/keymaps/" ) + DEFAULT_KEYMAP;
+	m_cWindowDecoratorPath = DEFAULT_DECORATOR;
 	m_nKeyDelay = DEFAULT_KEY_DELAY;
 	m_nKeyRepeat = DEFAULT_KEY_REPEAT;
 	m_nDoubleClickDelay = DEFAULT_DOUBLE_CLICK;
@@ -801,10 +802,7 @@ int AppserverConfig::SaveConfig()
 
 	fprintf( hFile, "\n" );
 
-	if( !m_cWindowDecoratorPath.empty() )	/* else it is the built-in one */
-	{
-		fprintf( hFile, "WndDecorator     = %s\n", m_cWindowDecoratorPath.c_str() );
-	}
+	fprintf( hFile, "WndDecorator     = %s\n", m_cWindowDecoratorPath.c_str() );
 	fprintf( hFile, "Keymap           = %s\n", m_cKeymapPath.c_str() );
 	fprintf( hFile, "PopupSelWin      = %s\n", ( m_bPopupSelectedWindows ) ? "true" : "false" );
 	fprintf( hFile, "DoubleClickDelay = %lld\n", m_nDoubleClickDelay );

@@ -19,6 +19,7 @@
  *  MA 02111-1307, USA
  */
  
+#include <appserver/defaults.h>
 #include <gui/image.h>
 #include <gui/desktop.h>
 #include <sys/stat.h>
@@ -35,7 +36,6 @@
 #include "resources/desktop.h"
 
 #define WALLPAPERS "/usr/share/wallpapers/"
-#define DEFAULT_WALLPAPER "Syllable Curve.png"
 
 /* Gives a directory of the user an icon of the system */
 static void set_icon( const os::String& zDirectory, const os::String& zIcon )
@@ -66,6 +66,7 @@ static void make_places( const os::String& zHome, const os::String& zDesktop )
 		os::String zTarget;
 	} asIcons[] = {
 		{ MSG_DESKTOP_SYMLINKS_HOME, zHome },
+		{ MSG_DESKTOP_SYMLINKS_SETTINGS, "/usr/bin/Settings" },
 		{ MSG_DESKTOP_SYMLINKS_TERMINAL, "/usr/bin/aterm" },
 		{ MSG_DESKTOP_SYMLINKS_TRASH, zTrash },
 	};
@@ -99,7 +100,7 @@ Desktop::Desktop() : os::Window( get_screen(), "desktop", MSG_DESKTOP_TITLE, os:
 	/* Load settings */
 	os::Settings cSettings;
 	cSettings.Load();
-	m_zBackground = cSettings.GetString( "background_image", DEFAULT_WALLPAPER );
+	m_zBackground = cSettings.GetString( "background_image", os::DEFAULT_WALLPAPER );
 	m_bSingleClick = cSettings.GetBool( "single_click", false );
 	m_bFontShadows = cSettings.GetBool( "desktop_font_shadow", true );
 	m_pcManager = NULL;

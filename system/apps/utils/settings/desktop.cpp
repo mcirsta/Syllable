@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <vector>
+#include <appserver/defaults.h>
 #include <appserver/protocol.h>
 #include <gui/checkbox.h>
 #include <gui/frameview.h>
@@ -156,7 +157,7 @@ void DesktopPage::Undo()
 
 void DesktopPage::Default()
 {
-	ShowPicture( "Syllable Curve.png" );
+	ShowPicture( os::DEFAULT_WALLPAPER );
 	m_pcSingleClick->SetValue( false );
 	m_pcShadow->SetValue( true );
 	m_pcPopup->SetValue( false );

@@ -1116,11 +1116,13 @@ if(SYLLABLE_USERLAND)
     file(STRINGS ${SYLLABLE_TZDATA_SOURCE}/version tz_version)
     set(zoneinfo ${image_dir}/root/usr/share/zoneinfo)
     # Syllable's own fonts, unchanged (owner), all in one directory as 0.6.7
-    # had them in /system/fonts: base/ and Bitstream Vera's .ttf files
+    # had them in /system/fonts: base/, Bitstream Vera's .ttf files and, for
+    # what is drawn without a choice of font, four of DejaVu's
     set(fonts_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/fonts)
-    file(GLOB font_files ${fonts_dir}/base/*.ttf ${fonts_dir}/vera/*.ttf)
+    file(GLOB font_files ${fonts_dir}/base/*.ttf ${fonts_dir}/vera/*.ttf ${fonts_dir}/dejavu/*.ttf)
     # the picture on the desktop
-    file(GLOB wallpaper_files ${CMAKE_CURRENT_SOURCE_DIR}/../../other/wallpapers/*.png)
+    file(GLOB wallpaper_files ${CMAKE_CURRENT_SOURCE_DIR}/../../other/wallpapers/*.png
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../other/wallpapers/*.jpg)
     # the icons that the registrar, the desktop and the dock use
     set(icons_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/icons)
     set(icon_files ${icons_dir}/file.png ${icons_dir}/folder.png ${icons_dir}/disk.png
