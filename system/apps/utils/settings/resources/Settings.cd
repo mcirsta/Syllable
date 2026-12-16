@@ -11,8 +11,10 @@ MSG_BUTTON_DEFAULT				_Default
 MSG_APPEARANCE=100				Appearance
 MSG_DESKTOP						Desktop
 MSG_DOCK						Dock
+MSG_FILETYPES					File Types
 MSG_FONT						Font
 MSG_KEYBOARD					Keyboard
+MSG_LANGUAGE					Language
 MSG_MOUSE						Mouse
 
 MSG_COLOR_COLORS=200			Colours
@@ -72,3 +74,26 @@ MSG_MOUSE_SPEED=700				Mouse speed
 MSG_MOUSE_ACCELERATION			Mouse acceleration
 MSG_MOUSE_DOUBLECLICK			Doubleclick
 MSG_MOUSE_SWAP					Swap left & right buttons
+
+MSG_FILETYPES_GENERAL=800		General
+MSG_FILETYPES_MIMETYPE			Mime Type:
+MSG_FILETYPES_NAME				Name:
+MSG_FILETYPES_EXTENSIONS		Extensions
+MSG_FILETYPES_ADD				Add
+MSG_FILETYPES_REMOVE			Remove
+MSG_FILETYPES_PROGRAMS			Handlers
+MSG_FILETYPES_DEFAULT_PROGRAM	Default handler
+MSG_FILETYPES_ADD_PROGRAM		Add handler...
+MSG_FILETYPES_REMOVE_PROGRAM	Remove handler
+MSG_FILETYPES_ADD_TYPE			Add type...
+MSG_FILETYPES_REMOVE_TYPE		Remove type
+MSG_FILETYPES_NEW_TYPE			New type
+MSG_FILETYPES_NEW_TITLE			New filetype
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Cancel
+
+MSG_LANGUAGE_AVAILABLE=900		Supported Languages
+MSG_LANGUAGE_ACTIVE				Active Languages
+MSG_LANGUAGE_ACTIVATE			Activate Language >
+MSG_LANGUAGE_DEACTIVATE			< Deactivate Language
+MSG_LANGUAGE_NOTE				Programs have the new language the next time they are started.

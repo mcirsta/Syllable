@@ -13,9 +13,11 @@ MSG_BUTTON_DEFAULT				_Standard
 MSG_APPEARANCE=100				Visuel Fremtoning
 MSG_DESKTOP						Skrivebord
 MSG_DOCK						Dock
+MSG_FILETYPES					Filtyper
 MSG_FONT						Skrifttype
 MSG_KEYBOARD					Tastatur
-MSG_MOUSE						Mouse
+MSG_LANGUAGE					Sprog
+MSG_MOUSE						Mus
 
 MSG_COLOR_COLORS=200			Farveskema
 MSG_COLOR_NORMAL				Programmer
@@ -61,7 +63,7 @@ MSG_FONT_EXAMPLE				Eksempel
 
 MSG_KEYBOARD_KEYMAP=600			Tastatur Layout
 MSG_KEYBOARD_TEST				Test-boks (Aktiver ændringer først)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Tastgentagelse
 MSG_KEYBOARD_DELAY				Reaktionstid
 MSG_KEYBOARD_INTERVAL			Gentagelsestid
 MSG_KEYBOARD_SHORT				Kort
@@ -70,7 +72,30 @@ MSG_KEYBOARD_FAST				Hurtig
 MSG_KEYBOARD_SLOW				Langsom
 MSG_KEYBOARD_MILLISECONDS		%.f mili-sek.
 
-MSG_MOUSE_SPEED=700				Mouse speed
-MSG_MOUSE_ACCELERATION			Mouse acceleration
-MSG_MOUSE_DOUBLECLICK			Doubleclick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SPEED=700				Musens hastighed
+MSG_MOUSE_ACCELERATION			Musens acceleration
+MSG_MOUSE_DOUBLECLICK			Dobbeltklik
+MSG_MOUSE_SWAP					Byt om på venstre og højre knap
+
+MSG_FILETYPES_GENERAL=800		Generelt
+MSG_FILETYPES_MIMETYPE			Mimetype:
+MSG_FILETYPES_NAME				Navn:
+MSG_FILETYPES_EXTENSIONS		Filtype-endelser
+MSG_FILETYPES_ADD				Tilføj
+MSG_FILETYPES_REMOVE			Fjern
+MSG_FILETYPES_PROGRAMS			Håndtering
+MSG_FILETYPES_DEFAULT_PROGRAM	Programmer til håndtering af filerne
+MSG_FILETYPES_ADD_PROGRAM		Tilføj...
+MSG_FILETYPES_REMOVE_PROGRAM	Fjern
+MSG_FILETYPES_ADD_TYPE			Tilføj filtype...
+MSG_FILETYPES_REMOVE_TYPE		Fjern filtype
+MSG_FILETYPES_NEW_TYPE			Ny type
+MSG_FILETYPES_NEW_TITLE			Ny filtype
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Annuller
+
+MSG_LANGUAGE_AVAILABLE=900		Understøttede sprog
+MSG_LANGUAGE_ACTIVE				Valgte sprog
+MSG_LANGUAGE_ACTIVATE			Tilføj sprog >
+MSG_LANGUAGE_DEACTIVATE			< Fjern sprog
+MSG_LANGUAGE_NOTE				Programmerne bruger det nye sprog, næste gang de startes.

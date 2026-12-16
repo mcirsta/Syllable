@@ -13,9 +13,11 @@ MSG_BUTTON_DEFAULT				_Standaard
 MSG_APPEARANCE=100				Vormgeving
 MSG_DESKTOP						Bureaublad
 MSG_DOCK						Dokpaneel
+MSG_FILETYPES					Bestandstypes
 MSG_FONT						Lettertypes
 MSG_KEYBOARD					Toetsenbord
-MSG_MOUSE						Mouse
+MSG_LANGUAGE					Taal
+MSG_MOUSE						Muis
 
 MSG_COLOR_COLORS=200			Kleurschema
 MSG_COLOR_NORMAL				Toepassing
@@ -61,7 +63,7 @@ MSG_FONT_EXAMPLE				Voorbeeld
 
 MSG_KEYBOARD_KEYMAP=600			Indeling
 MSG_KEYBOARD_TEST				Testgebied (wijzigingen eerst toepassen)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Toetsherhaling
 MSG_KEYBOARD_DELAY				Aanvangsvertraging:
 MSG_KEYBOARD_INTERVAL			Herhalingsvertraging:
 MSG_KEYBOARD_SHORT				Kort
@@ -70,7 +72,30 @@ MSG_KEYBOARD_FAST				Snel
 MSG_KEYBOARD_SLOW				Langzaam
 MSG_KEYBOARD_MILLISECONDS		%.f milliseconden
 
-MSG_MOUSE_SPEED=700				Mouse speed
-MSG_MOUSE_ACCELERATION			Mouse acceleration
-MSG_MOUSE_DOUBLECLICK			Doubleclick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SPEED=700				Muissnelheid
+MSG_MOUSE_ACCELERATION			Muisversnelling
+MSG_MOUSE_DOUBLECLICK			Dubbelklik
+MSG_MOUSE_SWAP					Linker- en rechterknop omwisselen
+
+MSG_FILETYPES_GENERAL=800		Algemeen
+MSG_FILETYPES_MIMETYPE			MIME-type:
+MSG_FILETYPES_NAME				Naam:
+MSG_FILETYPES_EXTENSIONS		Extensies
+MSG_FILETYPES_ADD				Toevoegen
+MSG_FILETYPES_REMOVE			Wissen
+MSG_FILETYPES_PROGRAMS			Programma's
+MSG_FILETYPES_DEFAULT_PROGRAM	Toegekende programma's
+MSG_FILETYPES_ADD_PROGRAM		Toevoegen...
+MSG_FILETYPES_REMOVE_PROGRAM	Wissen
+MSG_FILETYPES_ADD_TYPE			Nieuw type...
+MSG_FILETYPES_REMOVE_TYPE		Type wissen
+MSG_FILETYPES_NEW_TYPE			Nieuw
+MSG_FILETYPES_NEW_TITLE			Nieuw bestandstype
+MSG_FILETYPES_OK				OK
+MSG_FILETYPES_CANCEL			Annuleren
+
+MSG_LANGUAGE_AVAILABLE=900		Inactieve talen
+MSG_LANGUAGE_ACTIVE				Geactiveerde talen
+MSG_LANGUAGE_ACTIVATE			Taal activeren >
+MSG_LANGUAGE_DEACTIVATE			< Taal uitschakelen
+MSG_LANGUAGE_NOTE				Programma's gebruiken de nieuwe taal als ze opnieuw worden gestart.

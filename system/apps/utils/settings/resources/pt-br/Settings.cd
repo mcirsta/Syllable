@@ -13,8 +13,10 @@ MSG_BUTTON_DEFAULT				_Padrão
 MSG_APPEARANCE=100				Aparência
 MSG_DESKTOP						Área de trabalho
 MSG_DOCK						Dock
+MSG_FILETYPES					Tipos de Arquivos
 MSG_FONT						Fontes
 MSG_KEYBOARD					Teclado
+MSG_LANGUAGE					Idiomas
 MSG_MOUSE						Mouse
 
 MSG_COLOR_COLORS=200			Esquema de Cores
@@ -61,7 +63,7 @@ MSG_FONT_EXAMPLE				Exemplo da Fonte Selecionada
 
 MSG_KEYBOARD_KEYMAP=600			Esquema de Teclado
 MSG_KEYBOARD_TEST				Área de Teste (Aplicar mudanças antes)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Repetição de teclas
 MSG_KEYBOARD_DELAY				Intervalo Inicial
 MSG_KEYBOARD_INTERVAL			Repetição do Intervalo
 MSG_KEYBOARD_SHORT				Curto
@@ -70,7 +72,30 @@ MSG_KEYBOARD_FAST				Rápida
 MSG_KEYBOARD_SLOW				Lenta
 MSG_KEYBOARD_MILLISECONDS		%.f msegs
 
-MSG_MOUSE_SPEED=700				Mouse speed
-MSG_MOUSE_ACCELERATION			Mouse acceleration
-MSG_MOUSE_DOUBLECLICK			Doubleclick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SPEED=700				Velocidade do mouse
+MSG_MOUSE_ACCELERATION			Aceleração do mouse
+MSG_MOUSE_DOUBLECLICK			Clique duplo
+MSG_MOUSE_SWAP					Trocar os botões esquerdo e direito
+
+MSG_FILETYPES_GENERAL=800		Geral
+MSG_FILETYPES_MIMETYPE			Tipo Mime:
+MSG_FILETYPES_NAME				Nome:
+MSG_FILETYPES_EXTENSIONS		Extensões
+MSG_FILETYPES_ADD				Adicionar
+MSG_FILETYPES_REMOVE			Remover
+MSG_FILETYPES_PROGRAMS			Identificador
+MSG_FILETYPES_DEFAULT_PROGRAM	Identificador Padrão
+MSG_FILETYPES_ADD_PROGRAM		Adicionar...
+MSG_FILETYPES_REMOVE_PROGRAM	Remover
+MSG_FILETYPES_ADD_TYPE			Adicionar Tipo...
+MSG_FILETYPES_REMOVE_TYPE		Remover tipo
+MSG_FILETYPES_NEW_TYPE			Novo Tipo
+MSG_FILETYPES_NEW_TITLE			Novo Tipo de Arquivo
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Cancelar
+
+MSG_LANGUAGE_AVAILABLE=900		Idiomas Suportados
+MSG_LANGUAGE_ACTIVE				Idiomas Ativados
+MSG_LANGUAGE_ACTIVATE			Ativar Idioma >
+MSG_LANGUAGE_DEACTIVATE			< Desativar Idioma
+MSG_LANGUAGE_NOTE				Os programas usam o novo idioma na próxima vez que forem iniciados.

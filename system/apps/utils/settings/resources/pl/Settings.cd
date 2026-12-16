@@ -1,0 +1,18 @@
+//
+//	Settings String Catalog
+//
+//	Translated by: And3mD
+//
+
+MSG_BUTTON_APPLY=1				Z_astosuj
+MSG_BUTTON_UNDO					Cofnij
+MSG_BUTTON_DEFAULT				_Domyślny
+
+// The entries
+MSG_LANGUAGE=106				Język
+
+MSG_LANGUAGE_AVAILABLE=900		Obsługiwane języki
+MSG_LANGUAGE_ACTIVE				Aktywne języki
+MSG_LANGUAGE_ACTIVATE			Aktywuj język >
+MSG_LANGUAGE_DEACTIVATE			< Deaktywuj język
+MSG_LANGUAGE_NOTE				Programy używają nowego języka po ponownym uruchomieniu.

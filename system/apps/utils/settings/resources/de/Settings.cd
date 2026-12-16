@@ -13,9 +13,11 @@ MSG_BUTTON_DEFAULT				_Standard
 MSG_APPEARANCE=100				Erscheinung
 MSG_DESKTOP						Desktop
 MSG_DOCK						Dock
+MSG_FILETYPES					Dateitypen
 MSG_FONT						Schrift
 MSG_KEYBOARD					Tastatur
-MSG_MOUSE						Mouse
+MSG_LANGUAGE					Sprache
+MSG_MOUSE						Maus
 
 MSG_COLOR_COLORS=200			Farbschema
 MSG_COLOR_NORMAL				Anwendung
@@ -61,16 +63,39 @@ MSG_FONT_EXAMPLE				Beispiel der gewählten Schrift:
 
 MSG_KEYBOARD_KEYMAP=600			Tastaturlayout
 MSG_KEYBOARD_TEST				Testfeld (Vorher bitte die Änderungen speichern.)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Tastenwiederholung
 MSG_KEYBOARD_DELAY				Anschlagsverzögerung
-MSG_KEYBOARD_INTERVAL			Repeat Delay
+MSG_KEYBOARD_INTERVAL			Wiederholverzögerung
 MSG_KEYBOARD_SHORT				Kurz
 MSG_KEYBOARD_LONG				Lang
 MSG_KEYBOARD_FAST				Schnell
 MSG_KEYBOARD_SLOW				Langsam
 MSG_KEYBOARD_MILLISECONDS		%.f ms
 
-MSG_MOUSE_SPEED=700				Mouse speed
-MSG_MOUSE_ACCELERATION			Mouse acceleration
-MSG_MOUSE_DOUBLECLICK			Doubleclick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SPEED=700				Mausgeschwindigkeit
+MSG_MOUSE_ACCELERATION			Mausbeschleunigung
+MSG_MOUSE_DOUBLECLICK			Doppelklick
+MSG_MOUSE_SWAP					Linke und rechte Taste vertauschen
+
+MSG_FILETYPES_GENERAL=800		Allgemein
+MSG_FILETYPES_MIMETYPE			Mime-Typ:
+MSG_FILETYPES_NAME				Name:
+MSG_FILETYPES_EXTENSIONS		Erweiterungen
+MSG_FILETYPES_ADD				Hinzufügen
+MSG_FILETYPES_REMOVE			Entfernen
+MSG_FILETYPES_PROGRAMS			Auszuführende Programme
+MSG_FILETYPES_DEFAULT_PROGRAM	Standardprogramm
+MSG_FILETYPES_ADD_PROGRAM		Hinzufügen...
+MSG_FILETYPES_REMOVE_PROGRAM	Entfernen
+MSG_FILETYPES_ADD_TYPE			Typ hinzufügen...
+MSG_FILETYPES_REMOVE_TYPE		Typ entfernen
+MSG_FILETYPES_NEW_TYPE			Neuer Typ
+MSG_FILETYPES_NEW_TITLE			Neuer Dateityp
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Abbrechen
+
+MSG_LANGUAGE_AVAILABLE=900		Unterstützte Sprachen
+MSG_LANGUAGE_ACTIVE				Aktive Sprachen
+MSG_LANGUAGE_ACTIVATE			Aktiviere Sprache >
+MSG_LANGUAGE_DEACTIVATE			< Deaktiviere Sprache
+MSG_LANGUAGE_NOTE				Programme haben die neue Sprache beim nächsten Start.

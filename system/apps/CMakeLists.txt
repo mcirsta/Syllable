@@ -94,8 +94,10 @@ add_app(AView utils/aview SOURCES main.cpp appwindow.cpp iview.cpp ICON icons/ic
     PICTURES icons/fileopen.png icons/first.png icons/previous.png icons/next.png icons/last.png
     DESKTOP AView.desktop)
 add_app(Settings utils/settings SOURCES main.cpp mainwindow.cpp page.cpp appearance.cpp desktop.cpp dock.cpp
-    font.cpp keyboard.cpp mouse.cpp ICON ../../../other/icons/settings.png
-    PICTURES icons/appearance.png icons/desktop.png icons/dock.png icons/font.png icons/keyboard.png icons/mouse.png
+    filetypes.cpp font.cpp keyboard.cpp language.cpp mouse.cpp ICON ../../../other/icons/settings.png
+    PICTURES icons/appearance.png icons/desktop.png icons/dock.png icons/filetypes.png icons/font.png icons/keyboard.png
+    icons/language.png icons/mouse.png flags/da.png flags/de.png flags/en.png flags/es.png flags/fr.png flags/hu.png
+    flags/nl.png flags/pl.png flags/pt-br.png flags/sv.png
     DESKTOP Settings.desktop)
 add_app(dlogin utils/dlogin SOURCES main.cpp application.cpp mainwindow.cpp loginview.cpp
     loginimageview.cpp shutdown.cpp keymap.cpp appsettings.cpp

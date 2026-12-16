@@ -83,6 +83,7 @@ monitor()
 # a moment, and the next one comes after it is let go.
 press()
 {
+	[ -n "$failed" ] && return 1
 	text=$1
 	while [ -n "$text" ]
 	do
@@ -96,6 +97,7 @@ press()
 		'.') key=dot ;;
 		'-') key=minus ;;
 		'>') key=shift-dot ;;
+		'*') key=shift-8 ;;
 		*) failed="keys: no key for '$char'"; return 1 ;;
 		esac
 		monitor "sendkey $key" || return 1

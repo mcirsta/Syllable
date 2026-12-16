@@ -556,3 +556,16 @@ What it costs, in Release:
 | from the password to the icons, QEMU without KVM | 5.9 s | 6.8 s | scaling the picture: 1600 x 1200 in place of 1024 x 768 |
 
 The fonts that are used cost no memory that could be measured. Scaling the picture takes 79 ms in place of 55 ms as a native program on the build host, so the last line is mostly the emulation. It is more than the 5% of the [policy](lightweight-policy.md), and the price of the release's own picture; how it could be less is in item 162.
+
+**The types of files and the language (2026-12-16).** Two more of 0.6.7's programs are entries of the settings. File Types has the name, the icon, the extensions and the programs of each type, and makes new ones; the programs are those that were added there and those whose `.desktop` file names the type. What is like the system's own is not kept in the user's file, so that it follows the system. Language has the languages for which there are texts, in the order in which they are tried. The texts of the mouse's page, which were English only in 0.6.7, are there in eight more languages.
+
+`settings_test` renames a type and takes that back, makes one with an extension of another and with a program, chooses German, and asks the registrar what it makes of a file, before and after the next login.
+
+It showed these faults:
+
+- From 0.6.7: the window that asks for a text looked at memory that nobody had set to see whether it was told where the answer goes, so the answer could get lost (`InputBox`).
+- From 0.6.7: a frame with a label left a line of two pixels from what was there before.
+- From 0.6.7: with English first and another language after it, the programs had the texts of the other one.
+- Ours: a type of the system that a program took back was gone until the next login. The registrar gives the system's again.
+
+`/usr/bin/Settings` grows from 190 KB to 296 KB: 26 KB are pictures and texts, the rest is the code of the two pages, most of it for the types. The other files of the system stay as large as they were, so the system grows by 0.5%. A page is made when it is opened, so the others cost no memory.

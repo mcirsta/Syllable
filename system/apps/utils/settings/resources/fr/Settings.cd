@@ -7,15 +7,17 @@
 MSG_TITLE=0						Paramètres
 MSG_BUTTON_APPLY				_Appliquer
 MSG_BUTTON_UNDO					_Défaire
-MSG_BUTTON_DEFAULT				_Defaut
+MSG_BUTTON_DEFAULT				_Défaut
 
 // The entries
 MSG_APPEARANCE=100				Apparence
 MSG_DESKTOP						Bureau
 MSG_DOCK						Dock
+MSG_FILETYPES					Types de fichiers
 MSG_FONT						Police
 MSG_KEYBOARD					Clavier
-MSG_MOUSE						Mouse
+MSG_LANGUAGE					Langue
+MSG_MOUSE						Souris
 
 MSG_COLOR_COLORS=200			Schéma de couleurs
 MSG_COLOR_NORMAL				Application
@@ -61,7 +63,7 @@ MSG_FONT_EXAMPLE				Exemple de la police sélectionnée
 
 MSG_KEYBOARD_KEYMAP=600			Disposition du clavier
 MSG_KEYBOARD_TEST				Zone de Test (Appliquer d'abord les changements)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Répétition des touches
 MSG_KEYBOARD_DELAY				Délai initial
 MSG_KEYBOARD_INTERVAL			Délai de répétition
 MSG_KEYBOARD_SHORT				Court
@@ -70,7 +72,30 @@ MSG_KEYBOARD_FAST				Rapide
 MSG_KEYBOARD_SLOW				Lent
 MSG_KEYBOARD_MILLISECONDS		%.f millisecs
 
-MSG_MOUSE_SPEED=700				Mouse speed
-MSG_MOUSE_ACCELERATION			Mouse acceleration
-MSG_MOUSE_DOUBLECLICK			Doubleclick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SPEED=700				Vitesse de la souris
+MSG_MOUSE_ACCELERATION			Accélération de la souris
+MSG_MOUSE_DOUBLECLICK			Double clic
+MSG_MOUSE_SWAP					Inverser les boutons gauche et droit
+
+MSG_FILETYPES_GENERAL=800		Général
+MSG_FILETYPES_MIMETYPE			Type MIME:
+MSG_FILETYPES_NAME				Nom:
+MSG_FILETYPES_EXTENSIONS		Extensions
+MSG_FILETYPES_ADD				Ajouter
+MSG_FILETYPES_REMOVE			Retirer
+MSG_FILETYPES_PROGRAMS			Programmes associés
+MSG_FILETYPES_DEFAULT_PROGRAM	Programme associé
+MSG_FILETYPES_ADD_PROGRAM		Ajouter...
+MSG_FILETYPES_REMOVE_PROGRAM	Retirer
+MSG_FILETYPES_ADD_TYPE			Ajouter type...
+MSG_FILETYPES_REMOVE_TYPE		Retirer type
+MSG_FILETYPES_NEW_TYPE			Nouveau type
+MSG_FILETYPES_NEW_TITLE			Nouveau type de fichier
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Annuler
+
+MSG_LANGUAGE_AVAILABLE=900		Langues disponibles
+MSG_LANGUAGE_ACTIVE				Langues actives
+MSG_LANGUAGE_ACTIVATE			Activer la langue >
+MSG_LANGUAGE_DEACTIVATE			< Désactiver la langue
+MSG_LANGUAGE_NOTE				Les programmes utilisent la nouvelle langue à leur prochain démarrage.

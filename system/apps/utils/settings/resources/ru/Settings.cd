@@ -13,8 +13,10 @@ MSG_BUTTON_DEFAULT				_По умолчанию
 MSG_APPEARANCE=100				Внешний вид
 MSG_DESKTOP						Рабочий стол
 MSG_DOCK						Панель задач
+MSG_FILETYPES					Типы файлов
 MSG_FONT						Шрифт
 MSG_KEYBOARD					Клавиатура
+MSG_LANGUAGE					Язык
 MSG_MOUSE						Mouse
 
 MSG_COLOR_COLORS=200			Цветовая схема
@@ -74,3 +76,26 @@ MSG_MOUSE_SPEED=700				Скорость курсора
 MSG_MOUSE_ACCELERATION			Ускорение
 MSG_MOUSE_DOUBLECLICK			Двойной клик
 MSG_MOUSE_SWAP					Swap left & right buttons
+
+MSG_FILETYPES_GENERAL=800		Основные свойства
+MSG_FILETYPES_MIMETYPE			Тип файла:
+MSG_FILETYPES_NAME				Имя:
+MSG_FILETYPES_EXTENSIONS		Расширения
+MSG_FILETYPES_ADD				Добавить
+MSG_FILETYPES_REMOVE			Удалить
+MSG_FILETYPES_PROGRAMS			Открывающие программы
+MSG_FILETYPES_DEFAULT_PROGRAM	Программа по умолчанию
+MSG_FILETYPES_ADD_PROGRAM		Добавить программу...
+MSG_FILETYPES_REMOVE_PROGRAM	Удалить программу из списка
+MSG_FILETYPES_ADD_TYPE			Добавить тип...
+MSG_FILETYPES_REMOVE_TYPE		Удалить тип
+MSG_FILETYPES_NEW_TYPE			Новый тип
+MSG_FILETYPES_NEW_TITLE			Новый тип файла
+MSG_FILETYPES_OK				ОК
+MSG_FILETYPES_CANCEL			Отказ
+
+MSG_LANGUAGE_AVAILABLE=900		Поддерживаемые языки
+MSG_LANGUAGE_ACTIVE				Активно используемые языки
+MSG_LANGUAGE_ACTIVATE			Активировать язык >
+MSG_LANGUAGE_DEACTIVATE			< Деактивировать язык
+MSG_LANGUAGE_NOTE				Программы используют новый язык при следующем запуске.

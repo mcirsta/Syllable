@@ -13,9 +13,11 @@ MSG_BUTTON_DEFAULT				_Predeterminado
 MSG_APPEARANCE=100				Apariencia
 MSG_DESKTOP						Escritorio
 MSG_DOCK						Barra de Tareas
+MSG_FILETYPES					Tipos de Archivo
 MSG_FONT						Fuente
 MSG_KEYBOARD					Teclado
-MSG_MOUSE						Mouse
+MSG_LANGUAGE					Idioma
+MSG_MOUSE						Ratón
 
 MSG_COLOR_COLORS=200			Esquema de colores
 MSG_COLOR_NORMAL				Aplicación
@@ -61,7 +63,7 @@ MSG_FONT_EXAMPLE				Ejemplo de Fuente Seleccionada
 
 MSG_KEYBOARD_KEYMAP=600			Distribución del Teclado
 MSG_KEYBOARD_TEST				Área de Prueba (Aplicar cambios primero)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Repetición de teclas
 MSG_KEYBOARD_DELAY				Retardo Inicial
 MSG_KEYBOARD_INTERVAL			Retardo de Repetición
 MSG_KEYBOARD_SHORT				Corto
@@ -70,7 +72,30 @@ MSG_KEYBOARD_FAST				Rápido
 MSG_KEYBOARD_SLOW				Lento
 MSG_KEYBOARD_MILLISECONDS		%.f msegs
 
-MSG_MOUSE_SPEED=700				Mouse speed
-MSG_MOUSE_ACCELERATION			Mouse acceleration
-MSG_MOUSE_DOUBLECLICK			Doubleclick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SPEED=700				Velocidad del ratón
+MSG_MOUSE_ACCELERATION			Aceleración del ratón
+MSG_MOUSE_DOUBLECLICK			Doble clic
+MSG_MOUSE_SWAP					Intercambiar botones izquierdo y derecho
+
+MSG_FILETYPES_GENERAL=800		General
+MSG_FILETYPES_MIMETYPE			Tipo Mime:
+MSG_FILETYPES_NAME				Nombre:
+MSG_FILETYPES_EXTENSIONS		Extensiones
+MSG_FILETYPES_ADD				Agregar
+MSG_FILETYPES_REMOVE			Remover
+MSG_FILETYPES_PROGRAMS			Manejadores
+MSG_FILETYPES_DEFAULT_PROGRAM	Manejador predeterminado
+MSG_FILETYPES_ADD_PROGRAM		Agregar manejador...
+MSG_FILETYPES_REMOVE_PROGRAM	Remover manejador
+MSG_FILETYPES_ADD_TYPE			Agregar Tipo...
+MSG_FILETYPES_REMOVE_TYPE		Remover tipo
+MSG_FILETYPES_NEW_TYPE			Tipo Nuevo
+MSG_FILETYPES_NEW_TITLE			Nuevo tipo de archivo
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Cancelar
+
+MSG_LANGUAGE_AVAILABLE=900		Idiomas Disponibles
+MSG_LANGUAGE_ACTIVE				Idiomas Activos
+MSG_LANGUAGE_ACTIVATE			Activar Idioma >
+MSG_LANGUAGE_DEACTIVATE			< Desactivar Idioma
+MSG_LANGUAGE_NOTE				Los programas usan el nuevo idioma la próxima vez que se inician.

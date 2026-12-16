@@ -13,9 +13,11 @@ MSG_BUTTON_DEFAULT				_Grundinställningar
 MSG_APPEARANCE=100				Utséende
 MSG_DESKTOP						Skrivbord
 MSG_DOCK						Docka
+MSG_FILETYPES					Filtyper
 MSG_FONT						Typsnitt
 MSG_KEYBOARD					Tangentbord
-MSG_MOUSE						Mouse
+MSG_LANGUAGE					Språk
+MSG_MOUSE						Mus
 
 MSG_COLOR_COLORS=200			Färgschema
 MSG_COLOR_NORMAL				Applikation
@@ -61,7 +63,7 @@ MSG_FONT_EXAMPLE				Exempel på valt typsnitt
 
 MSG_KEYBOARD_KEYMAP=600			Tangentbordsupplägg
 MSG_KEYBOARD_TEST				Testområde (Verkställ ändringar först)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Tangentrepetition
 MSG_KEYBOARD_DELAY				Inledande fördröjning
 MSG_KEYBOARD_INTERVAL			Upprepande fördröjning
 MSG_KEYBOARD_SHORT				Kort
@@ -73,4 +75,27 @@ MSG_KEYBOARD_MILLISECONDS		%.f msekunder
 MSG_MOUSE_SPEED=700				Hastighet
 MSG_MOUSE_ACCELERATION			Acceleration
 MSG_MOUSE_DOUBLECLICK			Dubbelklick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SWAP					Byt vänster och höger knapp
+
+MSG_FILETYPES_GENERAL=800		Allmänt
+MSG_FILETYPES_MIMETYPE			Mimetyp:
+MSG_FILETYPES_NAME				Namn:
+MSG_FILETYPES_EXTENSIONS		Utökningar
+MSG_FILETYPES_ADD				Lägg till
+MSG_FILETYPES_REMOVE			Ta bort
+MSG_FILETYPES_PROGRAMS			Hanterare
+MSG_FILETYPES_DEFAULT_PROGRAM	Standardhanterare
+MSG_FILETYPES_ADD_PROGRAM		Lägg till hanterare...
+MSG_FILETYPES_REMOVE_PROGRAM	Ta bort hanterare
+MSG_FILETYPES_ADD_TYPE			Lägg till typ...
+MSG_FILETYPES_REMOVE_TYPE		Ta bort typ
+MSG_FILETYPES_NEW_TYPE			Ny typ
+MSG_FILETYPES_NEW_TITLE			Ny filtyp
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Avbryt
+
+MSG_LANGUAGE_AVAILABLE=900		Understödda språk
+MSG_LANGUAGE_ACTIVE				Valda språk
+MSG_LANGUAGE_ACTIVATE			Lägg till språk >
+MSG_LANGUAGE_DEACTIVATE			< Ta bort språk
+MSG_LANGUAGE_NOTE				Programmen använder det nya språket nästa gång de startas.

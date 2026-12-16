@@ -19,8 +19,10 @@ static const struct
 	{ "appearance", "icons/appearance.png", ID_MSG_APPEARANCE, CreateAppearancePage },
 	{ "desktop", "icons/desktop.png", ID_MSG_DESKTOP, CreateDesktopPage },
 	{ "dock", "icons/dock.png", ID_MSG_DOCK, CreateDockPage },
+	{ "filetypes", "icons/filetypes.png", ID_MSG_FILETYPES, CreateFileTypesPage },
 	{ "font", "icons/font.png", ID_MSG_FONT, CreateFontPage },
 	{ "keyboard", "icons/keyboard.png", ID_MSG_KEYBOARD, CreateKeyboardPage },
+	{ "language", "icons/language.png", ID_MSG_LANGUAGE, CreateLanguagePage },
 	{ "mouse", "icons/mouse.png", ID_MSG_MOUSE, CreateMousePage },
 };
 static const int NUM_ENTRIES = sizeof( g_asEntries ) / sizeof( g_asEntries[0] );

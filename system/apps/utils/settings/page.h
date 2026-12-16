@@ -29,8 +29,10 @@ protected:
 Page* CreateAppearancePage();
 Page* CreateDesktopPage();
 Page* CreateDockPage();
+Page* CreateFileTypesPage();
 Page* CreateFontPage();
 Page* CreateKeyboardPage();
+Page* CreateLanguagePage();
 Page* CreateMousePage();
 
 #endif

@@ -1,5 +1,5 @@
-/* For aclock_test, dock_test, desktop_test, folders_test and aview_test: what
- * their talks need of the desktop that no program of the system has.
+/* For aclock_test, dock_test, desktop_test, folders_test, aview_test and
+ * settings_test: what their talks need of the desktop that no program of the system has.
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
  *	time, which is how often something woke them
@@ -23,6 +23,12 @@
  *   desk copy|move|replace|keep NEW OLD, desk delete PATH
  *	copies or moves a file or directory as the folder views do; replace
  *	and keep copy without asking when there is a file of that name
+ *   desk type FILE
+ *	prints what the registrar of the user $USER says of a file, given by
+ *	its full path: its type, the name of that and the program that opens it
+ *   desk applications
+ *	prints the names and programs of the applications, as that registrar
+ *	gives them
  *   desk picture FILE.png|FILE.jpg WIDTH HEIGHT [BLOCK [ROWS]]
  *	writes a picture with blocks of BLOCK x BLOCK pixels, 100 if it is not
  *	given, red, green and blue in turn; a PNG file ends after about
@@ -49,6 +55,7 @@
 #include <storage/file.h>
 #include <storage/memfile.h>
 #include <storage/operations.h>
+#include <storage/registrar.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -195,6 +202,31 @@ static int icon( const char *pzProgram )
 	cOther.Write( "this is no picture", 18 );
 	cOther.Seek( 0, SEEK_SET );
 	printf( "no picture: %s\n", cNone.Load( &cOther ) < 0 ? "refused" : "accepted" );
+	return ( 0 );
+}
+
+static int type( const char *pzFile )
+{
+	os::RegistrarManager *pcManager = os::RegistrarManager::Get();
+	os::RegistrarFileType cType;
+	os::String zName;
+
+	if ( pcManager->GetTypeAndIcon( pzFile, os::Point( 48, 48 ), &zName, NULL, &cType ) < 0 )
+	{
+		return ( 1 );
+	}
+	printf( "%s, %s, %s\n", cType.GetMimeType().c_str(), zName.c_str(), cType.GetDefaultHandler().c_str() );
+	return ( 0 );
+}
+
+static int applications()
+{
+	os::RegistrarAppList cList = os::RegistrarManager::Get()->GetAppList();
+
+	for ( int i = 0; i < cList.GetCount(); ++i )
+	{
+		printf( "%s, %s\n", cList.GetName( i ).c_str(), cList.GetPath( i ).c_str() );
+	}
 	return ( 0 );
 }
 
@@ -368,6 +400,14 @@ int main( int argc, char **argv )
 	if ( argc == 3 && strcmp( argv[1], "delete" ) == 0 )
 	{
 		return ( files( argv[1], "", argv[2] ) );
+	}
+	if ( argc == 3 && strcmp( argv[1], "type" ) == 0 )
+	{
+		return ( type( argv[2] ) );
+	}
+	if ( argc == 2 && strcmp( argv[1], "applications" ) == 0 )
+	{
+		return ( applications() );
 	}
 	if ( argc == 2 && strcmp( argv[1], "minimize" ) == 0 )
 	{

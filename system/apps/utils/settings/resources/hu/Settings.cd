@@ -13,9 +13,11 @@ MSG_BUTTON_DEFAULT				Alapértelmezett
 MSG_APPEARANCE=100				Megjelenítés
 MSG_DESKTOP						Asztal
 MSG_DOCK						Dock
+MSG_FILETYPES					Fájltípusok
 MSG_FONT						Betükészlet
 MSG_KEYBOARD					Billentyüzet
-MSG_MOUSE						Mouse
+MSG_LANGUAGE					Nyelv
+MSG_MOUSE						Egér
 
 MSG_COLOR_COLORS=200			Színösszeállítás
 MSG_COLOR_NORMAL				Alkalmazás-panel
@@ -61,7 +63,7 @@ MSG_FONT_EXAMPLE				Példa a kiválasztott betükészletre
 
 MSG_KEYBOARD_KEYMAP=600			Billentyüzet tipusa
 MSG_KEYBOARD_TEST				Próbaterület ("Alkalmaz" után)
-MSG_KEYBOARD_REPEAT				Key Repeat
+MSG_KEYBOARD_REPEAT				Billentyűismétlés
 MSG_KEYBOARD_DELAY				Kezdeti késés
 MSG_KEYBOARD_INTERVAL			Ismétlési késés
 MSG_KEYBOARD_SHORT				Rövid
@@ -70,7 +72,30 @@ MSG_KEYBOARD_FAST				Gyors
 MSG_KEYBOARD_SLOW				Lassú
 MSG_KEYBOARD_MILLISECONDS		%.f msec
 
-MSG_MOUSE_SPEED=700				Mouse speed
-MSG_MOUSE_ACCELERATION			Mouse acceleration
-MSG_MOUSE_DOUBLECLICK			Doubleclick
-MSG_MOUSE_SWAP					Swap left & right buttons
+MSG_MOUSE_SPEED=700				Egér sebessége
+MSG_MOUSE_ACCELERATION			Egér gyorsulása
+MSG_MOUSE_DOUBLECLICK			Dupla kattintás
+MSG_MOUSE_SWAP					Bal és jobb gomb felcserélése
+
+MSG_FILETYPES_GENERAL=800		Általános információ
+MSG_FILETYPES_MIMETYPE			MIME-típus:
+MSG_FILETYPES_NAME				Név:
+MSG_FILETYPES_EXTENSIONS		Kiterjesztések
+MSG_FILETYPES_ADD				Hozzáadás
+MSG_FILETYPES_REMOVE			Eltávolítás
+MSG_FILETYPES_PROGRAMS			Kezelők
+MSG_FILETYPES_DEFAULT_PROGRAM	Alapértelmezett kezelő
+MSG_FILETYPES_ADD_PROGRAM		Hozzáadás...
+MSG_FILETYPES_REMOVE_PROGRAM	Eltávolítás
+MSG_FILETYPES_ADD_TYPE			Típus hozzáadása...
+MSG_FILETYPES_REMOVE_TYPE		Típus eltávolítása
+MSG_FILETYPES_NEW_TYPE			Új típus
+MSG_FILETYPES_NEW_TITLE			Új fájltípus
+MSG_FILETYPES_OK				Ok
+MSG_FILETYPES_CANCEL			Mégsem
+
+MSG_LANGUAGE_AVAILABLE=900		Támogatott nyelvek
+MSG_LANGUAGE_ACTIVE				Aktivált nyelvek
+MSG_LANGUAGE_ACTIVATE			Nyelv aktiválása >
+MSG_LANGUAGE_DEACTIVATE			< Nyelv deaktiválása
+MSG_LANGUAGE_NOTE				A programok a következő indításukkor használják az új nyelvet.

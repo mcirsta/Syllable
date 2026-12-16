@@ -13,8 +13,10 @@ MSG_BUTTON_DEFAULT				_Προεπιλογή
 MSG_APPEARANCE=100				Εμφάνιση
 MSG_DESKTOP						Επιφάνεια Εργασίας
 MSG_DOCK						Προσάρτηση
+MSG_FILETYPES					Τύποι Αρχείων
 MSG_FONT						Γραμματοσειρά
 MSG_KEYBOARD					Πληκτρολόγιο
+MSG_LANGUAGE					Γλώσσα
 MSG_MOUSE						Mouse
 
 MSG_COLOR_COLORS=200			Θέμα Χρώματος
@@ -74,3 +76,26 @@ MSG_MOUSE_SPEED=700				Mouse speed
 MSG_MOUSE_ACCELERATION			Mouse acceleration
 MSG_MOUSE_DOUBLECLICK			Doubleclick
 MSG_MOUSE_SWAP					Swap left & right buttons
+
+MSG_FILETYPES_GENERAL=800		Γενικά
+MSG_FILETYPES_MIMETYPE			Τύπος Mime:
+MSG_FILETYPES_NAME				Όνομα:
+MSG_FILETYPES_EXTENSIONS		Επεκτάσεις
+MSG_FILETYPES_ADD				Προσθήκη
+MSG_FILETYPES_REMOVE			Αφαίρεση
+MSG_FILETYPES_PROGRAMS			Χειριστές
+MSG_FILETYPES_DEFAULT_PROGRAM	Προεπιλεγμένος χειριστής
+MSG_FILETYPES_ADD_PROGRAM		Προσθήκη χειριστή...
+MSG_FILETYPES_REMOVE_PROGRAM	Αφαίρεση χειριστή
+MSG_FILETYPES_ADD_TYPE			Προσθήκη τύπου...
+MSG_FILETYPES_REMOVE_TYPE		Αφαίρεση τύπου
+MSG_FILETYPES_NEW_TYPE			Νέος τύπος
+MSG_FILETYPES_NEW_TITLE			Νέος τύπος αρχείων
+MSG_FILETYPES_OK				ΟΚ
+MSG_FILETYPES_CANCEL			Άκυρο
+
+MSG_LANGUAGE_AVAILABLE=900		Υποστηριζόμενες Γλώσσες
+MSG_LANGUAGE_ACTIVE				Ενεργές Γλώσσες
+MSG_LANGUAGE_ACTIVATE			Ενεργοποίηση Γλώσσας >
+MSG_LANGUAGE_DEACTIVATE			< Απενεργοποίηση Γλώσσας
+MSG_LANGUAGE_NOTE				Τα προγράμματα χρησιμοποιούν τη νέα γλώσσα στην επόμενη εκκίνησή τους.

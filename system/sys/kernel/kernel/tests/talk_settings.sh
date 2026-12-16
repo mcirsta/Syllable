@@ -3,7 +3,8 @@
 # it is in force and, for what the application server has, in its file; for
 # the dock, not before. Undo shows what is in force, Default what a new
 # system has. The keymap is the user's: they have it after the next login, and
-# the application server has what is in its file when it starts again.
+# the application server has what is in its file when it starts again. So are
+# the types of files and the language, which the registrar has then.
 #
 # The window is in 325,145 to 954,634, its entries on the left, the page's
 # controls from 500,170 and the three buttons below them.
@@ -67,6 +68,13 @@ saved()
 	expect "saved2" 30
 }
 
+# typed FILE ANSWER: waits until the registrar says that of the file in /tmp
+typed()
+{
+	say "until USER=syllable /boot/desk type /tmp/$1 | grep -qx '$2'; do sleep 0.2; done 2> /dev/null; echo typed\$((1+1))\\n"
+	expect "typed2" 30
+}
+
 # holds WRONG CHECK...: waits until CHECK likes the picture; WRONG says what is
 # wrong if it does not
 holds()
@@ -98,7 +106,7 @@ varied()
 opened()
 {
 	shows $1
-	holds "no window of the settings" all "^ff ff ff$" "340 450 140 150"
+	holds "no window of the settings" all "^ff ff ff$" "340 480 140 120"
 }
 
 # window NAME PAGE: opens the settings from the shell
@@ -144,7 +152,7 @@ push 60 110
 opened window
 
 # the mouse: with its buttons swapped the right one pushes the program's
-entry mouse 381 drawn "520 429 100 12"
+entry mouse 457 drawn "520 429 100 12"
 push 506 435
 apply
 saved "MouseSwapButtons *= true"
@@ -154,9 +162,44 @@ point 769 605
 click 2
 saved "MouseSwapButtons *= false"
 
+# the types of files: another name for one of the system, which Enter applies
+# and Default takes back; a new one, which takes an extension from the other
+# and has a program. The keymap is still the American one.
+run 'cd /tmp; echo a > a.txt; echo a > a.log; chmod 644 a.*'
+typed a.txt "text/plain, Text, "
+entry filetypes 305 drawn "796 232 48 10"
+push 560 384
+push 920 237
+keys " files"
+typed a.log "text/plain, Text files, "
+default
+apply
+typed a.log "text/plain, Text, "
+push 801 573
+shows box
+is blank "505 387 260 6" "no window for a new type"
+keys "text/x-log"
+shows added
+is blank "668 282 60 60" "the new type is not shown"
+push 920 237
+press "s"
+push 735 388
+keys "*.LOG"
+typed a.log "text/x-log, New types, "
+push 766 537
+shows requester
+is blank "500 506 200 6" "no window for a program"
+push 610 509
+keys "/usr/bin/AView"
+shows program
+is drawn "690 452 60 16" "the program is not shown"
+apply
+typed a.log "text/x-log, New types, /usr/bin/AView"
+typed a.txt "text/plain, Text, "
+
 # the keyboard: the Belgian keymap, which Undo forgets at first, and another
 # delay
-entry keyboard 343 drawn "512 238 50 8"
+entry keyboard 381 drawn "512 238 50 8"
 push 540 322
 undo
 shows undone
@@ -172,7 +215,7 @@ shows typed
 is drawn "511 403 30 11" "nothing in the field to try the keys"
 
 # the fonts: larger titles
-entry font 305 drawn "508 204 40 12"
+entry font 343 drawn "508 204 40 12"
 push 923 286
 apply
 saved 'DefaultFont: "System/Window" .* 8.50 0.00 0.00'
@@ -237,6 +280,16 @@ apply
 shows put
 is drawn "1205 8 35 16" "the clock is not back"
 
+# the language: German instead of English, with the black of its flag
+entry language 419 drawn "724 180 90 10"
+push 560 240
+push 607 555
+push 800 213
+push 830 555
+shows chosen2
+is drawn "728 203 30 4" "German is not the first language"
+apply
+
 # the colours: that of the windows opened from now on
 entry appearance 191 drawn "509 181 44 10"
 push 600 500
@@ -259,11 +312,20 @@ keys "syllqble"
 again registrar
 again Dock
 desktop again
+typed a.log "text/x-log, New types, /usr/bin/AView"
+run 'USER=syllable /boot/desk applications | grep /Settings'
+expect "Einstellungen, /usr/bin/Settings"
 
 # as NAME PLACE: whether the place is as in the picture NAME
 as()
 {
 	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/$1.ppm" "$2" | cksum)" ]
+}
+
+# other NAME PLACE: whether it is not
+other()
+{
+	! as "$@"
 }
 
 # The application server has the larger titles and the delays from its file
@@ -278,10 +340,15 @@ keys "syllqble"
 again registrar
 again Dock
 desktop last
+# the programs of the user are in German: the name of the entry for the fonts
+run "HOME=/home/syllable Settings language > /dev/null 2>&1 &"
+opened german
+holds "the texts are English" other filetypes "370 338 60 12"
+closes
 window dock2 dock
 is drawn "524 254 32 10" "no page dock"
 holds "the title is not as it was" as blue "360 151 150 14"
-entry keyboard2 343 drawn "512 238 50 8"
+entry keyboard2 381 drawn "512 238 50 8"
 holds "the delays are not as they were" as typed "505 440 430 140"
 
 # With nothing to do it sleeps.
