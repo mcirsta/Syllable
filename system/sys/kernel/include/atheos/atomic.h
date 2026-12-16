@@ -258,8 +258,8 @@ static __inline__ int atomic_swap( volatile void *v, int i )
 {
 	__atomic_check( v );
 	__asm__ __volatile__("xchgl %0,%1"
-		:"=r" (i)
-		:"m" (__atomic_fool_gcc(v)), "0" (i)
+		:"=r" (i), "+m" (*(volatile int *)v)
+		:"0" (i)
 		:"memory");
 	return i;
 }
