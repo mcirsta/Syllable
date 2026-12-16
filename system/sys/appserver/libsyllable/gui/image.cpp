@@ -328,22 +328,30 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 
 		BitmapFrameHeader frameHeader;
 
-		for( ;; )
+		for( bool bEnd = false; !bEnd; )
 		{
 			int bytesRead = pcSource->Read( buffer, sizeof( buffer ) );
 
+			/* The end is a read of nothing: one may also give less than it
+			 * was asked for. */
 			if( bytesRead <= 0 )
-				break;
+			{
+				bEnd = true;
+				bytesRead = 0;
+			}
 
 			if( trans == NULL )
 			{
+				if( bEnd )
+					break;
+
 				int error = factory->FindTranslator( "", TRANSLATOR_TYPE_IMAGE, buffer, bytesRead, &trans );
 
 				if( error < 0 )
 					return error;
 			}
 
-			trans->AddData( buffer, bytesRead, bytesRead != sizeof( buffer ) );
+			trans->AddData( buffer, bytesRead, bEnd );
 
 			while( true )
 			{
