@@ -34,6 +34,11 @@ framed()
 	part "$picture" "$frame" | grep -q "^[4-9]. [4-9]. [4-9].$"
 }
 
+unframed()
+{
+	! framed
+}
+
 # ring WHAT: whether the ring of red dots of the clock's face is in the last
 # picture
 ring()
@@ -141,7 +146,7 @@ push 381 433
 push 567 454
 shows saved
 is dark "$prefs" "the window to set the clock is still there"
-[ -n "$failed" ] || ! framed || failed="the clock still has its frame in $picture"
+[ -n "$failed" ] || sees unframed || failed="the clock still has its frame in $picture"
 is drawn "$time" "no time without the frame"
 say 'ls /root/Settings/Dock; echo saved$((1+1))\n'
 expect "Clock"
