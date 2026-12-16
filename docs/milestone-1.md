@@ -484,3 +484,21 @@ Then a semaphore nobody waits for got Linux's way for a mutex (owner): its count
 | create a file on AFS | 140942 | 103417 | 70124 |
 
 The functions of `sema.c` were also run as a native program, 8 threads on real processors that took and released shared, recursive and counting semaphores while one was deleted and made again, 62 million rounds: none was held twice and no thread was left asleep. Three faults put in on purpose were found at once. What limits several processors now is item 173.
+
+**The desktop and the file browser (2026-12-16).** After the login the screen has a picture and the icons Home, Trash and Terminal, from 0.6.7's desktop program, `/usr/bin/desktop` (40 KB). A double click on a folder opens the file browser, `/usr/bin/FileBrowser` (64 KB), which is also in the dock's menu. Both show a folder with the same class of libsyllable, `IconDirectoryView`: open, open with, information, rename, new folder, move to the trash and empty it, delete, copy and paste, drag and drop. `init` starts the desktop program with the dock and starts it again when it ends. The picture, `/usr/share/wallpapers/Syllable Curve.png`, is the one of the 0.6.7 disk, from this repository's history.
+
+The icons on the desktop are what is in `~/Desktop`: the program makes that folder at the first login, with links to the home directory, to `~/Trash` and to the terminal, and the user can remove them.
+
+Both ask the kernel for everything as the user who is logged in, and what is refused is said with the reason. Copying, moving and deleting (`storage/operations.cpp`) is one piece of code in place of three: it asks what to do when something fails (skip, try again, cancel), and before it replaces or deletes. A file that replaces another is written beside it and takes its name once it is whole; a folder never replaces a file, nor the other way round. A copy has the attributes, with their types, and the permissions; what is moved to another disk keeps its owner and times too, and is deleted only when all of it was copied.
+
+The registrar gives a file its type by the end of its name, and the programs for a type are those whose `.desktop` files have it in `MimeType`, as on Linux.
+
+`folders_test` uses all this with the mouse as the normal user, also in a folder that only root can read and in one that cannot be written to, changes files behind the file browser's back, and has `desk` copy, move and delete a tree with attributes, links and permissions.
+
+It showed these faults, all from 0.6.7:
+
+- The kernel's message about a renamed file had a length that was never set, so a program that watched the folder could crash (`syllable_info_test`).
+- The file browser and its view told each other about a new folder without end.
+- The list in the window "Open with" shifted a number by minus one for each line, which did no harm by luck (found by the checks of the Debug build).
+- A file that was to be replaced was deleted first, so it was lost when the copy failed or was cancelled.
+- The registrar wrote its settings at each login, also when nothing had changed.

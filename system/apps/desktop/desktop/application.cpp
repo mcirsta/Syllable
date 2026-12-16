@@ -21,7 +21,6 @@
 #include "desktop.h"
 #include "application.h"
 #include "messages.h"
-#include <iostream>
 
 App::App() : os::Application( "application/syllable-Desktop" )
 {
@@ -42,7 +41,6 @@ bool App::OkToQuit()
 
 void App::HandleMessage( os::Message* pcMessage )
 {
-	//dbprintf( "Got message!\n" );
 	switch( pcMessage->GetCode() )
 	{
 		case M_GET_SINGLE_CLICK:
@@ -102,7 +100,7 @@ void App::HandleMessage( os::Message* pcMessage )
 
 		case M_REFRESH:
 		{
-			m_pcDesktop->PostMessage(new os::Message(M_REFRESH),m_pcDesktop);
+			m_pcDesktop->PostMessage( M_REFRESH, m_pcDesktop );
 			break;
 		}
 
@@ -110,16 +108,3 @@ void App::HandleMessage( os::Message* pcMessage )
 			os::Application::HandleMessage( pcMessage );
 	}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

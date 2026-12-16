@@ -73,7 +73,10 @@ function(add_app name dir)
     target_compile_options(${name} PRIVATE -Wall)
     target_include_directories(${name} PRIVATE ${build} ${SYLLABLE_INCLUDE})
     target_link_libraries(${name} PRIVATE ${SYLLABLE_LIBRARY})
-    set_target_properties(${name} PROPERTIES LINK_DEPENDS ${build}/${name}.res)
+    # the directory of the sources has a place of its own here, with a name
+    # that may be the program's
+    set_target_properties(${name} PROPERTIES LINK_DEPENDS ${build}/${name}.res
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin)
     add_custom_command(TARGET ${name} POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} --add-section .aresources=${build}/${name}.res $<TARGET_FILE:${name}>
         VERBATIM)
@@ -90,6 +93,7 @@ add_app(aterm utils/aterm SOURCES main.cpp pty.cpp tview.cpp settings.cpp swindo
 add_app(dlogin utils/dlogin SOURCES main.cpp application.cpp mainwindow.cpp loginview.cpp
     loginimageview.cpp shutdown.cpp keymap.cpp appsettings.cpp
     PICTURES images/background.png images/default.png)
+add_app(desktop desktop/desktop SOURCES main.cpp application.cpp desktop.cpp)
 add_app(FileBrowser desktop/file_browser SOURCES main.cpp application.cpp mainwindow.cpp
     ICON icon48x48.png PICTURES back.png home.png reload.png up.png view.png DESKTOP FileBrowser.desktop)
 add_app(Dock desktop/dock SOURCES Dock.cpp DockMenu.cpp

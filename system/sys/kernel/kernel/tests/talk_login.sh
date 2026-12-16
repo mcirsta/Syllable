@@ -12,13 +12,14 @@ terminal()
 {
 	push 14 14
 	shows $1-menu
-	is bright "5 137 80 25" "no menu with two categories"
+	is icon "5 137 80 25" "no menu with two categories"
 	push 60 78
 	shows $1-tools
-	is bright "140 70 40 18" "no application in the category"
-	push 160 78
+	is icon "140 102 40 18" "no two applications in the category"
+	point 160 78
+	push 160 111
 	shows $1-window
-	is plain "663 140 10 100" "no window of the terminal"
+	is dark "300 300 100 50" "no window of the terminal"
 }
 
 # quit BUTTON-PLACE: the dock's menu, Quit, and a button of its window
@@ -26,10 +27,10 @@ quit()
 {
 	push 14 14
 	shows menu
-	is bright "5 137 80 25" "no menu with two categories"
+	is icon "5 137 80 25" "no menu with two categories"
 	push 50 152
 	shows quit
-	is bright "560 370 100 40" "no window to quit"
+	is text "490 360 200 20" "no window to quit"
 	push $1 $2
 }
 
@@ -79,8 +80,9 @@ expect "logged2"
 quit 553 427
 again dlogin
 asks logout
-say 'stat -c "%%U %%n" /home/syllable/Settings/registrar\n'
-expect "syllable /home"
+say 'stat -c "%%a %%U %%n" /home/syllable/Desktop /home/syllable/Trash\n'
+expect "700 syllable /home/syllable/Desktop"
+expect "700 syllable /home/syllable/Trash"
 push 469 350
 push 795 444
 shows keymaps

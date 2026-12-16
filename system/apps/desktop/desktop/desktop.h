@@ -52,35 +52,21 @@ public:
 	void SetSingleClick( bool bSingleClick );
 
 private:
-	void LaunchFiles();
+	/* The calls of other programs, in the order of their table */
+	enum { SET_SINGLE_CLICK, NUM_CALLS = 7 };
+
 	void SaveSettings();
 	void LoadBackground();
+	void PostSingleClick();
+	void ShowFontShadow();
 	os::IconDirectoryView* m_pcView;
+	os::RegistrarManager* m_pcManager;
 	os::String m_zBackground;
-	os::BitmapImage* m_pcBackground;
 	bool m_bSingleClick;
 	bool m_bFontShadows;
 	
-	os::Event* m_pcGetSingleClickEv;
-	os::Event* m_pcSetSingleClickEv;
-	os::Event* m_pcGetFontShadowEv;
-	os::Event* m_pcSetFontShadowEv;
-	os::Event* m_pcGetBackgroundEv;
-	os::Event* m_pcSetBackgroundEv;
-	os::Event* m_pcRefreshEv;
+	os::Event* m_apcCalls[NUM_CALLS];
+	os::Event* m_pcRegistrarEv;
 };
 
 #endif
-
-
-
-
-
-
-
-
-
-
-
-
-

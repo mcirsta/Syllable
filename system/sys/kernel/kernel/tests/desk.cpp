@@ -1,5 +1,5 @@
-/* For aclock_test, dock_test and desktop_test: what their talks need of the desktop that no
- * program of the system has yet.
+/* For aclock_test, dock_test, desktop_test and folders_test: what their talks
+ * need of the desktop that no program of the system has.
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
  *	time, which is how often something woke them
@@ -20,6 +20,9 @@
  *	has the application server close the applications
  *   desk off
  *	and turn the system off
+ *   desk copy|move|replace|keep NEW OLD, desk delete PATH
+ *	copies or moves a file or directory as the folder views do; replace
+ *	and keep copy without asking when there is a file of that name
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +30,7 @@
 #include <unistd.h>
 
 #include <map>
+#include <vector>
 
 #include <syllable/msgport.h>
 #include <syllable/threads.h>
@@ -36,6 +40,7 @@
 #include <gui/image.h>
 #include <storage/file.h>
 #include <storage/memfile.h>
+#include <storage/operations.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -216,6 +221,45 @@ static int minimize()
 	return ( 0 );
 }
 
+class FileApp : public os::Application
+{
+public:
+	FileApp() : os::Application( "application/x-vnd.syllable-desk" )
+	{
+	}
+	void HandleMessage( os::Message *pcMessage )
+	{
+		bool bSuccess = false;
+
+		pcMessage->FindBool( "success", &bSuccess );
+		printf( "success %d\n", bSuccess );
+		PostMessage( os::M_QUIT );
+	}
+};
+
+static int files( const char *pzWhat, const char *pzNew, const char *pzOld )
+{
+	FileApp *pcApp = new FileApp;
+	std::vector<os::String> cNew( 1, pzNew );
+	std::vector<os::String> cOld( 1, pzOld );
+	os::Message *pcMsg = new os::Message( 1 );
+
+	if ( strcmp( pzWhat, "delete" ) == 0 )
+	{
+		os::delete_files( cOld, os::Messenger( pcApp ), pcMsg );
+	}
+	else if ( strcmp( pzWhat, "move" ) == 0 )
+	{
+		os::move_files( cNew, cOld, os::Messenger( pcApp ), pcMsg );
+	}
+	else
+	{
+		os::copy_files( cNew, cOld, os::Messenger( pcApp ), pcMsg, strcmp( pzWhat, "replace" ) == 0, strcmp( pzWhat, "keep" ) == 0 );
+	}
+	pcApp->Run();
+	return ( 0 );
+}
+
 int main( int argc, char **argv )
 {
 	if ( argc >= 4 && strcmp( argv[1], "waits" ) == 0 )
@@ -234,6 +278,15 @@ int main( int argc, char **argv )
 	{
 		return ( icon( argv[2] ) );
 	}
+	if ( argc == 4 && ( strcmp( argv[1], "copy" ) == 0 || strcmp( argv[1], "move" ) == 0 || strcmp( argv[1], "replace" ) == 0 ||
+			strcmp( argv[1], "keep" ) == 0 ) )
+	{
+		return ( files( argv[1], argv[2], argv[3] ) );
+	}
+	if ( argc == 3 && strcmp( argv[1], "delete" ) == 0 )
+	{
+		return ( files( argv[1], "", argv[2] ) );
+	}
 	if ( argc == 2 && strcmp( argv[1], "minimize" ) == 0 )
 	{
 		return ( minimize() );
@@ -246,6 +299,7 @@ int main( int argc, char **argv )
 	{
 		return ( close_windows( 0 ) );
 	}
-	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off\n" );
+	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off |\n"
+		"       copy|move|replace|keep NEW OLD | delete PATH\n" );
 	return ( 2 );
 }

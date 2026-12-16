@@ -81,6 +81,7 @@ enum
 	SERVER,
 	LOGIN,
 	REGISTRAR,
+	DESKTOP,
 	DOCK,
 	NUM_PROGRAMS
 };
@@ -98,6 +99,7 @@ static struct
 	{ "/usr/bin/appserver", NULL, -1, 0 },
 	{ "/usr/bin/dlogin", NULL, -1, 0 },
 	{ "/usr/bin/registrar", NULL, -1, 0 },
+	{ "/usr/bin/desktop", NULL, -1, 0 },
 	{ "/usr/bin/Dock", NULL, -1, 0 }
 };
 
@@ -414,6 +416,7 @@ static int can_have_desktop( void )
 	return( !g_bTextMode && access( FRAMEBUFFER, F_OK ) == 0 &&
 		access( g_asPrograms[SERVER].pzPath, X_OK ) == 0 &&
 		access( g_asPrograms[LOGIN].pzPath, X_OK ) == 0 &&
+		access( g_asPrograms[DESKTOP].pzPath, X_OK ) == 0 &&
 		access( g_asPrograms[DOCK].pzPath, X_OK ) == 0 );
 }
 
@@ -428,6 +431,7 @@ static int is_wanted( int nProgram )
 	case LOGIN:
 		return( g_bDesktop && g_zUser[0] == '\0' );
 	case REGISTRAR:
+	case DESKTOP:
 	case DOCK:
 		return( g_bDesktop && g_zUser[0] != '\0' );
 	default:
@@ -514,8 +518,9 @@ static int start_session( void )
 	{
 		chown( psUser->pw_dir, psUser->pw_uid, psUser->pw_gid );
 	}
-	/* the one of the last session, should it still be there */
+	/* those of the last session, should they still be there */
 	stop_program( REGISTRAR );
+	stop_program( DESKTOP );
 	printf( "init: %s has logged in\n", g_zUser );
 	return( 1 );
 }
@@ -538,6 +543,7 @@ static void stop_desktop( void )
 	stop_program( SERVER );
 	stop_program( LOGIN );
 	stop_program( REGISTRAR );
+	stop_program( DESKTOP );
 	stop_program( DOCK );
 	g_zUser[0] = '\0';
 }
@@ -575,8 +581,9 @@ static int program_ended( int nProgram, int nStatus )
 		}
 		break;
 	case REGISTRAR:
-		/* the dock does not find a registrar that started after it knew
-		 * another one */
+		/* the desktop and the dock do not find a registrar that started
+		 * after they knew another one */
+		stop_program( DESKTOP );
 		stop_program( DOCK );
 		break;
 	case DOCK:

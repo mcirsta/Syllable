@@ -1,8 +1,8 @@
 # For image_talk.sh, desktop_test: the system starts with the desktop on the
 # screen, as init (../init/init.c) has it: the application server and the
-# login window, and once somebody has logged in the registrar and the dock.
-# These come back when they end: the dock alone, or the registrar with the
-# dock; the server takes the programs that it showed with it, and the login
+# login window, and once somebody has logged in the registrar, the dock and the
+# desktop program. These come back when they end: the dock and the desktop
+# program alone, or the registrar with both; the server takes the programs that it showed with it, and the login
 # window comes. Logging out closes the programs and brings that window too. A
 # server that cannot run leaves a shell on the screen, and the end of that
 # shell tries the desktop again. The dock turns the system off.
@@ -15,15 +15,16 @@ terminal()
 {
 	push 14 14
 	shows $1-menu
-	is bright "5 137 80 25" "no menu with two categories"
+	is icon "5 137 80 25" "no menu with two categories"
 	push 60 78
 	shows $1-tools
-	is bright "140 70 40 18" "no application in the category"
-	push 160 78
+	is icon "140 102 40 18" "no two applications in the category"
+	point 160 78
+	push 160 111
 	say 'until aterm=$(/boot/desk pid aterm); do sleep 0.2; done; echo aterm$((1+1))\n'
 	expect "aterm2" 30
 	shows $1-window
-	is plain "663 140 10 100" "no window of the terminal"
+	is dark "300 300 100 50" "no window of the terminal"
 	keys "pwd > $1"
 	say "until [ -s /home/syllable/$1 ]; do sleep 0.2; done; echo \"$1: \$(cat /home/syllable/$1)\"\n"
 	expect "$1: /home/syllable"
@@ -53,7 +54,7 @@ started()
 
 started start
 terminal first
-idle 5 2 appserver registrar Dock
+idle 5 2 appserver registrar Dock desktop
 
 # the dock alone
 say 'kill -9 $Dock\n'
@@ -62,10 +63,19 @@ desktop dock
 say '/boot/desk pid aterm; echo "still $(($(/boot/desk pid aterm) - aterm)) $(($(/boot/desk pid appserver) - appserver))"\n'
 expect "still 0 0"
 
-# the registrar, which takes the dock with it: the dock knows only the old one
+# the desktop program alone
+again desktop
+say 'kill -9 $desktop\n'
+again desktop
+desktop desktop
+say 'echo "still $(($(/boot/desk pid Dock) - Dock))"\n'
+expect "still 0"
+
+# the registrar, which takes both with it: they know only the old one
 say 'kill -9 $registrar\n'
 again registrar
 again Dock
+again desktop
 desktop registrar
 
 # logging out
@@ -90,10 +100,11 @@ expect "ended2"
 say 'mv /usr/bin/appserver /usr/bin/away; kill -9 $appserver\n'
 say 'until grep -q "init: the desktop cannot run" /var/log/messages; do sleep 0.2; done; echo text$((1+1))\n'
 expect "text2" 30
-say 'for i in dlogin registrar Dock; do /boot/desk pid $i || echo no$i; done; mv /usr/bin/away /usr/bin/appserver\n'
+say 'for i in dlogin registrar Dock desktop; do /boot/desk pid $i || echo no$i; done; mv /usr/bin/away /usr/bin/appserver\n'
 expect "nodlogin"
 expect "noregistrar"
 expect "noDock"
+expect "nodesktop"
 keys "tty > /boot/tty"
 say 'until [ -e /boot/tty ]; do sleep 0.2; done; echo shell$((1+1))\n'
 expect "shell2"
@@ -103,9 +114,9 @@ started back
 # Quit, Shutdown
 push 14 14
 shows menu
-is bright "5 137 80 25" "no menu with two categories"
+is icon "5 137 80 25" "no menu with two categories"
 push 50 152
 shows quit
-is bright "560 370 100 40" "no window to quit"
+is text "490 360 200 20" "no window to quit"
 push 622 427
 cut=1

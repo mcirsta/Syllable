@@ -982,9 +982,10 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
     # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
     set(app_files ${apps_root}/bin/aclock ${apps_root}/bin/aterm ${apps_root}/bin/Dock
-        ${apps_root}/bin/dlogin)
+        ${apps_root}/bin/FileBrowser ${apps_root}/bin/desktop ${apps_root}/bin/dlogin)
     set(dock_plugin_files ${apps_root}/lib/syllable/dock/Clock.so)
-    set(desktop_files ${apps_root}/share/applications/aclock.desktop
+    set(desktop_files ${apps_root}/share/applications/FileBrowser.desktop
+        ${apps_root}/share/applications/aclock.desktop
         ${apps_root}/share/applications/aterm.desktop)
     add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${dock_plugin_files};${desktop_files}"
         -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
@@ -1061,12 +1062,13 @@ if(SYLLABLE_USERLAND)
     # in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
     # of our GCC that it needs, zlib, libpng and FreeType, the time
     # zones in /usr/share/zoneinfo, and the application server,
-    # /usr/bin/appserver, which nothing starts yet, with its drivers for
+    # /usr/bin/appserver, with its drivers for
     # the frame buffer, the keyboards and the mice in /usr/lib/appserver,
     # its fonts in /usr/share/fonts and its keymaps in /usr/share/keymaps,
     # the registrar and the applications
     # in /usr/bin, with the applications' .desktop files in
-    # /usr/share/applications and icons in /usr/share/icons/syllable, and
+    # /usr/share/applications, icons in /usr/share/icons/syllable and
+    # wallpapers in /usr/share/wallpapers, and
     # libsyllable's translators in /usr/lib/syllable/translators.
     # Nothing of the released system is on it. image_test boots it and
     # types at the bash that init starts on the first serial port, which
@@ -1091,10 +1093,13 @@ if(SYLLABLE_USERLAND)
     # had them in /system/fonts: base/ and Bitstream Vera's .ttf files
     set(fonts_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/fonts)
     file(GLOB font_files ${fonts_dir}/base/*.ttf ${fonts_dir}/vera/*.ttf)
-    # the icons that the registrar and the dock use
+    # the picture on the desktop
+    file(GLOB wallpaper_files ${CMAKE_CURRENT_SOURCE_DIR}/../../other/wallpapers/*.png)
+    # the icons that the registrar, the desktop and the dock use
     set(icons_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/icons)
     set(icon_files ${icons_dir}/file.png ${icons_dir}/folder.png ${icons_dir}/disk.png
-        ${icons_dir}/executable.png)
+        ${icons_dir}/executable.png ${icons_dir}/home.png ${icons_dir}/trash.png)
+    file(GLOB type_icon_files ${icons_dir}/filetypes/*.png)
     file(GLOB dock_icon_files ${icons_dir}/Dock/*.png)
     set(appserver_commands)
     foreach(file ${appserver_files})
@@ -1167,9 +1172,13 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${keymaps} ${image_dir}/root/usr/share/keymaps
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/applications
                 ${image_dir}/root/usr/share/icons/syllable/Dock
+                ${image_dir}/root/usr/share/icons/syllable/filetypes
+                ${image_dir}/root/usr/share/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${desktop_files} ${image_dir}/root/usr/share/applications
         COMMAND ${CMAKE_COMMAND} -E copy ${icon_files} ${image_dir}/root/usr/share/icons/syllable
         COMMAND ${CMAKE_COMMAND} -E copy ${dock_icon_files} ${image_dir}/root/usr/share/icons/syllable/Dock
+        COMMAND ${CMAKE_COMMAND} -E copy ${type_icon_files} ${image_dir}/root/usr/share/icons/syllable/filetypes
+        COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
@@ -1185,6 +1194,7 @@ if(SYLLABLE_USERLAND)
                 ${zlib_so} ${libpng_so} ${freetype_so}
                 ${appserver_built} ${translator_files} ${app_files} ${dock_plugin_files} ${desktop_files}
                 ${registrar_root}/bin/registrar ${icon_files} ${dock_icon_files}
+                ${type_icon_files} ${wallpaper_files}
                 ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
@@ -1384,6 +1394,8 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(desktop_test desk desktop -DDESKTOP=ON)
         # the login window, and what the session of a normal user can do
         add_disk_program_test(login_test desk login -DDESKTOP=ON)
+        # the desktop program and the file browser
+        add_disk_program_test(folders_test desk folders -DDESKTOP=ON)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)

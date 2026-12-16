@@ -1,6 +1,6 @@
 # For the talks with the application server (talk_window.sh, talk_aclock.sh,
-# talk_aterm.sh, talk_dock.sh, talk_desktop.sh, talk_login.sh): what starts
-# it, moves QEMU's mouse on its screen, looks at the pictures of it and counts
+# talk_aterm.sh, talk_dock.sh, talk_desktop.sh, talk_login.sh, talk_folders.sh):
+# what starts it, moves QEMU's mouse on its screen, looks at the pictures of it and counts
 # what it does.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
@@ -39,6 +39,16 @@ point()
 		sleep 0.05
 	done
 	sleep 0.3
+}
+
+# twice: clicks twice with the left button
+twice()
+{
+	for state in 1 0 1 0
+	do
+		monitor "mouse_button $state"
+		sleep 0.05
+	done
 }
 
 # click [BUTTON]: with the left button, or with the right one, 2
@@ -118,7 +128,7 @@ part()
 
 # looks WHAT PLACE: whether the place in the last picture is dark (all
 # black), bright, as it was in dock.ppm (bare), or not (icon), or has black in
-# it (drawn) or none (plain)
+# it (drawn) or none (plain), or has black writing in it (text)
 looks()
 {
 	case $1 in
@@ -128,6 +138,7 @@ looks()
 	icon)	[ "$(part "$picture" "$2" | cksum)" != "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
 	drawn)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" -gt 10 ] ;;
 	plain)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" = 0 ] ;;
+	text)	looks bright "$2" && looks drawn "$2" ;;
 	esac
 }
 
@@ -154,13 +165,16 @@ idle()
 	done
 }
 
-# desktop NAME: waits until the dock is on the screen, with the time in it
+# desktop NAME: waits until the dock is on the screen, with the time in it, and
+# the desktop with its icons, the last of which is the terminal's. This picture
+# is the one that bare and icon look at.
 desktop()
 {
 	shows $1
 	is plain "200 2 800 26" "no dock"
 	is drawn "1205 8 35 16" "no time in the dock"
-	is dark "600 100 50 50" "the login window is still there"
+	is text "2 190 54 40" "no icons on the desktop"
+	[ -z "$failed" ] && cp "$picture" "$work/dock.ppm"
 }
 
 # again PROGRAM: waits until it runs with another process id than the one in
