@@ -866,8 +866,11 @@ public:
 	
 		/* Create text */
 		os::String zType;
+		int32_t nHandlerCount = 0;
 		cMessage.FindString( "identifier", &zType );
-		m_pcText = new os::StringView( os::Rect(), "text", os::String( "Please select the handler to open \"" ) +	
+		cMessage.FindInt32( "handler_count", &nHandlerCount );
+		m_pcText = new os::StringView( os::Rect(), "text", os::String( nHandlerCount > 0 ? "Please select the program to open \"" :
+														"There is no program to open \"" ) +
 														cPath.GetLeaf() + os::String( "\"\n\nType: " ) + zType );
 	
 		
@@ -883,13 +886,11 @@ public:
 		m_pcHandlerList->SetInvokeMsg( new os::Message( 1 ) );
 		m_pcHandlerList->SetTarget( this );
 		
-		int32_t nHandlerCount;
-		
 		m_bHandlerValid.clear();
 		
 		RegistrarManager* pcManager = RegistrarManager::Get();
 		
-		if( cMessage.FindInt32( "handler_count", &nHandlerCount ) == 0 )
+		if( nHandlerCount > 0 )
 		{
 			os::String zDefaultHandler;
 			cMessage.FindString( "default_handler", &zDefaultHandler );
@@ -897,7 +898,8 @@ public:
 			{
 				os::String zHandler;
 				cMessage.FindString( "handler", &zHandler, i );
-				os::String zListEntry = zHandler;
+				os::String zListEntry;
+				cMessage.FindString( "handler_name", &zListEntry, i );
 				struct stat sStat;
 				
 				/* Check if the handler is valid */

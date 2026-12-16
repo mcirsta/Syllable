@@ -52,6 +52,26 @@ static const struct
 	{ "System", "System Tools" },
 };
 
+/* The types that the system knows. A type that the user has changed is in the
+   settings, in the place of the one here. */
+static const struct
+{
+	const char* pzMimeType;
+	const char* pzName;
+	const char* pzIcon;
+	const char* pzExtensions;
+} g_asTypes[] = {
+	{ "text/plain", "Text", "", "txt log conf" },
+	{ "text/html", "Web page", "", "html htm" },
+	{ "text/x-csrc", "C source code", ICON( "filetypes/text_csource" ), "c cpp cc" },
+	{ "text/x-chdr", "C header", ICON( "filetypes/text_header" ), "h hpp" },
+	{ "image/png", "PNG image", ICON( "filetypes/image_png" ), "png" },
+	{ "image/jpeg", "JPEG image", ICON( "filetypes/image_jpeg" ), "jpg jpeg" },
+	{ "image/gif", "GIF image", ICON( "filetypes/image_gif" ), "gif" },
+	{ "audio/mpeg", "MP3 audio", ICON( "filetypes/audio_mp3" ), "mp3" },
+	{ "video/mpeg", "MPEG video", ICON( "filetypes/video_mpeg" ), "mpg mpeg" },
+};
+
 /* The home directory of a user. */
 static os::String HomeOf( const os::String& zUser )
 {
@@ -87,10 +107,13 @@ Registrar::~Registrar()
 	delete( m_pcAppMonitor );
 }
 
-/* Save the database of one user */
+/* Save what one user has changed in the database */
 void Registrar::SaveDatabase( os::String zUser )
 {
-	
+	RegistrarUser* psUser = GetUser( zUser );
+	if( psUser == NULL || !psUser->m_bChanged )
+		return;
+
 	String zPath = HomeOf( zUser ) + "/Settings";
 	struct stat sStat;
 	if( lstat( zPath.c_str(), &sStat ) < 0 )
@@ -104,33 +127,28 @@ void Registrar::SaveDatabase( os::String zUser )
 		return;
 	}
 	Settings* pcSettings = new Settings( pcFile );
-	for( uint i = 0; i < m_cUsers.size(); i++ )
+	int32_t nCount = 0;
+	for( const FileType& cFileType : psUser->m_cTypes )
 	{
-		if( m_cUsers[i].m_zUser == zUser )
-		{
-			pcSettings->SetInt32( "type_count", m_cUsers[i].m_cTypes.size() );
-			for( uint j = 0; j < m_cUsers[i].m_cTypes.size(); j++ )
-			{
-				os::Message cType;
-			
-				cType.AddString( "mimetype", m_cUsers[i].m_cTypes[j].m_zMimeType );
-				cType.AddString( "identifier", m_cUsers[i].m_cTypes[j].m_zIdentifier );
-				cType.AddString( "icon", m_cUsers[i].m_cTypes[j].m_zIcon );
-				
-				cType.AddString( "default_handler", m_cUsers[i].m_cTypes[j].m_zDefaultHandler );
-				cType.AddInt32( "extension_count", m_cUsers[i].m_cTypes[j].m_cExtensions.size() );
-				for( uint k = 0; k < m_cUsers[i].m_cTypes[j].m_cExtensions.size(); k++ )
-					cType.AddString( "extension", m_cUsers[i].m_cTypes[j].m_cExtensions[k] );
-				cType.AddInt32( "handler_count", m_cUsers[i].m_cTypes[j].m_cHandlers.size() );
-				for( uint k = 0; k < m_cUsers[i].m_cTypes[j].m_cHandlers.size(); k++ )
-					cType.AddString( "handler", m_cUsers[i].m_cTypes[j].m_cHandlers[k] );
-				pcSettings->SetMessage( "type", cType, j );
-			}
+		if( cFileType.m_bSystem )
+			continue;
+		os::Message cType;
 
-			break;
-		}
+		cType.AddString( "mimetype", cFileType.m_zMimeType );
+		cType.AddString( "identifier", cFileType.m_zIdentifier );
+		cType.AddString( "icon", cFileType.m_zIcon );
+		cType.AddString( "default_handler", cFileType.m_zDefaultHandler );
+		cType.AddInt32( "extension_count", cFileType.m_cExtensions.size() );
+		for( const os::String& zExtension : cFileType.m_cExtensions )
+			cType.AddString( "extension", zExtension );
+		cType.AddInt32( "handler_count", cFileType.m_cHandlers.size() );
+		for( const os::String& zHandler : cFileType.m_cHandlers )
+			cType.AddString( "handler", zHandler );
+		pcSettings->SetMessage( "type", cType, nCount++ );
 	}
-	pcSettings->Save();
+	pcSettings->SetInt32( "type_count", nCount );
+	if( pcSettings->Save() == 0 )
+		psUser->m_bChanged = false;
 	delete( pcSettings );
 }
 
@@ -165,72 +183,72 @@ void Registrar::LoadTypes( os::String zUser, port_id hPort, int64_t nProcess )
 	sClient.m_nProcess = nProcess;
 	cUser.m_cClients.push_back( sClient );
 	
-	// TODO: Load
-	cUser.m_cTypes.clear();
-	
-	m_cUsers.push_back( cUser );
-	
-	String zPath = HomeOf( zUser ) + "/Settings/registrar";
-	File* pcFile = new File();
-	if( pcFile->SetTo( zPath ) < 0 )
-	{
-		fprintf( stderr, "Database for user %s not present\n", zUser.c_str() );
-		return;
-	}
-	Settings* pcSettings = new Settings( pcFile );
-	if( pcSettings->Load() < 0 )
-	{
-		fprintf( stderr, "Database for user %s invalid\n", zUser.c_str() );
-		return;
-	}
-	for( uint i = 0; i < m_cUsers.size(); i++ )
-	{
-		if( m_cUsers[i].m_zUser == zUser )
-		{
-			int32_t nTypeCount = 	pcSettings->GetInt32( "type_count", 0 );
-			//std::cout<<nTypeCount<<" types"<<std::endl;
-			for( int j = 0; j < nTypeCount; j++ )
-			{
-				FileType cFileType;
-				os::Message cType;
-				
-				if( pcSettings->FindMessage( "type", &cType, j ) < 0 )
-					break;
-					
-				cType.FindString( "mimetype", &cFileType.m_zMimeType );
-				cType.FindString( "identifier", &cFileType.m_zIdentifier );
-				cType.FindString( "icon", &cFileType.m_zIcon );
-				cType.FindString( "default_handler", &cFileType.m_zDefaultHandler );
-			
-				int32_t nExtensionCount;
-				cType.FindInt32( "extension_count", &nExtensionCount );
-				for( int k = 0; k < nExtensionCount; k++ )
-				{
-					os::String zExt;
-					cType.FindString( "extension", &zExt, k );
-					cFileType.m_cExtensions.push_back( zExt );
-				}
-				int32_t nHandlerCount;
-				cType.FindInt32( "handler_count", &nHandlerCount );
-				for( int k = 0; k < nHandlerCount; k++ )
-				{
-					os::String zHandler;
-					cType.FindString( "handler", &zHandler, k );
-					cFileType.m_cHandlers.push_back( zHandler );
-				}
-				m_cUsers[i].m_cTypes.push_back( cFileType );
-				
-				//std::cout<<"Loaded type "<<cFileType.m_zMimeType.c_str()<<" "<<cFileType.m_zIdentifier.c_str()<<std::endl;
-			}
+	cUser.m_bChanged = false;
 
-			break;
+	File* pcFile = new File();
+	if( pcFile->SetTo( HomeOf( zUser ) + "/Settings/registrar" ) < 0 )
+		delete( pcFile );
+	else
+	{
+		Settings* pcSettings = new Settings( pcFile );
+		int32_t nTypeCount = 0;
+		if( pcSettings->Load() < 0 )
+			fprintf( stderr, "Database for user %s invalid\n", zUser.c_str() );
+		else
+			nTypeCount = pcSettings->GetInt32( "type_count", 0 );
+		for( int j = 0; j < nTypeCount; j++ )
+		{
+			FileType cFileType;
+			os::Message cType;
+
+			if( pcSettings->FindMessage( "type", &cType, j ) < 0 )
+				break;
+
+			cFileType.m_bSystem = false;
+			cType.FindString( "mimetype", &cFileType.m_zMimeType );
+			cType.FindString( "identifier", &cFileType.m_zIdentifier );
+			cType.FindString( "icon", &cFileType.m_zIcon );
+			cType.FindString( "default_handler", &cFileType.m_zDefaultHandler );
+
+			int32_t nExtensionCount = 0;
+			cType.FindInt32( "extension_count", &nExtensionCount );
+			for( int k = 0; k < nExtensionCount; k++ )
+			{
+				os::String zExt;
+				if( cType.FindString( "extension", &zExt, k ) == 0 )
+					cFileType.m_cExtensions.push_back( zExt );
+			}
+			int32_t nHandlerCount = 0;
+			cType.FindInt32( "handler_count", &nHandlerCount );
+			for( int k = 0; k < nHandlerCount; k++ )
+			{
+				os::String zHandler;
+				if( cType.FindString( "handler", &zHandler, k ) == 0 )
+					cFileType.m_cHandlers.push_back( zHandler );
+			}
+			cUser.m_cTypes.push_back( cFileType );
 		}
+		delete( pcSettings );
 	}
-	delete( pcSettings );
-	
-	
-	//fprintf( stderr, "Database for user %s loaded\n", zUser.c_str() );
-	
+
+	/* The system's, except those that the user has changed */
+	for( const auto& sType : g_asTypes )
+	{
+		FileType cFileType;
+		std::istringstream cList( sType.pzExtensions );
+		std::string zExt;
+
+		cFileType.m_bSystem = true;
+		cFileType.m_zMimeType = sType.pzMimeType;
+		cFileType.m_zIdentifier = sType.pzName;
+		cFileType.m_zIcon = sType.pzIcon;
+		while( cList >> zExt )
+			cFileType.m_cExtensions.push_back( zExt );
+		if( std::none_of( cUser.m_cTypes.begin(), cUser.m_cTypes.end(), [&]( const FileType& cType ) {
+			return( cType.m_zMimeType == cFileType.m_zMimeType ); } ) )
+			cUser.m_cTypes.push_back( cFileType );
+	}
+	m_cUsers.push_back( cUser );
 }
 
 RegistrarUser* Registrar::GetUser( const os::String& zUser )
@@ -266,6 +284,13 @@ FileType* Registrar::GetType( const os::String& zUser, const os::String& zMimeTy
 		}
 	}
 	return( NULL );
+}
+
+/* Return a type that is to be changed: it belongs to the user from now on */
+void Registrar::TypeChanges( const os::String& zUser, FileType* pcType )
+{
+	pcType->m_bSystem = false;
+	GetUser( zUser )->m_bChanged = true;
 }
 
 void Registrar::Login( Message* pcMessage )
@@ -490,6 +515,7 @@ void Registrar::RegisterType( Message* pcMessage )
 		/* Update present type */
 		if( bOverwrite )
 		{
+			TypeChanges( zUser, pcType );
 			pcType->m_zIdentifier = zIdentifier;
 			//std::cout<<"New identifier "<<zIdentifier.c_str()<<std::endl;
 		}
@@ -511,8 +537,10 @@ void Registrar::RegisterType( Message* pcMessage )
 				cType.m_cExtensions.clear();
 				cType.m_cHandlers.clear();
 				cType.m_zDefaultHandler = "";
+				cType.m_bSystem = false;
 			
 				m_cUsers[i].m_cTypes.push_back( cType );
+				m_cUsers[i].m_bChanged = true;
 				//std::cout<<"Type registered"<<std::endl;
 				if( pcMessage->IsSourceWaiting() )
 					pcMessage->SendReply( REGISTRAR_OK );
@@ -558,6 +586,7 @@ void Registrar::UnregisterType( Message* pcMessage )
 				{
 					/* Delete it */
 					m_cUsers[i].m_cTypes.erase( m_cUsers[i].m_cTypes.begin() + j );
+					m_cUsers[i].m_bChanged = true;
 					if( pcMessage->IsSourceWaiting() )
 						pcMessage->SendReply( REGISTRAR_OK );
 					return;
@@ -601,6 +630,7 @@ void Registrar::RegisterTypeIcon( Message* pcMessage )
 	{
 		if( ( pcType->m_zIcon == "" ) || bOverwrite )
 		{
+			TypeChanges( zUser, pcType );
 			pcType->m_zIcon = zIcon;
 			//std::cout<<"Icon registered"<<std::endl;
 		}					
@@ -657,6 +687,7 @@ void Registrar::RegisterTypeHandler( Message* pcMessage )
 			}
 		}
 		/* Add the handler to the list */
+		TypeChanges( zUser, pcType );
 		pcType->m_cHandlers.push_back( zHandler );
 		//std::cout<<"New handler registered"<<std::endl;
 					
@@ -698,6 +729,7 @@ void Registrar::ClearTypeHandlers( Message* pcMessage )
 	FileType* pcType = GetType( zUser, zMimeType );
 	if( pcType )
 	{
+		TypeChanges( zUser, pcType );
 		pcType->m_cHandlers.clear();
 		//std::cout<<"Handlers cleared"<<std::endl;
 		if( pcMessage->IsSourceWaiting() )
@@ -747,6 +779,7 @@ void Registrar::RegisterTypeExtension( Message* pcMessage )
 			}
 		}
 		/* Add the extension to the list */
+		TypeChanges( zUser, pcType );
 		pcType->m_cExtensions.push_back( zExtension );
 		//std::cout<<"New extension registered"<<std::endl;
 		if( pcMessage->IsSourceWaiting() )
@@ -781,6 +814,7 @@ void Registrar::ClearTypeExtensions( Message* pcMessage )
 	FileType* pcType = GetType( zUser, zMimeType );
 	if( pcType )
 	{
+		TypeChanges( zUser, pcType );
 		pcType->m_cExtensions.clear();
 		//std::cout<<"Extensions cleared"<<std::endl;
 		if( pcMessage->IsSourceWaiting() )
@@ -825,6 +859,7 @@ void Registrar::SetDefaultHandler( Message* pcMessage )
 			if( pcType->m_cHandlers[h] == zHandler )
 			{
 				/* Set it as the default one */
+				TypeChanges( zUser, pcType );
 				pcType->m_zDefaultHandler = zHandler;
 				if( pcMessage->IsSourceWaiting() )
 					pcMessage->SendReply( REGISTRAR_OK );
@@ -864,6 +899,61 @@ os::String Registrar::GetAttribute( os::FSNode* pcNode, os::String zAttribute )
 	return( "" );
 }
 
+/* Adds the programs that open a type: those of the type, then the applications
+   whose .desktop file names it. The user's choice is the default, or the first
+   one if there is none. */
+void Registrar::AddHandlers( Message* pcReply, RegistrarUser* psUser, const FileType* pcType, const os::String& zMimeType )
+{
+	std::vector<os::String> cHandlers;
+	if( pcType != NULL )
+		cHandlers = pcType->m_cHandlers;
+	for( const RegistrarApp& cApp : psUser->m_cApps )
+		if( std::find( cApp.cMimeTypes.begin(), cApp.cMimeTypes.end(), zMimeType ) != cApp.cMimeTypes.end() &&
+			std::find( cHandlers.begin(), cHandlers.end(), cApp.zPath ) == cHandlers.end() )
+			cHandlers.push_back( cApp.zPath );
+
+	os::String zDefault;
+	if( pcType != NULL && !( pcType->m_zDefaultHandler == "" ) )
+		zDefault = pcType->m_zDefaultHandler;
+	else if( !cHandlers.empty() )
+		zDefault = cHandlers[0];
+
+	pcReply->AddInt32( "handler_count", cHandlers.size() );
+	for( const os::String& zHandler : cHandlers )
+	{
+		os::String zName = os::Path( zHandler ).GetLeaf();
+		for( const RegistrarApp& cApp : psUser->m_cApps )
+			if( cApp.zPath == zHandler )
+				zName = cApp.zName;
+		pcReply->AddString( "handler", zHandler );
+		pcReply->AddString( "handler_name", zName );
+	}
+	pcReply->AddString( "default_handler", zDefault );
+}
+
+/* The icon in the resources of a program, "" if there is none */
+static os::String ResourceIcon( const os::String& zPath, const os::Point& cIconSize )
+{
+	bool bSmall = cIconSize.x < 32 && cIconSize.y < 32;
+	try
+	{
+		os::File cFile( zPath );
+		os::Resources cResources( &cFile );
+		for( const char* pzName : { bSmall ? "icon24x24.png" : "icon48x48.png", bSmall ? "icon48x48.png" : "icon24x24.png" } )
+		{
+			os::ResStream* pcStream = cResources.GetResourceStream( pzName );
+			if( pcStream != NULL )
+			{
+				delete( pcStream );
+				return( os::String( "resource://" ) + pzName );
+			}
+		}
+	} catch( ... )
+	{
+	}
+	return( "" );
+}
+
 /* Get type and icon for a type */
 void Registrar::GetTypeAndIcon( Message* pcMessage )
 {
@@ -871,20 +961,20 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 	os::String zPath;
 	os::Point cIconSize;
 	os::FSNode cNode;
-	os::String zName = "";
-	os::String zMimeType = "";
-	os::String zIcon = "";
-	os::String zExtension = "";
-	bool bLink = false;
-	bool bDirectory = false;
-	bool bExecutable = false;
-	bool bBrokenLink = false;
-	bool bUseMimeType = false;
+	os::String zName;
+	os::String zLinkName;
+	os::String zMimeType;
+	os::String zIcon;
+	os::String zAttributeIcon;
+	struct stat sStat;
+	RegistrarUser* psUser;
+	const FileType* pcType = NULL;
 	os::Message cReply( REGISTRAR_OK );
 	
-	if( pcMessage->FindString( "user", &zUser ) != 0 )
+	if( pcMessage->FindString( "user", &zUser ) != 0 || ( psUser = GetUser( zUser ) ) == NULL )
 	{
 		fprintf( stderr, "Registrar::GetTypeAndIcon() called without user\n" );
+		pcMessage->SendReply( REGISTRAR_ERROR );
 		return;
 	}
 	
@@ -896,259 +986,105 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 		return;
 	}
 	
-	//std::cout<<"Path "<<zPath.c_str()<<std::endl;
-	
-	/* Open with O_NOFOLLOW first to check for a link */
-	if( cNode.SetTo( zPath, O_RDONLY | O_NONBLOCK | O_NOFOLLOW ) < 0 )
-	{
-		//std::cout<<"Could not set node!"<<std::endl;
-		pcMessage->SendReply( REGISTRAR_ERROR );
-		return;
-	}
-	
-	if( cNode.IsLink() )
-	{
-		bBrokenLink = true;
-		bUseMimeType = true;
-		os::Path cTarget;
-		
-		/* Defaults */
-		zName = "Invalid link";
-		zMimeType = "application/x-broken-link";
-		zIcon = ICON( "file" );
-		
-		try
-		{
-			/* Try to construct the path of the target of the link */
-			os::SymLink cLink( zPath, O_RDONLY );
-			if( cLink.ConstructPath( os::Path( zPath ).GetDir().GetPath(), &cTarget ) >= 0 )
-			{
-				bLink = true; /* Avoid that the name gets overwritten */
-				zName = os::String( "Broken link to " ) + cTarget.GetPath();
-				if( cNode.SetTo( cTarget.GetPath(), O_RDONLY | O_NONBLOCK ) >= 0 )
-				{
-					zName = os::String( "Link to " ) + cTarget.GetPath();
-					
-					if( cTarget.GetPath() == "/" )
-					{
-						/* Link to the root directory */
-						zName = "Mounted disks";
-						zIcon = ICON( "disk" );
-						zMimeType = "application/x-disks";
-						cReply.AddString( "mimetype", zMimeType );
-						cReply.AddString( "identifier", zName );
-						cReply.AddString( "icon", zIcon );
-	
-						pcMessage->SendReply( &cReply );
-						return;
-					}
-					
-					bUseMimeType = false; /* Extensions are possible */
-					bBrokenLink = false;
-				}
-			}
-		} catch( ... )
-		{
-		}	
-	} 
-	
-	/* Open without O_NOFOLLOW */
-	if( !bBrokenLink && cNode.SetTo( zPath, O_RDONLY | O_NONBLOCK ) < 0 )
+	if( lstat( zPath.c_str(), &sStat ) < 0 )
 	{
 		pcMessage->SendReply( REGISTRAR_ERROR );
 		return;
 	}
 	
-	
-	/* Try to read the os::MimeType attribute */
-	os::String zAttributeMimeType = "";
-	if( !bBrokenLink )
-		zAttributeMimeType = GetAttribute( &cNode, "os::MimeType" );
-
-	
-	/* Set defaults */
-	if( !bBrokenLink && cNode.IsDir() )
+	if( S_ISLNK( sStat.st_mode ) )
 	{
-		bDirectory = true;
-		bUseMimeType = true;
-		if( !bLink )
-			zName = "Directory";
-		zMimeType = "application/x-directory";
+		/* The link has the type and the icon of what it leads to */
+		char zTarget[PATH_MAX];
+		ssize_t nLength = readlink( zPath.c_str(), zTarget, sizeof( zTarget ) - 1 );
+		zTarget[nLength > 0 ? nLength : 0] = 0;
+		if( stat( zPath.c_str(), &sStat ) < 0 )
+		{
+			cReply.AddString( "mimetype", "application/x-broken-link" );
+			cReply.AddString( "identifier", os::String( "Broken link to " ) + zTarget );
+			cReply.AddString( "icon", ICON( "file" ) );
+			pcMessage->SendReply( &cReply );
+			return;
+		}
+		zLinkName = os::String( "Link to " ) + zTarget;
+	}
+	
+	/* What the user may not read has a type too, but no attributes. Opening a
+	   device or a pipe could do something. */
+	if( ( S_ISREG( sStat.st_mode ) || S_ISDIR( sStat.st_mode ) ) &&
+		cNode.SetTo( zPath, O_RDONLY | O_NONBLOCK ) >= 0 )
+	{
+		if( !S_ISDIR( sStat.st_mode ) )
+			zMimeType = GetAttribute( &cNode, "os::MimeType" );
+		zAttributeIcon = GetAttribute( &cNode, "os::Icon" );
+	}
+	
+	if( S_ISDIR( sStat.st_mode ) )
+	{
+		zName = "Directory";
+		zMimeType = "inode/directory";
 		zIcon = ICON( "folder" );
-		goto no_database;
-	} else if( !bBrokenLink && ( ( ( cNode.GetMode() & ( S_IXUSR|S_IXGRP|S_IXOTH ) && zAttributeMimeType == "" ) ) 
-		|| zAttributeMimeType == "application/x-executable" ) )
+	}
+	else if( zMimeType == "application/x-executable" ||
+		( zMimeType == "" && S_ISREG( sStat.st_mode ) && ( sStat.st_mode & ( S_IXUSR|S_IXGRP|S_IXOTH ) ) ) )
 	{
-		bExecutable = true;
-		bUseMimeType = true;
-		if( !bLink )
-			zName = "Executable";
+		zName = "Executable";
 		zMimeType = "application/x-executable";
 		zIcon = ICON( "executable" );
-		goto no_database;
-	} else if( !bBrokenLink )
+		if( zAttributeIcon == "" )
+			zAttributeIcon = ResourceIcon( zPath, cIconSize );
+	}
+	else
 	{
-		if( !bLink )
-			zName = "Unknown file";
-		zMimeType = "application/x-file";
+		zName = "Unknown file";
 		zIcon = ICON( "file" );
-		if( !( zAttributeMimeType == "" ) )
+		if( !( zMimeType == "" ) )
+			pcType = GetType( zUser, zMimeType );
+		else if( S_ISREG( sStat.st_mode ) )
 		{
-			/* Use attribute */
-			zMimeType = zAttributeMimeType;
-			bUseMimeType = true;
-		}
-		/* We do not set bUseMimeType here, because we want to be able to use extensions */
-	}
-	
-	/* Try to get extension if we have no mimetype attribute */
-	
-	if( !bUseMimeType )
-	{
-		os::String zLeaf = os::Path( zPath ).GetLeaf();
-		
-		for( int e = zLeaf.Length() - 1; e >= 0; e-- )
-		{
-			//std::cout<<zPath.c_str()<<" "<<zPath.Length()<<" "<<e<<" "<<zPath[e]<<std::endl;
-			if( zLeaf[e] == '.' )
+			const std::string zLeaf = os::Path( zPath ).GetLeaf().const_str();
+			size_t nDot = zLeaf.rfind( '.' );
+			if( nDot != std::string::npos && nDot + 1 < zLeaf.length() )
 			{
-				zExtension = zLeaf.substr( e + 1, zLeaf.Length() - e - 1 );
-				zExtension.Lower();
-				//std::cout<<"Extension "<<zExtension.c_str()<<" "<<zExtension.Length()<<std::endl;
-				break;
-			}
-		}
-	}
-	
-	/* Use default mimetype if no extension could be found */
-	if( zExtension == "" )
-		bUseMimeType = true;
-		
-	/* If we have the default mimetype then overjump the database lookup */
-	if( bUseMimeType && zAttributeMimeType == "" )
-		goto no_database;
-		
-	/* Check for filetype */
-	for( uint i = 0; i < m_cUsers.size(); i++ )
-	{
-		if( m_cUsers[i].m_zUser == zUser )
-		{	
-			/* Search the mimetype */
-			for( uint j = 0; j < m_cUsers[i].m_cTypes.size(); j++ )
-			{
-				
-				if( bUseMimeType && m_cUsers[i].m_cTypes[j].m_zMimeType == zMimeType )
+				const char* pzExtension = zLeaf.c_str() + nDot + 1;
+				for( const FileType& cType : psUser->m_cTypes )
 				{
-					/* Check for a already known mimetype */
-					if( !bLink )
-						zName = m_cUsers[i].m_cTypes[j].m_zIdentifier;
-					struct stat sStat;
-					
-					/* Add handlers */
-					cReply.AddInt32( "handler_count", m_cUsers[i].m_cTypes[j].m_cHandlers.size() );
-					for( uint h = 0; h < m_cUsers[i].m_cTypes[j].m_cHandlers.size(); h++ )
-						cReply.AddString( "handler", m_cUsers[i].m_cTypes[j].m_cHandlers[h] );
-					cReply.AddString( "default_handler", m_cUsers[i].m_cTypes[j].m_zDefaultHandler );
-					
-					/* Check if the icon exist */
-					if( !( m_cUsers[i].m_cTypes[j].m_zIcon == "" ) &&
-						lstat( m_cUsers[i].m_cTypes[j].m_zIcon.c_str(), &sStat ) >= 0 )
-							zIcon = m_cUsers[i].m_cTypes[j].m_zIcon;
-					break;
-				} 
-				else 
-				{
-					/* Check file extension */
-					for( uint ext = 0; ext < m_cUsers[i].m_cTypes[j].m_cExtensions.size(); ext++ )
-					{
-						//std::cout<<m_cUsers[i].m_cTypes[j].m_cExtensions[ext].c_str()<<" "<<
-						//m_cUsers[i].m_cTypes[j].m_cExtensions[ext].Length()<<" "<<zExtension.c_str()<<std::endl;
-						if( m_cUsers[i].m_cTypes[j].m_cExtensions[ext] == zExtension )
-						{
-							zMimeType = m_cUsers[i].m_cTypes[j].m_zMimeType;
-							if( !bLink )
-								zName = m_cUsers[i].m_cTypes[j].m_zIdentifier;
-							struct stat sStat;
-							
-							/* Add handlers */
-							cReply.AddInt32( "handler_count", m_cUsers[i].m_cTypes[j].m_cHandlers.size() );
-							for( uint h = 0; h < m_cUsers[i].m_cTypes[j].m_cHandlers.size(); h++ )
-								cReply.AddString( "handler", m_cUsers[i].m_cTypes[j].m_cHandlers[h] );
-							cReply.AddString( "default_handler", m_cUsers[i].m_cTypes[j].m_zDefaultHandler );
-							
-							/* Check if the icon exist */
-							if( !( m_cUsers[i].m_cTypes[j].m_zIcon == "" ) &&
-								lstat( m_cUsers[i].m_cTypes[j].m_zIcon.c_str(), &sStat ) >= 0 )
-								zIcon = m_cUsers[i].m_cTypes[j].m_zIcon;
-							break;
-						}
-					}
+					for( const os::String& zExtension : cType.m_cExtensions )
+						if( strcasecmp( zExtension.c_str(), pzExtension ) == 0 )
+							pcType = &cType;
+					if( pcType != NULL )
+						break;
 				}
 			}
-			break;
 		}
-	} 
-	
-no_database:
-	
-	/* Get Icon using attributes or resources */
-	
-	/* Try the os::Icon attribute */
-	os::String zAttributeIcon;
-	
-	if( bBrokenLink )
-		goto end; /* Should we try to read the os::Icon attribute from broken links */
-	
-	if( !( ( zAttributeIcon = GetAttribute( &cNode, "os::Icon" ) ) == "" ) )
-	{
-		/* If we have a directory then check if we have a relative icon path */
-		if( bDirectory && zAttributeIcon[0] != '/' )
+		if( pcType != NULL )
 		{
+			zName = pcType->m_zIdentifier;
+			zMimeType = pcType->m_zMimeType;
+			if( !( pcType->m_zIcon == "" ) && access( pcType->m_zIcon.c_str(), R_OK ) == 0 )
+				zIcon = pcType->m_zIcon;
+		}
+		if( zMimeType == "" )
+			zMimeType = "application/x-file";
+	}
+	if( zMimeType != "application/x-executable" )
+	{
+		UpdateAppList( psUser, false );
+		AddHandlers( &cReply, psUser, pcType, zMimeType );
+	}
+	
+	if( !( zAttributeIcon == "" ) )
+	{
+		/* The icon of a directory may be in it */
+		if( S_ISDIR( sStat.st_mode ) && zAttributeIcon[0] != '/' )
 			zAttributeIcon = zPath + "/" + zAttributeIcon;
-		}
-		
-		struct stat sStat;
-		if( lstat( zAttributeIcon.c_str(), &sStat ) >= 0 )
+		if( zAttributeIcon[0] != '/' || access( zAttributeIcon.c_str(), R_OK ) == 0 )
 			zIcon = zAttributeIcon;
-	} else if( bExecutable ) {
-		/* Try resources if we have an executable */
-		bool bError = false;
-		os::File cFile( zPath );
-		os::Resources* pcCol = NULL;
-		
-		/* Use best icon */
-		os::String zFirstResource = ( cIconSize.x < 32 && cIconSize.y < 32 ) ? "icon24x24.png" : "icon48x48.png";
-		os::String zSecondResource = ( cIconSize.x < 32 && cIconSize.y < 32 ) ? "icon48x48.png" : "icon24x24.png";
-		
-		try
-		{
-			pcCol = new os::Resources( &cFile );
-		} catch( ... ) {
-			bError = true;
-		}
-			
-		if( !bError ) {
-			os::ResStream *pcStream = pcCol->GetResourceStream( zFirstResource );
-			if( pcStream ) {
-				zIcon = os::String( "resource://" ) + zFirstResource;
-				delete( pcStream );
-			} else {
-				pcStream = pcCol->GetResourceStream( zSecondResource );
-				if( pcStream ) {
-					zIcon = os::String( "resource://" ) + zSecondResource;
-					delete( pcStream );
-				}
-			}
-			delete( pcCol );	
-		}
 	}
-
-end:
+	
 	cReply.AddString( "mimetype", zMimeType );
-	cReply.AddString( "identifier", zName );
+	cReply.AddString( "identifier", zLinkName == "" ? zName : zLinkName );
 	cReply.AddString( "icon", zIcon );
-	
-	
 	pcMessage->SendReply( &cReply );
 }
 
@@ -1257,6 +1193,14 @@ static bool ReadDesktopFile( const os::String& zPath, const os::String& zLanguag
 			return( false );
 		else if( zKey == "Exec" )
 			zProgram = ProgramOf( zValue );
+		else if( zKey == "MimeType" )
+		{
+			std::istringstream cList( zValue );
+			std::string zMimeType;
+			while( std::getline( cList, zMimeType, ';' ) )
+				if( !zMimeType.empty() )
+					psApp->cMimeTypes.push_back( zMimeType );
+		}
 		else if( zKey == "Categories" )
 		{
 			/* The first one that has a place in the menu */
@@ -1346,25 +1290,26 @@ void Registrar::ProcessKilled( Message* pcMessage )
 	}
 	
 	/* Check if the process has used the database */
-	for( uint i = 0; i < m_cUsers.size(); i++ )
+	std::vector<os::Message> cLogouts;
+	for( const RegistrarUser& cUser : m_cUsers )
 	{
-		for( uint j = 0; j < m_cUsers[i].m_cClients.size(); j++ )
+		for( const RegistrarClient& sClient : cUser.m_cClients )
 		{
-			RegistrarClient sClient = m_cUsers[i].m_cClients[j];
 			if( sClient.m_nProcess == nProcess )
 			{
-				fprintf( stderr, "Process %i forgot to close the database for user %s\n", (int)nProcess, m_cUsers[i].m_zUser.c_str() );
-				
+				fprintf( stderr, "Process %i forgot to close the database for user %s\n", (int)nProcess, cUser.m_zUser.c_str() );
 				
 				os::Message cKillMsg( REGISTRAR_LOGOUT );
 				cKillMsg.AddInt64( "port", sClient.m_hPort );
 				cKillMsg.AddInt64( "process", nProcess );
-				cKillMsg.AddString( "user", m_cUsers[i].m_zUser );
-				Logout( &cKillMsg );
+				cKillMsg.AddString( "user", cUser.m_zUser );
+				cLogouts.push_back( cKillMsg );
 			}
 		}
 	}
-	
+	/* These change the lists */
+	for( os::Message& cLogout : cLogouts )
+		Logout( &cLogout );
 }
 
 void Registrar::HandleMessage( Message* pcMessage )

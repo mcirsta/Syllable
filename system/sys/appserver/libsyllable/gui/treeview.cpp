@@ -728,15 +728,13 @@ void TreeView::_ConnectLines()	// Scan through the tree and connect the treetrun
 		TreeViewNode*		lvr = (TreeViewNode*)GetRow( i - 1 );
 
 		depth = lvr->GetIndent();
+		if( depth > 31 ) depth = 31;	// as many lines fit into bits
 
-		if( ( bits >> ( depth - 1 ) ) & 1 ) {
-			lvr->_SetLastSibling( false );
-		} else {
-			lvr->_SetLastSibling( true );
-		}
+		/* a node without an indent has no line */
+		lvr->_SetLastSibling( depth == 0 || !( ( bits >> ( depth - 1 ) ) & 1 ) );
 
-		bits &= ~( ~0 << depth );
-		if( depth > 1 ) bits |= 1 << ( depth - 1 );
+		bits &= ( 1u << depth ) - 1;
+		if( depth > 1 ) bits |= 1u << ( depth - 1 );
 
 		lvr->_SetLinePositions( bits );
 	}

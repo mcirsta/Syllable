@@ -60,6 +60,7 @@ struct FileType
 	std::vector<os::String> m_cExtensions;
 	std::vector<os::String> m_cHandlers;
 	os::String m_zDefaultHandler;
+	bool m_bSystem;	/* As the system has it: not in the settings */
 };
 
 struct RegistrarClient
@@ -73,6 +74,7 @@ struct RegistrarApp
 	os::String zPath;
 	os::String zName;
 	os::String zCategory;
+	std::vector<os::String> cMimeTypes;
 };
 
 	
@@ -83,6 +85,7 @@ struct RegistrarUser
 	std::vector<FileType> m_cTypes;
 	std::vector<RegistrarApp> m_cApps;
 	bool m_bAppListValid;
+	bool m_bChanged;	/* Something is to be saved */
 };
 
 class Registrar : public Application
@@ -102,6 +105,7 @@ private:
 	void LoadTypes( os::String zUser, port_id hPort, int64_t nProcess );
 	RegistrarUser* GetUser( const os::String& zUser );
 	FileType* GetType( const os::String& zUser, const os::String& zMimeType );
+	void TypeChanges( const os::String& zUser, FileType* pcType );
 	void Login( Message* pcMessage );
 	void Logout( Message* pcMessage );
 	void GetTypeCount( Message* pcMessage );
@@ -115,6 +119,7 @@ private:
 	void ClearTypeHandlers( Message* pcMessage );
 	void SetDefaultHandler( Message* pcMessage );
 	os::String GetAttribute( os::FSNode* pcNode, os::String zAttribute );
+	void AddHandlers( Message* pcReply, RegistrarUser* psUser, const FileType* pcType, const os::String& zMimeType );
 	void GetTypeAndIcon( Message* pcMessage );
 	void GetAppList( Message* pcMessage );
 	void UpdateAppList( RegistrarUser* psUser, bool bForce );
