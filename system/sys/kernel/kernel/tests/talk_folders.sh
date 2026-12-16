@@ -6,7 +6,7 @@
 # deletes with the same functions, with attributes, links and permissions.
 #
 # The file browser's window opens in the middle of the screen; its entries are
-# 54 pixels apart as long as the names are short, directories first.
+# 55 pixels apart as long as the names are short, directories first.
 
 . "${talk%/*}/desktop.sh"
 
@@ -30,25 +30,25 @@ holds()
 entries()
 {
 	shows folder$1
-	is drawn "$((346 + 54 * $1)) 296 38 12" "fewer than $1 entries"
-	[ $1 = 8 ] || is plain "$((400 + 54 * $1)) 296 38 12" "more than $1 entries"
+	is drawn "$((346 + 55 * $1)) 296 38 12" "fewer than $1 entries"
+	[ $1 = 8 ] || is plain "$((401 + 55 * $1)) 296 38 12" "more than $1 entries"
 }
 
 # open N: opens the entry N, from 0
 open()
 {
-	point $((418 + 54 * $1)) 270
+	point $((419 + 55 * $1)) 270
 	twice
 }
 
 # entry N ITEM: chooses the line ITEM, from 1, of the menu of the entry N
 entry()
 {
-	point $((418 + 54 * $1)) 270
+	point $((419 + 55 * $1)) 270
 	click 2
 	shows menu$1
-	is drawn "$((436 + 54 * $1)) 332 50 11" "no menu of the entry $1"
-	push $((442 + 54 * $1)) $((262 + 15 * $2))
+	is drawn "$((437 + 55 * $1)) 358 50 11" "no menu of the entry $1"
+	push $((443 + 55 * $1)) $((262 + 17 * $2))
 }
 
 # place: opens the menu of the folder itself
@@ -57,14 +57,14 @@ place()
 	point 700 500
 	click 2
 	shows place
-	is drawn "718 503 60 10" "no menu of the folder"
+	is drawn "718 505 60 10" "no menu of the folder"
 }
 
 # paste: copies there what is in the clipboard
 paste()
 {
 	place
-	point 724 521
+	point 724 527
 	shows paste
 	is drawn "842 520 60 10" "no menu to paste"
 	point 830 524
@@ -72,13 +72,13 @@ paste()
 }
 
 # style LINE: chooses how the window shows the folder: 1 icons, 2 list,
-# 3 details; style save 261 keeps it so
+# 3 details; style save 269 keeps it so
 style()
 {
-	push 720 220
+	push 877 220
 	shows style
-	is drawn "738 260 40 12" "no menu of the views"
-	push 755 ${2:-$((191 + 15 * $1))}
+	is drawn "893 236 44 14" "no menu of the views"
+	push 910 ${2:-$((191 + 17 * $1))}
 }
 
 # program COMMAND NAME: an application that opens text
@@ -180,36 +180,36 @@ holds 'cmp zz.txt dir/zz.txt'
 # back, up, home; up twice at once, after which it still rests (idle, below)
 push 424 220
 entries 6
-push 491 220
+push 455 220
 entries 1
-push 628 220
+push 527 220
 entries 6
-point 491 220
+point 455 220
 twice
 shows root
 is drawn "400 371 38 12" "no second line of entries in /"
-push 628 220
+push 527 220
 entries 6
 
 # the list and the details: the last entry's name, and its type
 style 2
 is text "424 402 30 12" "no list"
-is plain "500 402 60 12" "more than a list"
+is blank "500 402 60 12" "more than a list"
 style 3
-is text "500 402 60 12" "no details"
+is grey "500 402 60 12" "no details"
 
 # the view of a folder can be saved, and is as it was when it is shown again
-style save 261
+style save 269
 style 1
 is plain "424 402 136 12" "no icons again"
-push 491 220
+monitor "sendkey backspace"
 entries 1
-push 628 220
+push 527 220
 shows again
-is text "500 402 60 12" "the details were not saved"
+is grey "500 402 60 12" "the details were not saved"
 style 1
 is plain "424 402 136 12" "no icons again"
-style save 261
+style save 269
 entries 6
 
 # deleting, which asks; a file is opened with the first program that knows
@@ -236,7 +236,7 @@ entries 6
 entry 5 5
 shows delete
 is text "597 363 100 10" "no question whether to delete the file"
-push 722 427
+push 742 427
 holds '[ ! -e zz.txt ]'
 
 # the trash on the desktop
@@ -245,7 +245,7 @@ click 2
 push 62 142
 shows empty
 is text "597 363 100 10" "no question whether to empty the trash"
-push 722 427
+push 742 427
 holds '[ -z "$(ls -A Trash)" ]'
 
 # They only do something when something happens.
@@ -300,7 +300,7 @@ expect "into it2"
 run '(/boot/desk delete /boot/t/a; echo all gone$((1+1))) &'
 shows tree
 is text "597 363 100 30" "no question whether to delete the directory"
-push 722 427
+push 742 427
 expect "success 1"
 expect "all gone2"
 

@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Παράθυρο
 MSG_FONT_TOOLWINDOW				Παράθυρο Εργαλείου
 MSG_FONT_SMOOTH					A_nti-Aliasing (Εξομάλυνση γωνιών γραμματοσειράς)
 MSG_FONT_EXAMPLE				Παράδειγμα Επιλεγμένης Γραμματοσειράς
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Διάταξη Πληκτρολογίου
 MSG_KEYBOARD_TEST				Περιοχή Δοκιμής (Πρώτα εφαρμογή αλλαγών)

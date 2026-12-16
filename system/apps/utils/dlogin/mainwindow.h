@@ -26,7 +26,7 @@ public:
 private:
 	void Login();
 	void ShowTime();
-	os::Rect GetLoginFrame( const os::Point& cScreen );
+	os::Point GetLoginPosition() const;
 
 	App* m_pcApp;
 	AppSettings* m_pcSettings;

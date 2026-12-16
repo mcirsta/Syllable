@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Janela
 MSG_FONT_TOOLWINDOW				Janela de Ferramentas
 MSG_FONT_SMOOTH					A_nti-Aliasing (Bordas suaves)
 MSG_FONT_EXAMPLE				Exemplo da Fonte Selecionada
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Esquema de Teclado
 MSG_KEYBOARD_TEST				Área de Teste (Aplicar mudanças antes)

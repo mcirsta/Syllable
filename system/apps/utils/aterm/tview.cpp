@@ -1601,29 +1601,36 @@ void TermView::SetCsr( int x, int y, bool bScroll )
 }
 
 /**
- * The line drawing characters, which have the codes of letters. No font of
- * the system has them: these stand for them.
+ * The line drawing characters, which have the codes of letters.
  */
 static int32_t GetGraphicsChar( int32_t nChar )
 {
 	switch ( nChar )
 	{
-	case 'j':	/* corners, crossings */
+	case 'j':	/* corners */
+		return ( 0x2518 );
 	case 'k':
+		return ( 0x2510 );
 	case 'l':
+		return ( 0x250c );
 	case 'm':
-	case 'n':
+		return ( 0x2514 );
+	case 'n':	/* crossings */
+		return ( 0x253c );
 	case 't':
+		return ( 0x251c );
 	case 'u':
+		return ( 0x2524 );
 	case 'v':
+		return ( 0x2534 );
 	case 'w':
-		return ( '+' );
-	case 'q':
-		return ( '-' );
+		return ( 0x252c );
+	case 'q':	/* lines */
+		return ( 0x2500 );
 	case 'x':
-		return ( '|' );
+		return ( 0x2502 );
 	case 'a':	/* checkerboard */
-		return ( '#' );
+		return ( 0x2592 );
 	case 'f':	/* degree, plus or minus, middle dot */
 		return ( 0xb0 );
 	case 'g':

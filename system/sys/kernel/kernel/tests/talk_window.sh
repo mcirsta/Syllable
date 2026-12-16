@@ -39,6 +39,16 @@ blank()
 	[ "$n" = 0 ]
 }
 
+# looks WHAT PLACE: whether the place is the last row of a button, or a corner
+# of one that shows the title behind it
+looks()
+{
+	case $1 in
+	last)	all "^17 36 54$" "$2" ;;
+	corner)	all "^2. 4. 9.$" "$2" ;;
+	esac
+}
+
 # much: whether much of the last picture is not black, as with a window
 much()
 {
@@ -69,8 +79,8 @@ fi
 click
 expect "pressed: abc"
 
-# the window goes with the pointer, which has the title by the same place;
-# the border that the server draws itself has a title 17 pixels high
+# the window goes with the pointer, which has the title by the same place; the
+# title is 24 pixels high
 corner=$(place corner)
 point $((${corner% *} + 160)) $((${corner#* } - 9))
 monitor "mouse_button 1"
@@ -81,9 +91,15 @@ sleep 1
 lit "$work/moved.ppm" > /dev/null
 expect "moved to 290 210"
 
-# its close button, at the left end of the title
-point $((${corner% *} + 90 + 4)) $((${corner#* } + 60 - 9))
-click
+# Its close button, 24 x 18 pixels at the right end of the title, is drawn in
+# its own size: with its last row, and without its corners, which are
+# transparent.
+left=$((${corner% *} + 90 + 296))
+top=$((${corner#* } + 60 - 21))
+shows button
+is last "$((left + 2)) $((top + 17)) 20 1" "the close button's last row is not there"
+is corner "$left $top 1 1" "a corner of the close button is drawn"
+push $((left + 12)) $((top + 9))
 expect "closed"
 expect "end"
 wait_gone closed

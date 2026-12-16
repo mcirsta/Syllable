@@ -64,6 +64,8 @@
 #include <utility>
 
 #define LAYOUT_TIME 800000
+/* and how long until the first icons of a directory are seen */
+#define FIRST_LAYOUT_TIME 100000
 #define CHANGE_TIME 500000
 
 uint8_t g_aFileImage[] = {
@@ -191,7 +193,7 @@ void DirKeeper::ChangeDir( Message * pcMessage )
 	m_pcCurrentDir.reset( new Directory );
 	m_nPendingReplies = 0;
 	m_bWaitForLayoutReply = false;
-	m_nLastLayout = monotonic_time();
+	m_nLastLayout = monotonic_time() - LAYOUT_TIME + FIRST_LAYOUT_TIME;
 
 	m_bReading = m_pcCurrentDir->SetPath( cPath ) >= 0;
 	m_bLayoutNecessary = false;
@@ -619,10 +621,15 @@ void IconDirectoryView::Private::SetEntry( IconDirectoryView* pcView, int nIcon,
 		pcView->AddIconString( nIcon, cSize );
 		pcView->AddIconString( nIcon, cType );
 	} else {
+		bool bWider = cSize.Length() > pcView->GetIconString( nIcon, 1 ).Length();
+
 		pcView->SetIconImage( nIcon, pcImage );
 		pcView->SetIconString( nIcon, 0, cName );
 		pcView->SetIconString( nIcon, 1, cSize );
 		pcView->SetIconString( nIcon, 2, cType );
+		/* A new digit needs a wider column */
+		if( bWider && pcView->GetView() == VIEW_DETAILS )
+			pcView->Layout();
 	}
 
 	DirectoryIconData* pcData = static_cast < DirectoryIconData * >( pcView->GetIconData( nIcon ) );

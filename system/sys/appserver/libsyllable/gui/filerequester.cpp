@@ -501,6 +501,11 @@ void FileRequester::HandleMessage( Message * pcMessage )
 				}
 				if( stat( cTyped.c_str(), &sStat ) < 0 )
 				{
+					Alert *pcAlert = new Alert( m->m_pcCatalog->GetString( ID_MSG_FILEREQUESTER_FILE_ALREADY_EXISTS_TITLE, "Warning:" ),
+							cTyped + "\n" + strerror( errno ) + "\n", Alert::ALERT_WARNING, 0,
+							m->m_pcCatalog->GetString( ID_MSG_ICONDIRVIEW_ERROR_CLOSE, "OK" ).c_str(), NULL );
+					pcAlert->CenterInWindow( this );
+					pcAlert->Go( new Invoker( 0 ) );
 					break;
 				}
 				if( S_ISDIR( sStat.st_mode ) && m->m_nNodeType == NODE_FILE )

@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Ablak
 MSG_FONT_TOOLWINDOW				Eszközablak
 MSG_FONT_SMOOTH					Anti-Alias (élkerekítés)
 MSG_FONT_EXAMPLE				Példa a kiválasztott betükészletre
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Billentyüzet tipusa
 MSG_KEYBOARD_TEST				Próbaterület ("Alkalmaz" után)

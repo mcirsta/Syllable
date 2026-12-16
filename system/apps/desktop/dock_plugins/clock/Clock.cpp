@@ -189,7 +189,8 @@ void DockClock::UpdateFont()
 	Font* pcFont = new Font();
 
 	if( pcFont->SetFamilyAndStyle( cFamily.c_str(), "Regular" ) != 0 &&
-		pcFont->SetFamilyAndStyle( cFamily.c_str(), "Roman" ) != 0 )
+		pcFont->SetFamilyAndStyle( cFamily.c_str(), "Roman" ) != 0 &&
+		pcFont->SetFamilyAndStyle( cFamily.c_str(), "Book" ) != 0 )
 	{
 		pcFont->SetProperties( DEFAULT_FONT_REGULAR );
 	}
@@ -263,8 +264,8 @@ void DockClock::Paint( const Rect &cUpdateRect )
 
 Point DockClock::GetPreferredSize( bool bLargest ) const
 {
-	/* A long date, so that the clock keeps its place */
-	float fWidth = GetStringWidth( "Wed May 30, 2028" );
+	/* A date, so that the clock keeps its place */
+	float fWidth = GetStringWidth( "Sat Mar 12, 2005" );
 	font_height sHeight;
 	GetFontHeight( &sHeight );
 	

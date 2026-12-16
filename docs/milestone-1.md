@@ -485,9 +485,9 @@ Then a semaphore nobody waits for got Linux's way for a mutex (owner): its count
 
 The functions of `sema.c` were also run as a native program, 8 threads on real processors that took and released shared, recursive and counting semaphores while one was deleted and made again, 62 million rounds: none was held twice and no thread was left asleep. Three faults put in on purpose were found at once. What limits several processors now is item 173.
 
-**The desktop and the file browser (2026-12-16).** After the login the screen has a picture and the icons Home, Trash and Terminal, from 0.6.7's desktop program, `/usr/bin/desktop` (40 KB). A double click on a folder opens the file browser, `/usr/bin/FileBrowser` (64 KB), which is also in the dock's menu. Both show a folder with the same class of libsyllable, `IconDirectoryView`: open, open with, information, rename, new folder, move to the trash and empty it, delete, copy and paste, drag and drop. `init` starts the desktop program with the dock and starts it again when it ends. The picture, `/usr/share/wallpapers/Syllable Curve.png`, is the one of the 0.6.7 disk, from this repository's history.
+**The desktop and the file browser (2026-12-16).** After the login the screen has a picture and the icons Home, Trash, Settings and Terminal, from 0.6.7's desktop program, `/usr/bin/desktop` (40 KB). A double click on a folder opens the file browser, `/usr/bin/FileBrowser` (64 KB), which is also in the dock's menu. Both show a folder with the same class of libsyllable, `IconDirectoryView`: open, open with, information, rename, new folder, move to the trash and empty it, delete, copy and paste, drag and drop. `init` starts the desktop program with the dock and starts it again when it ends. The pictures in `/usr/share/wallpapers` are from the 0.6.7 disk and from this repository's history.
 
-The icons on the desktop are what is in `~/Desktop`: the program makes that folder at the first login, with links to the home directory, to `~/Trash` and to the terminal, and the user can remove them.
+The icons on the desktop are what is in `~/Desktop`: the program makes that folder at the first login, with links to the home directory, to `~/Trash`, to the settings and to the terminal, and the user can remove them.
 
 Both ask the kernel for everything as the user who is logged in, and what is refused is said with the reason. Copying, moving and deleting (`storage/operations.cpp`) is one piece of code in place of three: it asks what to do when something fails (skip, try again, cancel), and before it replaces or deletes. A file that replaces another is written beside it and takes its name once it is whole; a folder never replaces a file, nor the other way round. A copy has the attributes, with their types, and the permissions; what is moved to another disk keeps its owner and times too, and is deleted only when all of it was copied.
 
@@ -534,3 +534,25 @@ It showed these faults, all from 0.6.7 unless it says otherwise:
 - The dock and the desktop program answered some questions without the code that the one who asked waits for, so that the answer was lost.
 - A keymap that was changed during a session was forgotten at the next login.
 - The Tab key could move to a control that was hidden.
+
+**The look of 0.6.7 (2026-12-16).** A new system looks like the released 0.6.7 (owner): its lighter grey and its other colours, its window frame Blue as a plugin in `/usr/lib/appserver/decorators`, its fonts DejaVu Sans and DejaVu Sans Mono beside the original set, and its picture Web.jpg behind the login and the desktop. Until then ours had what the source code has without the files of the release. Both systems were then compared window by window, side by side; [ui-differences-0.6.7.md](ui-differences-0.6.7.md) has what differs and why, and whoever changes something that can be seen compares again. What had got lost on the way is back: the bar of the file browser with its five buttons, the Backspace key there, the box of the login, the icon Settings, and the order of the buttons in the settings.
+
+It showed these faults:
+
+- Ours: a picture that is drawn over a background was stretched to the place it was given, where 0.6.7 drew it at its own size, so the buttons of the frame did not fit. Only a plain copy is stretched now, as in 0.6.7.
+- Ours: the texts of libsyllable itself were not on the image, so its windows had short ones from the code ("File name" without its shortcut). The library has them, in 12 languages.
+- From 0.6.7: a program that asked for those texts got its own ones, as two variables were mixed up (`Locale::GetSystemResources()`).
+- Ours: the letters of TrueType fonts had other shapes and widths. FreeType fits them to the pixels with the programs in the fonts since 2010, which the release's did not yet do; the server asks for FreeType's own way again.
+- From 0.6.7: white got a touch of green when a picture of 16 bits a pixel came to a screen of 32.
+- The dock did not send what it had drawn when the clock was set from the settings, so the clock could stay as it was for a minute (`settings_test` in CI).
+
+What it costs, in Release:
+
+| | before | now | |
+|---|---|---|---|
+| files of the system | 19304 KB | 21512 KB | fonts 2016, picture 116, frame 48, texts of libsyllable 16 |
+| memory at the desktop, without the disk cache | 24864 KB | 25648 KB | the larger picture, which libjpeg-turbo reads in place of libpng |
+| disk cache then | 12712 KB | 13992 KB | more files were read, the fonts first of all: the server looks into each one at its start |
+| from the password to the icons, QEMU without KVM | 5.9 s | 6.8 s | scaling the picture: 1600 x 1200 in place of 1024 x 768 |
+
+The fonts that are used cost no memory that could be measured. Scaling the picture takes 79 ms in place of 55 ms as a native program on the build host, so the last line is mostly the emulation. It is more than the 5% of the [policy](lightweight-policy.md), and the price of the release's own picture; how it could be less is in item 162.

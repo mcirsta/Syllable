@@ -37,7 +37,7 @@ MainWindow::MainWindow( const Rect& cRect, App* pcApp, AppSettings* pcSettings )
 	m_pcSettings = pcSettings;
 
 	m_pcImageView = new LoginImageView( GetBounds() );
-	m_pcLoginView = new LoginView( GetLoginFrame( GetBounds().Size() ), this, pcSettings );
+	m_pcLoginView = new LoginView( Rect( 0, 0, 400, 160 ) + GetLoginPosition(), this, pcSettings );
 	AddChild( m_pcImageView );
 	AddChild( m_pcLoginView );
 	m_pcLoginView->SelectFirstUser();
@@ -45,10 +45,9 @@ MainWindow::MainWindow( const Rect& cRect, App* pcApp, AppSettings* pcSettings )
 }
 
 /* In the middle of the screen */
-Rect MainWindow::GetLoginFrame( const Point& cScreen )
+Point MainWindow::GetLoginPosition() const
 {
-	Point cMiddle( floorf( cScreen.x / 2 ), floorf( cScreen.y / 2 ) );
-	return( Rect( cMiddle.x - 200, cMiddle.y - 85, cMiddle.x + 200, cMiddle.y + 85 ) );
+	return( Point( ceilf( GetBounds().Width() / 2 ) - 200, ceilf( GetBounds().Height() / 2 ) - 80 ) );
 }
 
 void MainWindow::ScreenModeChanged( const IPoint& cRes, color_space eSpace )
@@ -56,7 +55,7 @@ void MainWindow::ScreenModeChanged( const IPoint& cRes, color_space eSpace )
 	ResizeTo( Point( cRes.x - 1, cRes.y - 1 ) );
 	m_pcImageView->SetFrame( GetBounds() );
 	m_pcImageView->Invalidate();
-	m_pcLoginView->SetFrame( GetLoginFrame( GetBounds().Size() ) );
+	m_pcLoginView->MoveTo( GetLoginPosition() );
 	Flush();
 }
 

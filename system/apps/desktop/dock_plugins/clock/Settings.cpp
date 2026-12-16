@@ -10,7 +10,7 @@
 #include <time.h>
 
 /* The formats to choose from; the first one is the default */
-static const char* const g_apzTimeFormats[] = { "%H:%M", "%H:%M:%S", "%-I:%M", "%-I:%M:%S" };
+static const char* const g_apzTimeFormats[] = { "%-H:%M", "%-H:%M:%S", "%-I:%M", "%-I:%M:%S" };
 static const char* const g_apzDateFormats[] = { "%a %b %e, %Y", "%b %e, %Y", "%e %b %Y", "%m/%e/%Y", "%e.%m.%Y" };
 
 ClockSettings::ClockSettings()
@@ -279,7 +279,7 @@ void DockClockSettings::SetFontTypes()
 			
 				for (int j=0; j<nStyleCount; j++)
 				{
-					if (Font::GetStyleInfo(zFontFamily,j,zFontStyle,&nFlags) == 0 && ( ( strcmp(zFontStyle,"Regular") == 0 ) || ( strcmp(zFontStyle,"Roman") == 0 ) ) )
+					if (Font::GetStyleInfo(zFontFamily,j,zFontStyle,&nFlags) == 0 && ( ( strcmp(zFontStyle,"Regular") == 0 ) || ( strcmp(zFontStyle,"Roman") == 0 ) || ( strcmp(zFontStyle,"Book") == 0 ) ) )
 					{
 						pcFontTypeDrop->AppendItem(zFontFamily);
 					}

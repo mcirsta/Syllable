@@ -47,7 +47,7 @@ shows wrong
 is drawn "620 360 100 16" "no window that says that the password is wrong"
 keys ""
 shows empty
-is plain "515 411 60 10" "the wrong password is still there"
+is plain "515 416 60 10" "the wrong password is still there"
 say '/boot/desk pid Dock || echo still$((1+1))\n'
 expect "still2"
 
@@ -84,10 +84,10 @@ say 'stat -c "%%a %%U %%n" /home/syllable/Desktop /home/syllable/Trash\n'
 expect "700 syllable /home/syllable/Desktop"
 expect "700 syllable /home/syllable/Trash"
 push 469 350
-push 795 444
+push 730 445
 shows keymaps
-is drawn "524 458 100 140" "no list of keymaps"
-push 600 546
+is drawn "602 460 100 150" "no list of keymaps"
+push 620 557
 keys "root"
 again Dock
 desktop root

@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Venster:
 MSG_FONT_TOOLWINDOW				Gereedschapsvenster
 MSG_FONT_SMOOTH					Randen glad maken
 MSG_FONT_EXAMPLE				Voorbeeld
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Indeling
 MSG_KEYBOARD_TEST				Testgebied (wijzigingen eerst toepassen)

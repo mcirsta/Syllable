@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Window
 MSG_FONT_TOOLWINDOW				Tool Window
 MSG_FONT_SMOOTH					A_nti-Aliasing (Smooth font edges)
 MSG_FONT_EXAMPLE				Example of Selected Font
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Keyboard Layout
 MSG_KEYBOARD_TEST				Test Area (Apply changes first)

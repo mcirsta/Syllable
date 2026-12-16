@@ -135,8 +135,9 @@ all()
 
 # looks WHAT PLACE: whether the place in the last picture is dark (all
 # black), bright, as it was in dock.ppm (bare), or not (icon), or has black in
-# it (drawn) or none (plain), or has black writing in it (text), or is all red,
-# green or blue, or like a window with nothing in it (empty)
+# it (drawn) or none (plain), or has black writing in it (text) or grey writing
+# (grey) or none at all (blank), or is all red, green or blue, or like a window
+# with nothing in it (empty)
 looks()
 {
 	case $1 in
@@ -147,10 +148,12 @@ looks()
 	drawn)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" -gt 10 ] ;;
 	plain)	all "\(^\| \)[4-9a-f]" "$2" ;;
 	text)	looks bright "$2" && looks drawn "$2" ;;
+	grey)	[ "$(part "$picture" "$2" | grep -c "^\(9[0-9a]\) \1 \1$")" -gt 10 ] ;;
+	blank)	all "^[ef]. [ef]. [ef].$" "$2" ;;
 	red)	all "^[ef]. 0. 0.$" "$2" ;;
 	green)	all "^0. [ef]. 0.$" "$2" ;;
 	blue)	all "^0. 0. [ef].$" "$2" ;;
-	empty)	all "^aa aa aa$" "$2" ;;
+	empty)	all "^d3 d3 d3$" "$2" ;;
 	esac
 }
 
@@ -185,7 +188,7 @@ desktop()
 	shows $1
 	is plain "200 2 800 26" "no dock"
 	is drawn "1205 8 35 16" "no time in the dock"
-	is text "2 190 54 40" "no icons on the desktop"
+	is text "2 270 56 40" "no icons on the desktop"
 	[ -z "$failed" ] && cp "$picture" "$work/dock.ppm"
 }
 

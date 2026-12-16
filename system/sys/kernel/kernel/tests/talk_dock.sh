@@ -23,9 +23,16 @@ open="5 52 60 40"
 # The dock's clock: the time is in its middle, only the date gets to the left
 # of it. The last place is a part of its frame, and of the window that sets it.
 time="1205 8 35 16"
-date="1180 8 22 16"
-frame="1180 3 80 3"
+date="1160 8 30 16"
+frame="1160 3 100 3"
 prefs="400 320 100 60"
+
+# framed: whether the clock in the last picture has a frame, which is darker
+# than the dock
+framed()
+{
+	part "$picture" "$frame" | grep -q "^[4-9]. [4-9]. [4-9].$"
+}
 
 # ring WHAT: whether the ring of red dots of the clock's face is in the last
 # picture
@@ -115,7 +122,7 @@ is drawn "$date" "no date in the dock"
 push 1220 14
 shows time
 is plain "$date" "the date is still in the dock"
-is drawn "$frame" "no frame around the clock"
+[ -n "$failed" ] || sees framed || failed="no frame around the clock in $picture"
 settings()
 {
 	point 1220 14
@@ -126,11 +133,11 @@ settings()
 	is bright "$prefs" "no window to set the clock"
 }
 settings settings
-push 382 433
-push 573 453
+push 381 433
+push 567 454
 shows saved
 is dark "$prefs" "the window to set the clock is still there"
-is plain "$frame" "the clock still has its frame"
+[ -n "$failed" ] || ! framed || failed="the clock still has its frame in $picture"
 is drawn "$time" "no time without the frame"
 say 'ls /root/Settings/Dock; echo saved$((1+1))\n'
 expect "Clock"
@@ -180,7 +187,7 @@ clock seen
 push 76 16
 shows behind
 clock hidden
-push 784 437
+push 809 440
 shows closed
 clock seen
 is bare "$second" "the icon of About is still there"
@@ -211,7 +218,7 @@ shows shut
 is dark "$open" "the menu does not close"
 
 # the close button; what the menu started leaves nothing behind
-push 584 331
+push 688 328
 shows ended
 is bare "$first" "the icon of the clock is still there"
 say 'while /boot/desk waits 1 aclock; do :; done; echo ended$((1+1))\n'

@@ -9,7 +9,6 @@
 KeymapSelector::KeymapSelector( const os::Messenger& cTarget ) : os::LayoutView( os::Rect(), "", NULL ), m_cTarget( cTarget )
 {
 	os::HLayoutNode* pcRoot = new os::HLayoutNode( "keymap_root" );
-	pcRoot->AddChild( new os::HLayoutSpacer( "", 2, 2 ) );
 	pcRoot->AddChild( new os::StringView( os::Rect(), "keymap_string", "Keymap:" ) );
 	pcRoot->AddChild( new os::HLayoutSpacer( "", 5, 5 ) );
 	pcRoot->AddChild( m_pcMenu = new os::DropdownMenu( os::Rect(), "" ) );
@@ -24,12 +23,17 @@ KeymapSelector::KeymapSelector( const os::Messenger& cTarget ) : os::LayoutView(
 		if( zPath == os::Keymap::GetKeymapDirectory() + cNames[i] )
 			m_pcMenu->SetSelection( i, false );
 	}
-	m_pcMenu->SetMinPreferredSize( 24 );
-	m_pcMenu->SetMaxPreferredSize( 24 );
+	m_pcMenu->SetMinPreferredSize( 8 );
+	m_pcMenu->SetMaxPreferredSize( 8 );
 	m_pcMenu->SetReadOnly( true );
-	pcRoot->AddChild( new os::HLayoutSpacer( "" ) );
 	SetRoot( pcRoot );
 	os::View::SetTabOrder( os::NO_TAB_ORDER );
+}
+
+/* No larger than it has to be, which puts it in the middle */
+os::Point KeymapSelector::GetPreferredSize( bool bLargest ) const
+{
+	return os::LayoutView::GetPreferredSize( false );
 }
 
 void KeymapSelector::AttachedToWindow()

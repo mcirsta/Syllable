@@ -229,7 +229,7 @@ public:
 				os::String cErrMsg;
 				cErrMsg.Format( GS( ID_MSG_MOUNT_ERROR_CREATE_MOUNTPOINT, "Could not mount create mountpoint for device %s" ).c_str(), zDevice.c_str() );
 				os::Alert* pcAlert = new os::Alert( GS( ID_MSG_MOUNT_ERROR_TITLE, "Mount" ), cErrMsg,
-													os::Alert::ALERT_WARNING, 0, GS( ID_MSG_MOUNT_ERROR_CLOSE, "Ok" ).c_str(), NULL );
+													os::Alert::ALERT_WARNING, 0, GS( ID_MSG_MOUNT_ERROR_CLOSE, "OK" ).c_str(), NULL );
 				pcAlert->Go( new os::Invoker( 0 ) );
 				return;	
 			}
@@ -240,7 +240,7 @@ public:
 				os::String cErrMsg;
 				cErrMsg.Format( GS( ID_MSG_MOUNT_ERROR_OTHER_ERROR, "Could not mount %s:\n%s" ).c_str(), zDevice.c_str(), strerror( errno ) );
 				os::Alert* pcAlert = new os::Alert( GS( ID_MSG_MOUNT_ERROR_TITLE, "Mount" ), cErrMsg,
-													os::Alert::ALERT_WARNING, 0, GS( ID_MSG_MOUNT_ERROR_CLOSE, "Ok" ).c_str(), NULL );
+													os::Alert::ALERT_WARNING, 0, GS( ID_MSG_MOUNT_ERROR_CLOSE, "OK" ).c_str(), NULL );
 				pcAlert->Go( new os::Invoker( 0 ) );
 			}
 			else {
@@ -549,7 +549,7 @@ void *UnmountThread( void *pData )
 
 		cErrMsg.Format( UGS( ID_MSG_MOUNT_ERROR_UNMOUNT, "Could not unmount %s:\n%s" ).c_str(), zDevice.c_str(), strerror( errno ) );
 		os::Alert* pcAlert = new os::Alert( UGS( ID_MSG_MOUNT_ERROR_TITLE, "Mount" ), cErrMsg, 
-												os::Alert::ALERT_WARNING, 0, UGS( ID_MSG_MOUNT_ERROR_CLOSE, "Ok" ).c_str(), NULL );	
+												os::Alert::ALERT_WARNING, 0, UGS( ID_MSG_MOUNT_ERROR_CLOSE, "OK" ).c_str(), NULL );	
 
 		if( pcCatalog )
 			pcCatalog->Release();

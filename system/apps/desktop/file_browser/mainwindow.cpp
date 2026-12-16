@@ -20,9 +20,10 @@
 
 
 #include <gui/desktop.h>
+#include <gui/layoutview.h>
 #include <gui/menu.h>
+#include <gui/popupmenu.h>
 #include <gui/requesters.h>
-#include <gui/toolbar.h>
 #include <util/resources.h>
 #include <util/settings.h>
 #include <storage/fsnode.h>
@@ -43,7 +44,36 @@ static os::BitmapImage* LoadPicture( os::Resources* pcResources, const char* pzN
 	return( pcImage );
 }
 
-MainWindow::MainWindow( const os::String& zPath ) : os::Window( os::Rect( 0, 0, 499, 399 ), "main_wnd", MSG_MAINWND_TITLE )
+/* The bar of the buttons, with a line above and below it */
+class BrowserBar : public os::LayoutView
+{
+public:
+	BrowserBar( const os::Rect& cFrame ) : os::LayoutView( cFrame, "toolbar", NULL, os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP | os::CF_FOLLOW_RIGHT ) {}
+
+	void Paint( const os::Rect& cUpdate )
+	{
+		float vWidth = GetBounds().Width();
+		float vHeight = GetBounds().Height();
+
+		FillRect( cUpdate, get_default_color( os::COL_NORMAL ) );
+		SetFgColor( 10, 10, 10 );
+		DrawLine( os::Point( 0, 0 ), os::Point( vWidth, 0 ) );
+		SetFgColor( get_default_color( os::COL_SHINE ) );
+		DrawLine( os::Point( 0, 1 ), os::Point( vWidth, 1 ) );
+		DrawLine( os::Point( 0, vHeight ), os::Point( vWidth, vHeight ) );
+	}
+};
+
+static os::ImageButton* AddButton( os::LayoutNode* pcNode, os::Resources* pcResources, const os::String& zName, int nMessage )
+{
+	os::ImageButton* pcButton = new os::ImageButton( os::Rect(), zName, "", new os::Message( nMessage ),
+										LoadPicture( pcResources, ( zName + ".png" ).c_str() ),
+										os::ImageButton::IB_TEXT_BOTTOM, true, false, true );
+	pcNode->AddChild( pcButton, 0.0f );
+	return( pcButton );
+}
+
+MainWindow::MainWindow( const os::String& zPath ) : os::Window( os::Rect( 0, 0, 500, 400 ), "main_wnd", MSG_MAINWND_TITLE )
 {
 	CenterInScreen();
 	
@@ -51,15 +81,17 @@ MainWindow::MainWindow( const os::String& zPath ) : os::Window( os::Rect( 0, 0, 
 	os::Resources cResources( os::this_image() );
 	os::Rect cFrame = GetBounds();
 	cFrame.bottom = 40;
-	os::ToolBar* pcToolBar = new os::ToolBar( cFrame, "toolbar", os::CF_FOLLOW_LEFT | os::CF_FOLLOW_TOP | os::CF_FOLLOW_RIGHT );
-	m_pcBackButton = new os::ImageButton( os::Rect(), "back", "", new os::Message( M_BACK ), LoadPicture( &cResources, "back.png" ),
-										os::ImageButton::IB_TEXT_BOTTOM, true, false, true );
+	BrowserBar* pcToolBar = new BrowserBar( cFrame );
+	os::HLayoutNode* pcNode = new os::HLayoutNode( "h_root" );
+	pcNode->SetBorders( os::Rect( 0, 4, 5, 4 ) );
+	pcNode->AddChild( new os::ImageButton( os::Rect(), "breaker", "", NULL, LoadPicture( &cResources, "breaker.png" ),
+										os::ImageButton::IB_TEXT_BOTTOM, false, false, false ), 0.0f );
+	m_pcBackButton = AddButton( pcNode, &cResources, "back", M_BACK );
 	m_pcBackButton->SetEnable( false );
-	pcToolBar->AddChild( m_pcBackButton, os::ToolBar::TB_FIXED_WIDTH );
-	pcToolBar->AddButton( "up", "", LoadPicture( &cResources, "up.png" ), new os::Message( M_UP ) );
-	pcToolBar->AddButton( "reload", "", LoadPicture( &cResources, "reload.png" ), new os::Message( M_RELOAD ) );
-	pcToolBar->AddButton( "home", "", LoadPicture( &cResources, "home.png" ), new os::Message( M_HOME ) );
-	pcToolBar->AddSeparator( "separator" );
+	AddButton( pcNode, &cResources, "up", M_UP );
+	AddButton( pcNode, &cResources, "reload", M_RELOAD );
+	AddButton( pcNode, &cResources, "home", M_HOME );
+	pcNode->AddChild( new os::HLayoutSpacer( "" ) );
 	
 	/* Create popupmenu */
 	os::Menu* pcMenu = new os::Menu( os::Rect(), "", os::ITEMS_IN_COLUMN );
@@ -70,7 +102,8 @@ MainWindow::MainWindow( const os::String& zPath ) : os::Window( os::Rect( 0, 0, 
 	pcMenu->AddItem( MSG_MENU_VIEW_SAVE, new os::Message( M_SAVE_WINDOW ) );
 	pcMenu->AddItem( MSG_MENU_VIEW_SAVE_DEFAULT, new os::Message( M_SAVE_DEFAULT ) );
 	pcMenu->SetTargetForItems( this );
-	pcToolBar->AddPopupMenu( "view", MSG_MENU_VIEW, LoadPicture( &cResources, "view.png" ), pcMenu );
+	pcNode->AddChild( new os::PopupMenu( os::Rect(), "view", MSG_MENU_VIEW, pcMenu, LoadPicture( &cResources, "view.png" ) ) );
+	pcToolBar->SetRoot( pcNode );
 	
 	/* Create icon view. It tells which directory is to be shown, and this
 	   window shows it with the style that it has. */
@@ -82,6 +115,7 @@ MainWindow::MainWindow( const os::String& zPath ) : os::Window( os::Rect( 0, 0, 
 	AddChild( pcToolBar );
 	AddChild( m_pcView );
 	m_pcView->MakeFocus();	
+	AddShortcut( os::ShortcutKey( (uint32_t)os::VK_BACKSPACE ), new os::Message( M_UP ) );
 	
 	/* Load default folder style & window position; this will be overridden later by folder-specific settings, if any */
 	LoadDefault();

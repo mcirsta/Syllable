@@ -36,7 +36,7 @@ LoginView::LoginView( const Rect& cRect, Window* pcWindow, AppSettings* pcSettin
 	pcFrameView->AddChild( m_pcUsers );
 	AddChild( pcFrameView );
 
-	LayoutView* pcLayoutView = new LayoutView( Rect( 0, 89, vWidth, GetBounds().Height() ), "layout_view", NULL );
+	LayoutView* pcLayoutView = new LayoutView( Rect( 0, 89, vWidth, GetBounds().Height() ), "layout_view", NULL, CF_FOLLOW_ALL );
 
 	Button* pcLogin = new Button( Rect(), "login_but", MSG_MAINWND_BUTTON_LOGIN, new Message( M_LOGIN ) );
 	HLayoutNode* pcPassNode = new HLayoutNode( "pass_node" );
@@ -60,12 +60,10 @@ LoginView::LoginView( const Rect& cRect, Window* pcWindow, AppSettings* pcSettin
 
 	Button* pcShutdown = new Button( Rect(), "shut_but", MSG_MAINWND_BUTTON_SHUTDOWN, new Message( M_SHUTDOWN ) );
 	HLayoutNode* pcOtherNode = new HLayoutNode( "other_node" );
-	pcOtherNode->AddChild( new HLayoutSpacer( "", 2, 2 ) );
 	pcOtherNode->AddChild( pcShutdown );
 	pcShutdown->SetTabOrder( NEXT_TAB_ORDER );
-	pcOtherNode->AddChild( new HLayoutSpacer( "" ) );
-	pcOtherNode->AddChild( m_pcTime = new StringView( Rect(), "", "Wed 30 Sep 2026, 00:00" ) );
-	pcOtherNode->AddChild( new HLayoutSpacer( "", 2, 2 ) );
+	pcOtherNode->AddChild( m_pcTime = new StringView( Rect(), "", "", ALIGN_RIGHT ) );
+	pcOtherNode->AddChild( new HLayoutSpacer( "", 15, 15 ) );
 
 	VLayoutNode* pcRoot = new VLayoutNode( "root" );
 	pcRoot->AddChild( pcPassNode );
@@ -75,6 +73,7 @@ LoginView::LoginView( const Rect& cRect, Window* pcWindow, AppSettings* pcSettin
 	pcRoot->SameWidth( "shut_but", "login_but", NULL );
 	pcLayoutView->SetRoot( pcRoot );
 	AddChild( pcLayoutView );
+	ResizeTo( Point( pcLayoutView->GetPreferredSize( false ).x, GetBounds().Height() ) );
 
 	pcWindow->SetDefaultButton( pcLogin );
 	SetTabOrder( NO_TAB_ORDER );
@@ -163,7 +162,7 @@ void LoginView::SetTime( time_t nTime )
 {
 	char zTime[64];
 
-	strftime( zTime, sizeof( zTime ), "%a %d %b %Y, %H:%M", localtime( &nTime ) );
+	strftime( zTime, sizeof( zTime ), "%a %b %e %H:%M %Y", localtime( &nTime ) );
 	m_pcTime->SetString( zTime );
 }
 

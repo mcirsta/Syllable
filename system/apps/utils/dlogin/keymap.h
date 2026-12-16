@@ -16,6 +16,7 @@ public:
 
 	KeymapSelector( const os::Messenger& cTarget );
 
+	os::Point GetPreferredSize( bool bLargest ) const;
 	void AttachedToWindow();
 	void SetTabOrder( int nOrder = os::NEXT_TAB_ORDER );
 	/* Does nothing when there is no such keymap */

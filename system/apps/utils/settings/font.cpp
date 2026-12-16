@@ -70,15 +70,15 @@ FontPage::FontPage() : Page( "font" )
 		pcRow->AddChild( new os::HLayoutSpacer( "", 5.0f, 5.0f ) );
 		m_apcMenus[i] = new os::DropdownMenu( os::Rect(), "menu" );
 		for( const os::font_properties& sFont : m_asAll )
-			m_apcMenus[i]->AppendItem( sFont.m_cFamily + " " + sFont.m_cStyle );
+			m_apcMenus[i]->AppendItem( sFont.m_cFamily + "-" + sFont.m_cStyle );
 		m_apcMenus[i]->SetReadOnly( true );
+		m_apcMenus[i]->SetMinPreferredSize( 18 );
 		m_apcMenus[i]->SetTabOrder();
 		pcRow->AddChild( m_apcMenus[i], 1.0f );
 		pcRow->AddChild( new os::HLayoutSpacer( "", 5.0f, 5.0f ) );
 		m_apcSizes[i] = new os::Spinner( os::Rect(), "size", 8.0, new os::Message( M_CHANGED ) );
 		m_apcSizes[i]->SetMinMax( 5.0, 30.0 );
 		m_apcSizes[i]->SetStep( 0.5 );
-		m_apcSizes[i]->SetFormat( "%.1f" );
 		m_apcSizes[i]->SetMinPreferredSize( 5 );
 		m_apcSizes[i]->SetMaxPreferredSize( 5 );
 		m_apcSizes[i]->SetTabOrder();
@@ -97,7 +97,7 @@ FontPage::FontPage() : Page( "font" )
 	pcFrame = new os::FrameView( os::Rect(), "example_frame", MSG_FONT_EXAMPLE );
 	pcNode = new os::VLayoutNode( "example_node" );
 	pcNode->SetBorders( os::Rect( 5, 5, 5, 5 ) );
-	m_pcExample = new os::StringView( os::Rect(), "example", MSG_FONT_EXAMPLE_TEXT, os::ALIGN_CENTER );
+	m_pcExample = new os::StringView( os::Rect(), "example", "aAbBcCdD 1234 !$%^ []{}" );
 	pcNode->AddChild( m_pcExample, 1.0f );
 	pcFrame->SetRoot( pcNode );
 	pcRoot->AddChild( pcFrame, 1.0f );

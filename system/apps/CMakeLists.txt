@@ -102,7 +102,7 @@ add_app(dlogin utils/dlogin SOURCES main.cpp application.cpp mainwindow.cpp logi
     PICTURES images/background.png images/default.png)
 add_app(desktop desktop/desktop SOURCES main.cpp application.cpp desktop.cpp)
 add_app(FileBrowser desktop/file_browser SOURCES main.cpp application.cpp mainwindow.cpp
-    ICON icon48x48.png PICTURES back.png home.png reload.png up.png view.png DESKTOP FileBrowser.desktop)
+    ICON icon48x48.png PICTURES back.png breaker.png home.png reload.png up.png view.png DESKTOP FileBrowser.desktop)
 add_app(Dock desktop/dock SOURCES Dock.cpp DockMenu.cpp
     PICTURES Syllable.png logout.png window.png folder.png)
 add_app(Clock desktop/dock_plugins/clock DOCK_PLUGIN

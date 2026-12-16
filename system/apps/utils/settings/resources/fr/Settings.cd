@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Fenêtre
 MSG_FONT_TOOLWINDOW				Fenêtre d'outil
 MSG_FONT_SMOOTH					A_nti-Aliasing (Adoucit les courbes)
 MSG_FONT_EXAMPLE				Exemple de la police sélectionnée
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Disposition du clavier
 MSG_KEYBOARD_TEST				Zone de Test (Appliquer d'abord les changements)

@@ -5,7 +5,7 @@
 # system has. The keymap is the user's: they have it after the next login, and
 # the application server has what is in its file when it starts again.
 #
-# The window is in 327,153 to 953,633, its entries on the left, the page's
+# The window is in 325,145 to 954,634, its entries on the left, the page's
 # controls from 500,170 and the three buttons below them.
 
 . "${talk%/*}/desktop.sh"
@@ -17,7 +17,7 @@ top="200 2 800 26"
 bottom="200 772 800 26"
 right="1252 200 26 400"
 # the inner part of the box for the clock
-clock="513 251 7 7"
+clock="512 256 7 7"
 
 # run COMMAND: in the shell on the serial port
 run()
@@ -47,17 +47,17 @@ drag()
 
 default()
 {
-	push 526 605
+	push 907 605
 }
 
 undo()
 {
-	push 846 605
+	push 837 605
 }
 
 apply()
 {
-	push 908 605
+	push 769 605
 }
 
 # saved LINE: waits until the application server's file has the line
@@ -83,6 +83,17 @@ grey()
 	part "$picture" "$1" | awk '$1 != $2 || $2 != $3 || /^[0-3]/ { other = 1 } END { exit other || NR == 0 }'
 }
 
+# uniform PLACE, varied PLACE: whether the place has one colour, or more
+uniform()
+{
+	[ "$(part "$picture" "$1" | sort -u | wc -l)" = 1 ]
+}
+
+varied()
+{
+	! uniform "$1"
+}
+
 # opened NAME: waits for the window, whose list of entries is white at its end
 opened()
 {
@@ -100,7 +111,7 @@ window()
 # closes: with the window's button, waits until the program is gone
 closes()
 {
-	push 335 161
+	push 938 157
 	say 'while /boot/desk pid Settings > /dev/null; do sleep 0.2; done; echo closed$((1+1))\n'
 	expect "closed2" 30
 }
@@ -133,63 +144,68 @@ push 60 110
 opened window
 
 # the mouse: with its buttons swapped the right one pushes the program's
-entry mouse 381 drawn "520 410 100 12"
-push 506 415
+entry mouse 381 drawn "520 429 100 12"
+push 506 435
 apply
 saved "MouseSwapButtons *= true"
-point 526 605
+point 907 605
 click 2
-point 908 605
+point 769 605
 click 2
 saved "MouseSwapButtons *= false"
 
 # the keyboard: the Belgian keymap, which Undo forgets at first, and another
 # delay
-entry keyboard 343 drawn "512 230 50 8"
-push 540 304
+entry keyboard 343 drawn "512 238 50 8"
+push 540 322
 undo
 shows undone
-is plain "600 300 100 8" "Belgian is still selected"
-push 540 304
-drag 605 496 742 496
+holds "Belgian is still selected" all "^ff ff ff$" "640 318 100 8"
+push 540 322
+drag 605 488 742 488
 apply
 saved "Keymap *= /usr/share/keymaps/Belgian"
 saved "KeyDelay *= [4-7][0-9][0-9]"
-push 700 422
+push 700 408
 keys "qwerty"
 shows typed
-is drawn "511 417 30 11" "nothing in the field to try the keys"
+is drawn "511 403 30 11" "nothing in the field to try the keys"
 
 # the fonts: larger titles
-entry font 305 drawn "530 200 40 12"
-push 908 281
+entry font 305 drawn "508 204 40 12"
+push 923 286
 apply
 saved 'DefaultFont: "System/Window" .* 8.50 0.00 0.00'
 
-# the desktop: no picture, which Undo forgets at first
-entry desktop 229 drawn "512 216 50 8"
-push 530 206
+# the desktop: no picture, which Undo forgets at first, and another one
+entry desktop 229 drawn "512 238 40 8"
+push 530 210
 undo
 apply
 sleep 1
 shows kept
 is bare "$wallpaper" "the wallpaper is gone, or another"
-push 530 206
+push 530 210
 apply
 shows none
-is icon "$wallpaper" "the wallpaper is still there"
+holds "no desktop without a picture" uniform "$wallpaper"
+push 530 226
+apply
+shows other
+is icon "$wallpaper" "the wallpaper is back"
+holds "no other wallpaper" varied "$wallpaper"
 default
 apply
 shows back
 is bare "$wallpaper" "the wallpaper is not back"
 
 # the dock: at the bottom without its clock, at the right with it
-entry dock 267 drawn "520 250 40 8"
-push 759 208
+entry dock 267 drawn "524 254 32 10"
+push 606 210
 shows places
-is drawn "690 236 45 10" "no places to choose from"
-push 720 238
-push 516 253
+is drawn "508 239 40 10" "no places to choose from"
+push 540 244
+push 516 259
 shows chosen
 is bare "$top" "the dock has moved before Apply"
 is drawn "1205 8 35 16" "the clock has gone before Apply"
@@ -198,9 +214,9 @@ shows low
 holds "no dock at the bottom" grey "$bottom"
 is icon "$top" "a dock at the top"
 is plain "1180 772 90 26" "the clock is still there"
-push 759 208
-push 720 262
-push 516 253
+push 606 210
+push 540 270
+push 516 259
 apply
 shows right
 holds "no dock at the right" grey "$right"
@@ -216,24 +232,24 @@ drag 1220 14 1100 700
 shows pulled
 is plain "1205 8 35 16" "the clock is still in the dock"
 is plain "$clock" "the page still shows the clock"
-push 516 253
+push 516 259
 apply
 shows put
 is drawn "1205 8 35 16" "the clock is not back"
 
 # the colours: that of the windows opened from now on
-entry appearance 191 drawn "480 200 100 14"
+entry appearance 191 drawn "509 181 44 10"
 push 600 500
 apply
-saved "Color 00 = 0[0-9][0-9] [01][0-9][0-9] 170 255"
+saved "Color 00 = 0[0-9][0-9] [01][0-9][0-9] 211 255"
 closes
 window blue dock
-is drawn "520 250 40 8" "no page dock"
-holds "the new window has not the new colour" all "^[0-6]. [0-9a]. aa$" "520 500 300 60"
-entry again 191 drawn "480 200 100 14"
+is drawn "524 254 32 10" "no page dock"
+holds "the new window has not the new colour" all "^[0-7]. [0-9a-c]. d3$" "520 500 300 60"
+entry again 191 drawn "509 181 44 10"
 default
 apply
-saved "Color 00 = 170 170 170 255"
+saved "Color 00 = 211 211 211 255"
 closes
 
 # the password with the keymap chosen in the session
@@ -263,9 +279,9 @@ again registrar
 again Dock
 desktop last
 window dock2 dock
-is drawn "520 250 40 8" "no page dock"
-holds "the title is not as it was" as blue "345 154 150 14"
-entry keyboard2 343 drawn "512 230 50 8"
+is drawn "524 254 32 10" "no page dock"
+holds "the title is not as it was" as blue "360 151 150 14"
+entry keyboard2 343 drawn "512 238 50 8"
 holds "the delays are not as they were" as typed "505 440 430 140"
 
 # With nothing to do it sleeps.

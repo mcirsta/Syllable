@@ -19,21 +19,21 @@ run()
 # menu X LINE: chooses the line, from 1, of the menu of the bar that is at X
 menu()
 {
-	push $1 66
+	push $1 68
 	shows menu
-	is drawn "$(($1 + 8)) 78 30 12" "no menu at $1"
-	push $(($1 + 20)) $((68 + 15 * $2))
+	is drawn "$(($1 + 8)) 98 30 12" "no menu at $1"
+	push $(($1 + 20)) $((70 + 17 * $2))
 }
 
 # view LINE, size LINE: of the menus View and Size
 view()
 {
-	menu 188 $1
+	menu 199 $1
 }
 
 size()
 {
-	menu 219 $1
+	menu 234 $1
 }
 
 # key NAME: presses that key
@@ -137,7 +137,7 @@ run 'mkdir more; cd more; cp ../b.jpg 5.jpg; $desk picture 1.png 3 2 1; $desk pi
 run 'rm -rf /root/Settings; HOME=/root AView ?.* > /boot/aview.log 2>&1 &'
 again AView
 shows tiny
-is red "398 318 1 1" "no picture of three pixels"
+is red "398 319 1 1" "no picture of three pixels"
 size 1
 size 8
 shows tiny400
@@ -158,12 +158,12 @@ key right
 shows none
 is empty "300 130 380 380" "something of a file that is no picture"
 is drawn "220 520 75 12" "no words that it cannot be shown"
-push 255 97
+push 338 97
 shows last
 is red "155 130 40 40" "no last picture"
 push 156 97
 shows first
-is red "398 318 1 1" "not the first picture again"
+is red "398 319 1 1" "not the first picture again"
 run 'cat /boot/aview.log; echo end of log'
 
 # It only does something when something happens.

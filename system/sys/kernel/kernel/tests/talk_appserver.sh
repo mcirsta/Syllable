@@ -34,7 +34,7 @@ expect "# "
 # it has drawn the screen once it looks for its input drivers, the last
 # thing it does before it waits for messages; the mouse's takes a moment
 say 'until [ "$(grep -c "^Probe input node" /boot/appserver.log)" = 4 ]; do sleep 0.2; done; sleep 2; cat /boot/appserver.log; echo log$((2+2))\n'
-expect "scanned 58 fonts found"
+expect "scanned 62 fonts found"
 expect "Using graphics driver framebuffer"
 expect "log4" 60
 # nothing turned the pointer on twice

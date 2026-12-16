@@ -47,8 +47,8 @@ DockPage::DockPage() : Page( "dock" )
 	os::VLayoutNode* pcRoot = new os::VLayoutNode( "dock_root" );
 	pcRoot->SetBorders( os::Rect( 10, 10, 10, 5 ) );
 	os::FrameView* pcFrame = new os::FrameView( os::Rect(), "place", MSG_DOCK_PLACE );
-	os::VLayoutNode* pcNode = new os::VLayoutNode( "place_node" );
-	pcNode->SetBorders( os::Rect( 5, 5, 5, 5 ) );
+	os::HLayoutNode* pcRow = new os::HLayoutNode( "place_node" );
+	pcRow->SetBorders( os::Rect( 5, 5, 5, 5 ) );
 	m_pcPlace = new os::DropdownMenu( os::Rect(), "places" );
 	m_pcPlace->AppendItem( MSG_DOCK_TOP );
 	m_pcPlace->AppendItem( MSG_DOCK_BOTTOM );
@@ -57,8 +57,9 @@ DockPage::DockPage() : Page( "dock" )
 	m_pcPlace->SetReadOnly( true );
 	m_pcPlace->SetEnable( false );
 	m_pcPlace->SetTabOrder();
-	pcNode->AddChild( m_pcPlace, 0.0f );
-	pcFrame->SetRoot( pcNode );
+	pcRow->AddChild( m_pcPlace, 0.0f );
+	pcRow->AddChild( new os::HLayoutSpacer( "" ) );
+	pcFrame->SetRoot( pcRow );
 	pcRoot->AddChild( pcFrame, 0.0f );
 	pcRoot->AddChild( new os::VLayoutSpacer( "", 5.0f, 5.0f ) );
 
@@ -76,7 +77,7 @@ DockPage::DockPage() : Page( "dock" )
 	}
 	std::sort( m_azPlugins.begin(), m_azPlugins.end() );
 	pcFrame = new os::FrameView( os::Rect(), "plugins", MSG_DOCK_PLUGINS );
-	pcNode = new os::VLayoutNode( "plugins_node" );
+	os::VLayoutNode* pcNode = new os::VLayoutNode( "plugins_node" );
 	pcNode->SetBorders( os::Rect( 5, 5, 5, 5 ) );
 	for( const os::String& zFile : m_azPlugins )
 	{

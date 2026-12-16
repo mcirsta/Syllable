@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Заголовки окон
 MSG_FONT_TOOLWINDOW				Окно инструментов
 MSG_FONT_SMOOTH					A_nti-Aliasing (Сглаживание краёв символов)
 MSG_FONT_EXAMPLE				Образец выбранного шрифта
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Раскладка клавиатуры
 MSG_KEYBOARD_TEST				Проверочное поле (Сначала примените произведённые изменения)

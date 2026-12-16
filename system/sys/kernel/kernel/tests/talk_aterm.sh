@@ -73,8 +73,8 @@ black="00.00.00"
 red="bf.00.00"
 green="00.bf.00"
 selected="80.80.80"
-menu="cc.cc.cc"
-window="aa.aa.aa"
+menu="d7.d7.d7"
+window="d3.d3.d3"
 white="ff.ff.ff"
 
 start_server
@@ -110,14 +110,14 @@ answer word beta
 # the menu of the right button, Settings: a red background, saved
 point 300 180
 click 2
-check "full $menu 380 198 28 8" "no menu"
-push 330 203
-check "full $window 200 316 180 16" "no window with the settings"
-push 553 221
-check "full $white 500 290 40 36" "no list of colors"
-push 500 250
-check "done_with $white 500 290 40 36" "the list of colors does not close"
-push 490 327
+check "full $menu 380 200 28 8" "no menu"
+push 330 206
+check "full $window 200 320 180 16" "no window with the settings"
+push 579 219
+check "full $white 510 290 40 36" "no list of colors"
+push 500 253
+check "done_with $white 510 290 40 36" "the list of colors does not close"
+push 500 330
 check "cell 70 20 $red" "the background is not red"
 
 # larger, by the corner of the window, which goes by whole characters
@@ -156,7 +156,7 @@ idle 5 2 aterm
 keys ". /boot/pidof"
 say 'until [ -s /boot/pid ]; do sleep 0.2; done; kill -0 $(cat /boot/pid) && echo there$((1+1))\n'
 expect "there2"
-push 104 91
+push 986 88
 say 'wait %%2; echo closed$((1+1)); cat /boot/aterm.log\n'
 expect "closed2"
 say 'while kill -0 $(cat /boot/pid) 2> /dev/null; do sleep 0.2; done; echo gone$((1+1))\n'

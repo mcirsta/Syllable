@@ -93,7 +93,7 @@ public:
 	
 		/* create buttons */
 		m_pcOk = new os::Button( os::Rect(), "ok", 
-						GS( ID_MSG_NEWDIR_WINDOW_OK_BUTTON, "Ok" ), new os::Message( 0 ), os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_BOTTOM );
+						GS( ID_MSG_NEWDIR_WINDOW_OK_BUTTON, "OK" ), new os::Message( 0 ), os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_BOTTOM );
 	
 		
 		pcHNode->AddChild( new os::HLayoutSpacer( "" ) );
@@ -137,7 +137,7 @@ public:
 					os::String zBuffer;
 					zBuffer.Format( GS( ID_MSG_NEWDIR_ERROR_TEXT, "The directory %s could not be created!" ).c_str(), cName.c_str() );
 					zBuffer += os::String( "\n" ) + strerror( nError );
-					os::Alert* pcAlert = new os::Alert( GS( ID_MSG_NEWDIR_ERROR_TITLE, "New directory" ), zBuffer, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_NEWDIR_ERROR_CLOSE, "Ok" ).c_str(), NULL );
+					os::Alert* pcAlert = new os::Alert( GS( ID_MSG_NEWDIR_ERROR_TITLE, "New directory" ), zBuffer, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_NEWDIR_ERROR_CLOSE, "OK" ).c_str(), NULL );
 					pcAlert->Go( new os::Invoker( 0 ) );
 				}
 				

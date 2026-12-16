@@ -350,7 +350,7 @@ public:
 		os::HLayoutNode* pcHButtons = new os::HLayoutNode( "h_buttons", 0.0f );
 		
 		m_pcOk = new os::Button( os::Rect(), "ok", 
-						GS( ID_MSG_FILEINFO_WINDOW_OK_BUTTON, "Ok" ), new os::Message( 0 ), os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_BOTTOM );
+						GS( ID_MSG_FILEINFO_WINDOW_OK_BUTTON, "OK" ), new os::Message( 0 ), os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_BOTTOM );
 		pcHButtons->AddChild( new os::HLayoutSpacer( "" ) );
 		pcHButtons->AddChild( m_pcOk, 0.0f );
 	
@@ -474,7 +474,7 @@ private:
 		zText.Format( GS( ID_MSG_FILEINFO_ERROR_TYPE, "The type of %s cannot be changed:\n%s" ).c_str(), os::Path( m_zFile ).GetLeaf().c_str(), strerror( errno ) );
 		if( nFd >= 0 )
 			close( nFd );
-		os::Alert* pcAlert = new os::Alert( GS( ID_MSG_FILEINFO_WINDOW_TITLE, "Info" ), zText, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_FILEINFO_WINDOW_OK_BUTTON, "Ok" ).c_str(), NULL );
+		os::Alert* pcAlert = new os::Alert( GS( ID_MSG_FILEINFO_WINDOW_TITLE, "Info" ), zText, os::Alert::ALERT_WARNING, 0, GS( ID_MSG_FILEINFO_WINDOW_OK_BUTTON, "OK" ).c_str(), NULL );
 		pcAlert->Go( new os::Invoker( 0 ) );
 	}
 

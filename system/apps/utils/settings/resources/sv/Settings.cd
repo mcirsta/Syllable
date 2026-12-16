@@ -58,7 +58,6 @@ MSG_FONT_WINDOW					Fönster
 MSG_FONT_TOOLWINDOW				Verktygsfönster
 MSG_FONT_SMOOTH					A_nti-Aliasing (Jämnar ut typsnittskanter)
 MSG_FONT_EXAMPLE				Exempel på valt typsnitt
-MSG_FONT_EXAMPLE_TEXT			The quick brown fox jumps over the lazy dog
 
 MSG_KEYBOARD_KEYMAP=600			Tangentbordsupplägg
 MSG_KEYBOARD_TEST				Testområde (Verkställ ändringar först)

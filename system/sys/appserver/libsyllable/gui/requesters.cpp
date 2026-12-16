@@ -1489,7 +1489,7 @@ Alert::Alert( const String & cTitle, const String & cText, alert_icon nAlertNum,
  * \code
  *  Window* pcWindow = new Window(Rect(100,100,500,500),"","Alert test")
  *  View* pcView = new View(Rect(),"");
- *  Button* pcButton  = new Button(Rect(),"","Ok", new Message(NULL));
+ *  Button* pcButton  = new Button(Rect(),"","OK", new Message(NULL));
  *  pcButton->SetTarget(pcWindow) //bad example, but it shows how to do it
  *  Alert * pcAlert("Test",pcView);
  * \endcode

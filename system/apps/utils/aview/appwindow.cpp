@@ -146,7 +146,8 @@ void AViewWindow::HandleMessage( Message *pcMessage )
 	{
 		case ID_APP_ABOUT:
 		{
-			Alert *pcAbout = new Alert( MSG_ABOUTWND_TITLE, MSG_ABOUTWND_TEXT, Alert::ALERT_INFO, 0, MSG_ABOUTWND_OK.c_str(), NULL );
+			static BitmapImage *pcIcon = LoadPicture( "icon48x48.png" );
+			Alert *pcAbout = new Alert( MSG_ABOUTWND_TITLE, MSG_ABOUTWND_TEXT, pcIcon->LockBitmap(), 0, MSG_ABOUTWND_OK.c_str(), NULL );
 			pcAbout->CenterInWindow( this );
 			pcAbout->Go( new Invoker( 0 ) );
 			break;
