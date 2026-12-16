@@ -374,6 +374,13 @@ void DockView::UpdateSyllableMenu()
 		m_pcSyllableMenu->Update( m_pcWin->GetRegistrar(), m_pcWin );
 }
 
+/* Waits until the thread of an open menu is done with it */
+void DockView::DeleteSyllableMenu()
+{
+	delete( m_pcSyllableMenu );
+	m_pcSyllableMenu = NULL;
+}
+
 DockWin::DockWin() : 
 			os::Window( os::Rect(), "dock_win", "Dock", 
 				os::WND_NO_BORDER, os::ALL_DESKTOPS )
@@ -465,6 +472,8 @@ DockWin::~DockWin()
 	delete( m_pcDefaultWindowIcon );
 	for( uint i = 0; i < m_pcIcons.size(); i++ )
 		delete( m_pcIcons[i] );
+	/* An open menu asks the registrar for its icons while it is drawn */
+	m_pcView->DeleteSyllableMenu();
 	if( m_pcManager )
 		m_pcManager->Put();
 }

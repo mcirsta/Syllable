@@ -129,6 +129,7 @@ public:
 	virtual void MouseUp( const os::Point & cPosition, uint32_t nButton, os::Message * pcData );
 	void SetSyllableMenuClosed();
 	void UpdateSyllableMenu();
+	void DeleteSyllableMenu();
 	void DeselectIcon();
 private:
 	os::Rect GetIconFrame( int nIcon );

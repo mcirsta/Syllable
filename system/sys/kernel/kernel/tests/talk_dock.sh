@@ -94,15 +94,19 @@ say 'cd /; echo made$((1+1))\n'
 expect "made2" 60
 say 'Dock & dock=$!\n'
 dock
-say 'registrar &\n'
+say 'registrar & registrar=$!\n'
 
 # It ends with the menu and a category open: their windows have to end
 # without it. (With few applications a mistake there can go unseen, as the
-# memory of the menu is not given back.)
+# memory of the menu is not given back.) The registrar stops while
+# the second category asks it for icons, and goes on when the dock is ending.
 menu full bright "5 260 80 30" bright "$open"
 push 60 46
 is bright "140 240 80 30" "no eight applications in the category"
-say '/boot/desk logout; wait $dock; echo dock ended $?\n'
+say 'kill -STOP $registrar; echo stopped$((1+1))\n'
+expect "stopped2"
+push 60 78
+say '/boot/desk logout; sleep 1; kill -CONT $registrar; wait $dock; echo dock ended $?\n'
 expect "dock ended 0" 20
 wait_gone logout
 say 'rm /usr/share/applications/*[1-8].desktop; ls /usr/share/applications; echo only$((1+1))\n'
