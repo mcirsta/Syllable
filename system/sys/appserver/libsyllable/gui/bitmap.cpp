@@ -19,6 +19,7 @@
  */
 
 #include <malloc.h>
+#include <errno.h>
 #include <util/application.h>
 #include <gui/bitmap.h>
 #include <gui/window.h>
@@ -60,6 +61,11 @@ Bitmap::Bitmap( int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags 
 	if( nFlags & SHARE_FRAMEBUFFER )
 	{
 		m_hArea = clone_area( "bm_clone", ( void ** )&m_pRaster, AREA_FULL_ACCESS, AREA_NO_LOCK, hArea );
+		if( m_hArea < 0 )
+		{
+			Application::GetInstance()->DeleteBitmap( m_hHandle );
+			throw( GeneralFailure( "Failed to map bitmap", ENOMEM ) );
+		}
 	}
 	else
 	{

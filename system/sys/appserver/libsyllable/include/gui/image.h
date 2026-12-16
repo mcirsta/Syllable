@@ -142,6 +142,7 @@ class BitmapImage : public Image
 public:
     BitmapImage( uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
     BitmapImage( const BitmapImage &cSource, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
+    BitmapImage( const BitmapImage &cSource, const Point &cSize, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
     BitmapImage( StreamableIO* pcSource, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
     BitmapImage( const uint8_t *pData, const IPoint &cSize, color_space eColorSpace, uint32_t nFlags = Bitmap::SHARE_FRAMEBUFFER );
     virtual ~BitmapImage();

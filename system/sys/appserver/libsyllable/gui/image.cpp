@@ -3,6 +3,8 @@
 #include <util/exceptions.h>
 #include <gui/image.h>
 #include <assert.h>
+#include <errno.h>
+#include <memory>
 
 #define CLAMP255( x )	( x > 255 ? 255 : x )
 
@@ -224,6 +226,34 @@ BitmapImage::BitmapImage( const BitmapImage & cSource, uint32_t nFlags )
 	*this = cSource;
 }
 
+/** A bitmap with the contents of another one, scaled, or an empty one if that
+ * is NULL. An exception tells that there is no memory for it. */
+static Bitmap *ScaledBitmap( Bitmap * pcSource, const Point & cSize, color_space eColorSpace, uint32_t nFlags )
+{
+	std::unique_ptr<Bitmap> pcBitmap( new Bitmap( std::max( (int)cSize.x, 1 ), std::max( (int)cSize.y, 1 ), eColorSpace, nFlags ) );
+
+	if( pcSource != NULL )
+		Scale( pcSource, pcBitmap.get(), filter_lanczos3 );
+	return pcBitmap.release();
+}
+
+/**
+ * Constructor for a scaled copy
+ *  \param	cSource BitmapImage object to copy, which stays as it is.
+ *  \param	cSize The size of the copy.
+ *  \param	nFlags Bitmap flags, see os::Bitmap. SHARE_FRAMEBUFFER is assumed.
+ * \note	An exception is thrown if there is no memory for the copy.
+ * \sa SetSize()
+ *****************************************************************************/
+BitmapImage::BitmapImage( const BitmapImage & cSource, const Point & cSize, uint32_t nFlags )
+{
+	nFlags |= Bitmap::SHARE_FRAMEBUFFER;
+	std::unique_ptr<Bitmap> pcBitmap( ScaledBitmap( cSource.m->m_pcBitmap, cSize, cSource.GetColorSpace(), nFlags ) );
+	m = new BitmapImage::Private;
+	m->m_nBitmapFlags = nFlags;
+	m->SetBitmap( pcBitmap.release() );
+}
+
 /**
  * Constructor
  *  \param	pcSource A pointer to a StreamableIO object. Could be a file,
@@ -414,6 +444,7 @@ status_t BitmapImage::Load( StreamableIO * pcSource, const String & cType )
 	}
 	catch( ... )
 	{
+		delete trans;
 		return -1;
 	}
 	return -1;
@@ -551,19 +582,15 @@ void BitmapImage::Draw( const Rect & cSource, const Rect & cDest, View * pcView 
  *****************************************************************************/
 status_t BitmapImage::SetSize( const Point & cSize )
 {
-	Bitmap *bmap = new Bitmap( (int)cSize.x, (int)cSize.y, GetColorSpace(), m->m_nBitmapFlags );
-
-	if( bmap )
+	try
 	{
-		if( m->m_pcBitmap )
-		{
-			Scale( m->m_pcBitmap, bmap, filter_lanczos3 );
-		}
-
-		m->SetBitmap( bmap );
+		m->SetBitmap( ScaledBitmap( m->m_pcBitmap, cSize, GetColorSpace(), m->m_nBitmapFlags ) );
 	}
-
-	return -1;
+	catch( std::exception & )
+	{
+		return -ENOMEM;
+	}
+	return 0;
 }
 
 /** Get bitmap size
@@ -1151,7 +1178,8 @@ int clamp( int v, int l, int h )
 
 contriblist *CalcFilterWeight( float scale, float filterwidth, int srcsize, int dstsize, scale_filterfunc * filterfunc )
 {
-	contriblist *contriblists = new contriblist[dstsize];
+	std::unique_ptr < contriblist[] > cLists( new contriblist[dstsize] () );
+	contriblist *contriblists = cLists.get();
 
 	float size;
 	float fscale;
@@ -1186,6 +1214,8 @@ contriblist *CalcFilterWeight( float scale, float filterwidth, int srcsize, int 
 				sourcepos = ( srcsize - j ) + srcsize - 1;
 			else
 				sourcepos = j;
+			/* the filter may be wider than the whole bitmap */
+			sourcepos = clamp( sourcepos, 0, srcsize - 1 );
 			int newcontrib = contriblists[i].contribcnt++;
 
 			contriblists[i].contribs[newcontrib].sourcepos = sourcepos;
@@ -1211,7 +1241,7 @@ contriblist *CalcFilterWeight( float scale, float filterwidth, int srcsize, int 
 
 	}
 
-	return contriblists;
+	return cLists.release();
 }
 
 //-----------------------------------------------------------------------------
@@ -1279,7 +1309,8 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 
 	uint32_t *srcbitmap_bits = ( uint32_t * )srcbitmap->LockRaster();
 	uint32_t *dstbitmap_bits = ( uint32_t * )dstbitmap->LockRaster();
-	uint32_t *tmpbitmap_bits = new uint32_t[tmpbitmap_width * tmpbitmap_height];
+	std::unique_ptr < uint32_t[] > cTmpBits( new uint32_t[tmpbitmap_width * tmpbitmap_height] );
+	uint32_t *tmpbitmap_bits = cTmpBits.get();
 
 	int srcbitmap_bpr = srcbitmap->GetBytesPerRow() / 4;
 	int dstbitmap_bpr = dstbitmap->GetBytesPerRow() / 4;
@@ -1289,7 +1320,8 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 	float yscale = float ( dstbitmap_height ) / float ( srcbitmap_height );
 
 //--
-	contriblist *contriblists = CalcFilterWeight( xscale, filterwidth, srcbitmap_width, dstbitmap_width, filterfunc );
+	std::unique_ptr < contriblist[] > cLists( CalcFilterWeight( xscale, filterwidth, srcbitmap_width, dstbitmap_width, filterfunc ) );
+	contriblist *contriblists = cLists.get();
 
 	for( int iy = 0; iy < tmpbitmap_height; iy++ )
 	{
@@ -1325,13 +1357,13 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 		}
 	}
 
-	delete[]contriblists;
 //--
 
-	contriblists = CalcFilterWeight( yscale, filterwidth, srcbitmap_height, dstbitmap_height, filterfunc );
+	cLists.reset( CalcFilterWeight( yscale, filterwidth, srcbitmap_height, dstbitmap_height, filterfunc ) );
+	contriblists = cLists.get();
 
 	// help cache coherency:
-	uint32_t *bitmaprow = new uint32_t[tmpbitmap_height];
+	std::unique_ptr < uint32_t[] > bitmaprow( new uint32_t[tmpbitmap_height] );
 
 	for( int ix = 0; ix < dstbitmap_width; ix++ )
 	{
@@ -1365,10 +1397,6 @@ void Scale( Bitmap * srcbitmap, Bitmap * dstbitmap, bitmapscale_filtertype filte
 			dstbitmap_bits[ix + iy * dstbitmap_bpr] = ( rweight ) | ( gweight << 8 ) | ( bweight << 16 ) | ( aweight << 24 );
 		}
 	}
-
-	delete[]bitmaprow;
-	delete[]contriblists;
-	delete[]tmpbitmap_bits;
 }
 
 //-----------------------------------------------------------------------------
