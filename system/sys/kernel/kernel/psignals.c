@@ -503,6 +503,12 @@ int handle_signals( SysCallRegs_s *psRegs )
 	}
 	if ( is_signal_pending() )
 	{
+		/* Most of what a signal does can sleep: a child's memory is freed,
+		 * a frame is written to the stack, the thread stops or ends. On the
+		 * way back from an interrupt, interrupts are off. */
+		uint32 nFlg = get_cpu_flags();
+
+		sti();
 		// copy signal mask into a 64-bit variable
 		uint64_t nSigMask = ( psThread->tr_sSigPend.__val[0] & ( ~psThread->tr_sSigBlock.__val[0] ) ) |
 			( ( uint64_t )( psThread->tr_sSigPend.__val[1] & ( ~psThread->tr_sSigBlock.__val[1] ) ) << 32 );
@@ -554,15 +560,7 @@ int handle_signals( SysCallRegs_s *psRegs )
 					case SIGSTOP:
 						printk( "Halted by signal %d\n", nSigNum );
 						psThread->tr_nExitCode = nSigNum;
-						{
-							/* It sleeps: on the way back from an
-							   interrupt, interrupts are off */
-							uint32 nFlg = get_cpu_flags();
-
-							sti();
-							stop_thread( ( psThread->tr_apsSigHandlers[SIGCHLD - 1].sa_flags & SA_NOCLDSTOP ) == 0 );
-							put_cpu_flags( nFlg );
-						}
+						stop_thread( ( psThread->tr_apsSigHandlers[SIGCHLD - 1].sa_flags & SA_NOCLDSTOP ) == 0 );
 						/* Continued. Signals have come while the thread was stopped,
 						 * so look at all of them again.
 						 */
@@ -603,10 +601,6 @@ int handle_signals( SysCallRegs_s *psRegs )
 							psThread->tr_psProcess->pr_bExitGroup = true;
 							sys_kill_proc( psThread->tr_psProcess->tc_hProcID, SIGKILL );
 						}
-						/* do_exit() waits for locks: on the way back
-						   from an interrupt, interrupts are off, as
-						   Linux has them on before it ends a task */
-						sti();
 						if ( psRegs != NULL )
 						{
 							/* the others were sent SIGKILL, above or
@@ -624,6 +618,7 @@ int handle_signals( SysCallRegs_s *psRegs )
 				else if ( psRegs != NULL )
 				{
 					handle_signal( nSigNum, psHandler, psRegs, sOldBlockMask );
+					put_cpu_flags( nFlg );
 					return ( 1 );
 				}
 			}
@@ -632,6 +627,7 @@ int handle_signals( SysCallRegs_s *psRegs )
 				nSigMask >>= 1;
 			}
 		}
+		put_cpu_flags( nFlg );
 	}
 
 	if ( bRestoreMask )
