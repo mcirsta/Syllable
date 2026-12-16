@@ -739,17 +739,13 @@ int tcb_dealloc( TCPCtrl_s *psTCPCtrl, bool bForceUnlink )
 	while ( psTCPCtrl->tcb_psFirstClient )
 	{
 		TCPCtrl_s *psClient = psTCPCtrl->tcb_psFirstClient;
-		char zBuf[64];
 
 		psTCPCtrl->tcb_psFirstClient = psClient->tcb_psNextClient;
 		psClient->tcb_psParent = NULL;
-
-		format_ipaddress( zBuf, psClient->tcb_rip );
-
-		printk( "tcb_dealloc() delete client from %s:%d\n", zBuf, psClient->tcb_rport );
-		tcb_dealloc( psClient, true );
-
 		psTCPCtrl->tcb_nNumClients--;
+
+		/* tcp_in() may be at work on it: tcp_out() deletes it when it is not busy */
+		tcp_create_event( psClient, DELETE, 0, true );
 	}
 
 	if ( psTCPCtrl->tcb_psParent != NULL )	// Remove from parent (if any)
