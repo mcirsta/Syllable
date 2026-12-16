@@ -106,6 +106,8 @@ private:
 	RegistrarUser* GetUser( const os::String& zUser );
 	FileType* GetType( const os::String& zUser, const os::String& zMimeType );
 	void TypeChanges( const os::String& zUser, FileType* pcType );
+	const FileType* FindType( const std::vector<FileType>& cTypes, const os::String& zMimeType );
+	std::vector<os::String> HandlersOf( const RegistrarUser* psUser, const FileType* pcType, const os::String& zMimeType );
 	void Login( Message* pcMessage );
 	void Logout( Message* pcMessage );
 	void GetTypeCount( Message* pcMessage );
@@ -125,6 +127,7 @@ private:
 	void UpdateAppList( RegistrarUser* psUser, bool bForce );
 	void ProcessKilled( Message* pcMessage );
 	
+	std::vector<FileType> m_cSystemTypes;	/* As a new system has them */
 	std::vector<RegistrarUser> m_cUsers;
 	os::NodeMonitor* m_pcAppMonitor;
 	os::Event* m_pcAppListEvent;

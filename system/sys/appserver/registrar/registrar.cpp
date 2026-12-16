@@ -86,7 +86,21 @@ Registrar::Registrar()
 {
 	m_cUsers.clear();
 	m_pcAppMonitor = NULL;
-	
+
+	for( const auto& sType : g_asTypes )
+	{
+		FileType cFileType;
+		std::istringstream cList( sType.pzExtensions );
+		std::string zExt;
+		cFileType.m_bSystem = true;
+		cFileType.m_zMimeType = sType.pzMimeType;
+		cFileType.m_zIdentifier = sType.pzName;
+		cFileType.m_zIcon = sType.pzIcon;
+		while( cList >> zExt )
+			cFileType.m_cExtensions.push_back( zExt );
+		m_cSystemTypes.push_back( cFileType );
+	}
+
 	/* Load the database of the user whose session it is. init starts the
 	   registrar with the session, as that user. */
 	struct passwd* psUser = getpwuid( getuid() );
@@ -232,22 +246,9 @@ void Registrar::LoadTypes( os::String zUser, port_id hPort, int64_t nProcess )
 	}
 
 	/* The system's, except those that the user has changed */
-	for( const auto& sType : g_asTypes )
-	{
-		FileType cFileType;
-		std::istringstream cList( sType.pzExtensions );
-		std::string zExt;
-
-		cFileType.m_bSystem = true;
-		cFileType.m_zMimeType = sType.pzMimeType;
-		cFileType.m_zIdentifier = sType.pzName;
-		cFileType.m_zIcon = sType.pzIcon;
-		while( cList >> zExt )
-			cFileType.m_cExtensions.push_back( zExt );
-		if( std::none_of( cUser.m_cTypes.begin(), cUser.m_cTypes.end(), [&]( const FileType& cType ) {
-			return( cType.m_zMimeType == cFileType.m_zMimeType ); } ) )
+	for( const FileType& cFileType : m_cSystemTypes )
+		if( FindType( cUser.m_cTypes, cFileType.m_zMimeType ) == NULL )
 			cUser.m_cTypes.push_back( cFileType );
-	}
 	m_cUsers.push_back( cUser );
 }
 
@@ -261,6 +262,15 @@ RegistrarUser* Registrar::GetUser( const os::String& zUser )
 			return( &m_cUsers[i] );
 		}
 	}
+	return( NULL );
+}
+
+/* Return the type in a list, NULL if it is not there */
+const FileType* Registrar::FindType( const std::vector<FileType>& cTypes, const os::String& zMimeType )
+{
+	for( const FileType& cType : cTypes )
+		if( cType.m_zMimeType == zMimeType )
+			return( &cType );
 	return( NULL );
 }
 
@@ -375,115 +385,62 @@ void Registrar::Logout( Message* pcMessage )
 	}
 }
 
-/* Return the number of registered file types */
+/* Return the number of registered file types, or with "system" of those that the
+   system has */
 void Registrar::GetTypeCount( Message* pcMessage )
 {
-	int32_t nCount = 0;
 	os::String zUser;
-	if( pcMessage->FindString( "user", &zUser ) != 0 )
+	bool bSystem = false;
+	const RegistrarUser* psUser;
+
+	if( pcMessage->FindString( "user", &zUser ) != 0 || ( psUser = GetUser( zUser ) ) == NULL )
 	{
+		pcMessage->SendReply( REGISTRAR_ERROR );
 		return;
 	}
-	
-	for( uint i = 0; i < m_cUsers.size(); i++ )
-	{
-		if( m_cUsers[i].m_zUser == zUser )
-		{
-			nCount += (int32_t)m_cUsers[i].m_cTypes.size();
-			break;
-		}
-	}
-	
-	//std::cout<<nCount<<" registered types"<<std::endl;
-	
-	
+	pcMessage->FindBool( "system", &bSystem );
 	os::Message cReply( REGISTRAR_OK );
-	cReply.AddInt32( "count", nCount );
+	cReply.AddInt32( "count", bSystem ? m_cSystemTypes.size() : psUser->m_cTypes.size() );
 	pcMessage->SendReply( &cReply );
-	
 }
 
-/* Return a requested type */
+/* Return a requested type: the one with the mimetype or the index, or with
+   "system" the one that the system has */
 void Registrar::GetType( Message* pcMessage )
 {
-	int64_t nCount = 0;
 	os::String zUser;
-	bool bUseMimeType = false;
 	os::String zMimeType;
-	int32_t nIndex;
-	if( pcMessage->FindString( "user", &zUser ) != 0 )
+	int32_t nIndex = -1;
+	bool bSystem = false;
+	RegistrarUser* psUser = NULL;
+	const FileType* pcType = NULL;
+
+	if( pcMessage->FindString( "user", &zUser ) == 0 && ( psUser = GetUser( zUser ) ) != NULL )
 	{
+		pcMessage->FindBool( "system", &bSystem );
+		const std::vector<FileType>& cTypes = bSystem ? m_cSystemTypes : psUser->m_cTypes;
+		if( pcMessage->FindString( "mimetype", &zMimeType ) == 0 )
+			pcType = FindType( cTypes, zMimeType );
+		else if( pcMessage->FindInt32( "index", &nIndex ) == 0 && nIndex >= 0 && (size_t)nIndex < cTypes.size() )
+			pcType = &cTypes[nIndex];
+	}
+	if( pcType == NULL )
+	{
+		pcMessage->SendReply( REGISTRAR_ERROR );
 		return;
 	}
-	
-	if( pcMessage->FindString( "mimetype", &zMimeType ) == 0 )
-	{
-		bUseMimeType = true;
-		//std::cout<<"Using mimetype "<<zMimeType.c_str()<<std::endl;
-	} else
-	{
-		if( pcMessage->FindInt32( "index", &nIndex ) != 0 )
-		{
-			return;
-		}
-		//std::cout<<"Using index "<<nIndex<<std::endl;
-	}
-	
-	if( bUseMimeType )
-	{
-		/* Use mimetype */
-		FileType* pcType = GetType( zUser, zMimeType );
-		if( !pcType )
-		{
-			pcMessage->SendReply( REGISTRAR_ERROR );
-			return;
-		}
-		
-		os::Message cMsg( REGISTRAR_OK );
-		cMsg.AddString( "mimetype", pcType->m_zMimeType );
-		cMsg.AddString( "identifier", pcType->m_zIdentifier );
-		cMsg.AddString( "icon", pcType->m_zIcon );
-		cMsg.AddInt32( "extension_count", pcType->m_cExtensions.size() );
-		for( uint j = 0; j < pcType->m_cExtensions.size(); j++ )
-			cMsg.AddString( "extension", pcType->m_cExtensions[j] );
-		cMsg.AddInt32( "handler_count", pcType->m_cHandlers.size() );
-		for( uint j = 0; j < pcType->m_cHandlers.size(); j++ )
-			cMsg.AddString( "handler", pcType->m_cHandlers[j] );
-		cMsg.AddString( "default_handler", pcType->m_zDefaultHandler );
-		pcMessage->SendReply( &cMsg );	
-	}
-	else 
-	{
-		/* Use index */
-		for( uint i = 0; i < m_cUsers.size(); i++ )
-		{
-			/* Calculate index */
-			if( ( m_cUsers[i].m_zUser == zUser ) && ( nIndex >= 0 ) 
-					&& ( nIndex < nCount + m_cUsers[i].m_cTypes.size() ) )
-			{
-				nIndex -= nCount;
-				os::Message cMsg( REGISTRAR_OK );
-				cMsg.AddString( "mimetype", m_cUsers[i].m_cTypes[nIndex].m_zMimeType );
-				cMsg.AddString( "identifier", m_cUsers[i].m_cTypes[nIndex].m_zIdentifier );
-				cMsg.AddString( "icon", m_cUsers[i].m_cTypes[nIndex].m_zIcon );
-				//cMsg.AddBool( "usertype", m_cUsers[i].m_zUser == zUser );
-				cMsg.AddInt32( "extension_count", m_cUsers[i].m_cTypes[nIndex].m_cExtensions.size() );
-				for( uint j = 0; j < m_cUsers[i].m_cTypes[nIndex].m_cExtensions.size(); j++ )
-					cMsg.AddString( "extension", m_cUsers[i].m_cTypes[nIndex].m_cExtensions[j] );
-				cMsg.AddInt32( "handler_count", m_cUsers[i].m_cTypes[nIndex].m_cHandlers.size() );
-				for( uint j = 0; j < m_cUsers[i].m_cTypes[nIndex].m_cHandlers.size(); j++ )
-					cMsg.AddString( "handler", m_cUsers[i].m_cTypes[nIndex].m_cHandlers[j] );
-				cMsg.AddString( "default_handler", m_cUsers[i].m_cTypes[nIndex].m_zDefaultHandler );
-				pcMessage->SendReply( &cMsg );	
-				return;
-			}
-		}
-		//std::cout<<"Could not find type!"<<std::endl;
-	}
-	pcMessage->SendReply( REGISTRAR_ERROR );
-	
+	os::Message cReply( REGISTRAR_OK );
+	cReply.AddString( "mimetype", pcType->m_zMimeType );
+	cReply.AddString( "identifier", pcType->m_zIdentifier );
+	cReply.AddString( "icon", pcType->m_zIcon );
+	cReply.AddInt32( "extension_count", pcType->m_cExtensions.size() );
+	for( const os::String& zExtension : pcType->m_cExtensions )
+		cReply.AddString( "extension", zExtension );
+	UpdateAppList( psUser, false );
+	AddHandlers( &cReply, psUser, pcType, pcType->m_zMimeType );
+	cReply.AddInt32( "own_handler_count", pcType->m_cHandlers.size() );
+	pcMessage->SendReply( &cReply );
 }
-
 
 /* Register a type */
 void Registrar::RegisterType( Message* pcMessage )
@@ -584,8 +541,12 @@ void Registrar::UnregisterType( Message* pcMessage )
 			{
 				if( m_cUsers[i].m_cTypes[j].m_zMimeType == zMimeType )
 				{
-					/* Delete it */
-					m_cUsers[i].m_cTypes.erase( m_cUsers[i].m_cTypes.begin() + j );
+					/* Delete it. One that the system has is as it has it again. */
+					const FileType* pcSystem = FindType( m_cSystemTypes, zMimeType );
+					if( pcSystem != NULL )
+						m_cUsers[i].m_cTypes[j] = *pcSystem;
+					else
+						m_cUsers[i].m_cTypes.erase( m_cUsers[i].m_cTypes.begin() + j );
 					m_cUsers[i].m_bChanged = true;
 					if( pcMessage->IsSourceWaiting() )
 						pcMessage->SendReply( REGISTRAR_OK );
@@ -731,6 +692,7 @@ void Registrar::ClearTypeHandlers( Message* pcMessage )
 	{
 		TypeChanges( zUser, pcType );
 		pcType->m_cHandlers.clear();
+		pcType->m_zDefaultHandler = "";
 		//std::cout<<"Handlers cleared"<<std::endl;
 		if( pcMessage->IsSourceWaiting() )
 			pcMessage->SendReply( REGISTRAR_OK );
@@ -853,18 +815,17 @@ void Registrar::SetDefaultHandler( Message* pcMessage )
 	if( pcType )
 	{
 	
-		/* Go through the handler list */
-		for( uint h = 0; h < pcType->m_cHandlers.size(); h++ )
+		RegistrarUser* psUser = GetUser( zUser );
+		UpdateAppList( psUser, false );
+		const std::vector<os::String> cHandlers = HandlersOf( psUser, pcType, zMimeType );
+		if( std::find( cHandlers.begin(), cHandlers.end(), zHandler ) != cHandlers.end() )
 		{
-			if( pcType->m_cHandlers[h] == zHandler )
-			{
-				/* Set it as the default one */
-				TypeChanges( zUser, pcType );
-				pcType->m_zDefaultHandler = zHandler;
-				if( pcMessage->IsSourceWaiting() )
-					pcMessage->SendReply( REGISTRAR_OK );
-				return;
-			}
+			/* Set it as the default one */
+			TypeChanges( zUser, pcType );
+			pcType->m_zDefaultHandler = zHandler;
+			if( pcMessage->IsSourceWaiting() )
+				pcMessage->SendReply( REGISTRAR_OK );
+			return;
 		}
 		//std::cout<<"Invalid handler"<<std::endl;
 		if( pcMessage->IsSourceWaiting() )
@@ -899,10 +860,9 @@ os::String Registrar::GetAttribute( os::FSNode* pcNode, os::String zAttribute )
 	return( "" );
 }
 
-/* Adds the programs that open a type: those of the type, then the applications
-   whose .desktop file names it. The user's choice is the default, or the first
-   one if there is none. */
-void Registrar::AddHandlers( Message* pcReply, RegistrarUser* psUser, const FileType* pcType, const os::String& zMimeType )
+/* The programs that open a type: those of the type, then the applications whose
+   .desktop file names it */
+std::vector<os::String> Registrar::HandlersOf( const RegistrarUser* psUser, const FileType* pcType, const os::String& zMimeType )
 {
 	std::vector<os::String> cHandlers;
 	if( pcType != NULL )
@@ -911,9 +871,16 @@ void Registrar::AddHandlers( Message* pcReply, RegistrarUser* psUser, const File
 		if( std::find( cApp.cMimeTypes.begin(), cApp.cMimeTypes.end(), zMimeType ) != cApp.cMimeTypes.end() &&
 			std::find( cHandlers.begin(), cHandlers.end(), cApp.zPath ) == cHandlers.end() )
 			cHandlers.push_back( cApp.zPath );
+	return( cHandlers );
+}
 
+/* Adds these programs to an answer. The user's choice is the default, or the
+   first one if there is none or it is gone. */
+void Registrar::AddHandlers( Message* pcReply, RegistrarUser* psUser, const FileType* pcType, const os::String& zMimeType )
+{
+	const std::vector<os::String> cHandlers = HandlersOf( psUser, pcType, zMimeType );
 	os::String zDefault;
-	if( pcType != NULL && !( pcType->m_zDefaultHandler == "" ) )
+	if( pcType != NULL && std::find( cHandlers.begin(), cHandlers.end(), pcType->m_zDefaultHandler ) != cHandlers.end() )
 		zDefault = pcType->m_zDefaultHandler;
 	else if( !cHandlers.empty() )
 		zDefault = cHandlers[0];
@@ -1047,14 +1014,12 @@ void Registrar::GetTypeAndIcon( Message* pcMessage )
 			if( nDot != std::string::npos && nDot + 1 < zLeaf.length() )
 			{
 				const char* pzExtension = zLeaf.c_str() + nDot + 1;
+				/* A type of the user goes before one of the system */
 				for( const FileType& cType : psUser->m_cTypes )
-				{
 					for( const os::String& zExtension : cType.m_cExtensions )
-						if( strcasecmp( zExtension.c_str(), pzExtension ) == 0 )
+						if( strcasecmp( zExtension.c_str(), pzExtension ) == 0 &&
+							( pcType == NULL || ( pcType->m_bSystem && !cType.m_bSystem ) ) )
 							pcType = &cType;
-					if( pcType != NULL )
-						break;
-				}
 			}
 		}
 		if( pcType != NULL )
@@ -1160,7 +1125,7 @@ static std::string ProgramOf( const std::string& zExec )
 /* Reads the .desktop file of an application. Returns false if it gives
    nothing for the menu: no application, one that does not want to be seen, or
    one whose program is not there. */
-static bool ReadDesktopFile( const os::String& zPath, const os::String& zLanguage, RegistrarApp* psApp )
+static bool ReadDesktopFile( const os::String& zPath, const std::vector<os::String>& cLanguages, RegistrarApp* psApp )
 {
 	std::ifstream cFile( zPath.c_str() );
 	std::string zLine;
@@ -1217,8 +1182,15 @@ static bool ReadDesktopFile( const os::String& zPath, const os::String& zLanguag
 		}
 		else if( zKey.compare( 0, 4, "Name" ) == 0 && ( zKey.length() == 4 || zKey[4] == '[' ) )
 		{
+			/* One in the user's first language goes before one in the second */
 			int nFits = 0;
-			if( zKey.length() > 4 && ( nFits = LanguageFits( zKey.substr( 5, zKey.find( ']' ) - 5 ), zLanguage ) ) == 0 )
+			for( size_t i = 0; zKey.length() > 4 && nFits == 0 && i < cLanguages.size(); i++ )
+			{
+				nFits = LanguageFits( zKey.substr( 5, zKey.find( ']' ) - 5 ), cLanguages[i] );
+				if( nFits > 0 )
+					nFits += 2 * ( cLanguages.size() - i );
+			}
+			if( zKey.length() > 4 && nFits == 0 )
 				continue;
 			if( nFits > nNameFits )
 			{
@@ -1238,12 +1210,15 @@ void Registrar::UpdateAppList( RegistrarUser* psUser, bool bForce )
 	if( psUser->m_bAppListValid && !bForce )
 		return;
 
-	/* The names are in the language of the user */
-	os::String zLanguage;
+	/* The names are in the languages of the user. Without any of them, or in
+	   English, they have none. */
+	std::vector<os::String> cLanguages;
 	try {
 		os::Settings* pcSettings = new os::Settings( new os::File( HomeOf( psUser->m_zUser ) + "/Settings/System/Locale" ) );
 		pcSettings->Load();
-		zLanguage = pcSettings->GetString("LANG","",0);
+		os::String zLanguage;
+		for( int i = 0; pcSettings->FindString( "LANG", &zLanguage, i ) == 0 && zLanguage != "en"; i++ )
+			cLanguages.push_back( zLanguage );
 		delete( pcSettings );
 	} catch(...) { }
 
@@ -1263,7 +1238,7 @@ void Registrar::UpdateAppList( RegistrarUser* psUser, bool bForce )
 			const std::string& zName = zFile.const_str();
 			RegistrarApp cApp;
 			if( zName.length() > 8 && zName.compare( zName.length() - 8, 8, ".desktop" ) == 0
-				&& ReadDesktopFile( os::String( APPLICATIONS ) + "/" + zFile, zLanguage, &cApp ) )
+				&& ReadDesktopFile( os::String( APPLICATIONS ) + "/" + zFile, cLanguages, &cApp ) )
 				psUser->m_cApps.push_back( cApp );
 		}
 	} catch( ... )

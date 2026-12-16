@@ -152,7 +152,32 @@ os::String RegistrarFileType::GetHandler( int nIndex )
 	return( cString );
 }
 
+/** Returns the name of a handler.
+ * \par Description:
+ *  Returns the name of a handler: the one of the application, or the file name
+ *  of a program that is none.
+ * \par nIndex - Index.
+ *****************************************************************************/
+os::String RegistrarFileType::GetHandlerName( int nIndex )
+{
+	os::String cString;
 
+	FindString( "handler_name", &cString, nIndex );
+	return( cString );
+}
+
+/** Returns how many handlers belong to the type itself.
+ * \par Description:
+ *  Returns how many of the handlers have been registered for the type. They are
+ *  the first ones; the others are applications that say that they open it.
+ *****************************************************************************/
+int RegistrarFileType::GetOwnHandlerCount()
+{
+	int32_t nCount = 0;
+
+	FindInt32( "own_handler_count", &nCount );
+	return( nCount );
+}
 /** Returns the application count.
  * \par Description:
  *  Returns the application count.
@@ -412,7 +437,8 @@ status_t RegistrarManager::RegisterType( String zMimeType, String zIdentifier, b
 
 /** Unregisters a filetype.
  * \par Description:
- * Unregisters a filetype.
+ * Unregisters a filetype. One that the system has stays, without what has been
+ * changed in it.
  * \param zMimeType - Mimetype of the type.
  * \return 0 if the call was successful.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
@@ -672,16 +698,18 @@ status_t RegistrarManager::ClearTypeHandlers( String zMimeType )
 /** Returns the number of types that are registered for the calling user.
  * \par Description:
  * Returns the number of types that are registered for the calling user.
+ * \param bSystem - Counts the types that a new system has instead.
  * \return The number of types.
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-int32_t RegistrarManager::GetTypeCount()
+int32_t RegistrarManager::GetTypeCount( bool bSystem )
 {
 	int32_t nCount;
 	os::Message cReply;
 	os::Message cMessage( REGISTRAR_GET_TYPE_COUNT );
 	cMessage.AddInt64( "port", GetMsgPort() );
 	cMessage.AddString( "user", m->m_pzUser );
+	cMessage.AddBool( "system", bSystem );
 	m->m_cServerLink.SendMessage( &cMessage, &cReply );
 	if( ( cReply.GetCode() != REGISTRAR_OK ) || ( cReply.FindInt32( "count", &nCount ) != 0 ) )
 		return( -1 );
@@ -692,17 +720,19 @@ int32_t RegistrarManager::GetTypeCount()
  * \par Description:
  * Returns a RegistrarFileType object that describes a specific type.
  * \param nIndex - Index of the type.
+ * \param bSystem - Returns the type as a new system has it.
  * \return The data.
  * \sa GetTypeAndIcon()
  * \author	Arno Klenke (arno_klenke@yahoo.de)
  *****************************************************************************/
-RegistrarFileType RegistrarManager::GetType( int32_t nIndex )
+RegistrarFileType RegistrarManager::GetType( int32_t nIndex, bool bSystem )
 {
 	RegistrarFileType cReply;
 	os::Message cMessage( REGISTRAR_GET_TYPE );
 	cMessage.AddInt64( "port", GetMsgPort() );
 	cMessage.AddString( "user", m->m_pzUser );
 	cMessage.AddInt32( "index", nIndex );
+	cMessage.AddBool( "system", bSystem );
 	m->m_cServerLink.SendMessage( &cMessage, &cReply );
 	if( cReply.GetCode() != REGISTRAR_OK ) 
 	{

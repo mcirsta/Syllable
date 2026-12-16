@@ -76,6 +76,8 @@ public:
 	os::String GetExtension( int nIndex );
 	int GetHandlerCount();
 	os::String GetHandler( int nIndex );	
+	os::String GetHandlerName( int nIndex );
+	int GetOwnHandlerCount();
 };
 
 
@@ -153,9 +155,8 @@ public:
 	status_t RegisterAsTypeHandler( String zMimeType );
 	status_t ClearTypeHandlers( String zMimeType );
 
-	int32_t GetTypeCount();
-	RegistrarFileType GetType( int32_t nIndex );
-	
+	int32_t GetTypeCount( bool bSystem = false );
+	RegistrarFileType GetType( int32_t nIndex, bool bSystem = false );
 	status_t SetDefaultHandler( String zMimeType, Path zHandler );
 	
 	status_t GetTypeAndIcon( String zFile, Point cIconSize, String* zTypeName, Image** pcIcon, Message* pcMessage = NULL );
