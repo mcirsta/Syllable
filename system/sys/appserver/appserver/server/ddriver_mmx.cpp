@@ -185,6 +185,16 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 		psllq_i2r( 3, mm0 ); /* mm0: 0B0B 0B0B */
 		psrlq_i2r( 3, mm1 ); /* mm1: 0G0G 0G0G */
 		psrlq_i2r( 8, mm2 ); /* mm2: 0R0R 0R0R */
+		/* the highest bits again as the lowest: white stays white */
+		movq_r2r( mm0, mm3 );
+		movq_r2r( mm1, mm4 );
+		movq_r2r( mm2, mm5 );
+		psrlw_i2r( 5, mm3 );
+		psrlw_i2r( 6, mm4 );
+		psrlw_i2r( 5, mm5 );
+		por_r2r( mm3, mm0 );
+		por_r2r( mm4, mm1 );
+		por_r2r( mm5, mm2 );
 		movq_r2r( mm0, mm3 ); /* mm3: mm0 */
 		movq_r2r( mm1, mm4 ); /* mm4: mm1 */
 		movq_r2r( mm2, mm5 ); /* mm5: mm2 */
@@ -214,9 +224,9 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 	{
 		uint16_t nBGR = *pS++;
 
-		*pD++ = ( nBGR & 0x1F ) << 3;
-		*pD++ = ( nBGR & 0x7E0 ) >> 3;
-		*pD++ = ( nBGR & 0xF800 ) >> 8;
+		*pD++ = ( nBGR & 0x1F ) << 3 | ( nBGR & 0x1F ) >> 2;
+		*pD++ = ( nBGR & 0x7E0 ) >> 3 | ( nBGR & 0x7E0 ) >> 9;
+		*pD++ = ( nBGR & 0xF800 ) >> 8 | ( nBGR & 0xF800 ) >> 13;
 		*pD++ = 0xff;
 	}
 }

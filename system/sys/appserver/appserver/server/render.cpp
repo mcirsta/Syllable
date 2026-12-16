@@ -1170,6 +1170,15 @@ void Layer::DrawBitMap( SrvBitmap * pcBitMap, Rect cSrcRect, Rect cDstRect )
 	IRect cISrcRect( cSrcRect );
 	IRect cIDstRect( cDstRect + m_cScrollOffset );
 	bool bScaledBlit = ( cISrcRect.Size() != cIDstRect.Size() );
+
+	/* Only DM_COPY, and DM_BLEND from 32 bits a pixel, give a bitmap another
+	   size. With the others it keeps its own, from the top left of cDstRect. */
+	if( bScaledBlit && m_nDrawingMode != DM_COPY
+		&& ( m_nDrawingMode != DM_BLEND || ( pcBitMap->m_eColorSpc != CS_RGB32 && pcBitMap->m_eColorSpc != CS_RGBA32 ) ) )
+	{
+		cIDstRect = IRect( cIDstRect.LeftTop(), cIDstRect.LeftTop() + cISrcRect.Size() );
+		bScaledBlit = false;
+	}
 	
 	if( !pcBitMap->GetBounds().Includes( cISrcRect ) )
 	{

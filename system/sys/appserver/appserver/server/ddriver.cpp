@@ -1775,12 +1775,11 @@ bool DisplayDriver::BltBitmap( SrvBitmap * dstbm, SrvBitmap * srcbm, IRect cSrcR
 }
 
 /* Draws the part cClip of a bitmap that is stretched from cSrcRect to
-   cDstRect. Of the modes only DM_BLEND, from 32 bits a pixel, differs from
-   DM_COPY. */
+   cDstRect, with DM_BLEND, from 32 bits a pixel, or DM_COPY. */
 void DisplayDriver::StretchBitmap( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect, const IRect & cClip, int nMode )
 {
 	LockBitmap( pcDst, pcSrc, cSrcRect, cClip );
-	if( nMode == DM_BLEND && ( pcSrc->m_eColorSpc == CS_RGB32 || pcSrc->m_eColorSpc == CS_RGBA32 ) )
+	if( nMode == DM_BLEND )
 		blit_convert_stretch_alpha( pcDst, pcSrc, cSrcRect, cDstRect, cClip );
 	else
 		blit_convert_stretch_copy( pcDst, pcSrc, cSrcRect, cDstRect, cClip );
