@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stdio.h>
@@ -20,6 +21,7 @@
 
 #define THREADS 4
 #define ROUNDS 20000
+#define YIELDS 1000
 
 static pthread_mutex_t g_sLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_sCond = PTHREAD_COND_INITIALIZER;
@@ -44,6 +46,26 @@ static void nap( int nMilliSeconds )
 	struct timespec sTime = { nMilliSeconds / 1000, nMilliSeconds % 1000 * 1000000 };
 
 	nanosleep( &sTime, NULL );
+}
+
+static volatile int g_nYieldTurn;
+
+/* Waits for its turn by letting others run, YIELDS times. */
+static void *yield_turns( void *pArg )
+{
+	int nOwn = ( int )( long )pArg;
+	int nFailed = 0;
+	int i;
+
+	for ( i = 0; i < YIELDS; ++i )
+	{
+		while ( g_nYieldTurn != nOwn )
+		{
+			nFailed += sched_yield() != 0;
+		}
+		g_nYieldTurn = !nOwn;
+	}
+	return ( void * )( long )nFailed;
 }
 
 static void *count( void *pArg )
@@ -414,6 +436,18 @@ int main( void )
 	pthread_kill( ahThreads[0], SIGUSR1 );
 	pthread_join( ahThreads[0], NULL );
 	printf( "  handled by: %s\n", ( g_nSignalThread == 2 ) ? "the other thread" : ( g_nSignalThread == 1 ) ? "the first thread" : "nobody" );
+
+	printf( "sched_yield()\n" );
+	{
+		long nStart = milliseconds();
+
+		pthread_create( &ahThreads[0], NULL, yield_turns, ( void * )1L );
+		nSum = ( long )yield_turns( NULL );
+		pthread_join( ahThreads[0], &pResult );
+		nSum += ( long )pResult;
+		/* a thread that keeps its time has 100 ms of it at each turn */
+		printf( "  failed: %ld, in time: %s\n", nSum, ( milliseconds() - nStart < 20000 ) ? "yes" : "no" );
+	}
 
 	printf( "a detached thread\n" );
 	{

@@ -1215,6 +1215,14 @@ static int sys_linux_nanosleep( const long *pnUserTime, long *pnUserLeft )
 	return ( sys_clock_nanosleep( LINUX_CLOCK_REALTIME, 0, pnUserTime, pnUserLeft ) );
 }
 
+/** sched_yield(): the thread gives up the rest of its time, so that all that are ready run before it */
+static int sys_sched_yield( void )
+{
+	CURRENT_THREAD->tr_nQuantum = 0;
+	Schedule();
+	return ( 0 );
+}
+
 /** pause(): waits for a signal with the mask as it is. */
 static int sys_pause( void )
 {
@@ -2889,6 +2897,7 @@ static const void *const g_apLinuxCalls[] = {
 	[145] = sys_readv,
 	[146] = sys_writev,
 	[147] = sys_getsid,
+	[158] = sys_sched_yield,
 	[162] = sys_linux_nanosleep,
 	[168] = sys_linux_poll,
 	[172] = sys_linux_prctl,

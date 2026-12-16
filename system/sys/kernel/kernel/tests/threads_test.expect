@@ -20,6 +20,8 @@ ids
   same process: yes, another thread: yes
 signals
   handled by: the other thread
+sched_yield()
+  failed: 0, in time: yes
 a detached thread
   ran: yes
 %fs after calls, page faults and sleeps
