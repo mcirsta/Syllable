@@ -72,6 +72,7 @@ public:
 				  const os::IPoint& cPnt1, const os::IPoint& cPnt2, const os::Color32_s& sColor, int nMode );
     virtual bool	FillRect( SrvBitmap* psBitMap, const os::IRect& cRect, const os::Color32_s& sColor, int nMode );
     virtual bool	BltBitmap( SrvBitmap* pcDstBitMap, SrvBitmap* pcSrcBitMap, os::IRect cSrcRect, os::IRect cDstRect, int nMode, int nAlpha );
+    void			StretchBitmap( SrvBitmap* pcDst, SrvBitmap* pcSrc, const os::IRect& cSrcRect, const os::IRect& cDstRect, const os::IRect& cClip, int nMode );
     
     /* Video overlays */
     virtual bool	CreateVideoOverlay( const os::IPoint& cSize, const os::IRect& cDst, os::color_space eFormat, os::Color32_s sColorKey, area_id *phArea );

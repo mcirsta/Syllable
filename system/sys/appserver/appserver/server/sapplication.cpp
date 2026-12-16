@@ -20,6 +20,7 @@
 
 #include <stdio.h>
 #include <errno.h>
+#include <limits.h>
 
 #include <syllable/msgport.h>
 #include <syllable/areas.h>
@@ -373,24 +374,32 @@ FontNode *SrvApplication::GetFont( uint32_t nID )
 void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags )
 {
 	void *pRaster = NULL;
-	int nSize = nWidth * nHeight * BitsPerPixel( eColorSpc ) / 8;
-
-	nSize = ( nSize + PAGE_SIZE - 1 ) & ~( PAGE_SIZE - 1 );
-
+	int64_t nSize = -1;
 	area_id hArea = -1;
+	SrvBitmap *pcBitmap = NULL;
 
-	if( nFlags & Bitmap::SHARE_FRAMEBUFFER )
+	/* a picture can say that it is larger than an int holds */
+	if( nWidth >= 0 && nWidth <= USHRT_MAX && nHeight >= 0 && nHeight <= USHRT_MAX )
+		nSize = ( ( int64_t )nWidth * nHeight * BitsPerPixel( eColorSpc ) / 8 + PAGE_SIZE - 1 ) & ~( int64_t )( PAGE_SIZE - 1 );
+	if( nSize >= 0 && nSize <= INT_MAX )
 	{
-		hArea = create_area( "bitmap_area", &pRaster, nSize, AREA_FULL_ACCESS, AREA_NO_LOCK );
-		if( hArea < 0 )
+		if( nFlags & Bitmap::SHARE_FRAMEBUFFER )
+			hArea = create_area( "bitmap_area", &pRaster, nSize, AREA_FULL_ACCESS, AREA_NO_LOCK );
+		if( hArea >= 0 || ( nFlags & Bitmap::SHARE_FRAMEBUFFER ) == 0 )
+			pcBitmap = new SrvBitmap( nWidth, nHeight, eColorSpc, ( uint8_t * )pRaster );
+		if( pcBitmap != NULL && pcBitmap->m_pRaster == NULL && nSize > 0 )
 		{
-			AR_CreateBitmapReply_s sReply( -ENOMEM, -1 );
-
-			send_msg( hReply, 0, &sReply, sizeof( sReply ) );
-			return;
+			pcBitmap->Release();
+			pcBitmap = NULL;
 		}
 	}
-	SrvBitmap *pcBitmap = new SrvBitmap( nWidth, nHeight, eColorSpc, ( uint8_t * )pRaster );
+	if( pcBitmap == NULL )
+	{
+		AR_CreateBitmapReply_s sReply( -ENOMEM, -1 );
+
+		send_msg( hReply, 0, &sReply, sizeof( sReply ) );
+		return;
+	}
 
 	pcBitmap->m_hArea = hArea;
 	pcBitmap->m_nFlags = nFlags;

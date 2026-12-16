@@ -1386,12 +1386,14 @@ static inline uint8_t *put_string_op( uint8_t *pCode, uint8_t nOpcode, int nPixe
 }
 
 /* Takes g_cCopyRowLock and makes the row code for pixels of nPixelSize
-   bytes (2 or 4). Returns false, without the lock, when the code would not
-   fit or there is no memory for it. */
-static bool begin_copy_row( int nPixelSize, int nSrcWidth, int nDstWidth, uint32_t nStepX )
+   bytes (2 or 4), which begin nCurrentX (of 65536) into the first source
+   pixel. Returns false, without the lock, when the code would not fit or
+   there is no memory for it. */
+static bool begin_copy_row( int nPixelSize, int nDstWidth, uint32_t nCurrentX, uint32_t nStepX )
 {
 	/* At most nSrcWidth loads, nDstWidth stores and a ret. */
 	const int nOpSize = ( nPixelSize == 2 ) ? 2 : 1;
+	const int nSrcWidth = ( ( nCurrentX + ( nDstWidth - 1 ) * nStepX ) >> 16 ) + 1;
 
 	if( ( nSrcWidth + nDstWidth ) * nOpSize + 1 > COPY_ROW_CODE_SIZE )
 		return ( false );
@@ -1410,7 +1412,6 @@ static bool begin_copy_row( int nPixelSize, int nSrcWidth, int nDstWidth, uint32
 	}
 
 	uint8_t *pCode = put_string_op( g_pCopyRowCode, 0xAD, nPixelSize );
-	uint32_t nCurrentX = 0;
 
 	for( int x = 0; x < nDstWidth; ++x )
 	{
@@ -1439,13 +1440,19 @@ static inline void end_copy_row()
 	g_cCopyRowLock.Unlock();
 }
 
-static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect )
+/* The stretched blits draw the part cClip, which lies in cDstRect, of what
+   cSrcRect gives when it is drawn over all of cDstRect: each pixel is the
+   same whatever part is drawn. */
+static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect, const IRect & cClip )
 {
-	uint32_t nStepX = ( ( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
-	uint32_t nStepY = ( ( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
+	uint32_t nStepX = ( ( uint32_t )( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
+	uint32_t nStepY = ( ( uint32_t )( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
+	uint32_t nStartX = ( cClip.left - cDstRect.left ) * nStepX;
+	uint32_t nStartY = ( cClip.top - cDstRect.top ) * nStepY;
+	int nSrcX = cSrcRect.left + ( nStartX >> 16 );
 	uint32_t nCurrentX = 0;
-	uint32_t nCurrentY = 0;
-	uint32_t nSrcY = cSrcRect.top;
+	uint32_t nCurrentY = nStartY & 0xffff;
+	uint32_t nSrcY = cSrcRect.top + ( nStartY >> 16 );
 			
 	switch ( ( int )pcSrc->m_eColorSpc )
 	{
@@ -1455,24 +1462,24 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			{
 			case CS_RGB16:
 				{
-					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
-					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 2;
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cClip.left, cClip.top, pcDst->m_nBytesPerLine );
+					int nDstModulo = pcDst->m_nBytesPerLine - ( cClip.Width() + 1 ) * 2;
 										
-					bool bRowCode = g_bUseMMX && begin_copy_row( 2, cSrcRect.Width() + 1, cDstRect.Width() + 1, nStepX );
+					bool bRowCode = g_bUseMMX && begin_copy_row( 2, cClip.Width() + 1, nStartX & 0xffff, nStepX );
 					
-					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
+					for( int y = cClip.top; y <= cClip.bottom; ++y )
 					{
-						nCurrentX = 0;
-						uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						nCurrentX = nStartX & 0xffff;
+						uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, nSrcX, nSrcY, pcSrc->m_nBytesPerLine );
 						uint16_t nDst = *pSrc;
 						if( bRowCode )
 						{
 							copy_row( pDst, pSrc );
-							pDst += cDstRect.Width() + 1;
+							pDst += cClip.Width() + 1;
 						}
 						else
 						{
-							for( int x = cDstRect.left; x <= cDstRect.right; ++x )
+							for( int x = cClip.left; x <= cClip.right; ++x )
 							{
 								while( nCurrentX >= 0x10000 ) {
 									pSrc++;
@@ -1497,15 +1504,15 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
-					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 4;
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cClip.left, cClip.top, pcDst->m_nBytesPerLine );
+					int nDstModulo = pcDst->m_nBytesPerLine - ( cClip.Width() + 1 ) * 4;
 
-					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
+					for( int y = cClip.top; y <= cClip.bottom; ++y )
 					{
-						uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						uint16_t *pSrc = RAS_OFFSET16( pcSrc->m_pRaster, nSrcX, nSrcY, pcSrc->m_nBytesPerLine );
 						uint32_t nDst = COL_TO_RGB32( RGB16_TO_COL( *pSrc ) );
-						nCurrentX = 0;
-						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
+						nCurrentX = nStartX & 0xffff;
+						for( int x = cClip.left; x <= cClip.right; ++x )
 						{
 							while( nCurrentX >= 0x10000 ) {
 								pSrc++;
@@ -1534,16 +1541,16 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			{
 			case CS_RGB16:
 				{
-					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
-					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 2;
+					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cClip.left, cClip.top, pcDst->m_nBytesPerLine );
+					int nDstModulo = pcDst->m_nBytesPerLine - ( cClip.Width() + 1 ) * 2;
 
-					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
+					for( int y = cClip.top; y <= cClip.bottom; ++y )
 					{
-						nCurrentX = 0;
-						uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						nCurrentX = nStartX & 0xffff;
+						uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, nSrcX, nSrcY, pcSrc->m_nBytesPerLine );
 						uint32_t nSrc = *pSrc;
 						uint16_t nDst = ( nSrc >> 8 & 0xf800 ) + ( nSrc >> 5 & 0x7e0 ) + ( nSrc >> 3  & 0x1f );
-						for( int x = cDstRect.left; x <= cDstRect.right; ++x )
+						for( int x = cClip.left; x <= cClip.right; ++x )
 						{
 							while( nCurrentX >= 0x10000 ) {
 								pSrc++;
@@ -1566,24 +1573,24 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
-					int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 4;
+					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cClip.left, cClip.top, pcDst->m_nBytesPerLine );
+					int nDstModulo = pcDst->m_nBytesPerLine - ( cClip.Width() + 1 ) * 4;
 										
-					bool bRowCode = g_bUseMMX && begin_copy_row( 4, cSrcRect.Width() + 1, cDstRect.Width() + 1, nStepX );
+					bool bRowCode = g_bUseMMX && begin_copy_row( 4, cClip.Width() + 1, nStartX & 0xffff, nStepX );
 					
-					for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
+					for( int y = cClip.top; y <= cClip.bottom; ++y )
 					{
-						nCurrentX = 0;
-						uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+						nCurrentX = nStartX & 0xffff;
+						uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, nSrcX, nSrcY, pcSrc->m_nBytesPerLine );
 						uint32_t nDst = *pSrc;
 						if( bRowCode )
 						{
 							copy_row( pDst, pSrc );
-							pDst += cDstRect.Width() + 1;
+							pDst += cClip.Width() + 1;
 						}
 						else
 						{
-							for( int x = cDstRect.left; x <= cDstRect.right; ++x )
+							for( int x = cClip.left; x <= cClip.right; ++x )
 							{
 								while( nCurrentX >= 0x10000 ) {
 									pSrc++;
@@ -1614,29 +1621,32 @@ static inline void blit_convert_stretch_copy( SrvBitmap * pcDst, SrvBitmap * pcS
 	}
 }
 
-static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect )
+static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect, const IRect & cClip )
 {
-	uint32_t nStepX = ( ( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
-	uint32_t nStepY = ( ( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
+	uint32_t nStepX = ( ( uint32_t )( cSrcRect.Width() + 1 ) << 16 ) / ( cDstRect.Width() + 1 );
+	uint32_t nStepY = ( ( uint32_t )( cSrcRect.Height() + 1 ) << 16 ) / ( cDstRect.Height() + 1 );
+	uint32_t nStartX = ( cClip.left - cDstRect.left ) * nStepX;
+	uint32_t nStartY = ( cClip.top - cDstRect.top ) * nStepY;
+	int nSrcX = cSrcRect.left + ( nStartX >> 16 );
 	uint32_t nCurrentX = 0;
-	uint32_t nCurrentY = 0;
-	uint32_t nSrcY = cSrcRect.top;
+	uint32_t nCurrentY = nStartY & 0xffff;
+	uint32_t nSrcY = cSrcRect.top + ( nStartY >> 16 );
 			
 	switch ( ( int )pcDst->m_eColorSpc )
 	{
 		case CS_RGB16:
 		{
-			uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
-			int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 2;
+			uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cClip.left, cClip.top, pcDst->m_nBytesPerLine );
+			int nDstModulo = pcDst->m_nBytesPerLine - ( cClip.Width() + 1 ) * 2;
 
-			for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
+			for( int y = cClip.top; y <= cClip.bottom; ++y )
 			{
-				nCurrentX = 0;
-				uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+				nCurrentX = nStartX & 0xffff;
+				uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, nSrcX, nSrcY, pcSrc->m_nBytesPerLine );
 				uint32_t nSrc = *pSrc;
 				unsigned nAlpha = nSrc >> 27;
 	
-				for( int x = cDstRect.left; x <= cDstRect.right; ++x )
+				for( int x = cClip.left; x <= cClip.right; ++x )
 				{
 					while( nCurrentX >= 0x10000 ) {
 						pSrc++;
@@ -1672,17 +1682,17 @@ static inline void blit_convert_stretch_alpha( SrvBitmap * pcDst, SrvBitmap * pc
 	case CS_RGB32:
 	case CS_RGBA32:
 		{
-			uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstRect.left, cDstRect.top, pcDst->m_nBytesPerLine );
-			int nDstModulo = pcDst->m_nBytesPerLine - ( cDstRect.Width() + 1 ) * 4;
+			uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cClip.left, cClip.top, pcDst->m_nBytesPerLine );
+			int nDstModulo = pcDst->m_nBytesPerLine - ( cClip.Width() + 1 ) * 4;
 									
-			for( int y = cDstRect.top; y <= cDstRect.bottom; ++y )
+			for( int y = cClip.top; y <= cClip.bottom; ++y )
 			{
-				nCurrentX = 0;
-				uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, nSrcY, pcSrc->m_nBytesPerLine );
+				nCurrentX = nStartX & 0xffff;
+				uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, nSrcX, nSrcY, pcSrc->m_nBytesPerLine );
 				uint32_t nSrc = *pSrc;
 				uint32_t nAlpha = nSrc >> 24;
 				
-				for( int x = cDstRect.left; x <= cDstRect.right; ++x )
+				for( int x = cClip.left; x <= cClip.right; ++x )
 				{
 					while( nCurrentX >= 0x10000 ) {
 						pSrc++;	
@@ -1740,12 +1750,7 @@ bool DisplayDriver::BltBitmap( SrvBitmap * dstbm, SrvBitmap * srcbm, IRect cSrcR
 	switch ( nMode )
 	{
 	case DM_COPY:
-		if( cSrcRect.Size() != cDstRect.Size() && dstbm != srcbm )
-		{
-			blit_convert_stretch_copy( dstbm, srcbm, cSrcRect, cDstRect );
-		} else {
-			blit_convert_copy( dstbm, srcbm, cSrcRect, cDstRect.LeftTop() );
-		}
+		blit_convert_copy( dstbm, srcbm, cSrcRect, cDstRect.LeftTop() );
 		break;
 	case DM_OVER:
 		blit_convert_over( dstbm, srcbm, cSrcRect, cDstRect.LeftTop() );
@@ -1753,10 +1758,7 @@ bool DisplayDriver::BltBitmap( SrvBitmap * dstbm, SrvBitmap * srcbm, IRect cSrcR
 	case DM_BLEND:
 		if( srcbm->m_eColorSpc == CS_RGB32 || srcbm->m_eColorSpc == CS_RGBA32 )
 		{
-			if( cSrcRect.Size() != cDstRect.Size() && dstbm != srcbm )
-				blit_convert_stretch_alpha( dstbm, srcbm, cSrcRect, cDstRect );
-			else
-				blit_convert_alpha( dstbm, srcbm, cSrcRect, cDstRect.LeftTop() );
+			blit_convert_alpha( dstbm, srcbm, cSrcRect, cDstRect.LeftTop() );
 		}
 		else if( srcbm->m_eColorSpc == CS_CMAP8 )
 		{
@@ -1770,6 +1772,19 @@ bool DisplayDriver::BltBitmap( SrvBitmap * dstbm, SrvBitmap * srcbm, IRect cSrcR
 	}
 	UnlockBitmap( dstbm, srcbm, cSrcRect, cDstRect );
 	return ( true );
+}
+
+/* Draws the part cClip of a bitmap that is stretched from cSrcRect to
+   cDstRect. Of the modes only DM_BLEND, from 32 bits a pixel, differs from
+   DM_COPY. */
+void DisplayDriver::StretchBitmap( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IRect & cDstRect, const IRect & cClip, int nMode )
+{
+	LockBitmap( pcDst, pcSrc, cSrcRect, cClip );
+	if( nMode == DM_BLEND && ( pcSrc->m_eColorSpc == CS_RGB32 || pcSrc->m_eColorSpc == CS_RGBA32 ) )
+		blit_convert_stretch_alpha( pcDst, pcSrc, cSrcRect, cDstRect, cClip );
+	else
+		blit_convert_stretch_copy( pcDst, pcSrc, cSrcRect, cDstRect, cClip );
+	UnlockBitmap( pcDst, pcSrc, cSrcRect, cClip );
 }
 
 

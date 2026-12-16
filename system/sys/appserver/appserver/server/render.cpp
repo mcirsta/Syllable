@@ -1192,18 +1192,10 @@ void Layer::DrawBitMap( SrvBitmap * pcBitMap, Rect cSrcRect, Rect cDstRect )
 		if( cRect.IsValid() )
 		{
 			IRect cDst = cRect + cTopLeft;
-			IRect cSrc;
 			if( bScaledBlit )
-			{
-				cSrc = cISrcRect;
-				cSrc.left += ( cRect.left - cIDstRect.left ) * ( cISrcRect.Width() + 1 ) / ( cIDstRect.Width() + 1 );
-				cSrc.right -= ( cIDstRect.right - cRect.right ) * ( cISrcRect.Width() + 1 ) / ( cIDstRect.Width() + 1 );
-				cSrc.top += ( cRect.top - cIDstRect.top ) * ( cISrcRect.Height() + 1 ) / ( cIDstRect.Height() + 1 );
-				cSrc.bottom -= ( cIDstRect.bottom - cRect.bottom ) * ( cISrcRect.Height() + 1 ) / ( cIDstRect.Height() + 1 );
-			}
+				pcDstBitmap->m_pcDriver->StretchBitmap( pcDstBitmap, pcBitMap, cISrcRect, cIDstRect + cTopLeft, cDst, m_nDrawingMode );
 			else
-				cSrc = cRect - cIDstRect.LeftTop() + cISrcRect.LeftTop();
-			pcDstBitmap->m_pcDriver->BltBitmap( pcDstBitmap, pcBitMap, cSrc, cDst, m_nDrawingMode, 0xff );
+				pcDstBitmap->m_pcDriver->BltBitmap( pcDstBitmap, pcBitMap, cRect - cIDstRect.LeftTop() + cISrcRect.LeftTop(), cDst, m_nDrawingMode, 0xff );
 		}
 	}
 	if( ( m_pcWindow == NULL || m_pcWindow->IsOffScreen() == false ) && m_pcBitmap == g_pcScreenBitmap )
