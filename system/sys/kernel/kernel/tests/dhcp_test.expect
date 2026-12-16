@@ -10,4 +10,5 @@ Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
 10.0.2.0        *               255.255.255.0   U     0      0        0 eth0
 hello
 wget: 0
+4194304
 TEST END

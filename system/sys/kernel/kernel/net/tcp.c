@@ -862,13 +862,13 @@ static ssize_t tcp_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags
 	{
 		atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_PUSH );
 	}
-	// Open the receive window, if it's closed and we've made
-	// enough space to fit a segment.
+	// Tell the other side when there is room for more than it knows of. It
+	// may wait for that even if the window is not closed: a sender does not
+	// use one that is smaller than a segment.
 
-	if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_RWIN_CLOSED ) && tcp_rwindow( psTCPCtrl, false ) > 0 )
+	if ( psTCPCtrl->tcb_nRcvNext + tcp_rwindow( psTCPCtrl, false ) - psTCPCtrl->tcb_nAdvertizedRcvWin > 0 )
 	{
 		atomic_or( &psTCPCtrl->tcb_flags, TCBF_NEEDOUT );
-		atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_RWIN_CLOSED );
 		tcp_kick( psTCPCtrl );
 	}
 	UNLOCK( psTCPCtrl->tcb_hMutex );

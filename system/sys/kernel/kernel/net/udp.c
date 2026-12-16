@@ -82,8 +82,7 @@ static uint16 udp_cksum( PacketBuf_s *psPkt )
 
 	if ( len & 0x1 )
 	{
-		( ( char * )psUdpHdr )[len] = 0;	/* pad */
-		len += 1;	/* for the following division */
+		sum += ( ( uint8 * )psUdpHdr )[len - 1];	/* as if padded with a zero */
 	}
 	len >>= 1;		/* convert to length in shorts */
 

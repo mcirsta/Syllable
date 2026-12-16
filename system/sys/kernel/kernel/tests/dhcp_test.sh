@@ -18,4 +18,8 @@ cat /etc/resolv.conf
 route -n
 wget -O - http://webhost/hello.txt
 echo "wget: $?"
+# more than fits into the receive buffer: the sender must hear of each piece
+# of it that is free again (tcp_recvmsg() in kernel/net/tcp.c), or it waits
+# for its own timer, 5 seconds each time
+wget -O - http://webhost/large | wc -c
 echo "TEST END"

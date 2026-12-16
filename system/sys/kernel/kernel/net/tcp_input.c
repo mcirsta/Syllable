@@ -547,8 +547,7 @@ uint16 tcp_cksum( PacketBuf_s *psPkt )
 
 	if ( len & 0x1 )
 	{
-		( ( char * )psTCPHdr )[len] = 0;	/* pad */
-		len += 1;	/* for the following division */
+		sum += ( ( uint8 * )psTCPHdr )[len - 1];	/* as if padded with a zero */
 	}
 	len >>= 1;		/* convert to length in shorts */
 
@@ -880,35 +879,31 @@ static int tcp_winit( TCPCtrl_s *psTCPCtrl, TCPCtrl_s *newptcb, Route_s *psRoute
 int tcp_rwindow( TCPCtrl_s *psTCPCtrl, bool bSetAdvertizedSeq )
 {
 	int nWndSize;
+	int nAdvertized;
 
 	nWndSize = psTCPCtrl->tcb_rbsize - psTCPCtrl->tcb_nRcvCount;
 	if ( psTCPCtrl->tcb_nState < TCPS_ESTABLISHED )
 	{
+		if ( bSetAdvertizedSeq )
+		{
+			psTCPCtrl->tcb_nAdvertizedRcvWin = psTCPCtrl->tcb_nRcvNext + nWndSize;
+		}
 		return ( nWndSize );
 	}
 
 	/*
-	 * Receiver-Side Silly Window Syndrome Avoidance:
-	 *  Never shrink an already-advertised window, but wait for at
-	 *  least 1/2 receiver buffer and 1 max-sized segment before
-	 *  opening a zero window.
+	 * Receiver-Side Silly Window Syndrome Avoidance (RFC 1122, 4.2.3.3):
+	 *  Never shrink an already-advertised window, and move its end by no
+	 *  less than 1/2 receiver buffer or 1 max-sized segment.
 	 */
-	if ( nWndSize * 2 < psTCPCtrl->tcb_rbsize || nWndSize < psTCPCtrl->tcb_rmss )
+	nAdvertized = max( psTCPCtrl->tcb_nAdvertizedRcvWin - psTCPCtrl->tcb_nRcvNext, 0 );
+	if ( nWndSize - nAdvertized < min( psTCPCtrl->tcb_rbsize / 2, psTCPCtrl->tcb_rmss ) )
 	{
-		nWndSize = 0;
-	}
-	// Make sure we newer shrink the window.
-	if ( ( psTCPCtrl->tcb_nAdvertizedRcvWin - psTCPCtrl->tcb_nRcvNext ) > nWndSize )
-	{
-		nWndSize = ( int )( psTCPCtrl->tcb_nAdvertizedRcvWin - psTCPCtrl->tcb_nRcvNext );
+		nWndSize = nAdvertized;
 	}
 	if ( bSetAdvertizedSeq )
 	{
 		psTCPCtrl->tcb_nAdvertizedRcvWin = psTCPCtrl->tcb_nRcvNext + nWndSize;
-		if ( nWndSize == 0 )
-		{
-			atomic_or( &psTCPCtrl->tcb_flags, TCBF_RWIN_CLOSED );
-		}
 	}
 	return ( nWndSize );
 }
@@ -1208,45 +1203,20 @@ static int tcp_ok( TCPCtrl_s *psTCPCtrl, PacketBuf_s *psPkt )
  * SEE ALSO:
  ****************************************************************************/
 
-static int tcp_smss( TCPCtrl_s *psTCPCtrl, TCPHeader_s *psTcpHdr, char *pOption )
+static void tcp_smss( TCPCtrl_s *psTCPCtrl, uint32 nMSS )
 {
-	unsigned mss, len;
-
-	pOption++;		// Skip type
-	len = *pOption++;
-
-	if ( ( psTcpHdr->tcp_code & TCPF_SYN ) == 0 )
+	if ( nMSS == 0 )
 	{
-		return ( ( len > 0 ) ? len : 1 );	// Avoid infinit loops
+		return;
 	}
-
-	switch ( len - 2 )
-	{			/* subtract kind & len  */
-	case sizeof( char ):
-		mss = *pOption;
-		break;
-	case sizeof( uint16 ):
-		mss = ntohs( *( uint16 * )pOption );
-		break;
-	case sizeof( uint32 ):
-		mss = ntohl( *( uint32 * )pOption );
-		break;
-	default:
-		printk( "Invalid size %d of TPO_MSS TCP option\n", len );
-		mss = psTCPCtrl->tcb_smss;
-		break;
-	}
-//    mss -= TCPMHLEN;  /* save just the data buffer size */
-//  printk( "Maximum seg-size = %d (%d)\n", mss, len );
 	if ( psTCPCtrl->tcb_smss )
 	{
-		psTCPCtrl->tcb_smss = min( mss, psTCPCtrl->tcb_smss );
+		psTCPCtrl->tcb_smss = min( nMSS, psTCPCtrl->tcb_smss );
 	}
 	else
 	{
-		psTCPCtrl->tcb_smss = mss;
+		psTCPCtrl->tcb_smss = nMSS;
 	}
-	return ( ( len > 0 ) ? len : 1 );	// Avoid infinit loops
 }
 
 /*****************************************************************************
@@ -1261,43 +1231,41 @@ static int tcp_opts( TCPCtrl_s *psTCPCtrl, PacketBuf_s *psPkt )
 {
 	TCPHeader_s *psTcpHdr = psPkt->pb_uTransportHdr.psTCP;
 	IpHeader_s *psIpHdr = psPkt->pb_uNetworkHdr.psIP;
-	char *pOption;
-	char *pOptEnd;
+	uint8 *pOption;
+	uint8 *pOptEnd;
 	int len;
 
 	if ( TCP_HLEN( psTcpHdr ) == TCPMHLEN )
 	{
 		return ( 0 );
 	}
-	pOption = ( char * )( psTcpHdr + 1 );
-	pOptEnd = pOption + TCP_HLEN( psTcpHdr );
-//  printk( "Got %d bytes of TCP options (%d)\n", pOptEnd - pOption, TCP_HLEN(psTcpHdr) );
+	pOption = ( uint8 * )( psTcpHdr + 1 );
+	pOptEnd = ( uint8 * )psTcpHdr + TCP_HLEN( psTcpHdr );
 
-	do
+	while ( pOption < pOptEnd && *pOption != TPO_EOOL )
 	{
-		switch ( *pOption )
+		if ( *pOption == TPO_NOOP )
 		{
-		case TPO_NOOP:
 			pOption++;
-			/* fall through */
-		case TPO_EOOL:
-			break;
-		case TPO_MSS:
-			pOption += tcp_smss( psTCPCtrl, psTcpHdr, pOption );
-			break;
-		default:
-//      printk( "Invalide TCP option %d\n", *pOption );
-			pOption = pOptEnd;
+			continue;
+		}
+		/* all others have their length, with these two bytes, behind their kind */
+		if ( pOptEnd - pOption < 2 || pOption[1] < 2 || pOption[1] > pOptEnd - pOption )
+		{
 			break;
 		}
+		if ( pOption[0] == TPO_MSS && pOption[1] == 4 && ( psTcpHdr->tcp_code & TCPF_SYN ) )
+		{
+			tcp_smss( psTCPCtrl, ( pOption[2] << 8 ) | pOption[3] );
+		}
+		pOption += pOption[1];
 	}
-	while ( *pOption != TPO_EOOL && pOption < pOptEnd );
 
 	/* delete the options */
 	len = ntohs( psIpHdr->iph_nPacketSize ) - IP_GET_HDR_LEN( psIpHdr ) - TCP_HLEN( psTcpHdr );
 	if ( len > 0 )
 	{
-		memmove( psTcpHdr + 1, ( ( char * )( psIpHdr + 1 ) ) + TCP_HLEN( psTcpHdr ), len );
+		memmove( psTcpHdr + 1, ( ( char * )psTcpHdr ) + TCP_HLEN( psTcpHdr ), len );
 	}
 	psIpHdr->iph_nPacketSize = htons( IP_GET_HDR_LEN( psIpHdr ) + sizeof( TCPHeader_s ) + len );
 	psTcpHdr->tcp_offset = TCPHOFFSET;

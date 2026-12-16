@@ -30,10 +30,6 @@ extern thread_id g_hTCPTimerThread;
 #define TCBF_OPEN	 0x1000	/* Part of a open socket */
 #define TCBF_ACTIVE	 0x2000	/* Part of the global list of connection */
 #define TCBF_BUSY	 0x4000
-#define TCBF_RWIN_CLOSED 0x8000	/* Set whenever the receiver window goes below MSS.
-				 * When the window is opened again the flag is cleared
-				 *  and a window anoncment is sent to peer
-				 */
 
 #define	UQTSIZE	(2*Ntcp)	/* (total) max # pending urgent segs    */
 struct uqe
