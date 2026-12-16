@@ -189,6 +189,7 @@ add_subdirectory(drivers/input/usb_hid)
 add_subdirectory(drivers/input/usb_mouse)
 add_subdirectory(drivers/disk/usb)
 add_subdirectory(drivers/bus/scsi)
+add_subdirectory(drivers/net/hvn)
 add_subdirectory(drivers/net/rtl8139)
 add_subdirectory(drivers/net/ne2000)
 add_subdirectory(drivers/net/pcnet32)
@@ -463,7 +464,7 @@ set(REBUILT_DRIVERS
     acpi_cpu:dev/acpi_cpu usb_uhci:dev/hcd/usb_uhci usb_ohci:dev/hcd/usb_ohci
     usb_ehci:dev/hcd/usb_ehci usb_xhci:dev/hcd/usb_xhci
     usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
-    rtl8139:dev/net/eth/rtl8139 8390:dev/net/eth/8390
+    hvn:dev/net/eth/hvn rtl8139:dev/net/eth/rtl8139 8390:dev/net/eth/8390
     pcnet32:dev/net/eth/pcnet32 eepro100:dev/net/eth/eepro100
     tulip:dev/net/eth/tulip es1370:dev/audio/es1370 hda:dev/audio/hda
     apm:dev/apm battery:dev/battery tun:dev/net/tun lp:dev/printer/lp

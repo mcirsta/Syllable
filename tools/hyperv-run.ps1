@@ -4,19 +4,22 @@
 # file of when each piece came ("ms offset"), and pictures of the screen.
 #
 #   hyperv-run.ps1 -Disk VHD -Out DIR [-Cpus N] [-Boot S] [-Keys LINE,...]
-#                  [-Say LINE,...] [-Wait S] [-PowerOff]
+#                  [-Say LINE,...] [-Wait S] [-PowerOff | -Shutdown]
+#                  [-LegacyNet]
 #
 # Run it in Windows' PowerShell, by an account in the Hyper-V Administrators
 # group. VHD is the disk that starts by itself as a fixed VHD, which the
 # machine gets a copy of:
 #   qemu-img convert -f raw -O vpc -o subformat=fixed,force_size=on image/syllable.img VHD
-# The machine has 512 MB, the disk on the first IDE port, the legacy network
-# card on the Default Switch and its serial ports on named pipes; it is
-# removed at the end. After Boot seconds the Keys lines are typed on its
-# keyboard (the shell on the screen), then the Say lines and a last echo are
+# The machine has 512 MB, the disk on the first IDE port, a network card on
+# the Default Switch (Hyper-V's own, or with -LegacyNet the emulated one) and
+# its serial ports on named pipes; it is removed at the end. After Boot
+# seconds the Keys lines are typed on its keyboard (the shell on the screen),
+# then the Say lines and a last echo are
 # sent to the bash on the first serial port, as image_talk.sh does, and the
 # run waits up to Wait seconds for that echo. With -PowerOff, "poweroff -f"
-# is sent last and the machine must turn itself off within 60 seconds; if it
+# is sent last and the machine must turn itself off within 60 seconds; with
+# -Shutdown Hyper-V asks for that instead, through its shutdown service. If it
 # does not, the kernel debugger on the second port is asked what every
 # thread waits for, as run_qemu.sh does. File names such as com1.txt are
 # Windows devices: the files are named serial1.txt and serial2.txt.
@@ -29,6 +32,8 @@ param(
     [string[]]$Say = @(),
     [int]$Wait = 60,
     [switch]$PowerOff,
+    [switch]$Shutdown,
+    [switch]$LegacyNet,
     [string]$Name = "syllable-test"
 )
 $ErrorActionPreference = "Stop"
@@ -90,7 +95,7 @@ Set-VMMemory -VM $vm -DynamicMemoryEnabled $false
 Set-VMProcessor -VM $vm -Count $Cpus
 Add-VMHardDiskDrive -VM $vm -ControllerType IDE -ControllerNumber 0 -ControllerLocation 0 -Path $vhd
 Get-VMNetworkAdapter -VM $vm | Remove-VMNetworkAdapter
-Add-VMNetworkAdapter -VM $vm -IsLegacy $true -SwitchName "Default Switch"
+Add-VMNetworkAdapter -VM $vm -IsLegacy ([bool]$LegacyNet) -SwitchName "Default Switch"
 Set-VMComPort -VM $vm -Number 1 -Path "\\.\pipe\$Name-com1"
 Set-VMComPort -VM $vm -Number 2 -Path "\\.\pipe\$Name-com2"
 Set-VMBios -VM $vm -StartupOrder @("IDE", "CD", "LegacyNetworkAdapter", "Floppy")
@@ -146,15 +151,16 @@ if ($Keys.Count -gt 0) {
     $kb = Get-WmiObject -Namespace $ns -Query "SELECT * FROM Msvm_Keyboard WHERE SystemName='$($vm.Id)'"
     foreach ($line in $Keys) { [void]$kb.TypeText($line); [void]$kb.TypeKey(13); Start-Sleep -Seconds 1 }
 }
-if ($Say.Count -gt 0 -or $PowerOff) {
+if ($Say.Count -gt 0 -or $PowerOff -or $Shutdown) {
     foreach ($line in $Say + @('echo hvdone$((40+2))')) { Send-Line $line }
     $end = (Get-Date).AddSeconds($Wait)
     while ((Get-Date) -lt $end -and (Read-Serial1) -notmatch "hvdone42") { Start-Sleep -Seconds 1 }
     if ((Read-Serial1) -match "hvdone42") { "the shell on the first serial port answered" } else { "no answer on the first serial port after $Wait s" }
     Save-Screen "end.png"
 }
-if ($PowerOff) {
-    Send-Line "poweroff -f"
+Get-VMIntegrationService -VM $vm | Where-Object { $_.PrimaryStatusDescription } | ForEach-Object { "service: " + $_.Name + ": " + $_.PrimaryStatusDescription }
+if ($PowerOff -or $Shutdown) {
+    if ($Shutdown) { Stop-VM -VM $vm -Force } else { Send-Line "poweroff -f" }
     $end = (Get-Date).AddSeconds(60)
     while ((Get-Date) -lt $end -and (Get-VM -Name $Name).State -ne "Off") { Start-Sleep -Seconds 1 }
 }

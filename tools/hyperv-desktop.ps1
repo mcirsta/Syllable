@@ -8,7 +8,7 @@
 # group; it needs no elevation:
 #   powershell -ExecutionPolicy Bypass -File hyperv-desktop.ps1
 # TREE is the build tree in the home directory in WSL whose image is used.
-# The machine has 512 MB, the legacy network card on the Default Switch and a
+# The machine has 512 MB, a network card on the Default Switch and a
 # copy of the image in DIR, which has to be on a disk of Windows. What is
 # changed in it stays until there is a newer image: then the copy is made
 # again. A machine that is running is only shown.
@@ -52,7 +52,7 @@ if ($null -eq $vm -or $vm.State -eq "Off") {
     Set-VMProcessor -VM $vm -Count $Cpus
     Add-VMHardDiskDrive -VM $vm -ControllerType IDE -ControllerNumber 0 -ControllerLocation 0 -Path $disk
     Get-VMNetworkAdapter -VM $vm | Remove-VMNetworkAdapter
-    Add-VMNetworkAdapter -VM $vm -IsLegacy $true -SwitchName "Default Switch"
+    Add-VMNetworkAdapter -VM $vm -SwitchName "Default Switch"
     Start-VM -VM $vm
 }
 "$Name is " + (Get-VM -Name $Name).State

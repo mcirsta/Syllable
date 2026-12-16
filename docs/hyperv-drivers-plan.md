@@ -1,6 +1,11 @@
 # Hyper-V synthetic device drivers: porting plan
 
-**Status:** decided plan (2026-12-05; see "Decisions taken"). Comes after milestone 1, the modern-toolchain rebuild.
+**Status:** decided plan (2026-12-05; see "Decisions taken"), under way since 2026-12-16.
+
+- **Done:** the VMBus, heartbeat and shutdown (`drivers/bus/vmbus`) and the network card (`drivers/net/hvn`). The machine speaks version 4.0 of the bus protocol and version 5.0 of the network one with Windows 10 LTSC 2021. The network card came before the disk (owner, 2026-12-16).
+- **Next:** the disk driver, which takes the IDE boot disk over from the start, then the mouse and the screen. What is left of the finished ones is item 180 in [open-items.md](open-items.md).
+- **Different from the plan below:** the interrupt has a vector of its own from `request_vector()` (`kernel/irq.h`) and channel handlers run on the kernel's thread for deferred work; the drivers are C in the style of their source.
+
 **Inputs:** desk research on FreeBSD, OpenBSD/NetBSD, Haiku, Linux and Microsoft sources, plus a read of the local Syllable tree. No code was compiled. Claims marked **(unverified)** were not checked against source.
 **Policy:** [lightweight-policy.md](lightweight-policy.md). C/C++ only, every import justified, lazy loading, no polling, smallest clean implementation.
 
