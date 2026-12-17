@@ -46,6 +46,17 @@ drag()
 	sleep 0.3
 }
 
+# first: chooses the first line of the list of pictures, which is long
+first()
+{
+	push 530 210
+	for page in 1 2 3 4
+	do
+		monitor "sendkey pgup"
+		sleep 0.3
+	done
+}
+
 default()
 {
 	push 907 605
@@ -220,15 +231,16 @@ push 923 286
 apply
 saved 'DefaultFont: "System/Window" .* 8.50 0.00 0.00'
 
-# the desktop: no picture, which Undo forgets at first, and another one
+# the desktop: no picture, the first line of the list, which Undo forgets at
+# first, and another one
 entry desktop 229 drawn "512 238 40 8"
-push 530 210
+first
 undo
 apply
 sleep 1
 shows kept
 is bare "$wallpaper" "the wallpaper is gone, or another"
-push 530 210
+first
 apply
 shows none
 holds "no desktop without a picture" uniform "$wallpaper"

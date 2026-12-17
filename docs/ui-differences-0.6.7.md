@@ -33,10 +33,8 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **Icons on the desktop:** Applications and Disks, with which disks were mounted (item 171), and Documentation, Audio Player, Media Player, Media Settings, Volume, Web Browser and the Welcome pages, whose programs and files are not on the image.
 - **Dock:** 12 of its 13 plugins, of which the release showed the camera, the meters of processor, memory and disk, the battery and the field for an address (item 161).
 - **Settings:** the entries for Date and Time, Login, Media, Mixer, Network, Printers, Screen and Users, the choice of the window frame, and saved schemes of colours (item 177).
+- **Home directory:** Bookmarks is not made, as there is no browser (item 178).
 - **System monitor:** the temperatures, fans and voltages, and the name of what a thread waits for (item 184).
-- **Programs at the login:** what is in `~/Settings/Desktop/Startup` is not started (item 178).
-- **Home directory:** Bookmarks, Documents, Movies, Music and Pictures are not made (item 178).
-- **Pictures for the desktop:** two of 50 (item 178).
 - **Terminal:** the prompt does not name the user, the machine and the directory, and the title of the window does not follow it (item 178).
 - **Login:** pictures of the users (item 165). The keymaps have the names of their files, such as `American-international`.
 - **Formats of pictures:** only PNG and JPEG (item 105).

@@ -569,3 +569,24 @@ It showed these faults:
 - Ours: a type of the system that a program took back was gone until the next login. The registrar gives the system's again.
 
 `/usr/bin/Settings` grows from 190 KB to 296 KB: 26 KB are pictures and texts, the rest is the code of the two pages, most of it for the types. The other files of the system stay as large as they were, so the system grows by 0.5%. A page is made when it is opened, so the others cost no memory.
+
+**The text editor, the system monitor and the start of a session (2026-12-17).** Two more programs of 0.6.7 are on the image, and the desktop does again what it did there at the login.
+
+- The editor, AEdit (`/usr/bin/aedit`), opens texts from the file browser, several at once with a tab for each, and searches and replaces. It is the first program to use the library's view for text with more than one line.
+- The system monitor, System Manager (`/usr/bin/SysInfo`), shows the system, the drives, the devices, the processes and the load of the memory and of each processor, and ends a process. It looks once in a second, only at what its open page shows, and not at all while it is paused. The kernel has one new call for it, `get_next_thread_info()`, which goes through all threads; the load is the time that the kernel now counts for each processor too. `/dev/devices` is a text that everybody may read, a line for each device that a driver has claimed.
+- What is in `~/Settings/Desktop/Startup` is opened with each session, as with a double click: programs, documents, folders, or links to them, in the order of their names, but for those with `Disabled` in their name. `init` tells the desktop program when a session begins, so that nothing is opened a second time when that program alone has to be started again. A new home directory has Documents, Movies, Music and Pictures.
+- All 50 pictures that 0.6.7 had for the desktop are there (owner), with the credits that their terms ask for in `/usr/share/doc/wallpapers`, and the icons for the settings and for HTML files.
+
+`aedit_test` opens, changes and saves files, with the ends of lines of DOS and with bytes that are no UTF-8. `sysinfo_test` looks at each page and ends a program that never rests, which the session has started. `desktop_test` counts how often a session opens its startup files.
+
+It showed these faults, all from 0.6.7 unless it says otherwise:
+
+- Ours: the kernel did not start scripts, files that begin with `#!`. Since the last change of `execve()` it even ended the program that tried, so that a script in a shell did nothing. It starts them as Linux does now (`processes_test`).
+- `/dev`, `/dev/pty` and `/boot` had no permissions at all, so that a normal user could not see which volumes are there.
+- A window that was hidden and shown again before it was drawn could stay empty, as the application server mixed up the two drawings.
+- A window in the middle of another one could be half a pixel off, and the server then rounded parts of it differently: a line of the old colour stayed beside a chosen row of a list.
+- A byte that is no UTF-8 took up to three bytes after it along, so that they were not shown. Each such byte is one sign now, in the server and in the library.
+- The view for text: Ctrl and a letter did what another key with the same code does, so that Ctrl+A went to the start instead of choosing all; cutting without a choice removed a letter; undoing did not tell the program that the text had changed; pasting did not replace what was chosen.
+- The window to open or save a file offered places that are not there any more (`/applications`, `/system`), began in the list of files when a name was to be typed, and gave an empty name or that of a folder to the program as a file.
+
+What it costs, in Release: the editor is 197 KB, the monitor 113 KB, 0.6.7's other 48 pictures 4.4 MB. The CD image grows from 20.8 MB to 24.9 MB, which is 20%, almost all of it pictures (owner); they cost nothing but the space until one is chosen. The monitor wakes 13 times in 5 seconds at its normal speed, and uses 1 to 3% of a processor in QEMU without KVM. Nothing new runs while neither program is open.

@@ -1129,13 +1129,12 @@ if(SYLLABLE_USERLAND)
     # what is drawn without a choice of font, four of DejaVu's
     set(fonts_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/fonts)
     file(GLOB font_files ${fonts_dir}/base/*.ttf ${fonts_dir}/vera/*.ttf ${fonts_dir}/dejavu/*.ttf)
-    # the picture on the desktop
-    file(GLOB wallpaper_files ${CMAKE_CURRENT_SOURCE_DIR}/../../other/wallpapers/*.png
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../other/wallpapers/*.jpg)
+    # the pictures for the desktop, which must come with their credits
+    set(wallpapers_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/wallpapers)
+    file(GLOB wallpaper_files ${wallpapers_dir}/*.png ${wallpapers_dir}/*.jpg)
     # the icons that the registrar, the desktop and the dock use
     set(icons_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../other/icons)
-    set(icon_files ${icons_dir}/file.png ${icons_dir}/folder.png ${icons_dir}/disk.png
-        ${icons_dir}/executable.png ${icons_dir}/home.png ${icons_dir}/trash.png)
+    file(GLOB icon_files ${icons_dir}/*.png)
     file(GLOB type_icon_files ${icons_dir}/filetypes/*.png)
     file(GLOB dock_icon_files ${icons_dir}/Dock/*.png)
     set(appserver_commands)
@@ -1212,12 +1211,13 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/applications
                 ${image_dir}/root/usr/share/icons/syllable/Dock
                 ${image_dir}/root/usr/share/icons/syllable/filetypes
-                ${image_dir}/root/usr/share/wallpapers
+                ${image_dir}/root/usr/share/wallpapers ${image_dir}/root/usr/share/doc/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${desktop_files} ${image_dir}/root/usr/share/applications
         COMMAND ${CMAKE_COMMAND} -E copy ${icon_files} ${image_dir}/root/usr/share/icons/syllable
         COMMAND ${CMAKE_COMMAND} -E copy ${dock_icon_files} ${image_dir}/root/usr/share/icons/syllable/Dock
         COMMAND ${CMAKE_COMMAND} -E copy ${type_icon_files} ${image_dir}/root/usr/share/icons/syllable/filetypes
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
+        COMMAND ${CMAKE_COMMAND} -E copy ${wallpapers_dir}/CREDITS ${image_dir}/root/usr/share/doc/wallpapers/CREDITS
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
@@ -1233,7 +1233,7 @@ if(SYLLABLE_USERLAND)
                 ${zlib_so} ${libpng_so} ${freetype_so} ${libjpeg_so}
                 ${appserver_built} ${translator_files} ${app_files} ${dock_plugin_files} ${desktop_files}
                 ${registrar_root}/bin/registrar ${icon_files} ${dock_icon_files}
-                ${type_icon_files} ${wallpaper_files}
+                ${type_icon_files} ${wallpaper_files} ${wallpapers_dir}/CREDITS
                 ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
         COMMENT "Writing our own image, ${image_dir}/syllable.iso"
         VERBATIM)
