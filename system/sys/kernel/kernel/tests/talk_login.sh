@@ -90,8 +90,12 @@ expect "700 syllable /home/syllable/Trash"
 push 469 350
 push 730 445
 shows keymaps
-is drawn "602 460 100 150" "no list of keymaps"
+# (the place is beside the date and the pointer; what is typed while the list
+# is open goes to the list)
+is drawn "640 485 60 120" "no list of keymaps"
 push 620 557
+shows keymap
+is plain "640 485 60 120" "the list of keymaps is still open"
 keys "root"
 again Dock
 desktop root
