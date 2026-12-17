@@ -122,6 +122,12 @@ lit()
 	tail -c +20 "$1" | tr -d '\000' | wc -c
 }
 
+# size FILE: prints the width and the height of the picture
+size()
+{
+	sed -n '2p;2q' "$1"
+}
+
 # keys TEXT: types TEXT and then the return key
 keys()
 {

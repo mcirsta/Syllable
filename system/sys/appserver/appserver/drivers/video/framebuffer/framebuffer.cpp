@@ -1,16 +1,19 @@
 /* The display driver for /dev/graphics/framebuffer (<syllable/framebuffer.h>):
- * the screen that the boot loader left in a graphics mode, as it is. It has
- * one mode, which cannot be changed, of 16 or 32 bits a pixel, and the
- * server's own code (DisplayDriver) draws everything: there is no hardware
- * cursor, overlay or acceleration. The server opens the device and keeps it
- * open; the driver maps the screen, and clears it when the mode is set, as
- * setting a mode does on the other drivers' cards: the server draws only
- * what it changes, on a screen it takes to be black. */
+ * the screen that the boot loader left in a graphics mode, with the sizes that
+ * the kernel can give it: the boot loader's, and with QEMU's standard video
+ * card others. It has 16 or 32 bits a pixel, and the server's own code
+ * (DisplayDriver) draws everything: there is no hardware cursor, overlay or
+ * acceleration. The server opens the device and keeps it open; the driver
+ * maps the screen, and clears it when the mode is set, as setting a mode does
+ * on the other drivers' cards: the server draws only what it changes, on a
+ * screen it takes to be black. */
 
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
+
+#include <algorithm>
 
 #include <syllable/areas.h>
 #include <syllable/framebuffer.h>
@@ -22,7 +25,7 @@ using namespace os;
 class FramebufferDriver : public DisplayDriver
 {
 public:
-	FramebufferDriver( const fb_mode & sMode, color_space eColorSpace );
+	FramebufferDriver( int nFd, const fb_mode & sMode, const fb_sizes & sSizes, color_space eColorSpace );
 	~FramebufferDriver();
 
 	area_id Open();
@@ -35,13 +38,15 @@ public:
 	int GetFramebufferOffset();
 
 private:
+	int m_nFd;
 	fb_mode m_sMode;
-	screen_mode m_sScreenMode;
+	fb_sizes m_sSizes;
+	color_space m_eColorSpace;
 	area_id m_hArea;
 	uint8_t *m_pScreen;
 };
 
-FramebufferDriver::FramebufferDriver( const fb_mode & sMode, color_space eColorSpace ):m_sMode( sMode ), m_sScreenMode( sMode.fm_nWidth, sMode.fm_nHeight, sMode.fm_nPitch, eColorSpace, 60.0f )
+FramebufferDriver::FramebufferDriver( int nFd, const fb_mode & sMode, const fb_sizes & sSizes, color_space eColorSpace ):m_nFd( nFd ), m_sMode( sMode ), m_sSizes( sSizes ), m_eColorSpace( eColorSpace )
 {
 	m_hArea = -1;
 	m_pScreen = NULL;
@@ -52,13 +57,18 @@ FramebufferDriver::~FramebufferDriver()
 	Close();
 }
 
-/* Maps the screen, from the page its first pixel is on */
+/* Maps the screen in its largest size, from the page its first pixel is on */
 area_id FramebufferDriver::Open()
 {
 	uint32_t nPage = m_sMode.fm_nAddress & ~( PAGE_SIZE - 1 );
-	size_t nSize = ( GetFramebufferOffset() + ( size_t )m_sMode.fm_nPitch * m_sMode.fm_nHeight + PAGE_SIZE - 1 ) & ~( size_t )( PAGE_SIZE - 1 );
+	size_t nSize = ( size_t )m_sMode.fm_nPitch * m_sMode.fm_nHeight;
 	void *pAddress = NULL;
 
+	for( uint32_t i = 0; i < m_sSizes.fs_nCount; ++i )
+	{
+		nSize = std::max( nSize, ( size_t )m_sSizes.fs_asSizes[i].fs_nWidth * m_sSizes.fs_asSizes[i].fs_nHeight * ( m_sMode.fm_nBpp / 8 ) );
+	}
+	nSize = ( GetFramebufferOffset() + nSize + PAGE_SIZE - 1 ) & ~( size_t )( PAGE_SIZE - 1 );
 	m_hArea = create_area( "framebuffer", &pAddress, nSize, AREA_READ | AREA_WRITE | AREA_WRCOMB, AREA_NO_LOCK );
 	if( m_hArea < 0 )
 	{
@@ -87,21 +97,24 @@ void FramebufferDriver::Close()
 
 int FramebufferDriver::GetScreenModeCount()
 {
-	return ( 1 );
+	return ( m_sSizes.fs_nCount );
 }
 
 bool FramebufferDriver::GetScreenModeDesc( int nIndex, screen_mode * psMode )
 {
-	if( nIndex != 0 )
+	if( nIndex < 0 || ( uint32_t )nIndex >= m_sSizes.fs_nCount )
 		return ( false );
-	*psMode = m_sScreenMode;
+	const fb_size & sSize = m_sSizes.fs_asSizes[nIndex];
+
+	*psMode = screen_mode( sSize.fs_nWidth, sSize.fs_nHeight, sSize.fs_nWidth * ( m_sMode.fm_nBpp / 8 ), m_eColorSpace, 60.0f );
 	return ( true );
 }
 
-/* Only the mode there is */
 int FramebufferDriver::SetScreenMode( screen_mode sMode )
 {
-	if( sMode.m_nWidth != m_sScreenMode.m_nWidth || sMode.m_nHeight != m_sScreenMode.m_nHeight || sMode.m_eColorSpace != m_sScreenMode.m_eColorSpace )
+	fb_size sSize = { ( uint32_t )sMode.m_nWidth, ( uint32_t )sMode.m_nHeight };
+
+	if( sMode.m_eColorSpace != m_eColorSpace || ioctl( m_nFd, FB_IOCTL_SET_SIZE, &sSize ) < 0 || ioctl( m_nFd, FB_IOCTL_GET_MODE, &m_sMode ) < 0 )
 		return ( -1 );
 	if( m_pScreen != NULL )
 		memset( m_pScreen, 0, ( size_t )m_sMode.fm_nPitch * m_sMode.fm_nHeight );
@@ -110,7 +123,7 @@ int FramebufferDriver::SetScreenMode( screen_mode sMode )
 
 screen_mode FramebufferDriver::GetCurrentScreenMode()
 {
-	return ( m_sScreenMode );
+	return ( screen_mode( m_sMode.fm_nWidth, m_sMode.fm_nHeight, m_sMode.fm_nPitch, m_eColorSpace, 60.0f ) );
 }
 
 int FramebufferDriver::GetFramebufferOffset()
@@ -127,9 +140,10 @@ static bool is_mode( const fb_mode & sMode, int nBpp, int nRedPos, int nRedSize,
 extern "C" DisplayDriver * init_gfx_driver( int nFd )
 {
 	fb_mode sMode;
+	fb_sizes sSizes;
 	color_space eColorSpace;
 
-	if( ioctl( nFd, FB_IOCTL_GET_MODE, &sMode ) < 0 )
+	if( ioctl( nFd, FB_IOCTL_GET_MODE, &sMode ) < 0 || ioctl( nFd, FB_IOCTL_GET_SIZES, &sSizes ) < 0 )
 	{
 		fprintf( stderr, "framebuffer: cannot read the mode: %s\n", strerror( errno ) );
 		return ( NULL );
@@ -143,6 +157,6 @@ extern "C" DisplayDriver * init_gfx_driver( int nFd )
 		fprintf( stderr, "framebuffer: %u bits a pixel, red %u+%u, green %u+%u, blue %u+%u: not a mode the server draws in\n", sMode.fm_nBpp, sMode.fm_nRedPos, sMode.fm_nRedSize, sMode.fm_nGreenPos, sMode.fm_nGreenSize, sMode.fm_nBluePos, sMode.fm_nBlueSize );
 		return ( NULL );
 	}
-	fprintf( stderr, "framebuffer: %ux%u, %u bits a pixel\n", sMode.fm_nWidth, sMode.fm_nHeight, sMode.fm_nBpp );
-	return ( new FramebufferDriver( sMode, eColorSpace ) );
+	fprintf( stderr, "framebuffer: %ux%u, %u bits a pixel, %u sizes\n", sMode.fm_nWidth, sMode.fm_nHeight, sMode.fm_nBpp, sSizes.fs_nCount );
+	return ( new FramebufferDriver( nFd, sMode, sSizes, eColorSpace ) );
 }

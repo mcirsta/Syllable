@@ -44,6 +44,10 @@
  * cell, fill or copy cells and move the cursor. The cells are kept in
  * memory too: a copy reads them there, not from the screen, and draws only
  * the cells that change.
+ *
+ * The console draws in the mode of the boot loader only. The program that
+ * has the screen can give it another size on QEMU's standard video card
+ * (fb_set_size()), and the console sets the old one again before it draws.
  */
 
 #include <posix/errno.h>
@@ -65,6 +69,8 @@
 #include <kernel/signal.h>
 #include <kernel/multiboot.h>
 #include <kernel/tty.h>
+#include <kernel/pci.h>
+#include <kernel/isa_io.h>
 #include <atheos/device.h>
 
 #include <syllable/framebuffer.h>
@@ -137,7 +143,33 @@ static bool g_bPanic = false;
    takes it. Changed with g_hScreenMutex and g_sLogLock both held. */
 static bool g_bScreenTaken = false;
 static int g_nFbNode = -1;
+/* The screen as it is now: g_sFb, or as the program that has it wants it.
+   Changed with g_sLogLock held. */
+static struct fb_mode g_sFbMode;
+static struct fb_sizes g_sFbSizes;	/* which ones it can have */
 static SpinLock_s g_sLogLock = INIT_SPIN_LOCK( "console_log" );
+
+/* QEMU's standard video card, which is also that of Bochs. It has registers
+   for the mode, whose number goes into one port and the value into another
+   (QEMU's docs/specs/standard-vga.rst). */
+#define DISPI_PCI_VENDOR	0x1234
+#define DISPI_PCI_DEVICE	0x1111
+#define DISPI_PORT_NUMBER	0x1ce
+#define DISPI_PORT_VALUE	0x1cf
+
+enum
+{
+	DISPI_ID,		/* 0xb0c0 and the version */
+	DISPI_WIDTH,
+	DISPI_HEIGHT,
+	DISPI_BPP,
+	DISPI_ENABLE,
+	DISPI_LINE_WIDTH = 6,	/* pixels */
+	DISPI_MEMORY = 10	/* 64 KB each */
+};
+
+#define DISPI_ENABLED	0x01
+#define DISPI_LINEAR	0x40
 
 /* The keyboards. Each has a thread that reads it into the queue. A program
    that takes the screen (fb_open()) opens the keyboards itself, so their
@@ -243,6 +275,20 @@ static void con_draw_cell( int nCol, int nRow )
 			pPixel[x] = ( nBits & ( 0x80 >> x ) ) ? nFg : nBg;
 		}
 		pLine += g_sFb.bf_nPitch;
+	}
+}
+
+static void con_draw_all( void )
+{
+	int nCol;
+	int nRow;
+
+	for ( nRow = 0; nRow < g_nRows; ++nRow )
+	{
+		for ( nCol = 0; nCol < g_nCols; ++nCol )
+		{
+			con_draw_cell( nCol, nRow );
+		}
 	}
 }
 
@@ -504,6 +550,46 @@ static bool bCtrl[2];
 static bool bAlt[2];
 static bool bCapsLock;
 
+static uint16 dispi_read( int nRegister )
+{
+	outw( nRegister, DISPI_PORT_NUMBER );
+	return ( inw( DISPI_PORT_VALUE ) );
+}
+
+static void dispi_write( int nRegister, uint16 nValue )
+{
+	outw( nRegister, DISPI_PORT_NUMBER );
+	outw( nValue, DISPI_PORT_VALUE );
+}
+
+/*****************************************************************************
+ * NAME:
+ * DESC:
+ *	Gives the screen a size, one of g_sFbSizes, with which it is black.
+ *	Nothing happens when it has that size, so the card is asked only when
+ *	it is the one that fb_find_sizes() knows.
+ * NOTE:
+ *	g_sLogLock is held.
+ * SEE ALSO:
+ ****************************************************************************/
+
+static void fb_set_size( uint32 nWidth, uint32 nHeight, uint32 nPitch )
+{
+	if ( nWidth == g_sFbMode.fm_nWidth && nHeight == g_sFbMode.fm_nHeight )
+	{
+		return;
+	}
+	dispi_write( DISPI_ENABLE, 0 );
+	dispi_write( DISPI_WIDTH, nWidth );
+	dispi_write( DISPI_HEIGHT, nHeight );
+	dispi_write( DISPI_BPP, g_sFb.bf_nBpp );
+	dispi_write( DISPI_ENABLE, DISPI_ENABLED | DISPI_LINEAR );
+	dispi_write( DISPI_LINE_WIDTH, nPitch / 4 );
+	g_sFbMode.fm_nWidth = nWidth;
+	g_sFbMode.fm_nHeight = nHeight;
+	g_sFbMode.fm_nPitch = nPitch;
+}
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -529,6 +615,11 @@ static void con_log( const char *pData, int nSize, bool bPanic )
 
 		g_bPanic = true;
 		g_bShowLog = true;
+		if ( g_bScreenTaken )
+		{
+			fb_set_size( g_sFb.bf_nWidth, g_sFb.bf_nHeight, g_sFb.bf_nPitch );
+			con_draw_all();
+		}
 		teken_input( &g_sTeken, zStart, sizeof( zStart ) - 1 );
 	}
 	if ( g_bShowLog )
@@ -1023,30 +1114,28 @@ static DeviceOperations_s g_sOperations = {
 
 _Static_assert( FB_IOCTL_GET_APPSERVER_DRIVER == IOCTL_GET_APPSERVER_DRIVER, "the ioctl's number in <syllable/framebuffer.h>" );
 _Static_assert( FB_IOCTL_GET_MODE == MK_IOCTLR( IOCTL_MOD_KERNEL, 0x110, sizeof( struct fb_mode ) ), "the ioctl's number in <syllable/framebuffer.h>" );
+_Static_assert( FB_IOCTL_SET_SIZE == MK_IOCTLW( IOCTL_MOD_KERNEL, 0x112, sizeof( struct fb_size ) ), "the ioctl's number in <syllable/framebuffer.h>" );
 
-/* Takes the screen from the console or gives it back, which draws every
-   cell again. That is a whole screen of pixels, so it is drawn with
-   interrupts on: g_hScreenMutex keeps the terminal's writers out, and the
-   log draws only a few cells, as it may at any time. */
+/* Takes the screen from the console or gives it back, which sets the boot
+   loader's size and draws every cell again. That is a whole screen of
+   pixels, so it is drawn with interrupts on: g_hScreenMutex keeps the
+   terminal's writers out, and the log draws only a few cells, as it may at
+   any time. */
 static void con_take_screen( bool bTake )
 {
 	uint32 nFlg;
-	int nCol;
-	int nRow;
 
 	LOCK( g_hScreenMutex );
 	nFlg = spinlock_disable( &g_sLogLock );
 	g_bScreenTaken = bTake;
+	if ( bTake == false )
+	{
+		fb_set_size( g_sFb.bf_nWidth, g_sFb.bf_nHeight, g_sFb.bf_nPitch );
+	}
 	spinunlock_enable( &g_sLogLock, nFlg );
 	if ( bTake == false )
 	{
-		for ( nRow = 0; nRow < g_nRows; ++nRow )
-		{
-			for ( nCol = 0; nCol < g_nCols; ++nCol )
-			{
-				con_draw_cell( nCol, nRow );
-			}
-		}
+		con_draw_all();
 	}
 	UNLOCK( g_hScreenMutex );
 }
@@ -1092,6 +1181,42 @@ static void con_take_back_keyboards( void )
 	}
 }
 
+/* Which sizes the screen can have: only the boot loader's, or with QEMU's
+   standard card the usual ones for which it has the memory. Looked for when
+   a program takes the screen: the PCI bus's driver may start after this
+   one. */
+static void fb_find_sizes( void )
+{
+	static const struct fb_size asSizes[] = {
+		{640, 480}, {800, 600}, {1024, 768}, {1152, 864}, {1280, 720}, {1280, 800}, {1280, 1024}, {1360, 768},
+		{1440, 900}, {1600, 900}, {1600, 1200}, {1680, 1050}, {1920, 1080}, {1920, 1200}, {2560, 1440}, {2560, 1600}
+	};
+	PCI_bus_s *psPci = get_busmanager( PCI_BUS_NAME, PCI_BUS_VERSION );
+	PCI_Info_s sInfo;
+	uint32 nMemory = 0;
+	int i;
+
+	g_sFbSizes.fs_nCount = 1;
+	g_sFbSizes.fs_asSizes[0].fs_nWidth = g_sFb.bf_nWidth;
+	g_sFbSizes.fs_asSizes[0].fs_nHeight = g_sFb.bf_nHeight;
+	for ( i = 0; psPci != NULL && psPci->get_pci_info( &sInfo, i ) == 0; ++i )
+	{
+		if ( sInfo.nVendorID == DISPI_PCI_VENDOR && sInfo.nDeviceID == DISPI_PCI_DEVICE
+			&& ( sInfo.u.h0.nBase0 & PCI_ADDRESS_MEMORY_32_MASK ) == g_sFb.bf_nAddress && ( dispi_read( DISPI_ID ) & 0xfff0 ) == 0xb0c0 )
+		{
+			nMemory = dispi_read( DISPI_MEMORY ) * 64 * 1024;
+		}
+	}
+	for ( i = 0; i < sizeof( asSizes ) / sizeof( asSizes[0] ); ++i )
+	{
+		if ( asSizes[i].fs_nWidth * asSizes[i].fs_nHeight * 4 <= nMemory
+			&& ( asSizes[i].fs_nWidth != g_sFb.bf_nWidth || asSizes[i].fs_nHeight != g_sFb.bf_nHeight ) )
+		{
+			g_sFbSizes.fs_asSizes[g_sFbSizes.fs_nCount++] = asSizes[i];
+		}
+	}
+}
+
 static status_t fb_open( void *pNode, uint32 nFlags, void **pCookie )
 {
 	status_t nError = 0;
@@ -1105,6 +1230,7 @@ static status_t fb_open( void *pNode, uint32 nFlags, void **pCookie )
 	{
 		con_give_up_keyboards();
 		con_take_screen( true );
+		fb_find_sizes();
 	}
 	UNLOCK( g_hOpenMutex );
 	return ( nError );
@@ -1119,38 +1245,53 @@ static status_t fb_close( void *pNode, void *pCookie )
 	return ( 0 );
 }
 
+static status_t fb_choose_size( const struct fb_size *psSize )
+{
+	uint32 nFlg;
+	uint32 i;
+
+	for ( i = 0; i < g_sFbSizes.fs_nCount; ++i )
+	{
+		if ( g_sFbSizes.fs_asSizes[i].fs_nWidth == psSize->fs_nWidth && g_sFbSizes.fs_asSizes[i].fs_nHeight == psSize->fs_nHeight )
+		{
+			break;
+		}
+	}
+	if ( i == g_sFbSizes.fs_nCount )
+	{
+		return ( -EINVAL );
+	}
+	nFlg = spinlock_disable( &g_sLogLock );
+	if ( g_bPanic == false )
+	{
+		fb_set_size( psSize->fs_nWidth, psSize->fs_nHeight, ( i == 0 ) ? g_sFb.bf_nPitch : psSize->fs_nWidth * 4 );
+	}
+	spinunlock_enable( &g_sLogLock, nFlg );
+	return ( 0 );
+}
+
 static status_t fb_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bool bFromKernel )
 {
 	static const char zDriver[] = "framebuffer";
-	struct fb_mode sMode;
+	struct fb_size sSize;
 
+	if ( bFromKernel )
+	{
+		return ( -EINVAL );
+	}
 	switch ( nCommand )
 	{
 	case FB_IOCTL_GET_MODE:
-		memset( &sMode, 0, sizeof( sMode ) );
-		sMode.fm_nAddress = g_sFb.bf_nAddress;
-		sMode.fm_nPitch = g_sFb.bf_nPitch;
-		sMode.fm_nWidth = g_sFb.bf_nWidth;
-		sMode.fm_nHeight = g_sFb.bf_nHeight;
-		sMode.fm_nBpp = g_sFb.bf_nBpp;
-		sMode.fm_nRedPos = g_sFb.bf_nRedPos;
-		sMode.fm_nRedSize = g_sFb.bf_nRedSize;
-		sMode.fm_nGreenPos = g_sFb.bf_nGreenPos;
-		sMode.fm_nGreenSize = g_sFb.bf_nGreenSize;
-		sMode.fm_nBluePos = g_sFb.bf_nBluePos;
-		sMode.fm_nBlueSize = g_sFb.bf_nBlueSize;
-		if ( bFromKernel )
+		return ( ( memcpy_to_user( pArgs, &g_sFbMode, sizeof( g_sFbMode ) ) < 0 ) ? -EFAULT : 0 );
+	case FB_IOCTL_GET_SIZES:
+		return ( ( memcpy_to_user( pArgs, &g_sFbSizes, sizeof( g_sFbSizes ) ) < 0 ) ? -EFAULT : 0 );
+	case FB_IOCTL_SET_SIZE:
+		if ( memcpy_from_user( &sSize, pArgs, sizeof( sSize ) ) < 0 )
 		{
-			memcpy( pArgs, &sMode, sizeof( sMode ) );
-			return ( 0 );
+			return ( -EFAULT );
 		}
-		return ( ( memcpy_to_user( pArgs, &sMode, sizeof( sMode ) ) < 0 ) ? -EFAULT : 0 );
+		return ( fb_choose_size( &sSize ) );
 	case FB_IOCTL_GET_APPSERVER_DRIVER:
-		if ( bFromKernel )
-		{
-			memcpy( pArgs, zDriver, sizeof( zDriver ) );
-			return ( 0 );
-		}
 		return ( ( memcpy_to_user( pArgs, zDriver, sizeof( zDriver ) ) < 0 ) ? -EFAULT : 0 );
 	default:
 		return ( -EINVAL );
@@ -1267,6 +1408,17 @@ status_t device_init( int nDeviceID )
 		printk( "console: cannot use a screen of %dx%d with %d bits a pixel\n", ( int )g_sFb.bf_nWidth, ( int )g_sFb.bf_nHeight, g_sFb.bf_nBpp );
 		return ( -ENODEV );
 	}
+	g_sFbMode.fm_nAddress = g_sFb.bf_nAddress;
+	g_sFbMode.fm_nPitch = g_sFb.bf_nPitch;
+	g_sFbMode.fm_nWidth = g_sFb.bf_nWidth;
+	g_sFbMode.fm_nHeight = g_sFb.bf_nHeight;
+	g_sFbMode.fm_nBpp = g_sFb.bf_nBpp;
+	g_sFbMode.fm_nRedPos = g_sFb.bf_nRedPos;
+	g_sFbMode.fm_nRedSize = g_sFb.bf_nRedSize;
+	g_sFbMode.fm_nGreenPos = g_sFb.bf_nGreenPos;
+	g_sFbMode.fm_nGreenSize = g_sFb.bf_nGreenSize;
+	g_sFbMode.fm_nBluePos = g_sFb.bf_nBluePos;
+	g_sFbMode.fm_nBlueSize = g_sFb.bf_nBlueSize;
 	for ( i = 0; i < 16; ++i )
 	{
 		g_anPalette[i] = con_colour_part( ( anColours[i] >> 16 ) & 0xff, g_sFb.bf_nRedPos, g_sFb.bf_nRedSize )

@@ -1,8 +1,9 @@
 /* /dev/graphics/framebuffer (<syllable/framebuffer.h>): the screen that
  * Limine left, which a program maps and draws on while the console steps
- * aside. Fills the screen with red, waits for a line on its input, and
- * gives the screen back. Runs on the system started from the boot disk
- * (framebuffer_test.cmake), the only one with such a screen.
+ * aside. Fills the screen with red, waits for a line on its input, gives the
+ * screen another size, waits again, and gives the screen back, which the
+ * console has in the old size then. Runs on the system started from the boot
+ * disk (talk_framebuffer.sh), the only one with such a screen.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -25,16 +26,40 @@ static uint32_t colour( const struct fb_mode *psMode, int nRed, int nGreen, int 
 		( ( uint32_t )( nBlue >> ( 8 - psMode->fm_nBlueSize ) ) << psMode->fm_nBluePos );
 }
 
+static void fill( const struct fb_mode *psMode, uint8_t *pScreen, uint32_t nColour )
+{
+	uint32_t x, y;
+
+	for ( y = 0; y < psMode->fm_nHeight; ++y )
+	{
+		uint32_t *pLine = ( uint32_t * )( pScreen + y * psMode->fm_nPitch );
+
+		for ( x = 0; x < psMode->fm_nWidth; ++x )
+		{
+			pLine[x] = nColour;
+		}
+	}
+}
+
+static const char *set_size( int nFile, uint32_t nWidth, uint32_t nHeight )
+{
+	struct fb_size sSize = { nWidth, nHeight };
+
+	return ioctl( nFile, FB_IOCTL_SET_SIZE, &sSize ) == 0 ? "set" : strerror( errno );
+}
+
 int main( void )
 {
 	struct fb_mode sMode;
+	struct fb_sizes sSizes;
 	char zDriver[4096];
 	char zLine[16];
 	uint8_t *pScreen = NULL;
 	area_id hArea;
 	size_t nSize;
 	pid_t hChild;
-	int nFile, nStatus, x, y;
+	int nFile, nStatus;
+	uint32_t i;
 
 	nFile = open( DEVICE, O_RDWR );
 	if ( nFile < 0 )
@@ -42,7 +67,8 @@ int main( void )
 		printf( "open: %s\n", strerror( errno ) );
 		return 1;
 	}
-	if ( ioctl( nFile, FB_IOCTL_GET_MODE, &sMode ) < 0 || ioctl( nFile, FB_IOCTL_GET_APPSERVER_DRIVER, zDriver ) < 0 )
+	if ( ioctl( nFile, FB_IOCTL_GET_MODE, &sMode ) < 0 || ioctl( nFile, FB_IOCTL_GET_SIZES, &sSizes ) < 0 ||
+		ioctl( nFile, FB_IOCTL_GET_APPSERVER_DRIVER, zDriver ) < 0 )
 	{
 		printf( "ioctl: %s\n", strerror( errno ) );
 		return 1;
@@ -75,16 +101,28 @@ int main( void )
 		printf( "remap_area: %s\n", strerror( errno ) );
 		return 1;
 	}
-	for ( y = 0; y < ( int )sMode.fm_nHeight; ++y )
-	{
-		uint32_t *pLine = ( uint32_t * )( pScreen + y * sMode.fm_nPitch );
-
-		for ( x = 0; x < ( int )sMode.fm_nWidth; ++x )
-		{
-			pLine[x] = colour( &sMode, 255, 0, 0 );
-		}
-	}
+	fill( &sMode, pScreen, colour( &sMode, 255, 0, 0 ) );
 	printf( "drawn\n" );
+	fflush( stdout );
+	if ( fgets( zLine, sizeof( zLine ), stdin ) == NULL )
+	{
+		return 1;
+	}
+
+	printf( "sizes" );
+	for ( i = 0; i < sSizes.fs_nCount; ++i )
+	{
+		printf( " %ux%u", sSizes.fs_asSizes[i].fs_nWidth, sSizes.fs_asSizes[i].fs_nHeight );
+	}
+	printf( "\n801x600: %s\n", set_size( nFile, 801, 600 ) );
+	printf( "800x600: %s\n", set_size( nFile, 800, 600 ) );
+	ioctl( nFile, FB_IOCTL_GET_MODE, &sMode );
+	printf( "now %ux%u, %u bytes a line\n", sMode.fm_nWidth, sMode.fm_nHeight, sMode.fm_nPitch );
+	if ( sMode.fm_nPitch * sMode.fm_nHeight <= nSize )
+	{
+		fill( &sMode, pScreen, colour( &sMode, 0, 0, 255 ) );
+	}
+	printf( "drawn again\n" );
 	fflush( stdout );
 	if ( fgets( zLine, sizeof( zLine ), stdin ) == NULL )
 	{

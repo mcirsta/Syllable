@@ -4,7 +4,8 @@
 # the dock, not before. Undo shows what is in force, Default what a new
 # system has. The keymap is the user's: they have it after the next login, and
 # the application server has what is in its file when it starts again. So are
-# the types of files and the language, which the registrar has then.
+# the types of files and the language, which the registrar has then. A
+# resolution is in the file when somebody has said that it can be seen.
 #
 # The window is in 325,145 to 954,634, its entries on the left, the page's
 # controls from 500,170 and the three buttons below them.
@@ -139,10 +140,27 @@ window()
 	opened $1
 }
 
-# closes: with the window's button, waits until the program is gone
+# resized NAME WIDTH HEIGHT: waits until the screen has that size, for which the
+# application server moves the pointer
+resized()
+{
+	[ -n "$failed" ] && return 1
+	old=$(size "$picture")
+	shows $1
+	holds "the screen is not $2x$3" sized "$2 $3"
+	px=$((px * $2 / ${old% *}))
+	py=$((py * $3 / ${old#* }))
+}
+
+sized()
+{
+	[ "$(size "$picture")" = "$1" ]
+}
+
+# closes [X Y]: with the window's button, waits until the program is gone
 closes()
 {
-	push 938 157
+	push ${1:-938} ${2:-157}
 	say 'while /boot/desk pid Settings > /dev/null; do sleep 0.2; done; echo closed$((1+1))\n'
 	expect "closed2" 30
 }
@@ -304,15 +322,6 @@ apply
 shows put
 is drawn "1205 8 35 16" "the clock is not back"
 
-# the screen: the driver has one resolution, as the page says. Another one is
-# refused, and everything stays where it is.
-entry screen 495 drawn "650 204 200 12"
-say '/boot/desk mode 800 600\n'
-expect "1280x800, refused" 30
-expect "# "
-shows refused
-holds "the screen is not as it was" as screen "0 30 1280 770"
-
 # the language: German instead of English, with the black of its flag
 entry language 419 drawn "724 180 90 10"
 push 560 240
@@ -338,6 +347,39 @@ apply
 saved "Color 00 = 211 211 211 255"
 closes
 
+# the screen: a resolution that the driver does not have is refused, and
+# everything stays where it is
+window screen screen
+is drawn "510 205 70 10" "no page screen"
+say '/boot/desk mode 801 600\n'
+expect "1280x800, refused" 30
+expect "# "
+shows refused
+holds "the screen is not as it was" as screen "0 30 1280 770"
+# 800x600, the second in the list, for which the window, too far to the right
+# and below, comes in. Without an answer it goes again.
+push 634 210
+push 560 243
+apply
+resized asked 800 600
+is drawn "250 262 270 10" "no question after the change"
+resized unanswered 1280 800
+push 479 175
+push 405 208
+push 614 570
+resized asked2 800 600
+is drawn "250 262 270 10" "no question after the second change"
+push 543 327
+saved "Resolution *= 800 600"
+# the one of a new system
+push 752 572
+push 614 570
+resized asked3 1280 800
+is drawn "492 362 270 10" "no question after the third change"
+push 784 427
+saved "Resolution *= 1280 800"
+closes 783 122
+
 # the password with the keymap chosen in the session
 logout
 asks logout
@@ -350,11 +392,20 @@ run 'USER=syllable /boot/desk applications | grep /Settings'
 expect "Einstellungen, /usr/bin/Settings"
 
 # The application server has the larger titles and the delays from its file
-# when it starts again. There the file has a resolution from another machine,
-# which this one does not have.
-run "echo 'Resolution = 800 600' >> /etc/appserver.conf"
-run 'kill -9 $(/boot/desk pid appserver)'
-again dlogin
+# when it starts again, and the resolution, if the driver has it, which may
+# not be so when the disk is in another machine
+# restarts RESOLUTION: the server, with that in its file
+restarts()
+{
+	run "sed -i 's/^Resolution .*/Resolution = $1/' /etc/appserver.conf"
+	run 'kill -9 $(/boot/desk pid appserver)'
+	again dlogin
+}
+
+restarts "1024 768"
+resized known 1024 768
+restarts "1111 222"
+resized unknown 1280 800
 asks restarted
 # the new one has its pointer in the corner
 px=0
