@@ -57,6 +57,8 @@
 
 #define HVV_BYTES_PER_PIXEL	4
 
+#define HVV_UNSEEN_PIXEL	0x01010100	/* alpha, red, green, blue */
+
 /* Each message is in a packet, of this type */
 #define HVV_PACKET_DATA		1
 
@@ -267,19 +269,23 @@ static int hvv_send_all_changed( const HVVideoMode_s * psMode )
 	return ( hvv_send_changed( &sRect ) );
 }
 
-/* The application server draws the pointer itself: the host's is one
-   transparent pixel, which is not shown. */
+/* The application server draws the pointer itself, so the host's is to be
+   unseen. The host draws a dot for one that is not visible, and for a pixel
+   that is all 0, so it gets a visible pointer of one pixel that is all but
+   transparent. */
 static void hvv_hide_pointer( void )
 {
 	HVVideoMessage_s sMessage;
 
 	memset( &sMessage, 0, sizeof( sMessage ) );
+	sMessage.sPosition.nVisible = 1;
 	hvv_send( &sMessage, HVV_POINTER_POSITION, HVV_DATA_SIZE( sPosition ) );
 	memset( &sMessage, 0, sizeof( sMessage ) );
 	sMessage.sShape.nPart = 0xff;
 	sMessage.sShape.nColors = 1;
 	sMessage.sShape.nWidth = 1;
 	sMessage.sShape.nHeight = 1;
+	sMessage.sShape.nPixel = HVV_UNSEEN_PIXEL;
 	hvv_send( &sMessage, HVV_POINTER_SHAPE, HVV_DATA_SIZE( sShape ) );
 }
 
@@ -314,10 +320,9 @@ static void hvv_set_features( const HVVideoMessage_s * psMessage )
 			hvv_fill_situation( &sMessage, &sMode );
 			hvv_send( &sMessage, HVV_SITUATION, HVV_DATA_SIZE( sSituation ) );
 		}
-		if ( psMessage->sFeatures.nPosition || psMessage->sFeatures.nShape )
-		{
-			hvv_hide_pointer();
-		}
+		/* Whatever it wants: its own pointer is back when the window has
+		   been closed and opened. */
+		hvv_hide_pointer();
 		if ( psMessage->sFeatures.nChanged )
 		{
 			hvv_send_all_changed( &sMode );
