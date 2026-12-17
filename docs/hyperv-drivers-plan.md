@@ -2,8 +2,8 @@
 
 **Status:** decided plan (2026-12-05; see "Decisions taken"), under way since 2026-12-16.
 
-- **Done:** the VMBus, heartbeat and shutdown (`drivers/bus/vmbus`) and the network card (`drivers/net/hvn`). The machine speaks version 4.0 of the bus protocol and version 5.0 of the network one with Windows 10 LTSC 2021. The network card came before the disk (owner, 2026-12-16).
-- **Next:** the disk driver, which takes the IDE boot disk over from the start, then the mouse and the screen. What is left of the finished ones is item 180 in [open-items.md](open-items.md).
+- **Done:** the VMBus, heartbeat and shutdown (`drivers/bus/vmbus`), the network card (`drivers/net/hvn`) and the disks (`drivers/disk/hvs`). The machine speaks version 4.0 of the bus protocol, 5.0 of the network one and 6.2 of the disk one with Windows 10 LTSC 2021. `vmbus`, `scsi` and `hvs` are boot drivers and start before `ata_pci`, which leaves a disk alone that `hvs` has found; the boot disk is then `/dev/disk/scsi/hda`. The CD drive stays with the IDE driver: Hyper-V does not offer it on the bus. The network card came before the disk (owner, 2026-12-16).
+- **Next:** the mouse, then the screen. What is left of the finished ones is item 180 in [open-items.md](open-items.md).
 - **Different from the plan below:** the interrupt has a vector of its own from `request_vector()` (`kernel/irq.h`) and channel handlers run on the kernel's thread for deferred work; the drivers are C in the style of their source.
 
 **Inputs:** desk research on FreeBSD, OpenBSD/NetBSD, Haiku, Linux and Microsoft sources, plus a read of the local Syllable tree. No code was compiled. Claims marked **(unverified)** were not checked against source.

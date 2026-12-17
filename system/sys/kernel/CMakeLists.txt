@@ -181,6 +181,7 @@ add_subdirectory(drivers/bus/acpi)
 add_subdirectory(drivers/cpu/acpi)
 add_subdirectory(drivers/bus/usb)
 add_subdirectory(drivers/bus/vmbus)
+add_subdirectory(drivers/disk/hvs)
 add_subdirectory(drivers/hcd/usb_uhci)
 add_subdirectory(drivers/hcd/usb_ohci)
 add_subdirectory(drivers/hcd/usb_ehci)
@@ -450,17 +451,20 @@ add_test(NAME clock_test COMMAND ${CMAKE_COMMAND}
 # The drivers that the tests load as boot modules, with their paths under
 # /system/drivers.
 #
+# hvs comes before ata_pci, which leaves the disks to it that it has opened.
+#
 # A boot module keeps running once the root is mounted. The file of the same
 # path on the root is loaded in its place when that file changes while the
 # driver is not in use, unless it is a bus manager. A driver in this list
 # must therefore release everything when it is stopped.
 set(REBUILT_DRIVERS
-    acpi:dev/bus/acpi pci:dev/bus/pci ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
+    acpi:dev/bus/acpi pci:dev/bus/pci vmbus:dev/bus/vmbus scsi:dev/bus/scsi
+    hvs:dev/disk/hvs ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
     afs:fs/afs iso9660:fs/iso9660 ramfs:fs/ramfs tmpfs:fs/tmpfs
     ps2:dev/ps2 serial:dev/misc/serial random:dev/random
     console:dev/console
     devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware
-    usb:dev/bus/usb scsi:dev/bus/scsi vmbus:dev/bus/vmbus ext2:fs/ext2 fatfs:fs/fatfs
+    usb:dev/bus/usb ext2:fs/ext2 fatfs:fs/fatfs
     acpi_cpu:dev/acpi_cpu usb_uhci:dev/hcd/usb_uhci usb_ohci:dev/hcd/usb_ohci
     usb_ehci:dev/hcd/usb_ehci usb_xhci:dev/hcd/usb_xhci
     usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
@@ -482,10 +486,10 @@ list(JOIN RELEASE_MODULES "," RELEASE_MODULES)
 file(WRITE ${CMAKE_BINARY_DIR}/release_modules.txt "${RELEASE_MODULES}")
 
 # What the boot loader loads from the disk that starts by itself: what the
-# kernel needs to reach its root on any machine (the buses, the IDE, SATA
-# and USB disks, afs) and the keyboards and the screen of the shell. The
+# kernel needs to reach its root on any machine (the buses, the IDE, SATA,
+# Hyper-V and USB disks, afs) and the keyboards and the screen of the shell. The
 # rest is loaded from /system/drivers on the root, when it is first used.
-set(BOOT_DRIVERS acpi pci ata ata_pci usb usb_uhci usb_ohci usb_ehci
+set(BOOT_DRIVERS acpi pci vmbus hvs ata ata_pci usb usb_uhci usb_ohci usb_ehci
     usb_xhci scsi disk/usb usb_hid ps2 console afs)
 set(BOOT_MODULES "")
 foreach(driver ${REBUILT_DRIVERS})

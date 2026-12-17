@@ -31,24 +31,31 @@
  * The OpenBSD port was done under funding by Esdenera Networks GmbH.
  */
 
-/* #define HVS_DEBUG_IO */
+/*
+ * A disk controller is a channel of the VMBus, for which the SCSI bus manager
+ * has a host. Hyper-V offers two types: "scsi" for a SCSI controller with all
+ * its disks, and "ide" for a single disk of the emulated IDE controller, which
+ * the IDE driver must then leave alone (drivers/hcd/ata_pci). Both take SCSI
+ * commands. The disks of a SCSI controller are units of one target, and there
+ * can be gaps between them, so the SCSI bus manager sees each as a device of
+ * its own.
+ */
 
-#include <sys/param.h>
-#include <sys/systm.h>
-#include <sys/atomic.h>
-#include <sys/device.h>
-#include <sys/malloc.h>
-#include <sys/task.h>
+#include <posix/errno.h>
+#include <kernel/types.h>
+#include <kernel/kdebug.h>
+#include <kernel/device.h>
+#include <kernel/dma_map.h>
+#include <kernel/malloc.h>
+#include <kernel/scsi.h>
+#include <kernel/semaphore.h>
+#include <kernel/spinlock.h>
+#include <kernel/stdlib.h>
+#include <kernel/string.h>
+#include <macros.h>
 
-#include <machine/bus.h>
-
-#include <uvm/uvm_extern.h>
-
-#include <dev/pv/hypervreg.h>
-#include <dev/pv/hypervvar.h>
-
-#include <scsi/scsi_all.h>
-#include <scsi/scsiconf.h>
+#include "hypervreg.h"
+#include "hypervvar.h"
 
 #define HVS_PROTO_VERSION_WIN6		 0x200
 #define HVS_PROTO_VERSION_WIN7		 0x402
@@ -131,6 +138,7 @@ struct hvs_srb {
 #define SRB_STATUS_SUCCESS		 0x01
 #define SRB_STATUS_ABORTED		 0x02
 #define SRB_STATUS_ERROR		 0x04
+#define SRB_STATUS_DATA_OVERRUN		 0x12
 #define SRB_STATUS_INVALID_LUN		 0x20
 #define SRB_STATUS_QUEUE_FROZEN		 0x40
 #define SRB_STATUS_AUTOSENSE_VALID	 0x80
@@ -169,352 +177,106 @@ union hvs_cmd {
 	uint8_t			 pad[HVS_CMD_SIZE];
 } __packed;
 
-#define HVS_RING_SIZE			 (20 * PAGE_SIZE)
-#define HVS_MAX_CCB			 128
-#define HVS_MAX_SGE			 (MAXPHYS / PAGE_SIZE + 1)
+/*
+ * The SCSI layer sends one command at a time to a disk. The rings have room
+ * for all that HVS_NCCB requests need.
+ */
+#define HVS_RING_SIZE			 (4 * PAGE_SIZE)
+#define HVS_NCCB			 8
+#define HVS_MAXPHYS			 65536
+#define HVS_MAX_SGE			 (HVS_MAXPHYS / PAGE_SIZE + 1)
+#define HVS_MAX_UNITS			 64	/* of a SCSI controller */
 
-struct hvs_softc;
+/* How long the host may take to answer while a controller is set up */
+#define HVS_INIT_TIMEOUT		 10000000	/* us */
 
 struct hvs_ccb {
-	struct scsi_xfer	*ccb_xfer;  /* associated transfer */
-	union hvs_cmd		*ccb_cmd;   /* associated command */
+	struct hvs_ccb		*ccb_next;
 	union hvs_cmd		 ccb_rsp;   /* response */
-	bus_dmamap_t		 ccb_dmap;  /* transfer map */
-	uint64_t		 ccb_rid;   /* request id */
-	struct vmbus_gpa_range	*ccb_sgl;
-	int			 ccb_nsge;
-	void			(*ccb_done)(struct hvs_ccb *);
-	void			*ccb_cookie;
-	SIMPLEQ_ENTRY(hvs_ccb)	 ccb_link;
+	sem_id			 ccb_done;
+	struct {
+		struct vmbus_gpa_range	 range;
+		uint64_t		 page[HVS_MAX_SGE];
+	} __packed		 ccb_sgl;
 };
-SIMPLEQ_HEAD(hvs_ccb_queue, hvs_ccb);
 
 struct hvs_softc {
-	struct device		 sc_dev;
-	struct hv_softc		*sc_hvsc;
+	struct hvs_softc	*sc_next;
+	const VMBus_bus_s	*sc_hv;
 	struct hv_channel	*sc_chan;
-	bus_dma_tag_t		 sc_dmat;
+	SCSI_host_s		 sc_host;
 
 	int			 sc_proto;
-	int			 sc_flags;
-#define  HVSF_SCSI		  0x0001
-#define  HVSF_W8PLUS		  0x0002
 	struct hvs_chp		 sc_props;
 
-	/* CCBs */
-	int			 sc_nccb;
-	struct hvs_ccb		*sc_ccbs;
-	struct hvs_ccb_queue	 sc_ccb_fq; /* free queue */
-	struct mutex		 sc_ccb_fqlck;
+	struct hvs_ccb		 sc_ccbs[HVS_NCCB];
+	struct hvs_ccb		*sc_ccb_fq; /* free queue */
+	SpinLock_s		 sc_ccb_fqlck;
+	sem_id			 sc_ccb_free;
 
 	int			 sc_bus;
 	int			 sc_initiator;
-
-	struct scsi_iopool	 sc_iopool;
-	struct device		*sc_scsibus;
-	struct task		 sc_probetask;
+	int			 sc_target; /* of the one disk, or -1 */
+	int			 sc_ndisks; /* found by the scan */
 };
 
-int	hvs_match(struct device *, void *, void *);
-void	hvs_attach(struct device *, struct device *, void *);
+static struct hvs_softc *hvs_hosts;
+static SCSI_bus_s *hvs_scsibus;
+static int hvs_device_id;
 
-void	hvs_scsi_cmd(struct scsi_xfer *);
-void	hvs_scsi_cmd_done(struct hvs_ccb *);
-int	hvs_start(struct hvs_softc *, struct hvs_ccb *);
-int	hvs_poll(struct hvs_softc *, struct hvs_ccb *);
-void	hvs_poll_done(struct hvs_ccb *);
-void	hvs_intr(void *);
-void	hvs_scsi_probe(void *arg);
-void	hvs_scsi_done(struct scsi_xfer *, int);
-
-int	hvs_connect(struct hvs_softc *);
-void	hvs_empty_done(struct hvs_ccb *);
-
-int	hvs_alloc_ccbs(struct hvs_softc *);
-void	hvs_free_ccbs(struct hvs_softc *);
-void	*hvs_get_ccb(void *);
-void	hvs_put_ccb(void *, void *);
-
-struct cfdriver hvs_cd = {
-	NULL, "hvs", DV_DULL
-};
-
-const struct cfattach hvs_ca = {
-	sizeof(struct hvs_softc), hvs_match, hvs_attach
-};
-
-const struct scsi_adapter hvs_switch = {
-	hvs_scsi_cmd, NULL, NULL, NULL, NULL
-};
-
-int
-hvs_match(struct device *parent, void *match, void *aux)
+static struct hvs_ccb *
+hvs_get_ccb(struct hvs_softc *sc)
 {
-	struct hv_attach_args *aa = aux;
+	struct hvs_ccb *ccb;
+	uint32_t flags;
 
-	if (strcmp("ide", aa->aa_ident) &&
-	    strcmp("scsi", aa->aa_ident))
-		return (0);
-
-	return (1);
+	LOCK(sc->sc_ccb_free);
+	flags = spinlock_disable(&sc->sc_ccb_fqlck);
+	ccb = sc->sc_ccb_fq;
+	sc->sc_ccb_fq = ccb->ccb_next;
+	spinunlock_enable(&sc->sc_ccb_fqlck, flags);
+	return (ccb);
 }
 
-void
-hvs_attach(struct device *parent, struct device *self, void *aux)
+static void
+hvs_put_ccb(struct hvs_softc *sc, struct hvs_ccb *ccb)
 {
-	struct hv_attach_args *aa = aux;
-	struct hvs_softc *sc = (struct hvs_softc *)self;
-	struct scsibus_attach_args saa;
-	extern int pciide_skip_ata;
+	uint32_t flags;
 
-	sc->sc_hvsc = (struct hv_softc *)parent;
-	sc->sc_chan = aa->aa_chan;
-	sc->sc_dmat = aa->aa_dmat;
-
-	printf(" channel %u: %s", sc->sc_chan->ch_id, aa->aa_ident);
-
-	if (strcmp("scsi", aa->aa_ident) == 0)
-		sc->sc_flags |= HVSF_SCSI;
-
-	if (hv_channel_setdeferred(sc->sc_chan, sc->sc_dev.dv_xname)) {
-		printf(": failed to create the interrupt thread\n");
-		return;
-	}
-
-	if (hv_channel_open(sc->sc_chan, HVS_RING_SIZE, &sc->sc_props,
-	    sizeof(sc->sc_props), hvs_intr, sc)) {
-		printf(": failed to open channel\n");
-		return;
-	}
-
-	hv_evcount_attach(sc->sc_chan, sc->sc_dev.dv_xname);
-
-	if (hvs_alloc_ccbs(sc))
-		return;
-
-	if (hvs_connect(sc))
-		return;
-
-	printf(", protocol %u.%u\n", (sc->sc_proto >> 8) & 0xff,
-	    sc->sc_proto & 0xff);
-
-	if (sc->sc_proto >= HVS_PROTO_VERSION_WIN8)
-		sc->sc_flags |= HVSF_W8PLUS;
-
-	task_set(&sc->sc_probetask, hvs_scsi_probe, sc);
-
-	saa.saa_adapter = &hvs_switch;
-	saa.saa_adapter_softc = self;
-	saa.saa_luns = sc->sc_flags & HVSF_SCSI ? 64 : 1;
-	saa.saa_adapter_buswidth = 2;
-	saa.saa_adapter_target = SDEV_NO_ADAPTER_TARGET;
-	saa.saa_openings = sc->sc_nccb;
-	saa.saa_pool = &sc->sc_iopool;
-	saa.saa_quirks = saa.saa_flags = 0;
-	saa.saa_wwpn = saa.saa_wwnn = 0;
-
-	sc->sc_scsibus = config_found(self, &saa, scsiprint);
-
-	/*
-	 * If the driver has successfully attached to an IDE
-	 * device, we need to make sure that the same disk is
-	 * not available to the system via pciide(4) causing
-	 * DUID conflicts and preventing system from booting.
-	 */
-	if (!(sc->sc_flags & HVSF_SCSI) && sc->sc_scsibus)
-		pciide_skip_ata = 1;
+	flags = spinlock_disable(&sc->sc_ccb_fqlck);
+	ccb->ccb_next = sc->sc_ccb_fq;
+	sc->sc_ccb_fq = ccb;
+	spinunlock_enable(&sc->sc_ccb_fqlck, flags);
+	UNLOCK(sc->sc_ccb_free);
 }
 
-void
-hvs_scsi_cmd(struct scsi_xfer *xs)
+/*
+ * Sends a request with the data that ccb_sgl describes, npages of it, and
+ * waits for the answer, which is in ccb_rsp then.
+ */
+static int
+hvs_start(struct hvs_softc *sc, struct hvs_ccb *ccb, union hvs_cmd *cmd,
+    int npages, bigtime_t timeout)
 {
-	struct scsi_link *link = xs->sc_link;
-	struct hvs_softc *sc = link->bus->sb_adapter_softc;
-	struct hvs_ccb *ccb = xs->io;
-	union hvs_cmd cmd;
-	struct hvs_cmd_io *io = &cmd.io;
-	struct hvs_srb *srb = &io->cmd_srb;
-	int i, rv, flags = BUS_DMA_NOWAIT;
-
-	if (xs->cmdlen > MAX_SRB_DATA) {
-		printf("%s: CDB is too big: %d\n", sc->sc_dev.dv_xname,
-		    xs->cmdlen);
-		memset(&xs->sense, 0, sizeof(xs->sense));
-		xs->sense.error_code = SSD_ERRCODE_VALID | 0x70;
-		xs->sense.flags = SKEY_ILLEGAL_REQUEST;
-		xs->sense.add_sense_code = 0x20;
-		hvs_scsi_done(xs, XS_SENSE);
-		return;
-	}
-
-	KERNEL_UNLOCK();
-
-	memset(&cmd, 0, sizeof(cmd));
-
-	srb->srb_initiator = sc->sc_initiator;
-	srb->srb_bus = sc->sc_bus;
-	srb->srb_target = link->target;
-	srb->srb_lun = link->lun;
-
-	srb->srb_cdblen = xs->cmdlen;
-	memcpy(srb->srb_data, &xs->cmd, xs->cmdlen);
-
-	switch (xs->flags & (SCSI_DATA_IN | SCSI_DATA_OUT)) {
-	case SCSI_DATA_IN:
-		srb->srb_direction = SRB_DATA_READ;
-		if (sc->sc_flags & HVSF_W8PLUS)
-			io->cmd_srbflags |= SRB_FLAGS_DATA_IN;
-		flags |= BUS_DMA_WRITE;
-		break;
-	case SCSI_DATA_OUT:
-		srb->srb_direction = SRB_DATA_WRITE;
-		if (sc->sc_flags & HVSF_W8PLUS)
-			io->cmd_srbflags |= SRB_FLAGS_DATA_OUT;
-		flags |= BUS_DMA_READ;
-		break;
-	default:
-		srb->srb_direction = SRB_DATA_NONE;
-		if (sc->sc_flags & HVSF_W8PLUS)
-			io->cmd_srbflags |= SRB_FLAGS_NO_DATA_TRANSFER;
-		break;
-	}
-
-	srb->srb_datalen = xs->datalen;
-
-	if (sc->sc_flags & HVSF_W8PLUS) {
-		srb->srb_reqlen = sizeof(*io);
-		srb->srb_senselen = SENSE_DATA_LEN;
-	} else {
-		srb->srb_reqlen = sizeof(struct hvs_cmd_hdr) +
-		    sizeof(struct hvs_srb);
-		srb->srb_senselen = SENSE_DATA_LEN_WIN7;
-	}
-
-	cmd.cmd_op = HVS_REQ_SCSIIO;
-	cmd.cmd_flags = VMBUS_CHANPKT_FLAG_RC;
-
-	if (xs->datalen > 0) {
-		rv = bus_dmamap_load(sc->sc_dmat, ccb->ccb_dmap, xs->data,
-		    xs->datalen, NULL, flags);
-		if (rv) {
-			printf("%s: failed to load %d bytes (%d)\n",
-			    sc->sc_dev.dv_xname, xs->datalen, rv);
-			KERNEL_LOCK();
-			hvs_scsi_done(xs, XS_DRIVER_STUFFUP);
-			return;
-		}
-
-		ccb->ccb_sgl->gpa_len = xs->datalen;
-		ccb->ccb_sgl->gpa_ofs = (vaddr_t)xs->data & PAGE_MASK;
-		for (i = 0; i < ccb->ccb_dmap->dm_nsegs; i++)
-			ccb->ccb_sgl->gpa_page[i] =
-			    atop(ccb->ccb_dmap->dm_segs[i].ds_addr);
-		ccb->ccb_nsge = ccb->ccb_dmap->dm_nsegs;
-	} else
-		ccb->ccb_nsge = 0;
-
-	ccb->ccb_xfer = xs;
-	ccb->ccb_cmd = &cmd;
-	ccb->ccb_done = hvs_scsi_cmd_done;
-
-#ifdef HVS_DEBUG_IO
-	DPRINTF("%s: %u.%u: rid %llu opcode %#x flags %#x datalen %d\n",
-	    sc->sc_dev.dv_xname, link->target, link->lun, ccb->ccb_rid,
-	    xs->cmd.opcode, xs->flags, xs->datalen);
-#endif
-
-	if (xs->flags & SCSI_POLL)
-		rv = hvs_poll(sc, ccb);
-	else
-		rv = hvs_start(sc, ccb);
-	if (rv) {
-		KERNEL_LOCK();
-		hvs_scsi_done(xs, XS_DRIVER_STUFFUP);
-		return;
-	}
-
-	KERNEL_LOCK();
-}
-
-int
-hvs_start(struct hvs_softc *sc, struct hvs_ccb *ccb)
-{
-	union hvs_cmd *cmd = ccb->ccb_cmd;
+	uint64_t rid = ccb - sc->sc_ccbs;
 	int rv;
 
-	ccb->ccb_cmd = NULL;
-
-	if (ccb->ccb_nsge > 0) {
-		bus_dmamap_sync(sc->sc_dmat, ccb->ccb_dmap, 0,
-		    ccb->ccb_dmap->dm_mapsize,
-		    BUS_DMASYNC_PREREAD | BUS_DMASYNC_PREWRITE);
-		rv = hv_channel_send_prpl(sc->sc_chan, ccb->ccb_sgl,
-		    ccb->ccb_nsge, cmd, HVS_CMD_SIZE, ccb->ccb_rid);
-		if (rv) {
-			printf("%s: failed to submit operation %x via prpl\n",
-			    sc->sc_dev.dv_xname, cmd->cmd_op);
-			bus_dmamap_unload(sc->sc_dmat, ccb->ccb_dmap);
-		}
-	} else {
-		rv = hv_channel_send(sc->sc_chan, cmd, HVS_CMD_SIZE,
-		    ccb->ccb_rid, VMBUS_CHANPKT_TYPE_INBAND,
-		    VMBUS_CHANPKT_FLAG_RC);
-		if (rv)
-			printf("%s: failed to submit operation %x\n",
-			    sc->sc_dev.dv_xname, cmd->cmd_op);
+	cmd->cmd_flags = VMBUS_CHANPKT_FLAG_RC;
+	if (npages > 0)
+		rv = sc->sc_hv->channel_send_prpl(sc->sc_chan,
+		    &ccb->ccb_sgl.range, npages, cmd, HVS_CMD_SIZE, rid);
+	else
+		rv = sc->sc_hv->channel_send(sc->sc_chan, cmd, HVS_CMD_SIZE,
+		    rid, VMBUS_CHANPKT_TYPE_INBAND, VMBUS_CHANPKT_FLAG_RC);
+	if (rv != 0) {
+		printk("hvs: failed to submit operation %x: %d\n",
+		    cmd->cmd_op, rv);
+		return (rv);
 	}
-
-	return (rv);
+	return (lock_semaphore(ccb->ccb_done, SEM_NOSIG, timeout));
 }
 
-void
-hvs_poll_done(struct hvs_ccb *ccb)
-{
-	int *rv = ccb->ccb_cookie;
-
-	if (ccb->ccb_cmd) {
-		memcpy(&ccb->ccb_rsp, ccb->ccb_cmd, HVS_CMD_SIZE);
-		ccb->ccb_cmd = &ccb->ccb_rsp;
-	} else
-		memset(&ccb->ccb_rsp, 0, HVS_CMD_SIZE);
-
-	*rv = 0;
-}
-
-int
-hvs_poll(struct hvs_softc *sc, struct hvs_ccb *ccb)
-{
-	void (*done)(struct hvs_ccb *);
-	void *cookie;
-	int s, rv = 1;
-
-	done = ccb->ccb_done;
-	cookie = ccb->ccb_cookie;
-
-	ccb->ccb_done = hvs_poll_done;
-	ccb->ccb_cookie = &rv;
-
-	if (hvs_start(sc, ccb)) {
-		ccb->ccb_cookie = cookie;
-		ccb->ccb_done = done;
-		return (-1);
-	}
-
-	while (rv == 1) {
-		delay(10);
-		s = splbio();
-		hvs_intr(sc);
-		splx(s);
-	}
-
-	ccb->ccb_cookie = cookie;
-	ccb->ccb_done = done;
-	ccb->ccb_done(ccb);
-
-	return (0);
-}
-
-void
+static void
 hvs_intr(void *xsc)
 {
 	struct hvs_softc *sc = xsc;
@@ -525,424 +287,359 @@ hvs_intr(void *xsc)
 	int rv;
 
 	for (;;) {
-		rv = hv_channel_recv(sc->sc_chan, &cmd, sizeof(cmd), &rlen,
-		    &rid, 0);
-		switch (rv) {
-		case 0:
-			break;
-		case EAGAIN:
-			/* No more messages to process */
-			return;
-		default:
-			printf("%s: error %d while receiving a reply\n",
-			    sc->sc_dev.dv_xname, rv);
-			return;
+		rv = sc->sc_hv->channel_recv(sc->sc_chan, &cmd, sizeof(cmd),
+		    &rlen, &rid, 0);
+		if (rv == -EAGAIN)
+			return;		/* No more messages to process */
+		if (rv != 0 || rlen != sizeof(cmd)) {
+			printk("hvs: error %d while receiving a reply of %u "
+			    "bytes\n", rv, rlen);
+			continue;
 		}
-		if (rlen != sizeof(cmd)) {
-			printf("%s: short read: %u\n", sc->sc_dev.dv_xname,
-			    rlen);
-			return;
-		}
-
-#ifdef HVS_DEBUG_IO
-		DPRINTF("%s: rid %llu operation %u flags %#x status %#x\n",
-		    sc->sc_dev.dv_xname, rid, cmd.cmd_op, cmd.cmd_flags,
-		    cmd.cmd_status);
-#endif
 
 		switch (cmd.cmd_op) {
 		case HVS_MSG_IODONE:
-			if (rid >= sc->sc_nccb) {
-				printf("%s: invalid response %#llx\n",
-				    sc->sc_dev.dv_xname, rid);
+			if (rid >= HVS_NCCB) {
+				printk("hvs: invalid response %#Lx\n", rid);
 				continue;
 			}
 			ccb = &sc->sc_ccbs[rid];
-			ccb->ccb_cmd = &cmd;
-			ccb->ccb_done(ccb);
+			memcpy(&ccb->ccb_rsp, &cmd, sizeof(cmd));
+			UNLOCK(ccb->ccb_done);
 			break;
 		case HVS_MSG_ENUMERATE:
-			task_add(systq, &sc->sc_probetask);
+			printk("hvs: the host has changed the disks\n");
 			break;
 		default:
-			printf("%s: operation %u is not implemented\n",
-			    sc->sc_dev.dv_xname, cmd.cmd_op);
+			printk("hvs: operation %u is not implemented\n",
+			    cmd.cmd_op);
 		}
 	}
 }
 
-static inline int
-is_inquiry_valid(struct scsi_inquiry_data *inq)
+/* Lists the pages of a command's data; returns how many they are */
+static int
+hvs_load(struct hvs_ccb *ccb, uint8_t *data, uint32_t datalen)
 {
-	if ((inq->device & SID_TYPE) == T_NODEVICE)
-		return (0);
-	if ((inq->device & SID_QUAL) == SID_QUAL_BAD_LU)
-		return (0);
-	return (1);
-}
+	uint8_t *page = data - ((uint32_t)data & (PAGE_SIZE - 1));
+	uint64_t pa;
+	int n;
 
-static inline void
-fixup_inquiry(struct scsi_xfer *xs, struct hvs_srb *srb)
-{
-	struct hvs_softc *sc = xs->sc_link->bus->sb_adapter_softc;
-	struct scsi_inquiry_data *inq = (struct scsi_inquiry_data *)xs->data;
-	int datalen, resplen;
-	char vendor[8];
-
-	resplen = srb->srb_datalen >= SID_SCSI2_HDRLEN ?
-	    SID_SCSI2_HDRLEN + inq->additional_length : 0;
-	datalen = MIN(resplen, srb->srb_datalen);
-	xs->resid = xs->datalen - datalen;
-
-	/* Fixup wrong response from WS2012 */
-	if ((sc->sc_proto == HVS_PROTO_VERSION_WIN8_1 ||
-	    sc->sc_proto == HVS_PROTO_VERSION_WIN8 ||
-	    sc->sc_proto == HVS_PROTO_VERSION_WIN7) &&
-	    !is_inquiry_valid(inq) && datalen >= 4 &&
-	    (inq->version == 0 || inq->response_format == 0)) {
-		inq->version = SCSI_REV_SPC3;
-		inq->response_format = SID_SCSI2_RESPONSE;
-	} else if (datalen >= SID_SCSI2_HDRLEN + SID_SCSI2_ALEN) {
-		/*
-		 * Upgrade SPC2 to SPC3 if host is Win8 or WS2012 R2
-		 * to support UNMAP feature.
-		 */
-		scsi_strvis(vendor, inq->vendor, sizeof(vendor));
-		if ((sc->sc_proto == HVS_PROTO_VERSION_WIN8_1 ||
-		    sc->sc_proto == HVS_PROTO_VERSION_WIN8) &&
-		    (SID_ANSII_REV(inq) == SCSI_REV_SPC2) &&
-		    !strncmp(vendor, "Msft", 4))
-			inq->version = SCSI_REV_SPC3;
+	ccb->ccb_sgl.range.gpa_len = datalen;
+	ccb->ccb_sgl.range.gpa_ofs = data - page;
+	for (n = 0; page < data + datalen; n++, page += PAGE_SIZE) {
+		if (get_kernel_physical_address(page, &pa) != 0)
+			return (-EFAULT);
+		ccb->ccb_sgl.page[n] = pa / PAGE_SIZE;
 	}
+	return (n);
 }
 
-void
-hvs_scsi_cmd_done(struct hvs_ccb *ccb)
+static int
+hvs_scsi_cmd(SCSI_cmd *xs)
 {
-	struct scsi_xfer *xs = ccb->ccb_xfer;
-	struct hvs_softc *sc = xs->sc_link->bus->sb_adapter_softc;
-	union hvs_cmd *cmd = ccb->ccb_cmd;
-	struct hvs_srb *srb;
-	bus_dmamap_t map;
-	int error;
+	struct hvs_softc *sc = xs->psHost->pPrivate;
+	struct hvs_ccb *ccb;
+	union hvs_cmd cmd;
+	struct hvs_cmd_io *io = &cmd.io;
+	struct hvs_srb *srb = &io->cmd_srb;
+	int iostatus, npages, rv;
 
-	map = ccb->ccb_dmap;
-	bus_dmamap_sync(sc->sc_dmat, map, 0, map->dm_mapsize,
-	    BUS_DMASYNC_POSTREAD | BUS_DMASYNC_POSTWRITE);
-	bus_dmamap_unload(sc->sc_dmat, map);
+	xs->nResult = SCSI_ERROR << 16;
+	if (xs->nLun != 0)
+		return (-ENODEV);
+	if (xs->nCmdLen > MAX_SRB_DATA || xs->nRequestSize > HVS_MAXPHYS)
+		return (-EINVAL);
 
-	xs = ccb->ccb_xfer;
-	srb = &cmd->io.cmd_srb;
+	memset(&cmd, 0, sizeof(cmd));
 
-	xs->status = srb->srb_scsistatus & 0xff;
+	srb->srb_initiator = sc->sc_initiator;
+	srb->srb_bus = sc->sc_bus;
+	if (sc->sc_target >= 0)
+		srb->srb_target = sc->sc_target;
+	else
+		srb->srb_lun = xs->nDevice;
 
-	switch (xs->status) {
-	case SCSI_OK:
-		if ((srb->srb_iostatus & ~(SRB_STATUS_AUTOSENSE_VALID |
-		    SRB_STATUS_QUEUE_FROZEN)) != SRB_STATUS_SUCCESS)
-			error = XS_SELTIMEOUT;
-		else
-			error = XS_NOERROR;
+	srb->srb_cdblen = xs->nCmdLen;
+	memcpy(srb->srb_data, xs->nCmd, xs->nCmdLen);
+
+	switch (xs->nDirection) {
+	case SCSI_DATA_READ:
+		srb->srb_direction = SRB_DATA_READ;
+		io->cmd_srbflags = SRB_FLAGS_DATA_IN;
 		break;
-	case SCSI_BUSY:
-	case SCSI_QUEUE_FULL:
-		printf("%s: status %#x iostatus %#x (busy)\n",
-		    sc->sc_dev.dv_xname, srb->srb_scsistatus,
-		    srb->srb_iostatus);
-		error = XS_BUSY;
+	case SCSI_DATA_WRITE:
+		srb->srb_direction = SRB_DATA_WRITE;
+		io->cmd_srbflags = SRB_FLAGS_DATA_OUT;
 		break;
-	case SCSI_CHECK:
-		if (srb->srb_iostatus & SRB_STATUS_AUTOSENSE_VALID) {
-			memcpy(&xs->sense, srb->srb_data,
-			    MIN(sizeof(xs->sense), srb->srb_senselen));
-			error = XS_SENSE;
-			break;
-		}
-		/* FALLTHROUGH */
 	default:
-		error = XS_DRIVER_STUFFUP;
+		srb->srb_direction = SRB_DATA_NONE;
+		io->cmd_srbflags = SRB_FLAGS_NO_DATA_TRANSFER;
+		break;
 	}
 
-	if (error == XS_NOERROR) {
-		if (xs->cmd.opcode == INQUIRY)
-			fixup_inquiry(xs, srb);
-		else if (srb->srb_direction != SRB_DATA_NONE)
-			xs->resid = xs->datalen - srb->srb_datalen;
+	if (srb->srb_direction != SRB_DATA_NONE)
+		srb->srb_datalen = xs->nRequestSize;
+
+	if (sc->sc_proto >= HVS_PROTO_VERSION_WIN8) {
+		srb->srb_reqlen = sizeof(*io);
+		srb->srb_senselen = SENSE_DATA_LEN;
+	} else {
+		io->cmd_srbflags = 0;
+		srb->srb_reqlen = sizeof(struct hvs_cmd_hdr) +
+		    sizeof(struct hvs_srb);
+		srb->srb_senselen = SENSE_DATA_LEN_WIN7;
 	}
 
-	KERNEL_LOCK();
-	hvs_scsi_done(xs, error);
-	KERNEL_UNLOCK();
+	cmd.cmd_op = HVS_REQ_SCSIIO;
+
+	ccb = hvs_get_ccb(sc);
+	npages = 0;
+	if (srb->srb_datalen > 0)
+		npages = hvs_load(ccb, xs->pRequestBuffer, srb->srb_datalen);
+	if (npages < 0)
+		rv = npages;
+	else {
+		/*
+		 * No time limit: the host uses the caller's memory until it
+		 * answers, and a busy host can take long.
+		 */
+		rv = hvs_start(sc, ccb, &cmd, npages, INFINITE_TIMEOUT);
+	}
+	if (rv != 0) {
+		hvs_put_ccb(sc, ccb);
+		return (rv);
+	}
+
+	srb = &ccb->ccb_rsp.io.cmd_srb;
+	iostatus = srb->srb_iostatus &
+	    ~(SRB_STATUS_AUTOSENSE_VALID | SRB_STATUS_QUEUE_FROZEN);
+	/* Less data than asked for, as for an inquiry, is no error */
+	if (srb->srb_scsistatus == 0 && (iostatus == SRB_STATUS_SUCCESS ||
+	    iostatus == SRB_STATUS_DATA_OVERRUN))
+		xs->nResult = 0;
+	else {
+		xs->nResult = (SCSI_ERROR << 16) | srb->srb_scsistatus;
+		if (srb->srb_iostatus & SRB_STATUS_AUTOSENSE_VALID)
+			memcpy(xs->s.nSense, srb->srb_data,
+			    min(srb->srb_senselen, MAX_SRB_DATA));
+	}
+
+	hvs_put_ccb(sc, ccb);
+
+	/* The host answers for a unit without a disk too, and says so here */
+	if (xs->nResult == 0 && xs->nCmd[0] == SCSI_INQUIRY) {
+		if ((xs->pRequestBuffer[0] & 0xe0) != 0)
+			return (-ENODEV);
+		sc->sc_ndisks++;
+	}
+	return (0);
 }
 
-void
-hvs_scsi_probe(void *arg)
+/* A step of the setup. The answer is in ccb_rsp */
+static int
+hvs_request(struct hvs_softc *sc, struct hvs_ccb *ccb, union hvs_cmd *cmd,
+    int op)
 {
-	struct hvs_softc *sc = arg;
+	int rv;
 
-	if (sc->sc_scsibus)
-		scsi_probe_bus((void *)sc->sc_scsibus);
+	cmd->cmd_op = op;
+	rv = hvs_start(sc, ccb, cmd, 0, HVS_INIT_TIMEOUT);
+	if (rv != 0)
+		printk("hvs: no answer to request %#x: %d\n", op, rv);
+	else if (ccb->ccb_rsp.cmd_status != 0)
+		rv = -EIO;
+	return (rv);
 }
 
-void
-hvs_scsi_done(struct scsi_xfer *xs, int error)
-{
-	int s;
-
-	KERNEL_ASSERT_LOCKED();
-
-	xs->error = error;
-
-	s = splbio();
-	scsi_done(xs);
-	splx(s);
-}
-
-int
+static int
 hvs_connect(struct hvs_softc *sc)
 {
-	const uint32_t protos[] = {
+	static const uint16_t protos[] = {
 		HVS_PROTO_VERSION_WIN10,
 		HVS_PROTO_VERSION_WIN8_1,
 		HVS_PROTO_VERSION_WIN8,
 		HVS_PROTO_VERSION_WIN7,
 		HVS_PROTO_VERSION_WIN6
 	};
-	union hvs_cmd ucmd;
-	struct hvs_cmd_ver *cmd;
-	struct hvs_chp *chp;
+	union hvs_cmd cmd;
 	struct hvs_ccb *ccb;
-	int i;
+	int i, rv;
 
-	ccb = scsi_io_get(&sc->sc_iopool, SCSI_POLL);
-	if (ccb == NULL) {
-		printf(": failed to allocate ccb\n");
-		return (-1);
-	}
+	ccb = hvs_get_ccb(sc);
 
-	ccb->ccb_done = hvs_empty_done;
+	/* Begin initialization */
+	memset(&cmd, 0, sizeof(cmd));
+	rv = hvs_request(sc, ccb, &cmd, HVS_REQ_STARTINIT);
+	if (rv != 0)
+		goto out;
 
-	cmd = (struct hvs_cmd_ver *)&ucmd;
-
-	/*
-	 * Begin initialization
-	 */
-
-	memset(&ucmd, 0, sizeof(ucmd));
-
-	cmd->cmd_op = HVS_REQ_STARTINIT;
-	cmd->cmd_flags = VMBUS_CHANPKT_FLAG_RC;
-
-	ccb->ccb_cmd = &ucmd;
-	if (hvs_poll(sc, ccb)) {
-		printf(": failed to send initialization command\n");
-		scsi_io_put(&sc->sc_iopool, ccb);
-		return (-1);
-	}
-	if (ccb->ccb_rsp.cmd_status != 0) {
-		printf(": failed to initialize, status %#x\n",
-		    ccb->ccb_rsp.cmd_status);
-		scsi_io_put(&sc->sc_iopool, ccb);
-		return (-1);
-	}
-
-	/*
-	 * Negotiate protocol version
-	 */
-
-	memset(&ucmd, 0, sizeof(ucmd));
-
-	cmd->cmd_op = HVS_REQ_QUERYPROTO;
-	cmd->cmd_flags = VMBUS_CHANPKT_FLAG_RC;
-
-	for (i = 0; i < nitems(protos); i++) {
-		cmd->cmd_ver = protos[i];
-
-		ccb->ccb_cmd = &ucmd;
-		if (hvs_poll(sc, ccb)) {
-			printf(": failed to send protocol query\n");
-			scsi_io_put(&sc->sc_iopool, ccb);
-			return (-1);
-		}
-		if (ccb->ccb_rsp.cmd_status == 0) {
+	/* Negotiate protocol version */
+	for (i = 0; i < (int)(sizeof(protos) / sizeof(protos[0])); i++) {
+		cmd.ver.cmd_ver = protos[i];
+		rv = hvs_request(sc, ccb, &cmd, HVS_REQ_QUERYPROTO);
+		if (rv == 0) {
 			sc->sc_proto = protos[i];
 			break;
 		}
+		if (rv != -EIO)
+			goto out;
 	}
-	if (!sc->sc_proto) {
-		printf(": failed to negotiate protocol version\n");
-		scsi_io_put(&sc->sc_iopool, ccb);
-		return (-1);
-	}
+	if (rv != 0)
+		goto out;
 
-	/*
-	 * Query channel properties
-	 */
+	/* Query channel properties */
+	memset(&cmd, 0, sizeof(cmd));
+	rv = hvs_request(sc, ccb, &cmd, HVS_REQ_QUERYPROPS);
+	if (rv != 0)
+		goto out;
+	sc->sc_bus = ccb->ccb_rsp.chp.cmd_chp.chp_path;
+	sc->sc_initiator = ccb->ccb_rsp.chp.cmd_chp.chp_target;
 
-	memset(&ucmd, 0, sizeof(ucmd));
+	/* Finish initialization */
+	memset(&cmd, 0, sizeof(cmd));
+	rv = hvs_request(sc, ccb, &cmd, HVS_REQ_FINISHINIT);
+ out:
+	hvs_put_ccb(sc, ccb);
+	return (rv);
+}
 
-	cmd->cmd_op = HVS_REQ_QUERYPROPS;
-	cmd->cmd_flags = VMBUS_CHANPKT_FLAG_RC;
+static int
+hvs_get_device_id(void)
+{
+	return (hvs_device_id);
+}
 
-	ccb->ccb_cmd = &ucmd;
-	if (hvs_poll(sc, ccb)) {
-		printf(": failed to send channel properties query\n");
-		scsi_io_put(&sc->sc_iopool, ccb);
-		return (-1);
-	}
-	if (ccb->ccb_rsp.cmd_op != HVS_MSG_IODONE ||
-	    ccb->ccb_rsp.cmd_status != 0) {
-		printf(": failed to obtain channel properties, status %#x\n",
-		    ccb->ccb_rsp.cmd_status);
-		scsi_io_put(&sc->sc_iopool, ccb);
-		return (-1);
-	}
-	chp = &ccb->ccb_rsp.chp.cmd_chp;
+static char *
+hvs_get_name(void)
+{
+	return ("Hyper-V");
+}
 
-	DPRINTF(": proto %#x path %u target %u maxchan %u",
-	    chp->chp_proto, chp->chp_path, chp->chp_target,
-	    chp->chp_maxchan);
-	DPRINTF(" port %u chflags %#x maxfer %u chanid %#llx",
-	    chp->chp_port, chp->chp_chflags, chp->chp_maxfer,
-	    chp->chp_chanid);
-
-	/* XXX */
-	sc->sc_bus = chp->chp_path;
-	sc->sc_initiator = chp->chp_target;
-
-	/*
-	 * Finish initialization
-	 */
-
-	memset(&ucmd, 0, sizeof(ucmd));
-
-	cmd->cmd_op = HVS_REQ_FINISHINIT;
-	cmd->cmd_flags = VMBUS_CHANPKT_FLAG_RC;
-
-	ccb->ccb_cmd = &ucmd;
-	if (hvs_poll(sc, ccb)) {
-		printf(": failed to send initialization finish\n");
-		scsi_io_put(&sc->sc_iopool, ccb);
-		return (-1);
-	}
-	if (ccb->ccb_rsp.cmd_op != HVS_MSG_IODONE ||
-	    ccb->ccb_rsp.cmd_status != 0) {
-		printf(": failed to finish initialization, status %#x\n",
-		    ccb->ccb_rsp.cmd_status);
-		scsi_io_put(&sc->sc_iopool, ccb);
-		return (-1);
-	}
-
-	scsi_io_put(&sc->sc_iopool, ccb);
-
+static int
+hvs_get_max_zero(void)
+{
 	return (0);
 }
 
-void
-hvs_empty_done(struct hvs_ccb *ccb)
+static int
+hvs_get_max_unit(void)
 {
-	/* nothing */
+	return (HVS_MAX_UNITS - 1);
 }
 
-int
-hvs_alloc_ccbs(struct hvs_softc *sc)
+static void
+hvs_free(struct hvs_softc *sc)
 {
-	int i, error;
-
-	SIMPLEQ_INIT(&sc->sc_ccb_fq);
-	mtx_init(&sc->sc_ccb_fqlck, IPL_BIO);
-
-	sc->sc_nccb = HVS_MAX_CCB;
-
-	sc->sc_ccbs = mallocarray(sc->sc_nccb, sizeof(struct hvs_ccb),
-	    M_DEVBUF, M_ZERO | M_NOWAIT);
-	if (sc->sc_ccbs == NULL) {
-		printf(": failed to allocate CCBs\n");
-		return (-1);
-	}
-
-	for (i = 0; i < sc->sc_nccb; i++) {
-		error = bus_dmamap_create(sc->sc_dmat, MAXPHYS, HVS_MAX_SGE,
-		    PAGE_SIZE, PAGE_SIZE, BUS_DMA_NOWAIT,
-		    &sc->sc_ccbs[i].ccb_dmap);
-		if (error) {
-			printf(": failed to create a CCB memory map (%d)\n",
-			    error);
-			goto errout;
-		}
-
-		sc->sc_ccbs[i].ccb_sgl = malloc(sizeof(struct vmbus_gpa_range) *
-		    (HVS_MAX_SGE + 1), M_DEVBUF, M_ZERO | M_NOWAIT);
-		if (sc->sc_ccbs[i].ccb_sgl == NULL) {
-			printf(": failed to allocate SGL array\n");
-			goto errout;
-		}
-
-		sc->sc_ccbs[i].ccb_rid = i;
-		hvs_put_ccb(sc, &sc->sc_ccbs[i]);
-	}
-
-	scsi_iopool_init(&sc->sc_iopool, sc, hvs_get_ccb, hvs_put_ccb);
-
-	return (0);
-
- errout:
-	hvs_free_ccbs(sc);
-	return (-1);
-}
-
-void
-hvs_free_ccbs(struct hvs_softc *sc)
-{
-	struct hvs_ccb *ccb;
 	int i;
 
-	for (i = 0; i < sc->sc_nccb; i++) {
-		ccb = &sc->sc_ccbs[i];
-		if (ccb->ccb_dmap == NULL)
-			continue;
-		bus_dmamap_sync(sc->sc_dmat, ccb->ccb_dmap, 0, 0,
-		    BUS_DMASYNC_POSTREAD | BUS_DMASYNC_POSTWRITE);
-		bus_dmamap_unload(sc->sc_dmat, ccb->ccb_dmap);
-		bus_dmamap_destroy(sc->sc_dmat, ccb->ccb_dmap);
+	for (i = 0; i < HVS_NCCB; i++) {
+		if (sc->sc_ccbs[i].ccb_done > 0)
+			delete_semaphore(sc->sc_ccbs[i].ccb_done);
+	}
+	if (sc->sc_ccb_free > 0)
+		delete_semaphore(sc->sc_ccb_free);
+	kfree(sc);
+}
 
-		free(ccb->ccb_sgl, M_DEVBUF, sizeof(struct vmbus_gpa_range) *
-		    (HVS_MAX_SGE + 1));
+static void
+hvs_attach(const VMBus_bus_s *bus, struct hv_channel *chan)
+{
+	struct hvs_softc *sc;
+	int i, rv;
+
+	sc = kmalloc(sizeof(*sc), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAIL);
+	if (sc == NULL)
+		return;
+	sc->sc_hv = bus;
+	sc->sc_chan = chan;
+	/* The instance of the channel of an IDE disk names the disk */
+	sc->sc_target = -1;
+	if (strcmp(chan->ch_ident, "ide") == 0)
+		sc->sc_target = chan->ch_inst.data[4];
+	spinlock_init(&sc->sc_ccb_fqlck, "hvs_ccb");
+	sc->sc_ccb_free = create_semaphore("hvs_ccb", HVS_NCCB, 0);
+	rv = sc->sc_ccb_free;
+	for (i = 0; i < HVS_NCCB && rv >= 0; i++) {
+		sc->sc_ccbs[i].ccb_done = create_semaphore("hvs_done", 0, 0);
+		rv = sc->sc_ccbs[i].ccb_done;
+		sc->sc_ccbs[i].ccb_next = sc->sc_ccb_fq;
+		sc->sc_ccb_fq = &sc->sc_ccbs[i];
+	}
+	if (rv < 0) {
+		hvs_free(sc);
+		return;
 	}
 
-	free(sc->sc_ccbs, M_DEVBUF, sc->sc_nccb * sizeof(struct hvs_ccb));
-	sc->sc_ccbs = NULL;
-	sc->sc_nccb = 0;
+	rv = bus->channel_open(chan, HVS_RING_SIZE, &sc->sc_props,
+	    sizeof(sc->sc_props), hvs_intr, sc);
+	if (rv != 0) {
+		printk("hvs: failed to open channel %u: %d\n", chan->ch_id,
+		    rv);
+		hvs_free(sc);
+		return;
+	}
+	rv = hvs_connect(sc);
+	if (rv != 0) {
+		printk("hvs: failed to set up channel %u: %d\n", chan->ch_id,
+		    rv);
+		bus->channel_close(chan);
+		hvs_free(sc);
+		return;
+	}
+	printk("hvs: channel %u: %s, protocol %u.%u\n", chan->ch_id,
+	    chan->ch_ident, (sc->sc_proto >> 8) & 0xff, sc->sc_proto & 0xff);
+
+	sc->sc_host.pPrivate = sc;
+	sc->sc_host.get_device_id = hvs_get_device_id;
+	sc->sc_host.get_name = hvs_get_name;
+	sc->sc_host.get_max_channel = hvs_get_max_zero;
+	sc->sc_host.get_max_device = sc->sc_target >= 0 ? hvs_get_max_zero :
+	    hvs_get_max_unit;
+	sc->sc_host.queue_command = hvs_scsi_cmd;
+	hvs_scsibus->scan_host(&sc->sc_host);
+	if (sc->sc_ndisks == 0) {
+		/* An open channel keeps the IDE driver away from its disk */
+		bus->channel_close(chan);
+		hvs_free(sc);
+		return;
+	}
+	sc->sc_next = hvs_hosts;
+	hvs_hosts = sc;
 }
 
-void *
-hvs_get_ccb(void *xsc)
+status_t
+device_init(int nDeviceID)
 {
-	struct hvs_softc *sc = xsc;
-	struct hvs_ccb *ccb;
+	static const char *const idents[] = { "ide", "scsi" };
+	const VMBus_bus_s *bus;
+	struct hv_channel *chan;
+	int i, n;
 
-	mtx_enter(&sc->sc_ccb_fqlck);
-	ccb = SIMPLEQ_FIRST(&sc->sc_ccb_fq);
-	if (ccb != NULL)
-		SIMPLEQ_REMOVE_HEAD(&sc->sc_ccb_fq, ccb_link);
-	mtx_leave(&sc->sc_ccb_fqlck);
+	bus = get_busmanager(VMBUS_BUS_NAME, VMBUS_BUS_VERSION);
+	hvs_scsibus = get_busmanager(SCSI_BUS_NAME, SCSI_BUS_VERSION);
+	if (bus == NULL || hvs_scsibus == NULL)
+		return (-ENODEV);
 
-	return (ccb);
+	hvs_device_id = nDeviceID;
+	for (i = 0; i < 2; i++) {
+		for (n = 0; (chan = bus->get_channel(idents[i], n)) != NULL;
+		    n++)
+			hvs_attach(bus, chan);
+	}
+	return (hvs_hosts != NULL ? 0 : -ENODEV);
 }
 
-void
-hvs_put_ccb(void *xsc, void *io)
+status_t
+device_uninit(int nDeviceID)
 {
-	struct hvs_softc *sc = xsc;
-	struct hvs_ccb *ccb = io;
+	struct hvs_softc *sc;
 
-	ccb->ccb_cmd = NULL;
-	ccb->ccb_xfer = NULL;
-	ccb->ccb_done = NULL;
-	ccb->ccb_cookie = NULL;
-	ccb->ccb_nsge = 0;
-
-	mtx_enter(&sc->sc_ccb_fqlck);
-	SIMPLEQ_INSERT_HEAD(&sc->sc_ccb_fq, ccb, ccb_link);
-	mtx_leave(&sc->sc_ccb_fqlck);
+	while ((sc = hvs_hosts) != NULL) {
+		hvs_hosts = sc->sc_next;
+		hvs_scsibus->remove_host(&sc->sc_host);
+		sc->sc_hv->channel_close(sc->sc_chan);
+		hvs_free(sc);
+	}
+	return (0);
 }

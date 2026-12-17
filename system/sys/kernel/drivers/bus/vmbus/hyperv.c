@@ -948,6 +948,20 @@ hv_channel_send_sgl(struct hv_channel *ch, struct vmbus_gpa *sgl,
 }
 
 static int
+hv_channel_send_prpl(struct hv_channel *ch, struct vmbus_gpa_range *prpl,
+    uint32_t npages, void *data, uint32_t datalen, uint64_t rid)
+{
+	struct vmbus_chanpkt_prplist cp;
+
+	cp.cp_hdr.cph_type = VMBUS_CHANPKT_TYPE_GPA;
+	cp.cp_hdr.cph_flags = VMBUS_CHANPKT_FLAG_RC;
+	cp.cp_range_cnt = 1;
+	cp.cp_rsvd = 0;
+	return (hv_channel_write(ch, &cp.cp_hdr, sizeof(cp), prpl,
+	    sizeof(*prpl) + npages * sizeof(uint64_t), data, datalen, rid));
+}
+
+static int
 hv_ring_peek(struct hv_ring_data *rrd, void *data, uint32_t datalen)
 {
 	uint32_t avail;
@@ -1165,6 +1179,7 @@ static const VMBus_bus_s hv_bus = {
 	.channel_close = hv_channel_close,
 	.channel_send = hv_channel_send,
 	.channel_send_sgl = hv_channel_send_sgl,
+	.channel_send_prpl = hv_channel_send_prpl,
 	.channel_recv = hv_channel_recv,
 	.handle_alloc = hv_handle_alloc,
 	.handle_free = hv_handle_free,

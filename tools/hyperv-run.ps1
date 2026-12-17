@@ -23,6 +23,8 @@
 # does not, the kernel debugger on the second port is asked what every
 # thread waits for, as run_qemu.sh does. File names such as com1.txt are
 # Windows devices: the files are named serial1.txt and serial2.txt.
+# SlaveDisk and ScsiDisk are further disks, used as they are and not copied:
+# the second of the first IDE channel, and one on the SCSI controller.
 param(
     [Parameter(Mandatory = $true)][string]$Disk,
     [Parameter(Mandatory = $true)][string]$Out,
@@ -34,6 +36,8 @@ param(
     [switch]$PowerOff,
     [switch]$Shutdown,
     [switch]$LegacyNet,
+    [string]$SlaveDisk,
+    [string]$ScsiDisk,
     [string]$Name = "syllable-test"
 )
 $ErrorActionPreference = "Stop"
@@ -94,6 +98,8 @@ Set-VM -VM $vm -CheckpointType Disabled -AutomaticStartAction Nothing -Automatic
 Set-VMMemory -VM $vm -DynamicMemoryEnabled $false
 Set-VMProcessor -VM $vm -Count $Cpus
 Add-VMHardDiskDrive -VM $vm -ControllerType IDE -ControllerNumber 0 -ControllerLocation 0 -Path $vhd
+if ($SlaveDisk) { Add-VMHardDiskDrive -VM $vm -ControllerType IDE -ControllerNumber 0 -ControllerLocation 1 -Path $SlaveDisk }
+if ($ScsiDisk) { Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -Path $ScsiDisk }
 Get-VMNetworkAdapter -VM $vm | Remove-VMNetworkAdapter
 Add-VMNetworkAdapter -VM $vm -IsLegacy ([bool]$LegacyNet) -SwitchName "Default Switch"
 Set-VMComPort -VM $vm -Number 1 -Path "\\.\pipe\$Name-com1"

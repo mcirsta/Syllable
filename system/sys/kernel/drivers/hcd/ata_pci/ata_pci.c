@@ -30,6 +30,7 @@
 #include <kernel/args.h>
 #include <kernel/time.h>
 #include <kernel/signal.h>
+#include "hypervvar.h"
 
 typedef void init_ata_controller( PCI_Info_s sDevice, ATA_controller_s* psCtrl );
 
@@ -324,6 +325,34 @@ status_t ata_pci_reset( ATA_port_s* psMaster, ATA_port_s* psSlave )
 status_t ata_pci_reset_dummy( ATA_port_s* psPort )
 {
 	return( 0 );
+}
+
+static const VMBus_bus_s* g_psVMBus;
+static void ( *g_pIdentify )( ATA_port_s* psPort );	/* the bus manager's */
+
+/* Hyper-V offers the disks of its IDE controller a second time, on its own
+   bus. One that the hvs driver has opened there must not be driven here too.
+   The channel's instance names the disk: the IDE channel in the first four
+   bytes, master or slave in the next two. */
+static void ata_pci_identify( ATA_port_s* psPort )
+{
+	struct hv_channel* psChannel;
+	int i;
+
+	g_pIdentify( psPort );
+	if( psPort->nDevice != ATA_DEV_ATA )
+		return;
+	for( i = 0; ( psChannel = g_psVMBus->get_channel( "ide", i ) ) != NULL; i++ )
+	{
+		const uint8* pnInst = psChannel->ch_inst.data;
+
+		if( psChannel->ch_state == HV_CHANSTATE_OPENED && pnInst[0] == psPort->nChannel && pnInst[4] == psPort->nPort )
+		{
+			kerndbg( KERN_INFO, "The disk on port %i:%i is driven by hvs\n", psPort->nChannel, psPort->nPort );
+			psPort->nDevice = ATA_DEV_NONE;
+			return;
+		}
+	}
 }
 
 status_t ata_pci_add_controller( int nDeviceID, PCI_Info_s sDevice, init_ata_controller* psInit )
@@ -769,9 +798,20 @@ status_t device_init( int nDeviceID )
 	
 	printk( "Detected %i ATA PCI controllers\n", g_nControllers );
 	
+	g_psVMBus = get_busmanager( VMBUS_BUS_NAME, VMBUS_BUS_VERSION );
+
 	/* Register the controllers */
 	for( i = 0; i < g_nControllers; i++ )
-		g_psBus->add_controller( g_apsControllers[i] );
+	{
+		ATA_controller_s* psCtrl = g_apsControllers[i];
+
+		for( j = 0; g_psVMBus != NULL && j < psCtrl->nChannels * psCtrl->nPortsPerChannel; j++ )
+		{
+			g_pIdentify = psCtrl->psPort[j]->sOps.identify;
+			psCtrl->psPort[j]->sOps.identify = ata_pci_identify;
+		}
+		g_psBus->add_controller( psCtrl );
+	}
 	
 	return( bControllerFound ? 0 : -ENODEV );
 }

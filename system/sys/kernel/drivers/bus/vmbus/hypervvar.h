@@ -106,6 +106,10 @@ typedef struct {
 		    uint32_t datalen, uint64_t rid, int type, uint32_t flags);
 	int	(*channel_send_sgl)(struct hv_channel *, struct vmbus_gpa *,
 		    uint32_t nsge, void *data, uint32_t datalen, uint64_t rid);
+	/* One range of memory, with the numbers of its pages behind it */
+	int	(*channel_send_prpl)(struct hv_channel *,
+		    struct vmbus_gpa_range *, uint32_t npages, void *data,
+		    uint32_t datalen, uint64_t rid);
 	int	(*channel_recv)(struct hv_channel *, void *data,
 		    uint32_t datalen, uint32_t *rlen, uint64_t *rid, int raw);
 
