@@ -20,6 +20,12 @@ do
 done
 echo "stick:" $(dd if=/dev/disk/scsi/hda/raw bs=512 count=1 2> /dev/null | od -An -tx1 -j510)
 
+# What the drivers have found, read in one piece and in small ones
+echo "devices:" $(cut -f1 /dev/devices | sort -u)
+echo "network:" $(grep -c "^net" /dev/devices)
+dd if=/dev/devices bs=7 2> /dev/null | cmp - /dev/devices
+echo "in pieces: $?"
+
 # The es1370 plays what it gets. The HD audio driver takes no sound before a
 # program has chosen its format, and says so at once.
 head -c 8192 /dev/zero > /dev/audio/es1370

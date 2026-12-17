@@ -2390,7 +2390,7 @@ static int link_device_node( const char *pzPath, FileNode_s *psNode )
 
 /* Who may open a device: the super user, as on Linux, as a disk or the
  * keyboard gives away everything. The exceptions are for all: random
- * numbers, and sound.
+ * numbers, sound, and to read it the list of the devices.
  */
 static int get_device_mode( const char *pzPath )
 {
@@ -2403,6 +2403,10 @@ static int get_device_mode( const char *pzPath )
 		{
 			return ( S_IRUGO | S_IWUGO );
 		}
+	}
+	if ( strcmp( pzPath, "devices" ) == 0 )
+	{
+		return ( S_IRUGO );
 	}
 	return ( S_IRUSR | S_IWUSR );
 }

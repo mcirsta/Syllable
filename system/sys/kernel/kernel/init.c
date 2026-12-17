@@ -666,7 +666,7 @@ static int kernel_init( void )
 	init_block_cache();
 	
 	printk( "Mount boot FS: %s %s %s\n", g_zBootDev, g_zBootFS, g_zBootFSArgs );
-	mkdir( "/boot", 0 );
+	mkdir( "/boot", 0755 );
 
 	if ( strcmp( g_zBootDev, "@boot" ) == 0 )
 	{

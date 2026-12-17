@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -198,6 +199,10 @@ static void lay_out( void )
 
 static void try_opening( void )
 {
+	char zPath[PATH_MAX];
+	int nResult = -1;
+	int i = 0;
+
 	check_open( "secret", O_RDONLY, EACCES );
 	check_open( "secret", O_WRONLY | O_CREAT, EACCES );
 	check_open( "text", O_RDONLY, 0 );
@@ -223,9 +228,16 @@ static void try_opening( void )
 	check_open( "none", O_WRONLY | O_CREAT, EACCES );
 	check_open( "/dev/null", O_RDWR, 0 );
 	check_open( "/dev/urandom", O_RDONLY, 0 );
+	check_open( "/dev/devices", O_RDONLY, 0 );
 	check_open( "/dev/misc/com/1", O_RDONLY | O_NOCTTY, EACCES );
 	check( "stat secret", access( "secret", F_OK ), 0 );
 	check( "socket", connect_to( PLACE "/socket" ), EACCES );
+	/* where the volumes are, which is for all to see */
+	while ( i < get_mount_point_count() && ( nResult = get_mount_point( i, zPath, sizeof( zPath ) ) ) >= 0 )
+	{
+		++i;
+	}
+	check( "the mount points", nResult, 0 );
 	report( "open" );
 }
 

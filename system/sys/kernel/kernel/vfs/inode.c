@@ -2282,12 +2282,12 @@ void init_vfs_module( void )
 	init_dev_fs();
 	init_proc_fs();
 
-	mkdir( "/dev", 0 );
+	mkdir( "/dev", 0755 );
 	do_mount( "", "/dev", "_device_fs", 0, FSID_DEV, NULL );
 	init_fifo();
 	init_pty();
 
-	mkdir( "/dev/pty", 0 );
+	mkdir( "/dev/pty", 0755 );
 	do_mount( "", "/dev/pty", "_pty_device_", 0, FSID_PTY, NULL );
 
 	register_debug_cmd( "dump_ino_tab", "list inodes in used/free/hash tables", dump_tables );

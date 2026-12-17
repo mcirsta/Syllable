@@ -5,6 +5,9 @@ hello pcnet
 hello rtl8139
 hello tulip
 stick: 55 aa
+devices: audio controller drive input net port processor system unknown
+network: 5
+in pieces: 0
 es1370: 0
 head: xwrite: Invalid argument
 hda without a format: 1
