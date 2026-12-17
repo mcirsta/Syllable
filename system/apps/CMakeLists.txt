@@ -110,6 +110,9 @@ add_app(Settings utils/settings SOURCES main.cpp mainwindow.cpp page.cpp appeara
     icons/language.png icons/mouse.png flags/da.png flags/de.png flags/en.png flags/es.png flags/fr.png flags/hu.png
     flags/nl.png flags/pl.png flags/pt-br.png flags/sv.png
     DESKTOP Settings.desktop)
+add_app(SysInfo utils/slbmgr SOURCES main.cpp panel.cpp sysinfopanel.cpp drivespanel.cpp devicespanel.cpp
+    processpanel.cpp performancepanel.cpp meter.cpp ICON icons/icon48x48.png PICTURES icons/icon24x24.png
+    DESKTOP SysInfo.desktop)
 add_app(dlogin utils/dlogin SOURCES main.cpp application.cpp mainwindow.cpp loginview.cpp
     loginimageview.cpp shutdown.cpp keymap.cpp appsettings.cpp
     PICTURES images/background.png images/default.png)

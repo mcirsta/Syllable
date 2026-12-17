@@ -24,6 +24,7 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **Settings.** One program in place of 16 (owner). The colours are chosen with the colour wheel of the library instead of three sliders with numbers; the sliders of the mouse and the keyboard show their values.
 - **File types.** The programs that say themselves that they open a type are in its list too, so that one of them can be chosen. A type that the system knows cannot be removed, and Default gives it back as it was.
 - **Text editor.** It has no line of tabs while one file is open, unless that is chosen in its menu. A file that is no text is refused; the release opened it up to its first zero byte, and lost the rest when it was saved. The line ends of DOS are kept when a file is saved, where the release took them out. When a file cannot be read or saved the reason is said. The Tab key goes through its line to search and replace.
+- **System monitor.** The processes have a column with how much of a processor each one uses, and can be sorted by it. The threads that run when there is nothing to do are not shown, as they are always there. The drives have the volumes that have a size, not `/dev` and the like.
 - **Language.** Only languages are offered in which there are texts: ten, where the release had 37. The page says when a program has the new language.
 
 ## Not there
@@ -32,6 +33,7 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **Icons on the desktop:** Applications and Disks, with which disks were mounted (item 171), and Documentation, Audio Player, Media Player, Media Settings, Volume, Web Browser and the Welcome pages, whose programs and files are not on the image.
 - **Dock:** 12 of its 13 plugins, of which the release showed the camera, the meters of processor, memory and disk, the battery and the field for an address (item 161).
 - **Settings:** the entries for Date and Time, Login, Media, Mixer, Network, Printers, Screen and Users, the choice of the window frame, and saved schemes of colours (item 177).
+- **System monitor:** the temperatures, fans and voltages, and the name of what a thread waits for (item 184).
 - **Programs at the login:** what is in `~/Settings/Desktop/Startup` is not started (item 178).
 - **Home directory:** Bookmarks, Documents, Movies, Music and Pictures are not made (item 178).
 - **Pictures for the desktop:** two of 50 (item 178).

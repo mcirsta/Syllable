@@ -1,6 +1,6 @@
 
 /*
- *  SyllableManager - System Manager for Syllable
+ *  AtheMgr - System Manager for AtheOS
  *  Copyright (C) 2001 John Hall
  *
  *  This program is free software; you can redistribute it and/or modify
@@ -19,171 +19,118 @@
  */
 
 #include <stdio.h>
-#include <stdarg.h>
 #include <string.h>
-#include <malloc.h>
-#include <termios.h>
-#include <assert.h>
-#include <sys/ioctl.h>
+#include <unistd.h>
 
-#include <gui/button.h>
-#include <gui/treeview.h>
-#include <gui/stringview.h>
-#include <gui/desktop.h>
-
-#include <atheos/device.h>
-#include <atheos/types.h>
-#include <atheos/kernel.h>
-
-#include <signal.h>
-
-#include <util/application.h>
 #include <util/message.h>
 
-#include <macros.h>
-
 #include "devicespanel.h"
-
-#include "resources/SysInfo.h"
 
 using namespace os;
 
 enum
 {
-	ID_REFRESH
+	ID_REFRESH = 1
 };
 
-//----------------------------------------------------------------------------
-
-DevicesPanel::DevicesPanel( const Rect & cFrame ):LayoutView( cFrame, "", NULL, CF_FOLLOW_NONE )
+DevicesPanel::DevicesPanel( const Rect& cFrame ) : Panel( cFrame )
 {
-	VLayoutNode *pcRoot = new VLayoutNode( "root" );
+	m_pcRefresh = new Button( Rect(), "refresh_but", MSG_TAB_DEVICES_BUTTON_REFRESH, new Message( ID_REFRESH ), CF_FOLLOW_NONE );
+	m_pcList = new TreeView( Rect(), "devices_list", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT | ListView::F_NO_SORT );
+	m_pcList->InsertColumn( MSG_TAB_DEVICES_DEVICE.c_str(), 300 );
+	m_pcList->SetTabOrder();
+	m_pcRefresh->SetTabOrder();
 
+	VLayoutNode* pcRoot = new VLayoutNode( "root" );
 
-	m_pcRefreshBut = new Button( Rect( 0, 0, 0, 0 ), "refresh_but", MSG_TAB_DEVICES_BUTTON_REFRESH, new Message( ID_REFRESH ), CF_FOLLOW_NONE );
-	m_pcDevicesList = new TreeView( Rect( 0, 0, 0, 0 ), "devices_list", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT );
-
-
-	
-	m_pcDevicesList->InsertColumn( MSG_TAB_DEVICES_DEVICE.c_str(), (int)GetBounds().Width() );
-	
-
-	pcRoot->AddChild( m_pcDevicesList, 1.0f );
-	pcRoot->AddChild( m_pcRefreshBut, 0.0f );
-
-	m_pcDevicesList->SetTabOrder();
-	m_pcRefreshBut->SetTabOrder();
-
+	pcRoot->AddChild( m_pcList, 1.0f );
+	pcRoot->AddChild( m_pcRefresh, 0.0f );
 	pcRoot->SetBorders( Rect( 10.0f, 10.0f, 10.0f, 10.0f ), "devices_list", NULL );
 	pcRoot->SetBorders( Rect( 10.0f, 5.0f, 10.0f, 5.0f ), "refresh_but", NULL );
 	SetRoot( pcRoot );
-
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
 
 void DevicesPanel::AllAttached()
 {
-	m_pcDevicesList->SetTarget( this );
-	m_pcRefreshBut->SetTarget( this );
-	RefreshDevicesList();
+	m_pcRefresh->SetTarget( this );
 }
 
-
-//----------------------------------------------------------------------------
-
-char g_zGroups[][255] = {
-	"Unknown/Unsupported devices",
-	"System devices",
-	"Controllers",
-	"Video devices",
-	"Audio devices",
-	"Network devices",
-	"Ports",
-	"Input devices",
-	"Drives",
-	"Processors"
-};
-
-uint g_nGroupCount = 10;
-
-void DevicesPanel::RefreshDevicesList()
+void DevicesPanel::HandleMessage( Message* pcMessage )
 {
-	/* Open */
-	int nFd = open( "/dev/devices", O_RDWR );
-
-	if ( nFd < 0 )
-		return;
-		
-	std::vector<DeviceInfo_s> asDevices;
-	DeviceInfo_s sDevice;
-	/* Read entries */
-	while( ioctl( nFd, 0, &sDevice ) == 0 )
-	{
-		asDevices.push_back( sDevice );
-	}
-	close( nFd );
-
-	m_pcDevicesList->Clear();
-	
-	
-	/* Add computer node */
-	char zBuf[255];
-	gethostname( zBuf, 255 );
-	os::TreeViewStringNode* pcRootNode = new os::TreeViewStringNode();
-	pcRootNode->AppendString( os::String( MSG_TAB_DEVICES_TREE_COMPUTER.c_str() ) +  os::String( " - " ) + os::String( zBuf ) );
-	pcRootNode->SetIndent( 1 );
-	m_pcDevicesList->InsertNode( pcRootNode );
-	pcRootNode->SetExpanded( true );
-	
-	
-	/* Build list */
-	for( uint i = 0; i < g_nGroupCount; i++ )
-	{
-		bool bGroupCreated = false;
-		for( uint j = 0; j < asDevices.size(); j++ )
-		{
-			if( asDevices[j].di_eType == (int)i )
-			{
-				if( !bGroupCreated )
-				{
-					os::TreeViewStringNode* pcRow = new os::TreeViewStringNode();
-					pcRow->AppendString( g_zGroups[i] );
-					pcRow->SetIndent( 2 );
-					
-					m_pcDevicesList->InsertNode( pcRow );
-					bGroupCreated = true;
-				}
-				
-				os::TreeViewStringNode* pcRow = new os::TreeViewStringNode();
-				pcRow->AppendString( String( asDevices[j].di_zName ) );
-				pcRow->SetIndent( 3 );
-				m_pcDevicesList->InsertNode( pcRow );
-			}
-		}
-	}
-	
-	asDevices.clear();
+	if( pcMessage->GetCode() == ID_REFRESH )
+		_Refresh();
+	else
+		Panel::HandleMessage( pcMessage );
 }
 
-void DevicesPanel::HandleMessage( Message * pcMessage )
+// The devices seldom change: they are read when the page first comes up, and for the button
+void DevicesPanel::Update()
 {
-	switch ( pcMessage->GetCode() )
-	{
-	case ID_REFRESH:
-		{
-			RefreshDevicesList();
-			break;
-		}
-	default:
-		View::HandleMessage( pcMessage );
-		break;
-	}
+	if( m_pcList->GetRowCount() == 0 )
+		_Refresh();
 }
 
+void DevicesPanel::_AddNode( const String& cName, uint nIndent )
+{
+	TreeViewStringNode* pcNode = new TreeViewStringNode();
 
+	pcNode->AppendString( cName );
+	pcNode->SetIndent( nIndent );
+	m_pcList->InsertNode( pcNode );
+}
+
+void DevicesPanel::_Refresh()
+{
+	// The kernel's names of the groups; what is in none of them comes first
+	const struct
+	{
+		const char* pzType;
+		String cName;
+	} asGroups[] = {
+		{ "", MSG_TAB_DEVICES_TREE_UNSUPPORTED },
+		{ "system", MSG_TAB_DEVICES_TREE_SYSTEMDEVICES },
+		{ "controller", MSG_TAB_DEVICES_TREE_CONTROLLERS },
+		{ "video", MSG_TAB_DEVICES_TREE_VIDEODEVICES },
+		{ "audio", MSG_TAB_DEVICES_TREE_AUDIODEVICES },
+		{ "net", MSG_TAB_DEVICES_TREE_NETWORDDEVICES },
+		{ "port", MSG_TAB_DEVICES_TREE_PORTS },
+		{ "input", MSG_TAB_DEVICES_TREE_INPUTDEVICES },
+		{ "drive", MSG_TAB_DEVICES_TREE_DRIVES },
+		{ "processor", MSG_TAB_DEVICES_TREE_PROCESSORS },
+	};
+	const uint nGroupCount = sizeof( asGroups ) / sizeof( asGroups[0] );
+	std::vector<String> acDevices[nGroupCount];
+	char zLine[1024];
+	char zHost[256] = "";
+	FILE* pFile = fopen( "/dev/devices", "re" );
+
+	// A line has the type, the bus and the name
+	while( pFile != NULL && fgets( zLine, sizeof( zLine ), pFile ) != NULL )
+	{
+		char* pzName = strrchr( zLine, '\t' );
+
+		if( pzName == NULL )
+			continue;
+		pzName[strcspn( pzName, "\n" )] = '\0';
+		zLine[strcspn( zLine, "\t" )] = '\0';
+
+		uint nGroup = nGroupCount;
+
+		while( --nGroup > 0 && strcmp( asGroups[nGroup].pzType, zLine ) != 0 )
+			;
+		acDevices[nGroup].push_back( pzName + 1 );
+	}
+	if( pFile != NULL )
+		fclose( pFile );
+
+	gethostname( zHost, sizeof( zHost ) - 1 );
+	m_pcList->Clear();
+	_AddNode( MSG_TAB_DEVICES_TREE_COMPUTER + " - " + zHost, 1 );
+	for( uint i = 0; i < nGroupCount; ++i )
+	{
+		if( !acDevices[i].empty() )
+			_AddNode( asGroups[i].cName, 2 );
+		for( const String& cName : acDevices[i] )
+			_AddNode( cName, 3 );
+	}
+}

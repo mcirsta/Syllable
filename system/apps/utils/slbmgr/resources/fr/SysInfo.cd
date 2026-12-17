@@ -19,7 +19,7 @@ MSG_MAINWND_MENU_OPTIONS_SPEED_HIGH			Haute
 MSG_MAINWND_MENU_OPTIONS_SPEED_PAUSE		Pause
 
 MSG_ABOUTWND_TITLE=900						About System Information v.%s
-MSG_ABOUTWND_TEXT							System Information v.%s\n\nSystem Information for Syllable\nJohn Hall, 2001\n\nSystem Information is released under the GNU Public License (GPL)\n"
+MSG_ABOUTWND_TEXT							System Information v.%s\n\nSystem Information for Syllable\nJohn Hall, 2001\n\nSystem Information is released under the GNU Public License (GPL)\n
 MSG_ABOUTWND_OK								_Ok
 
 MSG_TAB_SYSINFO=1000						System Info
@@ -100,7 +100,4 @@ MSG_TAB_PERFORMANCE_MEMORYUSAGE				Utilisation de la mémoire
 MSG_TAB_PERFORMANCE_MEMTOTAL				Total
 MSG_TAB_PERFORMANCE_MEMFREE					Libre
 MSG_TAB_PERFORMANCE_MEMCACHE				Cache
-MSG_TAB_PERFORMANCE_BYTE					o
-MSG_TAB_PERFORMANCE_KILOBYTE				Ko
-MSG_TAB_PERFORMANCE_MEGABYTE				Mo
 

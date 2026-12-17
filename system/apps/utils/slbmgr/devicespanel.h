@@ -1,5 +1,6 @@
+
 /*
- *  SyllableManager - System Manager for Syllable
+ *  AtheMgr - System Manager for AtheOS
  *  Copyright (C) 2001 John Hall
  *
  *  This program is free software; you can redistribute it and/or modify
@@ -17,45 +18,29 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#ifndef __F_SYLLABLEPANEL_H__
-#define __F_SYLLABLEPANEL_H__
+#ifndef __F_DEVICESPANEL_H__
+#define __F_DEVICESPANEL_H__
 
-#include <atheos/kernel.h>
-#include <gui/view.h>
-#include <gui/layoutview.h>
-#include <fcntl.h>
-#include <unistd.h>
+#include <gui/button.h>
+#include <gui/treeview.h>
 
+#include "panel.h"
 
-using namespace os;
-
-
-namespace os {
-  class Button;
-  class TreeView;
-  class StringView;
-}
-
-class DevicesPanel : public os::LayoutView
+class DevicesPanel : public Panel
 {
 public:
-  
-    DevicesPanel( const os::Rect& cFrame );
-    ~DevicesPanel() {}
+	DevicesPanel( const os::Rect& cFrame );
 
-    virtual void AllAttached();
-    virtual void HandleMessage( Message* pcMessage );
+	virtual void AllAttached();
+	virtual void HandleMessage( os::Message* pcMessage );
+	virtual void Update();
 
-    void RefreshDevicesList();
-   
 private:
-   
-	Button*	m_pcRefreshBut;  
-	TreeView*	m_pcDevicesList;
+	void _AddNode( const os::String& cName, uint nIndent );
+	void _Refresh();
 
+	os::TreeView* m_pcList;
+	os::Button* m_pcRefresh;
 };
 
 #endif // __F_DEVICESPANEL_H__
-
-
-

@@ -18,481 +18,131 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#include <stdio.h>
-#include <stdarg.h>
-#include <dirent.h>
-#include <stdlib.h>
-#include <fcntl.h>
 #include <unistd.h>
-
-#include <sys/ioctl.h>
-#include <sys/stat.h>
 #include <sys/utsname.h>
 
-#include <gui/button.h>
-#include <gui/stringview.h>
-#include <gui/desktop.h>
-#include <gui/window.h>
-#include <gui/view.h>
-#include <gui/listview.h>
+#include <algorithm>
 
-#include <atheos/kernel.h>
-#include <atheos/time.h>
-#include <atheos/types.h>
-#include <atheos/filesystem.h>
-#include <atheos/udelay.h>
-#include <atheos/irq.h>
-#include <atheos/areas.h>
-#include <atheos/smp.h>
-
-#include <util/application.h>
-#include <util/message.h>
-#include <util/appserverconfig.h>
+#include <syllable/sysinfo.h>
 
 #include "sysinfopanel.h"
-#include "resources/SysInfo.h"
 
 using namespace os;
 
-enum
+SysInfoPanel::SysInfoPanel( const Rect& cFrame ) : Panel( cFrame )
 {
-	ID_END
-};
-
-const char *gApp_Date = __DATE__;
-
-void human( char *pzBuffer, off_t nValue )
-{
-	if( nValue > ( 1024 * 1024 * 1024 ) )
+	static const struct
 	{
-		sprintf( pzBuffer, MSG_TAB_SYSINFO_GIGABYTE.c_str(), ( ( double )nValue ) / ( 1024.0 * 1024.0 * 1024.0 ) );
-	}
-	else if( nValue > ( 1024 * 1024 ) )
-	{
-		sprintf( pzBuffer, MSG_TAB_SYSINFO_MEGABYTE.c_str(), ( ( double )nValue ) / ( 1024.0 * 1024.0 ) );
-	}
-	else if( nValue > 1024 )
-	{
-		sprintf( pzBuffer, MSG_TAB_SYSINFO_KILOBYTE.c_str(), ( ( double )nValue ) / 1024.0 );
-	}
-	else
-	{
-		sprintf( pzBuffer, MSG_TAB_SYSINFO_BYTE.c_str(), ( ( double )nValue ) );
-	}
-}
+		int nFlag;
+		const char* pzName;
+	} asFeatures[] = {
+		{ CPU_FEATURE_MMX, "MMX " },
+		{ CPU_FEATURE_MMX2, "MMX2 " },
+		{ CPU_FEATURE_3DNOW, "3DNow " },
+		{ CPU_FEATURE_3DNOWEX, "3DNowEx " },
+		{ CPU_FEATURE_SSE, "SSE " },
+		{ CPU_FEATURE_SSE2, "SSE2 " },
+	};
+	const String acMemory[] = {
+		MSG_TAB_SYSINFO_MEM_MAXMEM, MSG_TAB_SYSINFO_MEM_FREEMEM, MSG_TAB_SYSINFO_MEM_KERNELMEM,
+		MSG_TAB_SYSINFO_MEM_BLOCKCACHE, MSG_TAB_SYSINFO_MEM_DIRTYCACHE
+	};
+	const String acAdditional[] = {
+		MSG_TAB_SYSINFO_ADD_PAGEFAULTS, MSG_TAB_SYSINFO_ADD_USEDSEMAPHORES, MSG_TAB_SYSINFO_ADD_USEDPORTS,
+		MSG_TAB_SYSINFO_ADD_USEDTHREADS, MSG_TAB_SYSINFO_ADD_USEDPROCESSES, MSG_TAB_SYSINFO_ADD_OPENFILECOUNT,
+		MSG_TAB_SYSINFO_ADD_ALLOCATEDINODES, MSG_TAB_SYSINFO_ADD_LOADEDINODES, MSG_TAB_SYSINFO_ADD_USEDINODES
+	};
+	system_info sInfo;
+	utsname sName;
 
-//---------------------------------------------------------------------------
-SysInfoPanel::SysInfoPanel( const Rect & cFrame ):LayoutView( cFrame, "", NULL, CF_FOLLOW_NONE )
-{
-	VLayoutNode *pcRoot = new VLayoutNode( "root" );
+	get_system_info( &sInfo );
+	uname( &sName );
 
-	//HLayoutNode* pcTime  = new HLayoutNode( "time" );
+	ListView* pcVersion = CreateList( "version_info" );
 
+	pcVersion->InsertColumn( MSG_TAB_SYSINFO_VER_NAME.c_str(), 100 );
+	pcVersion->InsertColumn( MSG_TAB_SYSINFO_VER_VERSION.c_str(), 80 );
+	pcVersion->InsertColumn( MSG_TAB_SYSINFO_VER_BUILDDATE.c_str(), 80 );
+	AddRow( pcVersion, MSG_TAB_SYSINFO_VER_SYLLABLE, 3 );
+	SetCell( pcVersion, 0, 1, sName.release );
+	SetCell( pcVersion, 0, 2, sInfo.zKernelBuildDate );
+
+	ListView* pcCPU = CreateList( "cpu_info" );
+	String cFeatures;
+
+	for( const auto& sFeature : asFeatures )
+	{
+		if( sInfo.nCPUType & sFeature.nFlag )
+			cFeatures += sFeature.pzName;
+	}
+	pcCPU->InsertColumn( MSG_TAB_SYSINFO_CPU_CPU.c_str(), 40 );
+	pcCPU->InsertColumn( MSG_TAB_SYSINFO_CPU_CORESPEED.c_str(), 90 );
+	pcCPU->InsertColumn( MSG_TAB_SYSINFO_CPU_BUSSPEED.c_str(), 80 );
+	pcCPU->InsertColumn( MSG_TAB_SYSINFO_CPU_FEATURES.c_str(), 100 );
+	for( int i = 0; i < sInfo.nCPUCount; ++i )
+	{
+		const CPUInfo_s& sCPU = sInfo.asCPUInfo[i];
+
+		AddRow( pcCPU, String().Format( "%d", i ), 4 );
+		SetCell( pcCPU, i, 1, String().Format( MSG_TAB_SYSINFO_MHZ.c_str(), ( sCPU.nCoreSpeed + 500000 ) / 1000000 ) );
+		if( sCPU.nBusSpeed != 0 )
+			SetCell( pcCPU, i, 2, String().Format( MSG_TAB_SYSINFO_MHZ.c_str(), ( sCPU.nBusSpeed + 500000 ) / 1000000 ) );
+		SetCell( pcCPU, i, 3, cFeatures );
+	}
+
+	m_pcMemory = CreateList( "mem_info" );
+	m_pcMemory->InsertColumn( MSG_TAB_SYSINFO_MEM_MEMTYPE.c_str(), 150 );
+	m_pcMemory->InsertColumn( MSG_TAB_SYSINFO_MEM_AMOUNT.c_str(), 100 );
+	for( const String& cName : acMemory )
+		AddRow( m_pcMemory, cName, 2 );
+
+	m_pcAdditional = CreateList( "add_info" );
+	m_pcAdditional->InsertColumn( MSG_TAB_SYSINFO_ADD_ADDINFO.c_str(), 150 );
+	m_pcAdditional->InsertColumn( MSG_TAB_SYSINFO_ADD_AMOUNT.c_str(), 100 );
+	for( const String& cName : acAdditional )
+		AddRow( m_pcAdditional, cName, 2 );
+
+	m_pcUptime = new StringView( Rect(), "uptime", "", ALIGN_CENTER );
+
+	// As high as their rows and the header
+	VLayoutNode* pcRoot = new VLayoutNode( "root" );
 
 	pcRoot->ExtendMaxSize( Point( 0.0f, MAX_SIZE ) );
-
-	m_pcVersionView = new ListView( Rect( 0, 0, 0, 0 ), "version_info", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT );
-	m_pcCPUView = new ListView( Rect( 0, 0, 0, 0 ), "cpu_info", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT );
-	m_pcMemoryView = new ListView( Rect( 0, 0, 0, 0 ), "mem_info", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT );
-	m_pcAdditionView = new ListView( Rect( 0, 0, 0, 0 ), "add_info", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT );
-
-
-	m_pcUptimeView = new TextView( Rect( 0, 0, 0, 0 ), "uptime_view", "Test string", CF_FOLLOW_LEFT | CF_FOLLOW_TOP, WID_WILL_DRAW | WID_FULL_UPDATE_ON_RESIZE );
-
-	m_pcUptime = new StringView( Rect( 0, 0, 0, 0 ), "tm", "Uptime: DDD:HH:MM:SS", ALIGN_CENTER, WID_WILL_DRAW );
-
-	/* Configuring m_pcTestView */
-	m_pcUptimeView->SetMultiLine( false );
-	m_pcUptimeView->SetReadOnly( true );
-	//m_pcTestView->SetMinPreferredSize ( 225.0f, 250.0f );
-	//m_pcTestView->SetMaxPreferredSize ( 800.0f, 900.0f );
-
-    /****************************/
-
-	pcRoot->AddChild( m_pcVersionView, 2.0f );
-	pcRoot->AddChild( m_pcCPUView, 1.0f );
-	pcRoot->AddChild( m_pcMemoryView, 3.0f );
-	pcRoot->AddChild( m_pcAdditionView, 3.0f );
-
+	pcRoot->AddChild( pcVersion, 2.4f );
+	pcRoot->AddChild( pcCPU, std::min( sInfo.nCPUCount, 4 ) + 1.4f );
+	pcRoot->AddChild( m_pcMemory, 6.4f );
+	pcRoot->AddChild( m_pcAdditional, 6.4f );
 	pcRoot->AddChild( m_pcUptime, 0.0f );
-
-	//pcRoot->AddChild( m_pcUptimeView );
-
-	SetUpVersionView();
-	SetUpCPUView();
-	SetUpMemoryView();
-	SetUpAdditionView();
-
-	pcRoot->SetBorders( Rect( 5.0f, 5.0f, 5.0f, 5.0f ), "version_info", "cpu_info", "mem_info", "add_info", "uptime_view", NULL );
+	pcRoot->SetBorders( Rect( 5.0f, 5.0f, 5.0f, 5.0f ), "version_info", "cpu_info", "mem_info", "add_info", NULL );
 	SetRoot( pcRoot );
-
-	//m_bDetail = false;
 }
 
-void SysInfoPanel::SetUpVersionView()
+void SysInfoPanel::Update()
 {
-	m_pcVersionView->InsertColumn( MSG_TAB_SYSINFO_VER_NAME.c_str(), 100 );
-	m_pcVersionView->InsertColumn( MSG_TAB_SYSINFO_VER_VERSION.c_str(), 80 );
-	m_pcVersionView->InsertColumn( MSG_TAB_SYSINFO_VER_BUILDDATE.c_str(), 80 );
-}
+	system_info sInfo;
 
-/**
- *  Quick hack.  Need to make it more useable in the future:  John Hall 8/18/2001
- **/
-ListViewStringRow *SysInfoPanel::AddRow( char *pzCol1, char *pzCol2, char *pzCol3, int nRows )
-{
-	ListViewStringRow *pcRow = new ListViewStringRow();
+	get_system_info( &sInfo );
 
-	if( nRows >= 1 )
-		pcRow->AppendString( pzCol1 );
-	if( nRows >= 2 )
-		pcRow->AppendString( pzCol2 );
-	if( nRows >= 3 )
-		pcRow->AppendString( pzCol3 );
-
-	return ( pcRow );
-}
-
-void SysInfoPanel::SetUpCPUView()
-{
-	m_pcCPUView->InsertColumn( MSG_TAB_SYSINFO_CPU_CPU.c_str(), 40 );
-	m_pcCPUView->InsertColumn( MSG_TAB_SYSINFO_CPU_CORESPEED.c_str(), 80 );
-	m_pcCPUView->InsertColumn( MSG_TAB_SYSINFO_CPU_BUSSPEED.c_str(), 80 );
-	m_pcCPUView->InsertColumn( MSG_TAB_SYSINFO_CPU_FEATURES.c_str(), 100 );
-}
-
-void SysInfoPanel::SetUpMemoryView()
-{
-	m_pcMemoryView->InsertColumn( MSG_TAB_SYSINFO_MEM_MEMTYPE.c_str(), 120 );
-	m_pcMemoryView->InsertColumn( MSG_TAB_SYSINFO_MEM_AMOUNT.c_str(), 100 );
-}
-
-void SysInfoPanel::SetUpAdditionView()
-{
-	m_pcAdditionView->InsertColumn( MSG_TAB_SYSINFO_ADD_ADDINFO.c_str(), 150 );
-	m_pcAdditionView->InsertColumn( MSG_TAB_SYSINFO_ADD_AMOUNT.c_str(), 100 );
-}
-
-void SysInfoPanel::UpdateAdditionalInfo( bool bUpdate )
-{
-	char szBfr[128];
-
-	static struct SlbMgrAdditionalInfo {
-		char	*pzName;
-		char	*pzFormat;
-		int		*pnArg;
-		int		nOld;
-	} addinfo[] = {
-		{ "Page Faults",		"%d",	&m_sSysInfo.nPageFaults,		0 },
-		{ "Used Semaphores",	"%d",	&m_sSysInfo.nUsedSemaphores,	0 },
-		{ "Used Ports",			"%d",	&m_sSysInfo.nUsedPorts,			0 },
-		{ "Used Threads",		"%d",	&m_sSysInfo.nUsedThreads,		0 },
-		{ "Used Processes",		"%d",	&m_sSysInfo.nUsedProcesses,		0 },
-		{ "Open File Count",	"%d",	&m_sSysInfo.nOpenFileCount,		0 },
-		{ "Allocated INodes",	"%d",	&m_sSysInfo.nAllocatedInodes,	0 },
-		{ "Loaded INodes",		"%d",	&m_sSysInfo.nLoadedInodes,		0 },
-		{ "Used INodes",		"%d",	&m_sSysInfo.nUsedInodes,		0 },
+	const double vPageSize = sysconf( _SC_PAGESIZE );
+	const double avMemory[] = {
+		sInfo.nMaxPages * vPageSize, sInfo.nFreePages * vPageSize, double( sInfo.nKernelMemSize ),
+		double( sInfo.nBlockCacheSize ), double( sInfo.nDirtyCacheSize )
 	};
-
-	for( int x = 0; x < NUM_OF_ADDITIONAL_ROWS; x++ )
-	{
-		if( !bUpdate || ( (*(addinfo[x].pnArg)) != addinfo[x].nOld ) ) {
-			addinfo[x].nOld = *(addinfo[x].pnArg);
-
-			sprintf( szBfr, addinfo[x].pzFormat, addinfo[x].nOld );
-
-			ListViewStringRow *pcRow;
-
-			if( !bUpdate ) {
-				pcRow = new ListViewStringRow();
-		
-				pcRow->AppendString( addinfo[x].pzName );
-				pcRow->AppendString( szBfr );
-
-				m_pcAdditionView->InsertRow( pcRow );
-			} else {
-				ListViewStringRow* pcRow = dynamic_cast<ListViewStringRow*>( m_pcAdditionView->GetRow( x ) );
-
-				if( pcRow ) {				
-					pcRow->SetString( 0, addinfo[x].pzName );
-					pcRow->SetString( 1, szBfr );
-	
-					m_pcAdditionView->InvalidateRow( x, ListView::INV_VISUAL );
-				}
-			}
-		}
-	}
-}
-
-void SysInfoPanel::UpdateMemoryInfo( bool bUpdate )
-{
-	static struct SlbMgrMemoryInfo {
-		char	*pzName;
-		int		*pnArg;
-		bool	bInPages;
-		long	nOld;
-	} meminfo[] = {
-		{ "Max. Memory",		&m_sSysInfo.nMaxPages,			true,	0	},
-		{ "Free Memory",		&m_sSysInfo.nFreePages,			true,	0	},
-		{ "Kernel Memory",		&m_sSysInfo.nKernelMemSize,		false,	0	},
-		{ "Block Cache",		&m_sSysInfo.nBlockCacheSize,	false,	0	},
-		{ "Dirty Cache",		&m_sSysInfo.nDirtyCacheSize,	false,	0	},
+	const int anAdditional[] = {
+		sInfo.nPageFaults, sInfo.nUsedSemaphores, sInfo.nUsedPorts,
+		sInfo.nUsedThreads, sInfo.nUsedProcesses, sInfo.nOpenFileCount,
+		sInfo.nAllocatedInodes, sInfo.nLoadedInodes, sInfo.nUsedInodes
 	};
+	uint nRow = 0;
 
-	char szBfr[128];
+	for( double vMemory : avMemory )
+		SetCell( m_pcMemory, nRow++, 1, Size( vMemory ) );
+	nRow = 0;
+	for( int nCount : anAdditional )
+		SetCell( m_pcAdditional, nRow++, 1, String().Format( "%d", nCount ) );
 
-	for( int x = 0; x < NUM_OF_MEMORY_ROWS; x++ )
-	{
-		if( !bUpdate || ( meminfo[x].nOld != *(meminfo[x].pnArg) ) ) {
-			meminfo[x].nOld = *(meminfo[x].pnArg);
-			human( szBfr, ( meminfo[x].bInPages ? PAGE_SIZE : 1 ) * meminfo[x].nOld );
-			
-			ListViewStringRow *pcRow;
+	int nSeconds = Now() / 1000000;
 
-			if( !bUpdate ) {
-				pcRow = new ListViewStringRow();
-		
-				pcRow->AppendString( meminfo[x].pzName );
-				pcRow->AppendString( szBfr );
-
-				m_pcMemoryView->InsertRow( pcRow );
-			} else {
-				ListViewStringRow* pcRow = dynamic_cast<ListViewStringRow*>( m_pcMemoryView->GetRow( x ) );
-
-				if( pcRow ) {				
-					pcRow->SetString( 0, meminfo[x].pzName );
-					pcRow->SetString( 1, szBfr );
-	
-					m_pcMemoryView->InvalidateRow( x, ListView::INV_VISUAL );
-				}
-			}					
-		}
-	}
+	m_pcUptime->SetString( String().Format( MSG_TAB_SYSINFO_UPTIME_UPTIME.c_str(), nSeconds / 86400,
+		nSeconds / 3600 % 24, nSeconds / 60 % 60, nSeconds % 60 ) );
 }
-
-//----------------------------------------------------------------------------
-void SysInfoPanel::AllAttached()
-{
-	SetupPanel();
-}
-
-//----------------------------------------------------------------------------
-void SysInfoPanel::FrameSized( const Point & cDelta )
-{
-	LayoutView::FrameSized( cDelta );
-}
-
-/*
- *  DEPRECATED:  John Hall 8/19/2001
-void SysInfoPanel::SetDetail(bool bVal)
-{
-  bool bOld = m_bDetail;
-
-  m_bDetail = bVal;
-  if( bOld != bVal )
-    UpdateText();
-}
- * 
- */
-
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-/*void SysInfoPanel::KeyDown( const char *pzString, const char *pzRawString, uint32 nQualifiers )
-{
-	switch ( pzString[0] )
-	{
-	case VK_UP_ARROW:
-		break;
-	case VK_DOWN_ARROW:
-		break;
-	case VK_SPACE:
-		break;
-	default:
-		View::KeyDown( pzString, pzRawString, nQualifiers );
-		break;
-	}
-}*/
-
-//----------------------------------------------------------------------------
-/*void SysInfoPanel::Paint( const Rect & cUpdateRect )
-{
-	Rect cBounds = GetBounds();
-
-	SetFgColor( get_default_color( COL_NORMAL ) );
-	FillRect( cBounds );
-}*/
-
-void SysInfoPanel::UpdateUptime( bool bUpdate )
-{
-	int nDays, nHour, nMin, nSec;
-	char szTmp[1024];
-
-	bigtime_t nUpTime;
-
-	nUpTime = get_system_time();
-
-	nDays = nUpTime / ( 1000000LL * 60LL * 60LL * 24LL );
-	nUpTime -= nDays * ( 1000000LL * 60LL * 60LL * 24LL );
-
-	nHour = nUpTime / ( 1000000LL * 60LL * 60LL );
-	nUpTime -= nHour * ( 1000000LL * 60LL * 60LL );
-	nMin = nUpTime / ( 1000000LL * 60LL );
-	nUpTime -= nMin * ( 1000000LL * 60LL );
-	nSec = nUpTime / 1000000LL;
-
- /*** SETTING THE UPTIME ***/
-	sprintf( szTmp, MSG_TAB_SYSINFO_UPTIME_UPTIME.c_str(), nDays, nHour, nMin, nSec );
-
-	m_pcUptime->SetString( szTmp );
-	//m_pcUptimeView->Clear();
-	//m_pcUptimeView->Insert( szTmp );
-
- /**************************/
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-void SysInfoPanel::SetupPanel()
-{
-	system_info sSysInfo;
-	utsname uInfo;
-
-	//myCPUInfo   CPUInfo;
-
-	get_system_info( &sSysInfo );
-	ListViewStringRow *pcRow = new ListViewStringRow();
-
-	int x, nCPUCount;
-
-	char szRow1[128], szRow2[128], szRow3[128], szRow4[128];
-
-	uname( &uInfo );
-
-	sprintf( szRow1, MSG_TAB_SYSINFO_VER_SYLLABLE.c_str() );
-	sprintf( szRow3, "%s", sSysInfo.zKernelBuildDate );
-
-	if( sSysInfo.nKernelVersion & 0xffff000000000000LL )
-	{
-		sprintf( szRow2, "%d.%d.%d%c", ( int )( ( sSysInfo.nKernelVersion >> 32 ) & 0xffff ), ( int )( ( sSysInfo.nKernelVersion >> 16 ) & 0xffff ), ( int )( sSysInfo.nKernelVersion & 0xffff ), 'a' + ( int )( sSysInfo.nKernelVersion >> 48 ) );
-	}
-	else
-	{
-		sprintf( szRow2, "%d.%d.%d", ( int )( ( sSysInfo.nKernelVersion >> 32 ) & 0xffff ), ( int )( ( sSysInfo.nKernelVersion >> 16 ) % 0xffff ), ( int )( sSysInfo.nKernelVersion & 0xffff ) );
-	}
-
-    /*********************************************
-     *  Done with adding AtheOS's information
-     *********************************************/
-	pcRow = AddRow( szRow1, szRow2, szRow3, 3 );
-
-	m_pcVersionView->InsertRow( pcRow );
-
-    /*********************************************
-     *  Done with adding AtheMgr's Information
-     *********************************************/
-
-	sprintf( szRow1, MSG_TAB_SYSINFO_VER_SLBMGR.c_str() );
-	sprintf( szRow2, "%s", APP_VERSION );
-	sprintf( szRow3, "%s", gApp_Date );
-
-	pcRow = AddRow( szRow1, szRow2, szRow3, 3 );
-
-	m_pcVersionView->InsertRow( pcRow );
-
-    /*********************************************************************** 
-     * Adding CPU information since I just found out that that information
-     * is currently available through the kernel:  John Hall:  May 4, 2001
-     ***********************************************************************/
-	nCPUCount = sSysInfo.nCPUCount;
-
-
-    /*******************************************************************************
-     * As it stands now, Kurt only gets CPU info (and stores it in the system_info
-     * data if the machine is multi-processor'd.  Until I can figure a way around
-     * this limitation or Kurt adds single CPU data to the system_info, I will
-     * use this if():  John Hall (5/9/01)
-     *******************************************************************************/
-
-
-
-	for( x = 0; x < nCPUCount; x++ )
-	{
-		ListViewStringRow *pcRow = new ListViewStringRow();
-
-
-		sprintf( szRow1, "%d", x );
-		sprintf( szRow2, MSG_TAB_SYSINFO_MHZ.c_str(), ( sSysInfo.asCPUInfo[x].nCoreSpeed + 500000 ) / 1000000 );
-		sprintf( szRow3, MSG_TAB_SYSINFO_MHZ.c_str(), ( sSysInfo.asCPUInfo[x].nBusSpeed + 500000 ) / 1000000 );
-		strcpy( szRow4, "" );
-
-		if( sSysInfo.nCPUType & CPU_FEATURE_MMX )
-			strcat( szRow4, "MMX " );
-		if( sSysInfo.nCPUType & CPU_FEATURE_MMX2 )
-			strcat( szRow4, "MMX2 " );
-		if( sSysInfo.nCPUType & CPU_FEATURE_3DNOW )
-			strcat( szRow4, "3DNow " );
-		if( sSysInfo.nCPUType & CPU_FEATURE_3DNOWEX )
-			strcat( szRow4, "3DNowEx " );
-		if( sSysInfo.nCPUType & CPU_FEATURE_SSE )
-			strcat( szRow4, "SSE " );
-		if( sSysInfo.nCPUType & CPU_FEATURE_SSE2 )
-			strcat( szRow4, "SSE2 " );
-
-		pcRow->AppendString( szRow1 );
-		pcRow->AppendString( szRow2 );
-		pcRow->AppendString( szRow3 );
-		pcRow->AppendString( szRow4 );
-
-		//pcRow = AddRow( szRow1, szRow2, szRow3, "", 4 );
-
-		m_pcCPUView->InsertRow( pcRow );
-	}
-
-	get_system_info( &m_sSysInfo );
-
-	//cout << "HERE\n";
-	UpdateMemoryInfo( false );
-	//cout << "HERE2\n";
-
-	UpdateAdditionalInfo( false );
-	UpdateUptime( false );
-
-	//m_pcUptimeView->Clear();
-	//m_pcUptimeView->Insert( szTmp );
-}
-
-void SysInfoPanel::UpdateSysInfoPanel()
-{
-	if( !IsVisible() )
-		return;
-
-	get_system_info( &m_sSysInfo );
-	UpdateMemoryInfo( true );
-	UpdateAdditionalInfo( true );
-	UpdateUptime( true );
-}
-
-void SysInfoPanel::HandleMessage( Message * pcMessage )
-{
-	switch ( pcMessage->GetCode() )
-	{
-		//case ID_END:   break;
-	default:
-		View::HandleMessage( pcMessage );
-		break;
-	}
-}
-
-
-

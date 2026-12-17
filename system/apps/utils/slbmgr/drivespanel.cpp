@@ -18,224 +18,70 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#include <stdio.h>
-#include <stdarg.h>
-#include <dirent.h>
-#include <stdlib.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <unistd.h>
 
-#include <sys/ioctl.h>
-#include <sys/stat.h>
-#include <sys/utsname.h>
-
-#include <gui/button.h>
-#include <gui/stringview.h>
-#include <gui/desktop.h>
-#include <gui/window.h>
-#include <gui/view.h>
-#include <gui/listview.h>
-
-#include <atheos/kernel.h>
-#include <atheos/time.h>
-#include <atheos/types.h>
-#include <atheos/filesystem.h>
-#include <atheos/udelay.h>
-#include <atheos/irq.h>
-#include <atheos/areas.h>
-#include <atheos/smp.h>
-
-#include <util/application.h>
-#include <util/message.h>
-#include <util/appserverconfig.h>
+#include <syllable/filesystem.h>
 
 #include "drivespanel.h"
-#include "resources/SysInfo.h"
 
 using namespace os;
 
-enum
+DrivesPanel::DrivesPanel( const Rect& cFrame ) : Panel( cFrame )
 {
-	ID_END
-};
+	m_pcList = CreateList( "hd_info" );
+	m_pcList->InsertColumn( MSG_TAB_DRIVES_VOLUME.c_str(), 98 );
+	m_pcList->InsertColumn( MSG_TAB_DRIVES_TYPE.c_str(), 50 );
+	m_pcList->InsertColumn( MSG_TAB_DRIVES_SIZE.c_str(), 72 );
+	m_pcList->InsertColumn( MSG_TAB_DRIVES_USED.c_str(), 75 );
+	m_pcList->InsertColumn( MSG_TAB_DRIVES_AVAIL.c_str(), 72 );
+	m_pcList->InsertColumn( MSG_TAB_DRIVES_PERFREE.c_str(), 80 );
 
-extern void human( char *pzBuffer, off_t nValue );
+	VLayoutNode* pcRoot = new VLayoutNode( "root" );
 
-//---------------------------------------------------------------------------
-DrivesPanel::DrivesPanel( const Rect & cFrame ):LayoutView( cFrame, "", NULL, CF_FOLLOW_NONE )
-{
-	VLayoutNode *pcRoot = new VLayoutNode( "root" );
-
-	//HLayoutNode* pcTime  = new HLayoutNode( "time" );
-
-
-	pcRoot->ExtendMaxSize( Point( 0.0f, MAX_SIZE ) );
-
-	m_pcHDView = new ListView( Rect( 0, 0, 0, 0 ), "hd_info", ListView::F_RENDER_BORDER | ListView::F_NO_AUTO_SORT );
-
-    /****************************/
-
-	pcRoot->AddChild( m_pcHDView, 1.0f );
-
-	SetUpHDView();
-
+	pcRoot->AddChild( m_pcList );
 	pcRoot->SetBorders( Rect( 5.0f, 5.0f, 5.0f, 5.0f ), "hd_info", NULL );
 	SetRoot( pcRoot );
-
-	//m_bDetail = false;
 }
 
-DriveRow *DrivesPanel::AddRow( int nRow, off_t nSize, const char *pzCol, ... )
+void DrivesPanel::Update()
 {
-	va_list sArgList;
-	DriveRow *pcRow = new DriveRow();
+	uint nRow = 0;
 
-	pcRow->nSize = nSize;
-
-	va_start( sArgList, pzCol );
-
-	for( const char* txt = pzCol ; txt != NULL ; txt = va_arg( sArgList, const char* ) )
+	for( int i = 0; i < get_mount_point_count(); ++i )
 	{
-		pcRow->AppendString( txt );
-	}
+		char zPath[PATH_MAX];
+		fs_info sInfo;
 
-	va_end( sArgList );
-
-	m_pcHDView->InsertRow( pcRow );
-
-	return ( pcRow );
-}
-
-void DrivesPanel::SetUpHDView()
-{
-	m_pcHDView->InsertColumn( MSG_TAB_DRIVES_VOLUME.c_str(), 78 );
-	m_pcHDView->InsertColumn( MSG_TAB_DRIVES_TYPE.c_str(), 50 );
-	m_pcHDView->InsertColumn( MSG_TAB_DRIVES_SIZE.c_str(), 62 );
-	m_pcHDView->InsertColumn( MSG_TAB_DRIVES_USED.c_str(), 75 );
-	m_pcHDView->InsertColumn( MSG_TAB_DRIVES_AVAIL.c_str(), 58 );
-	m_pcHDView->InsertColumn( MSG_TAB_DRIVES_PERFREE.c_str(), 80 );
-}
-
-void DrivesPanel::UpdateHDInfo( bool bUpdate )
-{
-	fs_info fsInfo;
-
-	int nMountCount;
-
-	char szTmp[1024];
-	char zSize[64];
-	char zUsed[64];
-	char zAvail[64];
-
-	char szRow1[128], szRow2[128], szRow3[128], szRow4[128], szRow5[128], szRow6[128];
-
-	nMountCount = get_mount_point_count();
-
-	for( int i = 0; i < nMountCount; ++i )
-	{
-		if( get_mount_point( i, szTmp, PATH_MAX ) < 0 )
-		{
+		if( get_mount_point( i, zPath, sizeof( zPath ) ) < 0 )
 			continue;
-		}
 
-		int nFD = open( szTmp, O_RDONLY );
+		int nFile = open( zPath, O_RDONLY | O_CLOEXEC );
 
-		if( nFD < 0 )
-		{
+		if( nFile < 0 )
 			continue;
-		}
 
-		if( get_fs_info( nFD, &fsInfo ) >= 0 )
-		{
-			if( ( off_tHDSize[i] != fsInfo.fi_free_blocks ) || !bUpdate ) {
-				off_tHDSize[i] = fsInfo.fi_free_blocks;
+		int nError = get_fs_info( nFile, &sInfo );
 
-				human( zSize, fsInfo.fi_total_blocks * fsInfo.fi_block_size );
-				human( zUsed, ( fsInfo.fi_total_blocks - fsInfo.fi_free_blocks ) * fsInfo.fi_block_size );
-				human( zAvail, fsInfo.fi_free_blocks * fsInfo.fi_block_size );
+		close( nFile );
+		// Not the file systems that are no drive, such as /dev
+		if( nError < 0 || ( sInfo.fi_flags & FS_IS_BLOCKBASED ) == 0 || sInfo.fi_total_blocks <= 0 )
+			continue;
 
-				sprintf( szRow1, "%s", fsInfo.fi_volume_name );
-				sprintf( szRow2, "%s", fsInfo.fi_driver_name );
-				sprintf( szRow3, "%s", zSize );
-				sprintf( szRow4, "%s", zUsed );
-				sprintf( szRow5, "%s", zAvail );
-				sprintf( szRow6, "%.1f%%", ( ( double )fsInfo.fi_free_blocks / ( ( double )fsInfo.fi_total_blocks ) ) * 100.0 );
+		double vTotal = double( sInfo.fi_total_blocks ) * sInfo.fi_block_size;
+		double vFree = double( sInfo.fi_free_blocks ) * sInfo.fi_block_size;
 
-				if( !bUpdate )
-				{
-					AddRow( 0, off_tHDSize[i], szRow1, szRow2, szRow3, szRow4, szRow5, szRow6, NULL );
-/*					ListViewStringRow *pcRow = new ListViewStringRow();
-		
-					pcRow->AppendString( szRow1 );
-					pcRow->AppendString( szRow2 );
-					pcRow->AppendString( szRow3 );
-					pcRow->AppendString( szRow4 );
-					pcRow->AppendString( szRow5 );
-					pcRow->AppendString( szRow6 );
-
-					m_pcHDView->InsertRow( pcRow );*/
-				} else {
-					ListViewStringRow* pcRow = dynamic_cast<ListViewStringRow*>( m_pcHDView->GetRow( i ) );
-
-					if( pcRow ) {
-						pcRow->SetString( 0, szRow1 );
-						pcRow->SetString( 1, szRow2 );
-						pcRow->SetString( 2, szRow3 );
-						pcRow->SetString( 3, szRow4 );
-						pcRow->SetString( 4, szRow5 );
-						pcRow->SetString( 5, szRow6 );
-							
-						m_pcHDView->InvalidateRow( i, ListView::INV_VISUAL );
-					}
-				}
-			}
-
-		}
-		close( nFD );
+		if( nRow == m_pcList->GetRowCount() )
+			AddRow( m_pcList, "", 6 );
+		SetCell( m_pcList, nRow, 0, sInfo.fi_volume_name[0] != '\0' ? sInfo.fi_volume_name : zPath );
+		SetCell( m_pcList, nRow, 1, sInfo.fi_driver_name );
+		SetCell( m_pcList, nRow, 2, Size( vTotal ) );
+		SetCell( m_pcList, nRow, 3, Size( vTotal - vFree ) );
+		SetCell( m_pcList, nRow, 4, Size( vFree ) );
+		SetCell( m_pcList, nRow, 5, String().Format( "%.1f%%", vFree / vTotal * 100.0 ) );
+		++nRow;
 	}
+	while( m_pcList->GetRowCount() > nRow )
+		delete m_pcList->RemoveRow( nRow );
 }
-
-//----------------------------------------------------------------------------
-void DrivesPanel::AllAttached()
-{
-	SetupPanel();
-}
-
-//----------------------------------------------------------------------------
-void DrivesPanel::FrameSized( const Point & cDelta )
-{
-	LayoutView::FrameSized( cDelta );
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-void DrivesPanel::SetupPanel()
-{
-	UpdateHDInfo( false );
-}
-
-void DrivesPanel::UpdatePanel()
-{
-	if( !IsVisible() )
-		return;
-
-	UpdateHDInfo( true );
-}
-
-void DrivesPanel::HandleMessage( Message * pcMessage )
-{
-	switch ( pcMessage->GetCode() )
-	{
-		//case ID_END:   break;
-	default:
-		View::HandleMessage( pcMessage );
-		break;
-	}
-}
-
-

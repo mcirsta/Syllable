@@ -1012,12 +1012,13 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
     # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
-    set(app_files ${apps_root}/bin/AView ${apps_root}/bin/Settings ${apps_root}/bin/aclock ${apps_root}/bin/aedit
+    set(app_files ${apps_root}/bin/AView ${apps_root}/bin/Settings ${apps_root}/bin/SysInfo ${apps_root}/bin/aclock ${apps_root}/bin/aedit
         ${apps_root}/bin/aterm ${apps_root}/bin/Dock ${apps_root}/bin/FileBrowser ${apps_root}/bin/desktop ${apps_root}/bin/dlogin)
     set(dock_plugin_files ${apps_root}/lib/syllable/dock/Clock.so)
     set(desktop_files ${apps_root}/share/applications/AView.desktop
         ${apps_root}/share/applications/FileBrowser.desktop
         ${apps_root}/share/applications/Settings.desktop
+        ${apps_root}/share/applications/SysInfo.desktop
         ${apps_root}/share/applications/aclock.desktop
         ${apps_root}/share/applications/aedit.desktop
         ${apps_root}/share/applications/aterm.desktop)
@@ -1441,6 +1442,8 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(settings_test desk settings -DDESKTOP=ON)
         # the text editor
         add_disk_program_test(aedit_test desk aedit -DDESKTOP=ON)
+        # the system monitor
+        add_disk_program_test(sysinfo_test desk sysinfo -DDESKTOP=ON)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=System Manager
+Exec=SysInfo
+Icon=SysInfo
+Categories=System;Monitor;

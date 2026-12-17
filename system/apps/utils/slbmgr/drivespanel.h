@@ -1,3 +1,4 @@
+
 /*
  *  AtheMgr - System Manager for AtheOS
  *  Copyright (C) 2001 John Hall
@@ -17,59 +18,20 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#ifndef __F_DRIVESPANEL_H_
-#define __F_DRIVESPANEL_H_
+#ifndef __F_DRIVESPANEL_H__
+#define __F_DRIVESPANEL_H__
 
-#include <gui/layoutview.h>
-#include <gui/textview.h>
-#include <gui/listview.h>
+#include "panel.h"
 
-#include <atheos/types.h>
-
-#include <map>
-
-using namespace os;
-
-namespace os
+class DrivesPanel : public Panel
 {
-	class TextView;
-	class ListView;
-	class ListViewStringRow;
-}
+public:
+	DrivesPanel( const os::Rect& cFrame );
 
-#define NUM_OF_HD_ROWS 50
+	virtual void Update();
 
-class DriveRow : public os::ListViewStringRow
-{
-	public:
-	off_t		nSize;
+private:
+	os::ListView* m_pcList;
 };
 
-class DrivesPanel:public os::LayoutView
-{
-      public:
-
-	DrivesPanel( const os::Rect & cFrame );
-
-	virtual void FrameSized( const os::Point & cDelta );
-	virtual void AllAttached();
-	virtual void HandleMessage( Message * pcMessage );
-
-	void SetupPanel();
-	void UpdatePanel();
-
-      private:
-	void SetUpHDView();
-
-	void UpdateHDInfo( bool bUpdate );
-
-	DriveRow *AddRow( int nRow, off_t nSize, const char* pzCol, ... );
-
-	ListView *m_pcHDView;
-
-	off_t off_tHDSize[NUM_OF_HD_ROWS];	/* More than 10 mounts == problems */
-};
-
-#endif // __F_DRIVESPANEL_H_
-
-
+#endif // __F_DRIVESPANEL_H__

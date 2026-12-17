@@ -19,7 +19,7 @@ MSG_MAINWND_MENU_OPTIONS_SPEED_HIGH			High
 MSG_MAINWND_MENU_OPTIONS_SPEED_PAUSE		Pause
 
 MSG_ABOUTWND_TITLE=900						About System Information v.%s
-MSG_ABOUTWND_TEXT							System Information v.%s\n\nSystem Information for Syllable\nJohn Hall, 2001\n\nSystem Information is released under the GNU Public License (GPL)\n"
+MSG_ABOUTWND_TEXT							System Information v.%s\n\nSystem Information for Syllable\nJohn Hall, 2001\n\nSystem Information is released under the GNU Public License (GPL)\n
 MSG_ABOUTWND_OK								_Ok
 
 MSG_TAB_SYSINFO=1000						System Info
@@ -50,11 +50,12 @@ MSG_TAB_SYSINFO_ADD_OPENFILECOUNT			Open File Count
 MSG_TAB_SYSINFO_ADD_ALLOCATEDINODES			Allocated INodes
 MSG_TAB_SYSINFO_ADD_LOADEDINODES			Loaded INodes
 MSG_TAB_SYSINFO_UPTIME_UPTIME				Running For: %3d days, %2d hrs, %2d mins, %2d secs
-MSG_TAB_SYSINFO_BYTE						%.1f b
-MSG_TAB_SYSINFO_KILOBYTE					%.1f Kb
-MSG_TAB_SYSINFO_MEGABYTE					%.1f Mb
-MSG_TAB_SYSINFO_GIGABYTE					%.1f Gb
+MSG_TAB_SYSINFO_BYTE						%.0f B
+MSG_TAB_SYSINFO_KILOBYTE					%.1f KB
+MSG_TAB_SYSINFO_MEGABYTE					%.1f MB
+MSG_TAB_SYSINFO_GIGABYTE					%.1f GB
 MSG_TAB_SYSINFO_MHZ							%lld MHz
+MSG_TAB_SYSINFO_ADD_USEDINODES				Used INodes
 
 MSG_TAB_DRIVES=2000							Drives
 MSG_TAB_DRIVES_VOLUME						Volume
@@ -100,7 +101,4 @@ MSG_TAB_PERFORMANCE_MEMORYUSAGE				Memory Usage
 MSG_TAB_PERFORMANCE_MEMTOTAL				Total
 MSG_TAB_PERFORMANCE_MEMFREE					Free
 MSG_TAB_PERFORMANCE_MEMCACHE				Cache
-MSG_TAB_PERFORMANCE_BYTE					B
-MSG_TAB_PERFORMANCE_KILOBYTE				KB
-MSG_TAB_PERFORMANCE_MEGABYTE				MB
 

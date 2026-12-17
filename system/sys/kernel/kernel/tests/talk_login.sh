@@ -15,9 +15,9 @@ terminal()
 	is icon "5 201 80 25" "no menu with three categories and the settings"
 	push 60 142
 	shows $1-tools
-	is icon "140 166 40 18" "no two applications in the category"
+	is icon "140 198 40 18" "no three applications in the category"
 	point 160 142
-	push 160 175
+	push 160 208
 	shows $1-window
 	is dark "300 300 100 50" "no window of the terminal"
 }
