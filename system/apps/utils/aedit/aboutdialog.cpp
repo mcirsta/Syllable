@@ -40,11 +40,14 @@ AboutDialog::AboutDialog() : Window( Rect(), "about_dialog", MSG_ABOUT_TITLE, WN
 
 	// Create the AEdit image
 	pcAEditImage = new BitmapImage();
-	Resources cRes( get_image_id() );
-	ResStream* pcStream = cRes.GetResourceStream( "about" );
+	Resources cRes( this_image() );
+	ResStream* pcStream = cRes.GetResourceStream( "pixmaps/about.png" );
 
-    if( pcStream != NULL)
-        pcAEditImage->Load( pcStream );
+	if( pcStream != NULL)
+	{
+		pcAEditImage->Load( pcStream );
+		delete pcStream;
+	}
 
 	pcAEditImageView = new ImageView( Rect(), "aedit_image", pcAEditImage );
 	pcRoot->AddChild( pcAEditImageView );

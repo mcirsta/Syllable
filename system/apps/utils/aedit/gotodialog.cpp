@@ -65,6 +65,10 @@ GotoDialog :: GotoDialog() : Dialog()
 	pcGotoButton = new Button( Rect(), "goto_button", MSG_GOTO_GOTO, new Message( M_BUT_GOTO_GOTO ) );
 	pcRoot->AddChild( pcGotoButton );
 
+	// What the Tab key goes to
+	pcLineNoTextView->SetTabOrder( NEXT_TAB_ORDER );
+	pcGotoButton->SetTabOrder( NEXT_TAB_ORDER );
+
 	// Set the focus
 	MakeFocus();
 }
@@ -103,9 +107,9 @@ void GotoDialog :: HandleMessage( Message* pcMessage )
 		}
 		case M_BUT_GOTO_TEXTVIEW:
 		{
-			int32 nEvent;
+			int32_t nEvent;
 			
-			if( pcMessage->FindInt32( "events", &nEvent ) == EOK )
+			if( pcMessage->FindInt32( "events", &nEvent ) == 0 )
 			{
 				if( nEvent & TextView::EI_ENTER_PRESSED )
 					_Goto();			

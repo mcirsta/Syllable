@@ -14,6 +14,8 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
+#include <strings.h>
+
 #include "editview.h"
 #include "messages.h"
 
@@ -39,12 +41,18 @@ EditView::EditView(const Rect& cFrame, AEditWindow *pcMain) : TextView(cFrame,"e
 	pcContextMenu->AddItem(MSG_MENU_EDIT_REDO, new Message(M_MENU_EDIT_REDO));
 }
 
+EditView::~EditView()
+{
+	delete pcContextMenu;
+}
+
 void EditView::AttachedToWindow(void)
 {
+	TextView::AttachedToWindow();
 	pcContextMenu->SetTargetForItems(GetWindow());
 }
 
-void EditView::MouseDown(const Point &cPosition, uint32 nButtons)
+void EditView::MouseDown(const Point &cPosition, uint32_t nButtons)
 {
 	if(nButtons == 2)
 		pcContextMenu->Open(ConvertToScreen(cPosition));	// Open the menu where the mouse is
@@ -53,7 +61,7 @@ void EditView::MouseDown(const Point &cPosition, uint32 nButtons)
 }
 
 // We implement this function to be able to do drag and drop of files
-void EditView::MouseUp(const Point& cPosition, uint32 nButtons, Message* pcData)
+void EditView::MouseUp(const Point& cPosition, uint32_t nButtons, Message* pcData)
 {
 	if(pcData!=NULL)
 		pcMainWindow->DragAndDrop(pcData);
@@ -61,197 +69,33 @@ void EditView::MouseUp(const Point& cPosition, uint32 nButtons, Message* pcData)
 		TextView::MouseUp(cPosition, nButtons, pcData);
 }
 
-void EditView::KeyDown(const char* pzString, const char* pzRawString, uint32 nQualifiers)
+// The other shortcuts are those of the menu: the TextView leaves them to the window
+void EditView::KeyDown(const char* pzString, const char* pzRawString, uint32_t nQualifiers)
 {
-// This is not a nice way of doing shortcuts. Best would be to first check if the shortcut belongs to a menuitem
-// and if not pass the shortcut to TextView. Unfortunetly there is no(?) way of knowing (except going through
-// all menuitems) if the shortcut did have a menuitem attached to it or not.
-// The main probem with the below solution is that the shortcut is defined in two places, this place but
-// also where you create the menuitem.
-
-	if((nQualifiers & QUAL_CTRL) && (nQualifiers & QUAL_SHIFT) && !(nQualifiers & QUAL_ALT) )
+	if( *pzRawString == VK_TAB && ( nQualifiers & QUAL_CTRL ) && !( nQualifiers & QUAL_ALT ) )
 	{
-		switch(*pzRawString)
-		{
-			case VK_TAB:	    // Prev tab (Shift+Ctrl+Tab)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_PREV_TAB));
-				return;
-			}
-
-			//default:
-				/* Fall through to be handled by TextView::KeyDown() later */
-
-		}	// End of switch() block
-	}
-	else if((nQualifiers & QUAL_CTRL) && !(nQualifiers & QUAL_SHIFT) && !(nQualifiers & QUAL_ALT))
-	{
-		switch(*pzRawString)
-		{
-			case 'n':	// New (Ctrl+N)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_NEW));
-				return;
-			}
-
-			case 'o':	// Open (Ctrl+O)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_OPEN));
-				return;
-			}
-
-			case 's':	// Save (Ctrl+S)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_SAVE));
-				return;
-			}
-
-			case 'l':	// Save All (Ctrl+L)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_SAVE_ALL));
-				return;
-			}
-
-			case 'w':	// Close (Ctrl+W)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_CLOSE));
-				return;
-			}
-
-			case 'f':	// Find (Ctrl+F)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FIND_FIND));
-				return;
-			}
-
-			case 'r':	// Replace (Ctrl+R)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FIND_REPLACE));
-				return;
-			}
-
-			case 'g':	// Goto Line (Ctrl+G)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FIND_GOTO));
-				return;
-			}
-
-			case 'q':	// Exit (Ctrl+Q)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_APP_QUIT));
-				return;
-			}
-
-			case 'a':	// Select all (Ctrl+A)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_EDIT_SELECT_ALL));
-				return;
-			}
-			case ',':	// Prev tab (Ctrl+,)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_PREV_TAB));
-				return;
-			}
-
-			case VK_TAB:	    // (Ctrl+Tab)
-			case '.':	// Next tab (Ctrl+.)
-			{
-				if( !(nQualifiers & QUAL_REPEAT) ) GetWindow()->HandleMessage(new Message(M_MENU_FILE_NEXT_TAB));
-				return;
-			}
-			//default:
-				/* fall through to TextView::KeyDown() */
-		}
-
+		if( !( nQualifiers & QUAL_REPEAT ) )
+			GetWindow()->PostMessage( ( nQualifiers & QUAL_SHIFT ) ? M_MENU_FILE_PREV_TAB : M_MENU_FILE_NEXT_TAB, GetWindow() );
+		return;
 	}
 	TextView::KeyDown(pzString,pzRawString,nQualifiers);
 }
 
-int EditView::Find(std::string zOriginal, std::string zFind, bool bCaseSensitive, int nStartPosition){
-// bCaseSensitive == True, do a case sensitive search
-// bCaseSensitive == False, do a case insensitive search
-
-	unsigned int nPosition1, nPosition2=0;
-
-	const char* cOriginal=zOriginal.c_str();
-	const char* cFind=zFind.c_str();
-	bool bMatched=true;
-
-	nPosition1=nStartPosition;
-
-	if(bCaseSensitive)
+int EditView::Find(const std::string& zOriginal, const std::string& zFind, bool bCaseSensitive, int nStartPosition)
+{
+	if( zFind.empty() )
+		return -1;
+	if( bCaseSensitive )
 	{
+		size_t nPosition = zOriginal.find( zFind, nStartPosition );
 
-		for(;nPosition1<=zOriginal.size();nPosition1++)
-		{
-			if(cOriginal[nPosition1]==cFind[0]){
+		return nPosition == std::string::npos ? -1 : nPosition;
+	}
 
-				bMatched=true;
-				for(nPosition2=0;nPosition2<zFind.size();nPosition2++)
-				{
-					if(cOriginal[nPosition1+nPosition2]!=cFind[nPosition2])
-					{
-						bMatched=false;
-						break;
-					}
-				}
-
-				if(bMatched)
-					return(nPosition1);
-
-			}	// End of if()
-		}	// End of for()
-	}	// End of outer if()
-
-	else	// Do a case insensitive search
+	for( size_t i = nStartPosition; i + zFind.size() <= zOriginal.size(); i++ )
 	{
-		for(;nPosition1<=zOriginal.size();nPosition1++)
-		{
-			if(tolower(cOriginal[nPosition1])==tolower(cFind[0]))
-			{
-				bMatched=true;
-
-				for(nPosition2=0;nPosition2<zFind.size();nPosition2++)
-				{
-					if(tolower(cOriginal[nPosition1+nPosition2])!=tolower(cFind[nPosition2]))
-					{
-						bMatched=false;
-						break;
-					}
-				}
-
-				if(bMatched)
-					return(nPosition1);
-
-			}	// End of if()
-		}	// End of for()
-	}	// End of else() block
-
-	return(-1);
+		if( strncasecmp( zOriginal.c_str() + i, zFind.c_str(), zFind.size() ) == 0 )
+			return i;
+	}
+	return -1;
 }
-
-void EditView::Undo(void)
-{
-	TextView::Undo();
-}
-
-void EditView::Redo(void)
-{
-	TextView::Redo();
-}
-
-int EditView::GetLineCount(void)
-{
-	return TextView::GetBuffer().size();
-}
-
-std::string EditView::GetLine(int32 nLineNo)
-{
-	return TextView::GetBuffer()[nLineNo];
-}
-
-
-
-
-
-

@@ -18,18 +18,18 @@
 #define __MYTABVIEW_H
 
 #include <gui/rect.h>
-#include <gui/view.h>
+#include <gui/tabview.h>
 #include "appwindow.h"
-#include "tabview.h"
 
 class AEditWindow;
 
-class MyTabView : public TabView
+class MyTabView : public os::TabView
 {
 	public:
   		MyTabView(const os::Rect& cFrame, AEditWindow* pcMain);
 		void Paint(const os::Rect& cUpdate);
-		void MouseUp(const os::Point& cPosition, uint32 nButtons, os::Message* pcData);
+		void MouseUp(const os::Point& cPosition, uint32_t nButtons, os::Message* pcData);
+		void KeyDown(const char* pzString, const char* pzRawString, uint32_t nQualifiers);
 	private:
 		AEditWindow* pcMainWindow;
 };

@@ -52,6 +52,7 @@ class Buffer;
 class AEditWindow : public os::Window
 {
 	friend class Buffer;
+	friend bool SaveAllBuffers(void);
 
 	public:
 		AEditWindow( const os::Rect& cFrame );
@@ -60,10 +61,9 @@ class AEditWindow : public os::Window
 		virtual bool OkToQuit(void);
 		virtual void FrameSized( const os::Point& cDelta );
 
-		void LoadOnStart( char* pzFilename );
-		void SetStatus( os::String zTitle, ... );
+		void SetStatus( const char* pzFormat, ... ) __attribute__(( format( printf, 2, 3 ) ));
 		void UpdateMenuItemStatus(void);
-		void Load( char* pzFileName );
+		void Load( const char* pzFileName );
 		void CreateNewBuffer(void);
 		void DragAndDrop( os::Message* pcData);
 
@@ -75,13 +75,16 @@ class AEditWindow : public os::Window
 	private:
 		void _SetupMenus();
 		void _Layout();
-
-		os::LayoutView* pcAppWindowLayout;
-		os::VLayoutNode* pcVLayoutRoot;
+		void _AskForName( uint32_t nCode );
+		void _SaveFailed();
+		void _OpenFailed( const char* pzFileName, const char* pzReason );
+		void _SetTabs();
 
 		os::ToolBar* pcToolBar;
 		MyTabView* pcMyTabView;
 		os::StatusBar *pcStatusBar;
+		bool bToolBarShown;
+		bool bStatusBarShown;
 
 		// Button bar buttons
 		os::ImageButton* pcImageFileNew;
@@ -138,9 +141,6 @@ class AEditWindow : public os::Window
 		os::Menu* pcSettingsMenu;
 		os::MenuItem* pcSettingsSaveOnClose;
 
-		os::FileRequester* pcLoadRequester;
-		os::FileRequester* pcSaveRequester;
-		os::FileRequester* pcSaveAsRequester;
 		os::FontRequester* pcFontRequester;
 
 		AboutDialog* pcAboutDialog;			// About dialog
@@ -150,7 +150,6 @@ class AEditWindow : public os::Window
 		Dialog* pcCurrentDialog;			// Pointer to current dialog
 
 		os::Alert* pcCloseAlert;
-		os::Alert* pcSaveErrorAlert;
 		os::Alert* pcQuitAlert;
 
 		os::String LatestOpenPath;

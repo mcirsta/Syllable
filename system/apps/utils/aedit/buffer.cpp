@@ -14,11 +14,9 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
-#include <list>
-#include <fstream.h>
-#include <string>
-
-using namespace std;
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "buffer.h"
 #include "messages.h"
@@ -32,7 +30,7 @@ int Buffer::iEmptyBufferCounter=0;
 std::list<Buffer *> Buffer::pcBufferList;
 AEditWindow* Buffer::pcTarget=NULL;
 
-Buffer::Buffer(AEditWindow* pcTar, char* pFileName, char* pFileBuffer)
+Buffer::Buffer(AEditWindow* pcTar, const char* pFileName, std::string* pcText)
 {
 	// One more new buffer if no specified filename
 	if(pFileName==NULL) 
@@ -46,29 +44,37 @@ Buffer::Buffer(AEditWindow* pcTar, char* pFileName, char* pFileBuffer)
 	pcEditView->SetTarget(pcTarget);
 	pcEditView->SetMultiLine(true);
 
-	// Set buffer if we have a buffer
-	if(pFileBuffer!=NULL)
-	{
-		pcEditView->Clear(true);		
-		pcEditView->Set(pFileBuffer, true);
-	}
-
-	pcEditView->SetMessage(new Message(M_EDITOR_INVOKED));
-	pcEditView->SetEventMask(TextView::EI_CONTENT_CHANGED | TextView::EI_CURSOR_MOVED);
-
     // Get Default defined font
 	font_properties fp;
 	Font::GetDefaultFont(DEFAULT_FONT_FIXED, &fp);
 	Font *f=new Font(fp);
 	pcEditView->SetFont(f);
 
-	// Set up variables
-	vSize=fp.m_vSize;
-	zFamily=fp.m_cFamily;
-	zStyle=fp.m_cStyle;
-	iFlags=fp.m_nFlags;
-
 	f->Release();
+
+	// Set buffer if we have a buffer. The first line says how they end
+	bDosLineEnds = false;
+	if(pcText!=NULL)
+	{
+		size_t nEnd = pcText->find( '\n' );
+
+		if( nEnd != std::string::npos && nEnd > 0 && (*pcText)[nEnd - 1] == '\r' )
+		{
+			size_t nTo = 0;
+
+			bDosLineEnds = true;
+			for( size_t i = 0; i < pcText->size(); i++ )
+			{
+				if( (*pcText)[i] != '\r' || (*pcText)[i + 1] != '\n' )
+					(*pcText)[nTo++] = (*pcText)[i];
+			}
+			pcText->resize( nTo );
+		}
+		pcEditView->Set( pcText->c_str(), true );	// no one is told yet
+	}
+
+	pcEditView->SetMessage(new Message(M_EDITOR_INVOKED));
+	pcEditView->SetEventMask(TextView::EI_CONTENT_CHANGED | TextView::EI_CURSOR_MOVED);
 
 	// Make sure this EditView has the focus
 	pcEditView->MakeFocus();
@@ -81,9 +87,6 @@ Buffer::Buffer(AEditWindow* pcTar, char* pFileName, char* pFileBuffer)
 
 	// Reset the change flag
 	bContentChanged=false;
-
-	// No find has been done
-	bHasFind=false;
 
 	// Since this is a new buffer we need to remember the EmptyBufferNumber
 	// This number is used to create a nice name of the buffer
@@ -185,7 +188,7 @@ std::string &Buffer::GetTabNameOfBuffer(void)
 		ret.assign("*");
 
 	// Append the name of the buffer
-	if(i==string::npos)
+	if(i==std::string::npos)
 		ret.append(s);
 	else
 		ret.append(s, i+1, s.size());
@@ -204,13 +207,10 @@ void Buffer::MakeCurrent(void)
 	zWindowTitle+=" : ";
 	zWindowTitle+=GetNameOfBuffer();
 	pcTarget->SetTitle(zWindowTitle);
-
-	// Since we have changed the current buffer the find is no longer valid
-	bHasFind=false;
 }
 
 // Content or cursor changed
-void Buffer::Invoked(int32 nEvent)
+void Buffer::Invoked(int32_t nEvent)
 {
 	// The content in the TextView has been changed
 	if(!bContentChanged && (nEvent & TextView::EI_CONTENT_CHANGED))
@@ -229,19 +229,13 @@ void Buffer::Invoked(int32 nEvent)
 		y++;
 
 		// And then make the StatusBar update
-		pcTarget->SetStatus( MSG_BUFFER_CURSOR, x, y );
+		pcTarget->SetStatus( MSG_BUFFER_CURSOR.c_str(), x, y );
 	}
 
 }
 
 // Returns true if buffer has ben modified and there is a proper filename
 // for the buffer
-bool Buffer::SaveStatus(void)
-{
-	return (bContentChanged && zFilename!="");
-}
-
-
 // Content has changed
 void Buffer::ContentChanged(bool iContent)
 {
@@ -251,7 +245,7 @@ void Buffer::ContentChanged(bool iContent)
 	bContentChanged=iContent;
 	
 	// Change name of tab by go through list to find matching buffer
-	for(iter=pcTarget->pcCurrentBuffer->pcBufferList.begin(), icounter=0; iter!=pcTarget->pcCurrentBuffer->pcBufferList.end(); iter++, icounter++)
+	for(iter=pcBufferList.begin(), icounter=0; iter!=pcBufferList.end(); iter++, icounter++)
 	{
 		if(*iter==this)
 			pcTarget->pcMyTabView->SetTabTitle(icounter, GetTabNameOfBuffer());
@@ -273,45 +267,45 @@ bool Buffer::Save(void)
 
 bool Buffer::SaveAs(const char* pFileName)
 {
-	bool bSuccess;
+	FILE* hFile = fopen( pFileName, "w" );
 
-	try
+	if( hFile == NULL )
+		return false;
+
+	const TextView::buffer_type& cLines = pcEditView->GetBuffer();
+
+	for( size_t i = 0; i < cLines.size(); i++ )
 	{
-		File cFile( pFileName, O_TRUNC | O_CREAT | O_WRONLY );
-
-		uint32 nLineCount = pcEditView->GetLineCount();
-		for( uint32 n = 0; n < nLineCount; n++ )
-		{
-			string cLine;
-			if( n > 0 ) {
-				cLine = "\n" + pcEditView->GetLine( n );
-			} else {
-				cLine = pcEditView->GetLine( n );
-			}
-			cFile.Write( cLine.c_str(), cLine.length() );
-		}
-
-		cFile.Flush();
-
-		// Change the name of the buffer
-		zFilename = pFileName;
-
-		ContentChanged(false);
-		bSuccess = true;
-	}
-	catch( exception &e )
-	{
-		cerr << "Error saving \"" << pFileName << "\": %s" << e.what() << endl;
-		bSuccess = false;
+		if( i > 0 )
+			fputs( bDosLineEnds ? "\r\n" : "\n", hFile );
+		fwrite( cLines[i].c_str(), 1, cLines[i].size(), hFile );
 	}
 
-	return bSuccess;
+	// What did not fit on the disk is known when all has been written
+	bool bError = ferror( hFile );
+	int nError = errno;
+
+	if( fclose( hFile ) != 0 && !bError )
+	{
+		bError = true;
+		nError = errno;
+	}
+	if( bError )
+	{
+		errno = nError;
+		return false;
+	}
+
+	// Change the name of the buffer
+	zFilename = pFileName;
+
+	ContentChanged(false);
+	return true;
 }
 
-// Move the cursor to a specified line number
-void Buffer::GotoLine(int32 iLineNo)
+void Buffer::GotoLine(int32_t iLineNo)
 {
-	pcEditView->SetCursor(0,(iLineNo-1),false,false);
+	pcEditView->SetCursor(0,(iLineNo>0 ? iLineNo-1 : 0),false);
 }
 
 // Make sure TextView has the focus
@@ -326,121 +320,57 @@ void Buffer :: SetFont( Font* font )
 }
 
 // Changes the font in the TextView
-void Buffer::SetFontFamily(const char* cFam, const char* cStyle, const uint32 iF)
+bool Buffer::_Find(const std::string& zText, bool bCaseSensitive, int nColumn, int nLine)
 {
-	Font *font = new Font();
+	const TextView::buffer_type& cLines = pcEditView->GetBuffer();
 
-	font->SetFamilyAndStyle(cFam, cStyle);
-	font->SetSize(vSize);
-
-	pcEditView->SetFont(font);
-
-	zFamily=cFam;
-	zStyle=cStyle;
-	iFlags=iF;
-	
-	font->Release();
-}
-
-void Buffer::SetFontSize(float size)
-{
-	Font *font = new Font();
-
-	font->SetFamilyAndStyle(zFamily.c_str(), zStyle.c_str());
-	font->SetSize(size);
-	font->SetFlags(iFlags);
-
-	pcEditView->SetFont(font);
-
-	vSize=size;
-	
-	font->Release();
-}
-
-bool Buffer::FindFirst(std::string zText, bool bCaseSens)
-{
-	// Setup buffer variables
-	bHasFind=false;
-	zFindText=zText;
-	bCaseSensitive=bCaseSens;
-
-	nTotalLines=pcEditView->GetLineCount();
-
-	for(nCurrentLine=0;nCurrentLine<nTotalLines;nCurrentLine++)
+	for( ; nLine < (int)cLines.size(); nLine++ )
 	{
-		nTextPosition=pcEditView->Find(pcEditView->GetLine(nCurrentLine), zFindText, bCaseSensitive, 0);
-
-		if(nTextPosition!=-1)	// Find() returns -1 if the text isn't found
+		nColumn = EditView::Find( cLines[nLine], zText, bCaseSensitive, nColumn );
+		if( nColumn != -1 )
 		{
-			pcEditView->SetCursor(nTextPosition,nCurrentLine, false, false);
-			pcEditView->SetCursor((nTextPosition+zFindText.size()),nCurrentLine, true, false);
-
-			bHasFind=true;
-
-			break;
+			pcEditView->SetCursor( nColumn, nLine, false, false );
+			pcEditView->SetCursor( nColumn + zText.size(), nLine, true );
+			return true;
 		}
-	}	// End of for() loop
-
-	return bHasFind;
-}
-
-std::string &Buffer::FindNext(void)
-{
-	static std::string junk="";
-
-	if(bHasFind)
-	{
-		nTextPosition+=zFindText.size();	// We want to start the search from just past the last instance.
-					 						// There is a lot of fudging in this block of code :)
-
-		for(;nCurrentLine<nTotalLines;nCurrentLine++)
-		{
-			nTextPosition=pcEditView->Find(pcEditView->GetLine(nCurrentLine), zFindText, bCaseSensitive, nTextPosition);
-
-			// We have found something here!
-			if(nTextPosition!=-1)
-			{
-				pcEditView->SetCursor(nTextPosition,nCurrentLine, false, false);
-				pcEditView->SetCursor((nTextPosition+zFindText.size()),nCurrentLine, true, false);
-
-				return zFindText;
-			}
-			else
-			{
-				nTextPosition=0;		// This is a big fudge (See the call to EditText::Find() above!)
-			}
-		}	// End of for() loop
-	}	// End of if()
-
-	return junk;
-}
-
-bool Buffer::Replace(std::string zFText,std::string zRText)
-{
-	zFindText=zFText;
-	zReplaceText=zRText;
-
-	if(bHasFind)
-	{
-		pcEditView->Delete();
-		pcEditView->Insert(zReplaceText.c_str(),false);
-
-		return true;
-	}	// End of outer if()
-
+		nColumn = 0;
+	}
 	return false;
 }
 
-// Forces a redraw of the EditView
-void Buffer::ForceRedraw(void)
+bool Buffer::FindFirst(const std::string& zText, bool bCaseSensitive)
 {
-	pcEditView->Invalidate(true);
-	pcEditView->Sync();
+	return _Find( zText, bCaseSensitive, 0, 0 );
 }
 
-///////////////////////////////////////////////////////////////////
-// Friends: 
-///////////////////////////////////////////////////////////////////
+bool Buffer::FindNext(const std::string& zText, bool bCaseSensitive)
+{
+	IPoint cStart, cEnd = pcEditView->GetCursor();
+
+	if( pcEditView->GetSelection( &cStart, &cEnd ) && cEnd < cStart )
+		cEnd = cStart;
+	return _Find( zText, bCaseSensitive, cEnd.x, cEnd.y );
+}
+
+bool Buffer::Replace(const std::string& zFText, const std::string& zRText, bool bCaseSensitive)
+{
+	IPoint cStart, cEnd;
+
+	if( !pcEditView->GetSelection( &cStart, &cEnd ) || cStart.y != cEnd.y )
+		return false;
+	if( cEnd < cStart )
+		std::swap( cStart, cEnd );
+
+	const String& cLine = pcEditView->GetBuffer()[cStart.y];
+
+	if( cEnd.x - cStart.x != (int)zFText.size() || EditView::Find( cLine, zFText, bCaseSensitive, cStart.x ) != cStart.x )
+		return false;
+
+	pcEditView->Delete();
+	pcEditView->Insert( zRText.c_str() );
+	return true;
+}
+
 void SetCurrentTab(int iSel)
 {
 	std::list<Buffer *>::iterator iter;
@@ -449,7 +379,7 @@ void SetCurrentTab(int iSel)
 	// If we do not have any more buffers
 
 	// Go throught list to find matching buffer
-	for(iter=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.begin(), icounter=0; iter!=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.end(); iter++, icounter++)
+	for(iter=Buffer::pcBufferList.begin(), icounter=0; iter!=Buffer::pcBufferList.end(); iter++, icounter++)
 	{
 		if(icounter==iSel)
 		{
@@ -465,7 +395,7 @@ bool AnyBufferNeedsToBeSaved(void)
 	std::list<Buffer *>::iterator iter;
 
 	// Go throught list to find matching buffer
-	for(iter=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.begin(); iter!=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.end(); iter++)
+	for(iter=Buffer::pcBufferList.begin(); iter!=Buffer::pcBufferList.end(); iter++)
 	{
 		if((*iter)->NeedToSave())
 			return true;
@@ -481,9 +411,9 @@ bool MenuItemSaveAllShallBeActive(void)
 	std::list<Buffer *>::iterator iter;
 
 	// Go throught list to find matching buffer
-	for(iter=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.begin(); iter!=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.end(); iter++)
+	for(iter=Buffer::pcBufferList.begin(); iter!=Buffer::pcBufferList.end(); iter++)
 	{
-		if((*iter)->SaveStatus())
+		if((*iter)->NeedToSave() && (*iter)->HasName())
 			return true;
 	}
 
@@ -494,17 +424,24 @@ bool MenuItemSaveAllShallBeActive(void)
 // returns true if successful
 bool SaveAllBuffers(void)
 {
-	bool ret=true;
 	std::list<Buffer *>::iterator iter;
+	int icounter;
 
 	// Go throught list to find matching buffer
-	for(iter=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.begin(); iter!=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.end(); iter++)
+	for(iter=Buffer::pcBufferList.begin(), icounter=0; iter!=Buffer::pcBufferList.end(); iter++, icounter++)
 	{
-		if(! ((*iter)->Save()))
-			ret=false;
+		if((*iter)->NeedToSave() && (*iter)->HasName() && !(*iter)->Save())
+		{
+			int nError = errno;
+
+			Buffer::pcTarget->pcMyTabView->SetSelection( icounter, false );
+			(*iter)->MakeCurrent();
+			errno = nError;
+			return false;
+		}
 	}
 
-	return ret;
+	return true;
 }
 
 // Returns the buffer with the name
@@ -515,7 +452,7 @@ int CheckIfAlreadyOpened(std::string name)
 	std::list<Buffer *>::iterator iter;
 
 	// Go throught list to find matching buffer
-	for(iter=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.begin(); iter!=Buffer::pcTarget->pcCurrentBuffer->pcBufferList.end(); iter++, r++)
+	for(iter=Buffer::pcBufferList.begin(); iter!=Buffer::pcBufferList.end(); iter++, r++)
 	{
 		if((*iter)->GetRealName()==name)
 			return r;

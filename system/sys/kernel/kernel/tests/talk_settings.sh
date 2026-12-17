@@ -166,15 +166,15 @@ saved "MouseSwapButtons *= false"
 # and Default takes back; a new one, which takes an extension from the other
 # and has a program. The keymap is still the American one.
 run 'cd /tmp; echo a > a.txt; echo a > a.log; chmod 644 a.*'
-typed a.txt "text/plain, Text, "
+typed a.txt "text/plain, Text, /usr/bin/aedit"
 entry filetypes 305 drawn "796 232 48 10"
 push 560 384
 push 920 237
 keys " files"
-typed a.log "text/plain, Text files, "
+typed a.log "text/plain, Text files, /usr/bin/aedit"
 default
 apply
-typed a.log "text/plain, Text, "
+typed a.log "text/plain, Text, /usr/bin/aedit"
 push 801 573
 shows box
 is blank "505 387 260 6" "no window for a new type"
@@ -195,7 +195,7 @@ shows program
 is drawn "690 452 60 16" "the program is not shown"
 apply
 typed a.log "text/x-log, New types, /usr/bin/AView"
-typed a.txt "text/plain, Text, "
+typed a.txt "text/plain, Text, /usr/bin/aedit"
 
 # the keyboard: the Belgian keymap, which Undo forgets at first, and another
 # delay

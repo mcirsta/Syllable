@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Editor
+Exec=aedit
+Icon=aedit
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/html;text/x-csrc;text/x-chdr;

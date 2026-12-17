@@ -30,15 +30,13 @@ class EditView : public TextView
 {
 	public:
 		EditView(const Rect& cFrame, AEditWindow* pcMain);
+		~EditView();
 		void AttachedToWindow(void);
-		void MouseDown(const Point& cPosition, uint32 nButtons);
-		void KeyDown(const char* pzString, const char* pzRawString, uint32 nQualifiers);
-		int Find(std::string zOriginal, std::string zFind, bool bCaseSensitive, int nStartPosition);
-		void Undo(void);
-		void Redo(void);
-		int GetLineCount(void);
-		std::string GetLine(int32 nLineNo);
-		void MouseUp(const Point& cPosition, uint32 nButtons, Message* pcData);
+		void MouseDown(const Point& cPosition, uint32_t nButtons);
+		void KeyDown(const char* pzString, const char* pzRawString, uint32_t nQualifiers);
+		// The place of zFind in a line from nStartPosition on, or -1
+		static int Find(const std::string& zOriginal, const std::string& zFind, bool bCaseSensitive, int nStartPosition);
+		void MouseUp(const Point& cPosition, uint32_t nButtons, Message* pcData);
 
 	private:
 		AEditWindow *pcMainWindow;

@@ -16,14 +16,8 @@
 // Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
 
 #include "main.h"
-#include "settings.h"
 #include "resources/aedit.h"
 
-#include <storage/registrar.h>
-
-#include <iostream>
-
-using namespace std;
 using namespace os;
 
 int main(int argc, char* argv[]);
@@ -42,39 +36,7 @@ AEditApp::AEditApp(int argc, char* argv[]) : Application("application/x-aedit")
 {
 	int i;
 
-	try {
-		SetCatalog( "aedit.catalog" );
-	} catch( errno_exception &e ) {
-		cout << e.what() << endl;
-	}
-
-	// Set default filehandler
-	try
-	{
-		RegistrarManager* regman= os::RegistrarManager::Get();
-		
-		/* Register playlist type */
-		regman->RegisterType( "text/plain", MSG_MIMETYPE_TEXT_PLAIN );
-		regman->RegisterTypeIconFromRes( "text/plain", "text_plain.png" );
-		regman->RegisterTypeExtension( "text/plain", "txt" );
-		regman->RegisterTypeExtension( "text/plain", "text" );
-		regman->RegisterTypeExtension( "text/plain", "unx" );
-		regman->RegisterTypeExtension( "text/plain", "asc" );
-		regman->RegisterTypeExtension( "text/plain", "ascii" );
-		regman->RegisterTypeExtension( "text/plain", "log" );
-		regman->RegisterTypeExtension( "text/plain", "utf8" );
-		regman->RegisterTypeExtension( "text/plain", "map" );
-		regman->RegisterTypeExtension( "text/plain", "utxt" );
-		regman->RegisterTypeExtension( "text/plain", "ans" );
-		regman->RegisterTypeExtension( "text/plain", "dos" );
-		regman->RegisterTypeExtension( "text/plain", "ini" );
-		regman->RegisterAsTypeHandler( "text/plain" );
-		
-		regman->Put();
-	}
-	catch(...)
-	{
-	}
+	SetCatalog( "aedit.catalog" );
 
 	pcMainWindow = new AEditWindow( Rect( 100, 125, 700, 500 ) );
 

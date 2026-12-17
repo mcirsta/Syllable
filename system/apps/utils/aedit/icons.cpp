@@ -23,29 +23,29 @@
 // Partly based on the work by Rick Caudill
 os::Image* GetStockIcon(const char* zStockName, StockSize iSize)
 {
-	os::String cRealStockName=zStockName;
+	os::String cRealStockName=os::String("pixmaps/")+zStockName;
 
 	switch(iSize)
 	{
 		case STOCK_SIZE_MENUITEM:
-			cRealStockName+="_16";
+			cRealStockName+="_16.png";
 			break;
 		case STOCK_SIZE_TOOLBAR:
-			cRealStockName+="_24";
+			cRealStockName+="_24.png";
 			break;
 		default:
-			cRealStockName+="_16";
+			cRealStockName+="_16.png";
 			break;
 	}
 
-	os::Image * pcImage = new os::BitmapImage();
-	os::Resources cRes( get_image_id() );
+	os::Resources cRes( os::this_image() );
 	os::ResStream * pcStream = cRes.GetResourceStream( cRealStockName.c_str() );
 	if( pcStream == NULL )
 		return NULL;
-	
-	pcImage->Load( pcStream );
-	return pcImage;	
+
+	os::Image * pcImage = new os::BitmapImage( pcStream );
+	delete pcStream;
+	return pcImage;
 }
 
 

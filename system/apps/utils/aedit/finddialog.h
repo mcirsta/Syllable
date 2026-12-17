@@ -44,8 +44,7 @@ public:
 	void SetEnable( bool bEnable );
 
 private:
-	void _FindFirst();
-	void _FindNext();
+	void _Find( bool bFirst );
 	void _Layout();
 
 	// Layouts

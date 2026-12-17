@@ -1,7 +1,8 @@
 # For the talks with the application server (talk_window.sh, talk_aclock.sh,
 # talk_aterm.sh, talk_dock.sh, talk_desktop.sh, talk_login.sh, talk_folders.sh,
-# talk_aview.sh, talk_settings.sh): what starts it, moves QEMU's mouse on its screen, looks at the
-# pictures of it and counts what it does.
+# talk_aview.sh, talk_settings.sh, talk_aedit.sh, talk_sysinfo.sh): what starts
+# it, moves QEMU's mouse on its screen, looks at the pictures of it and counts
+# what it does.
 
 # the pointer's place, in pixels: it starts at the top left corner, and the
 # server makes each move half as long again (the default speed)

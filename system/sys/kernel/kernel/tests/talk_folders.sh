@@ -95,7 +95,7 @@ keys "syllable"
 again registrar
 again Dock
 desktop session
-run 'cd /usr/share/applications'
+run 'cd /usr/share/applications; rm aedit.desktop'
 program touch First
 program rm Second
 run 'cd /home/syllable; mkdir dir secret; echo a > aa.txt; echo z > zz.txt; touch -d 2020-01-01 zz.txt; chown syllable:syllable dir *.txt; chmod 700 secret'

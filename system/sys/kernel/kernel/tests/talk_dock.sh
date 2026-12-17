@@ -93,7 +93,7 @@ menu()
 # which waits for nothing.
 start_server
 # The clock is the only one of the image that stays.
-say 'cd /usr/share/applications; rm aterm.desktop AView.desktop FileBrowser.desktop Settings.desktop\n'
+say 'cd /usr/share/applications; rm AView.desktop FileBrowser.desktop Settings.desktop aedit.desktop aterm.desktop\n'
 say 'for c in Settings Network Audio Office Development Game System Other; do for i in 1 2 3 4 5 6 7 8; do sed "s/^Name=.*/Name=$c $i/; s/^Categories.*/Categories=$c;/" aclock.desktop > $c$i.desktop; done; done\n'
 say 'cd /; echo made$((1+1))\n'
 expect "made2" 60

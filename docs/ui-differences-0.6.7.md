@@ -23,6 +23,7 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **Terminal.** Copy and paste are in its menu.
 - **Settings.** One program in place of 16 (owner). The colours are chosen with the colour wheel of the library instead of three sliders with numbers; the sliders of the mouse and the keyboard show their values.
 - **File types.** The programs that say themselves that they open a type are in its list too, so that one of them can be chosen. A type that the system knows cannot be removed, and Default gives it back as it was.
+- **Text editor.** It has no line of tabs while one file is open, unless that is chosen in its menu. A file that is no text is refused; the release opened it up to its first zero byte, and lost the rest when it was saved. The line ends of DOS are kept when a file is saved, where the release took them out. When a file cannot be read or saved the reason is said. The Tab key goes through its line to search and replace.
 - **Language.** Only languages are offered in which there are texts: ten, where the release had 37. The page says when a program has the new language.
 
 ## Not there

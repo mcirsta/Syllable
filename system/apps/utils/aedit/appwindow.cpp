@@ -22,6 +22,11 @@
 
 #include <util/application.h>
 
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <sys/stat.h>
+
 #include "appwindow.h"
 #include "messages.h"
 #include "version.h"
@@ -29,7 +34,6 @@
 #include "resources/aedit.h"
 #include "buffer.h"
 #include "editview.h"
-#include <fstream.h>
 
 using namespace os;
 
@@ -44,6 +48,8 @@ AEditWindow::AEditWindow(const Rect& cFrame) : Window(cFrame, "main_window", AED
 
 	// Make all menus
 	_SetupMenus();
+
+	bToolBarShown = bStatusBarShown = true;
 
 	// Create & attach the button bar
 	pcToolBar = new ToolBar( Rect(), "button_bar");
@@ -79,8 +85,6 @@ AEditWindow::AEditWindow(const Rect& cFrame) : Window(cFrame, "main_window", AED
 
 	// Create & attach TabView
 	pcMyTabView = new MyTabView( Rect(), this );
-	pcMyTabView->SetTabType( TabView::AUTOMATIC_TABS );
-	pcMyTabView->SetTarget( this );
 	pcMyTabView->SetMessage( new Message( M_INVOKED_TAB_CHANGED ) );
 	AddChild( pcMyTabView );
 
@@ -103,21 +107,17 @@ AEditWindow::AEditWindow(const Rect& cFrame) : Window(cFrame, "main_window", AED
 	pcCurrentDialog = NULL;
 
 	// Set welcome message
-	SetStatus( MSG_STATUSBAR_WELCOME );
+	SetStatus( "%s", MSG_STATUSBAR_WELCOME.c_str() );
 
 	// Update menu items
 	UpdateMenuItemStatus();
 
-	// Init file requester pointers
-	pcLoadRequester = NULL;
-	pcSaveRequester = NULL;
-	pcSaveAsRequester = NULL;
-
 	// Set an application icon for Dock
-	BitmapImage* pcImage = new BitmapImage();
-	Resources cRes( get_image_id() );
-	pcImage->Load( cRes.GetResourceStream( "icon24x24.png" ) );
-	SetIcon( pcImage->LockBitmap() );
+	Resources cRes( this_image() );
+	ResStream* pcStream = cRes.GetResourceStream( "icon48x48.png" );
+	BitmapImage cIcon( pcStream );
+	delete pcStream;
+	SetIcon( cIcon.LockBitmap() );
 
 	// Set up view
 	pcViewToolbar->SetChecked( cSettings.GetBool( "Toolbar", true ) );
@@ -126,12 +126,7 @@ AEditWindow::AEditWindow(const Rect& cFrame) : Window(cFrame, "main_window", AED
 	pcViewTabHide->SetChecked( cSettings.GetBool( "HideTab", false ) );
 	pcViewTabAutomatic->SetChecked( cSettings.GetBool( "AutoTab", true ) );
 
-	if( pcViewTabShow->IsChecked() )	
-		pcMyTabView->SetTabType( TabView::SHOW_TABS );
-	if( pcViewTabHide->IsChecked() )	
-		pcMyTabView->SetTabType( TabView::HIDE_TABS );
-	if( pcViewTabAutomatic->IsChecked() )	
-		pcMyTabView->SetTabType( TabView::AUTOMATIC_TABS );
+	_SetTabs();
 
 	// Fix layout by setting the position of the window
 	Rect cWinSize = cSettings.GetRect( "WindowPos", Rect( 101, 125, 700, 500 ) );
@@ -151,6 +146,15 @@ void AEditWindow :: FrameSized( const Point& cDelta )
 {
 	Window::FrameSized( cDelta );
 	_Layout();
+}
+
+// A requester only hides itself when it is done
+static void _CloseRequester( Message* pcMessage )
+{
+	FileRequester* pcRequester;
+
+	if( pcMessage->FindPointer( "source", (void**)&pcRequester ) == 0 )
+		pcRequester->Close();
 }
 
 void AEditWindow::HandleMessage(Message* pcMessage)
@@ -188,15 +192,10 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		case M_BUT_FILE_OPEN:
 		{
 			// Create fileselector
-			pcLoadRequester = new FileRequester(FileRequester::LOAD_REQ, new Messenger(this), LatestOpenPath);
-			pcLoadRequester->Lock();
-			pcLoadRequester->Start();
-			pcLoadRequester->CenterInWindow(this);	
-			if(pcLoadRequester->IsVisible())
-				pcLoadRequester->Show(false);
-			pcLoadRequester->Show(true);
-			pcLoadRequester->MakeFocus();
-			pcLoadRequester->Unlock();
+			FileRequester* pcRequester = new FileRequester( FileRequester::LOAD_REQ, new Messenger( this ), LatestOpenPath );
+			pcRequester->CenterInWindow( this );
+			pcRequester->Show();
+			pcRequester->MakeFocus();
 			break;
 		}
 
@@ -204,28 +203,24 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		{
 			const char* pzFPath;
 
-			FileRequester *pcRequester;
-			if( pcMessage->FindPointer( "source", (void**)&pcRequester ) == EOK )
-				pcRequester->Close();
+			_CloseRequester( pcMessage );
 
-			if(pcMessage->FindString("file/path",&pzFPath) == 0)
+			// Open each file that was selected, and remember the path
+			for( int n = 0; pcMessage->FindString( "file/path", &pzFPath, n ) == 0; n++ )
 			{
-				int n=0;
-
-				// For each file selected in the filerequester, open it
-				while( pcMessage->FindString("file/path",&pzFPath, n) == 0)
-				{
-					Load((char*)pzFPath);
-					n++;
-				}
-
-				// Remember path
-				LatestOpenPath=String(pzFPath);
-			}		
+				Load( pzFPath );
+				LatestOpenPath = pzFPath;
+			}
 
 			// Update menu items
 			UpdateMenuItemStatus();
 
+			break;
+		}
+
+		case M_FILE_REQUESTER_CANCELED:
+		{
+			_CloseRequester( pcMessage );
 			break;
 		}
 
@@ -242,7 +237,7 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 				}
 				else // If the buffer doesnt need to be save just delete the buffer
 				{
-					SetStatus( MSG_STATUSBAR_CLOSED_FILE, pcCurrentBuffer->GetRealName().c_str() );
+					SetStatus( MSG_STATUSBAR_CLOSED_FILE.c_str(), pcCurrentBuffer->GetRealName().c_str() );
 					delete pcCurrentBuffer;
 			   	}
 
@@ -258,19 +253,15 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		{
 			if(pcFileSave->IsEnabled())
 			{
-				if(pcCurrentBuffer->Save())
+				// A new file has no name yet
+				if( !pcCurrentBuffer->HasName() )
+					_AskForName( M_SAVE_REQUESTED );
+				else if(pcCurrentBuffer->Save())
 				{
-					SetStatus( MSG_STATUSBAR_SAVED_FILE, pcCurrentBuffer->GetRealName().c_str() );
+					SetStatus( MSG_STATUSBAR_SAVED_FILE.c_str(), pcCurrentBuffer->GetRealName().c_str() );
 				}
 				else
-				{
-					String f;
-					f.Format( MSG_ALERT_SAVE_FILE_BODY.c_str(), pcCurrentBuffer->GetRealName().c_str() );
-
-					Alert* pcSaveErrorAlert=new Alert(MSG_ALERT_SAVE_FILE_TITLE, f, Alert::ALERT_WARNING, MSG_ALERT_SAVE_FILE_OK.c_str(),NULL);
-					pcSaveErrorAlert->Go(new Invoker());
-					SetStatus( f );	
-				}
+					_SaveFailed();
 		
 				// Update menu items
 				UpdateMenuItemStatus();
@@ -282,18 +273,7 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		case M_MENU_FILE_SAVE_AS:
 		{
 			if(pcFileSaveAs->IsEnabled())
-			{
-				pcSaveRequester = new FileRequester(FileRequester::SAVE_REQ, new Messenger(this), LatestSavePath);
-				pcSaveRequester->Lock();
-			   	pcSaveRequester->Start();
-				pcSaveRequester->CenterInWindow(this);
-				if(pcSaveRequester->IsVisible())
-					pcSaveRequester->Show(false);
- 				pcSaveRequester->Show(true);
-				pcSaveRequester->MakeFocus();
-				pcSaveRequester->Unlock();
-
-			}
+				_AskForName( M_SAVE_REQUESTED );
 			break;
 		}
 
@@ -301,10 +281,7 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		{
 			const char* pzFPath;
 
-			FileRequester *pcRequester;
-			if( pcMessage->FindPointer( "source", (void**)&pcRequester ) == EOK )
-				pcRequester->Close();
-
+			_CloseRequester( pcMessage );
 
 			if(pcMessage->FindString("file/path",&pzFPath) == 0)
 			{
@@ -312,17 +289,10 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 				{
 					if(pcCurrentBuffer->SaveAs(pzFPath))
 					{
-						SetStatus( MSG_STATUSBAR_SAVED_FILE, pcCurrentBuffer->GetRealName().c_str() );
+						SetStatus( MSG_STATUSBAR_SAVED_FILE.c_str(), pcCurrentBuffer->GetRealName().c_str() );
 					}
 					else
-					{
-						String f;
-						f.Format( MSG_ALERT_SAVE_FILE_BODY.c_str(), pcCurrentBuffer->GetRealName().c_str() );
-
-						Alert* pcSaveErrorAlert=new Alert(MSG_ALERT_SAVE_FILE_TITLE, f, Alert::ALERT_WARNING, MSG_ALERT_SAVE_FILE_OK.c_str(),NULL);
-						pcSaveErrorAlert->Go(new Invoker());
-						SetStatus( f );		
-					}
+						_SaveFailed();
 				}
 
 				// Update menu items
@@ -337,10 +307,9 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 
 		case M_MENU_FILE_SAVE_ALL:
 		{
-			if(pcFileSaveAll->IsEnabled())
-			{
-				SaveAllBuffers();
-			}
+			if( pcFileSaveAll->IsEnabled() && !SaveAllBuffers() )
+				_SaveFailed();
+			break;
 		}
 		case M_MENU_FILE_NEXT_TAB:
 		{
@@ -434,22 +403,12 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 			_Layout();
 			break;
 		case M_MENU_VIEW_TABSHOW:
-			pcMyTabView->SetTabType( TabView::SHOW_TABS );
-			pcViewTabAutomatic->SetChecked( false );
-			pcViewTabShow->SetChecked( true );
-			pcViewTabHide->SetChecked( false );
-			break;
 		case M_MENU_VIEW_TABHIDE:
-			pcMyTabView->SetTabType( TabView::HIDE_TABS );
-			pcViewTabAutomatic->SetChecked( false );
-			pcViewTabShow->SetChecked( false );
-			pcViewTabHide->SetChecked( true );
-			break;
 		case M_MENU_VIEW_TABAUTO:
-			pcMyTabView->SetTabType( TabView::AUTOMATIC_TABS );
-			pcViewTabAutomatic->SetChecked( true );
-			pcViewTabShow->SetChecked( false );
-			pcViewTabHide->SetChecked( false );
+			pcViewTabShow->SetChecked( pcMessage->GetCode() == M_MENU_VIEW_TABSHOW );
+			pcViewTabHide->SetChecked( pcMessage->GetCode() == M_MENU_VIEW_TABHIDE );
+			pcViewTabAutomatic->SetChecked( pcMessage->GetCode() == M_MENU_VIEW_TABAUTO );
+			_SetTabs();
 			break;
 		case M_MENU_VIEW_SETFONT:
 		{
@@ -466,11 +425,12 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		case M_FONT_REQUESTED:
 		{
 			Font* f = new Font();
-			if( pcMessage->FindObject( "font", *f ) == EOK )
+			if( pcMessage->FindObject( "font", *f ) == 0 )
 			{
 				if( pcCurrentBuffer != NULL )
 					pcCurrentBuffer->SetFont( f );
 			}
+			f->Release();
 			break;
 		}
 
@@ -530,7 +490,7 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 			Rect cWinSize(100, 125, 100+600, 125+375);
 			ResizeTo(cWinSize.Width(),cWinSize.Height());
 			MoveTo(cWinSize.left,cWinSize.top);
-			cSettings.SetRect("SetWindowPos", cWinSize);
+			cSettings.SetRect("WindowPos", cWinSize);
 			((CheckMenu*)pcSettingsSaveOnClose)->SetChecked(true);			
 			LatestOpenPath="";
 			LatestSavePath="";
@@ -540,7 +500,7 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		
 		case M_EDITOR_INVOKED:
 		{
-			int32 nEvent;
+			int32_t nEvent;
 			
 			if(pcMessage->FindInt32("events", &nEvent)==0)
 			{
@@ -553,11 +513,12 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 
 		case M_INVOKED_TAB_CHANGED:  // User has changed the tab. Update pointer to current buffer
 		{
-			// Get new tab
-			int iSel=pcMyTabView->GetSelection();
-			
+			// The message may come after the last tab was closed
+			if( pcMyTabView->GetTabCount() == 0 )
+				break;
+
 			// Make this page the current one
-			SetCurrentTab(iSel);
+			SetCurrentTab( pcMyTabView->GetSelection() );
 
 			// Set cursor position
 			pcCurrentBuffer->Invoked(TextView::EI_CURSOR_MOVED);
@@ -573,9 +534,9 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 
 		case M_INVOKED_CLOSE_ALERT:   // The alert created in M_MENU_FILE_CLOSE
 		{
-			int32 nSelection;
+			int32_t nSelection;
 
-			if(pcMessage->FindInt32("which", &nSelection))
+			if( pcMessage->FindInt32("which", &nSelection) || pcCurrentBuffer == NULL )
 				break;
 			
 			switch(nSelection)	
@@ -584,32 +545,21 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 					// Trying to save
 					if(!pcCurrentBuffer->Save())
 					{
-						pcSaveAsRequester = new FileRequester(FileRequester::SAVE_REQ, new Messenger(this), 
-			    											  LatestSavePath, 
-														      FileRequester::NODE_FILE, false, 
-															  new Message(M_INVOKED_SAVEAS_ALERT),
-						 										  NULL, false);
-						pcSaveAsRequester->Lock();
-						pcSaveAsRequester->Start();						
-						if(pcSaveAsRequester->IsVisible())
-							pcSaveAsRequester->Show(false);
-						pcSaveAsRequester->Show(true);
-						pcSaveAsRequester->MakeFocus();
-						pcSaveAsRequester->Unlock();
+						_AskForName( M_INVOKED_SAVEAS_ALERT );
 					}
 					else
 					{
 						// Delete the buffer (in the destructor the new current buffer will be set)
-						SetStatus( MSG_STATUSBAR_FILE_CLOSED_AND_SAVED, pcCurrentBuffer->GetRealName().c_str() );
+						SetStatus( MSG_STATUSBAR_FILE_CLOSED_AND_SAVED.c_str(), pcCurrentBuffer->GetRealName().c_str() );
+						delete pcCurrentBuffer;
 
 						// Update menu items
 						UpdateMenuItemStatus();
-						delete pcCurrentBuffer;					
 					}
 					break;
 				case 1:  // User doesnt want to save it
 					{					
-						SetStatus( MSG_STATUSBAR_FILE_CLOSED_AND_NOT_SAVED, pcCurrentBuffer->GetRealName().c_str() );
+						SetStatus( MSG_STATUSBAR_FILE_CLOSED_AND_NOT_SAVED.c_str(), pcCurrentBuffer->GetRealName().c_str() );
 
 						// Delete the buffer (in the destructor the new current buffer will be set)
 						delete pcCurrentBuffer;
@@ -628,37 +578,31 @@ void AEditWindow::HandleMessage(Message* pcMessage)
 		{
 			const char* pzFPath;
 
+			_CloseRequester( pcMessage );
+
 			if(pcMessage->FindString("file/path",&pzFPath) == 0)
 			{
 				if(pcCurrentBuffer!=NULL)
 				{
 					if(pcCurrentBuffer->SaveAs(pzFPath))
 					{
-						SetStatus( MSG_STATUSBAR_FILE_CLOSED_AND_SAVED, pcCurrentBuffer->GetRealName().c_str() );
+						SetStatus( MSG_STATUSBAR_FILE_CLOSED_AND_SAVED.c_str(), pcCurrentBuffer->GetRealName().c_str() );
 						delete pcCurrentBuffer;
 
 						// Update menu items
 						UpdateMenuItemStatus();
 					}
 					else
-					{
-						String f;
-						f.Format( MSG_ALERT_SAVE_FILE_BODY.c_str(), pcCurrentBuffer->GetRealName().c_str() );
-
-						Alert* pcSaveErrorAlert=new Alert(MSG_ALERT_SAVE_FILE_TITLE, f, Alert::ALERT_WARNING, MSG_ALERT_SAVE_FILE_OK.c_str(),NULL);
-						pcSaveErrorAlert->Go(new Invoker());
-						SetStatus( f );		
-					}
+						_SaveFailed();
 				}
 			}
 
-			pcSaveAsRequester=NULL;
 			break;
 		}
 
 		case M_INVOKED_QUIT_ALERT: // Check if the user is sure to quit
 		{
-			int32 nSelection;
+			int32_t nSelection;
 
 			if(pcMessage->FindInt32("which", &nSelection))
 				break;
@@ -727,7 +671,7 @@ void AEditWindow::UpdateMenuItemStatus(void)
 
 	// Check if the menuitem "save" shall be enabled. It should only be
     // enable if the buffer has been modified since last saved
-	if(pcCurrentBuffer!=NULL && !pcCurrentBuffer->SaveStatus())
+	if(pcCurrentBuffer!=NULL && !pcCurrentBuffer->NeedToSave())
 		pcFileSave->SetEnable(false);
 
 	// Set also enable/disable for the find, replace and goto dialogs
@@ -737,6 +681,8 @@ void AEditWindow::UpdateMenuItemStatus(void)
 		pcReplaceDialog->SetEnable(pcCurrentBuffer!=NULL);	
 	if(pcGotoDialog!=NULL)
 		pcGotoDialog->SetEnable(pcCurrentBuffer!=NULL);	
+
+	_SetTabs();
 
 	// Check how many tabs we have. You dont need to switch if you have 0 or 1 tab only
 	pcFileNextTab->SetEnable(pcMyTabView->GetTabCount()>1);
@@ -763,13 +709,10 @@ void AEditWindow::CreateNewBuffer(void)
 	pcMyTabView->SetSelection(iSel, false);
 
 	// Set status bar
-	SetStatus( MSG_STATUSBAR_NEW_FILE_CREATED, pcCurrentBuffer->GetRealName().c_str() );
+	SetStatus( MSG_STATUSBAR_NEW_FILE_CREATED.c_str(), pcCurrentBuffer->GetRealName().c_str() );
 
 	// Update menu items
 	UpdateMenuItemStatus();
-
-	// Force a complete redraw
-	buf->ForceRedraw();		
 
 	// And set focus
 	buf->MakeFocus();
@@ -783,7 +726,7 @@ void AEditWindow::DragAndDrop(Message* pcData)
 	
 	while(pcData->FindString("file/path",&pzFPath, i)==0)
 	{
-		Load((char*) pzFPath);
+		Load(pzFPath);
 		i++;
 	}
 }
@@ -791,10 +734,10 @@ void AEditWindow::DragAndDrop(Message* pcData)
 
 
 // Private methods
-void AEditWindow::Load(char* pzFileName)
+void AEditWindow::Load( const char* pzFileName )
 {
-	uint32 nFileSize=0;
 	struct stat sFileStat;
+	std::string cText;
 
 	// Check if this file is already opened
 	int r=CheckIfAlreadyOpened(std::string(pzFileName));
@@ -806,111 +749,122 @@ void AEditWindow::Load(char* pzFileName)
 		return;
 	}
 
-	// Load it
-	if(!stat(pzFileName, &sFileStat))
+	bool bExists = stat( pzFileName, &sFileStat ) == 0;
+
+	if( bExists )
 	{
-		if(sFileStat.st_mode & S_IFREG)
+		if( !S_ISREG( sFileStat.st_mode ) )
 		{
-			// File is O.K, we can get the size & load it
-			nFileSize=sFileStat.st_size;
-
-			char* pnBuffer=(char*)malloc(nFileSize+1);
-			pnBuffer=(char*)memset(pnBuffer,0,nFileSize+1);
-
-			uint32 nCount, nCount2;
-
-			FILE *hFile=fopen(pzFileName,"r");
-
-			if(hFile)
-			{
-				for(nCount=0, nCount2 = 0;nCount<nFileSize;nCount++)
-				{
-					char c = fgetc(hFile);
-
-					if( c != '\r' )
-					{
-						pnBuffer[nCount2]=c;
-						nCount2++;
-					}
-				}
-			}
-
-			fclose(hFile);
-
-			pnBuffer[nCount2]=0;  // Should have been set by memset, but just in case
-
-			// File has been loaded. Lets open a new Buffer for this file
-
-			// Create the new buffer
-			Buffer *buf=new Buffer(this, pzFileName, pnBuffer);
-
-			// Attach new buffer to tabview
-			int iSel=pcMyTabView->AppendTab(buf->GetTabNameOfBuffer(), buf->GetEditView());
-
-			// Make this page the current one. Dont send a message as it will screw up the status message
-			pcMyTabView->SetSelection(iSel, false);
-		
-			// since the file has been loaded we can set the ContentChanged flag to false
-			buf->ContentChanged(false);
-
-			// Set status bar
-			SetStatus( MSG_STATUSBAR_FILE_LOADED_OK, pcCurrentBuffer->GetRealName().c_str() );
-
-			// Update menu items
-			UpdateMenuItemStatus();
-
-			// Make focus
-			buf->MakeFocus();
-
-			buf->ForceRedraw();
-
-			free(pnBuffer);
+			_OpenFailed( pzFileName, MSG_ALERT_FILE_OPEN_NO_TEXT.c_str() );
+			return;
 		}
-		else
-		{
-			// Set status bar
-			String f;
-			f.Format( MSG_STATUSBAR_FILE_UNABLE_TO_OPEN.c_str(), pzFileName );
-			SetStatus( f );
 
-			// Pop error window, file is not a "regular" file
-			Alert* pcFileAlert = new Alert(MSG_ALERT_FILE_OPEN_TITLE, f, Alert::ALERT_WARNING, 0x00, MSG_ALERT_FILE_OPEN_OK.c_str(), NULL);
-			pcFileAlert->Go();
+		FILE* hFile = fopen( pzFileName, "r" );
+
+		if( hFile == NULL )
+		{
+			_OpenFailed( pzFileName, strerror( errno ) );
+			return;
+		}
+
+		char zBlock[8192];
+		size_t nRead;
+
+		cText.reserve( sFileStat.st_size );
+		while( ( nRead = fread( zBlock, 1, sizeof( zBlock ), hFile ) ) > 0 )
+			cText.append( zBlock, nRead );
+
+		bool bError = ferror( hFile );
+		fclose( hFile );
+
+		// A text has no zero bytes: the rest would be lost when it is saved
+		if( bError || cText.find( '\0' ) != std::string::npos )
+		{
+			_OpenFailed( pzFileName, bError ? strerror( EIO ) : MSG_ALERT_FILE_OPEN_NO_TEXT.c_str() );
+			return;
 		}
 	}
-	else  // File didnt exists. Open it anyway
+	else if( errno != ENOENT )
 	{
-		// Create the new buffer
-		Buffer *buf=new Buffer(this, pzFileName, NULL);
-
-		// Attach new buffer to tabview
-		int iSel=pcMyTabView->AppendTab(buf->GetTabNameOfBuffer(), buf->GetEditView());
-
-		// Make this page the current one
-		pcMyTabView->SetSelection(iSel, false);
-		
-		// since the file has been loaded we can set the ContentChanged flag to false
-		buf->ContentChanged(false);
-
-		// Set status bar
-		SetStatus( MSG_STATUSBAR_NEW_FILE_CREATED, pzFileName );
-
-		// Update menu items
-		UpdateMenuItemStatus();
-
-		// Make focus
-		buf->MakeFocus();	
+		_OpenFailed( pzFileName, strerror( errno ) );
+		return;
 	}
+
+	// A file that is not there is a new one with this name
+	Buffer *buf=new Buffer(this, pzFileName, bExists ? &cText : NULL);
+
+	// Attach new buffer to tabview
+	int iSel=pcMyTabView->AppendTab(buf->GetTabNameOfBuffer(), buf->GetEditView());
+
+	// Make this page the current one. Dont send a message as it will screw up the status message
+	pcMyTabView->SetSelection(iSel, false);
+
+	// since the file has been loaded we can set the ContentChanged flag to false
+	buf->ContentChanged(false);
+
+	// Set status bar
+	SetStatus( bExists ? MSG_STATUSBAR_FILE_LOADED_OK.c_str() : MSG_STATUSBAR_NEW_FILE_CREATED.c_str(), pzFileName );
+
+	// Update menu items
+	UpdateMenuItemStatus();
+
+	// Make focus
+	buf->MakeFocus();
 }
 
-// Set the status bar
-void AEditWindow::SetStatus( String zTitle, ... )
+// Ask for the name to save the buffer with, which comes in a message nCode
+void AEditWindow::_AskForName( uint32_t nCode )
+{
+	String cPath = pcCurrentBuffer->HasName() ? String( pcCurrentBuffer->GetRealName() ) : LatestSavePath;
+	FileRequester* pcRequester = new FileRequester( FileRequester::SAVE_REQ, new Messenger( this ), cPath,
+		FileRequester::NODE_FILE, false, new Message( nCode ) );
+
+	pcRequester->CenterInWindow( this );
+	pcRequester->Show();
+	pcRequester->MakeFocus();
+}
+
+void AEditWindow::_SaveFailed()
+{
+	// Closing the file that could not be written changes it
+	String cReason = strerror( errno );
+	String cText;
+
+	cText.Format( MSG_ALERT_SAVE_FILE_BODY.c_str(), pcCurrentBuffer->GetRealName().c_str() );
+	SetStatus( "%s", cText.c_str() );
+	cText += String( "\n" ) + cReason;
+
+	Alert* pcAlert = new Alert( MSG_ALERT_SAVE_FILE_TITLE, cText, Alert::ALERT_WARNING, 0x00, MSG_ALERT_SAVE_FILE_OK.c_str(), NULL );
+	pcAlert->CenterInWindow( this );
+	pcAlert->Go( new Invoker() );
+}
+
+void AEditWindow::_OpenFailed( const char* pzFileName, const char* pzReason )
+{
+	String cText;
+
+	cText.Format( MSG_STATUSBAR_FILE_UNABLE_TO_OPEN.c_str(), pzFileName );
+	SetStatus( "%s", cText.c_str() );
+	cText += String( "\n" ) + pzReason;
+
+	Alert* pcAlert = new Alert( MSG_ALERT_FILE_OPEN_TITLE, cText, Alert::ALERT_WARNING, 0x00, MSG_ALERT_FILE_OPEN_OK.c_str(), NULL );
+	pcAlert->CenterInWindow( this );
+	pcAlert->Go( new Invoker() );
+}
+
+// Automatic tabs are there when there is something to choose from
+void AEditWindow::_SetTabs()
+{
+	pcMyTabView->ShowTabs( pcViewTabShow->IsChecked() || ( pcViewTabAutomatic->IsChecked() && pcMyTabView->GetTabCount() > 1 ) );
+}
+
+void AEditWindow::SetStatus( const char* pzFormat, ... )
 {
 	String f;
 	va_list sArgList;
 
-	va_start( sArgList, zTitle.c_str() );
-	f.Format( zTitle.c_str(), sArgList );
+	va_start( sArgList, pzFormat );
+	f.Format( pzFormat, sArgList );
 	va_end( sArgList );
 
 	pcStatusBar->SetText( "message", f );
@@ -943,9 +897,19 @@ void AEditWindow :: SetDialog( Dialog* dialog )
 
 void AEditWindow :: _Layout()
 {
-	static bool first1 = true, first2 = true;
-
 	Rect cFrame = GetBounds();
+
+	// Before the window is shown none of them is visible, so IsVisible() does not tell
+	if( bToolBarShown != pcViewToolbar->IsChecked() )
+	{
+		bToolBarShown = !bToolBarShown;
+		pcToolBar->Show( bToolBarShown );
+	}
+	if( bStatusBarShown != pcViewStatusbar->IsChecked() )
+	{
+		bStatusBarShown = !bStatusBarShown;
+		pcStatusBar->Show( bStatusBarShown );
+	}
 
 	// Set up menu
 	Point menu = pcMenuBar->GetPreferredSize( false );
@@ -955,51 +919,24 @@ void AEditWindow :: _Layout()
 	cFrame.top = menu_frame.bottom + 2;
 
 	// Toolbar
-	if( pcViewToolbar->IsChecked() )
+	if( bToolBarShown )
 	{
-
 		Point toolbar = pcToolBar->GetPreferredSize( false );
 		Rect toolbar_frame( cFrame.left, cFrame.top, cFrame.right, cFrame.top + toolbar.y );
 		pcToolBar->SetFrame( toolbar_frame );
 		cFrame.top = toolbar_frame.bottom + 2;
-
-		if( !pcToolBar->IsVisible() && !first1 )
-		{
-			pcToolBar->Show();
-		}
-		else
-			first1 = false;
 	}
-	else if( pcToolBar->IsVisible() )
-	{
-		pcToolBar->Hide();
-	}
-
 
 	// Statusbar
-	if( pcViewStatusbar->IsChecked() )
+	if( bStatusBarShown )
 	{
 		Point statusbar = pcStatusBar->GetPreferredSize( false );
 		Rect statusbar_frame( cFrame.left, cFrame.bottom - statusbar.y, cFrame.right, cFrame.bottom );
 		pcStatusBar->SetFrame( statusbar_frame );
 
 		cFrame.bottom = statusbar_frame.top;
-
-		if( !pcStatusBar->IsVisible() && !first2 )
-		{
-			pcStatusBar->Show();
-		}
-		else
-			first2 = false;
-	}
-	else if( pcStatusBar->IsVisible() )
-	{
-		pcStatusBar->Hide();
 	}
 
-	if( first1 || first2 )
-		first1 = first2 = false;
-	
 	// Current dialog
 	if( pcCurrentDialog != NULL )
 	{

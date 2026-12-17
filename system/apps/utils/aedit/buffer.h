@@ -17,8 +17,8 @@
 #ifndef __BUFFER_H_
 #define __BUFFER_H_
 
-#include <string.h>
-#include <list.h>
+#include <list>
+#include <string>
 #include "editview.h"
 #include "appwindow.h"
 
@@ -27,13 +27,13 @@ using namespace os;
 void SetCurrentTab(int iSel);
 bool AnyBufferNeedsToBeSaved(void);
 bool MenuItemSaveAllShallBeActive(void);
-bool SaveAllBuffers(void);
+bool SaveAllBuffers(void);		// false when one could not be: that is then the current one
 int CheckIfAlreadyOpened(std::string name);
 
 class Buffer
 {
 	public:
-		Buffer(AEditWindow* pcTar, char* pFileName, char* pFileBuffer);
+		Buffer(AEditWindow* pcTar, const char* pFileName, std::string* pcText);	// pcText is changed
 		~Buffer();
 		EditView* GetEditView(void) {return pcEditView;};
 	
@@ -41,7 +41,7 @@ class Buffer
 		std::string &GetRealName(void);
 		std::string &GetTabNameOfBuffer(void);
 		bool NeedToSave(void) {return bContentChanged;};
-		bool SaveStatus(void);
+		bool HasName(void) {return zFilename!="";};
 		void MakeCurrent(void);
 		void Cut(void) {pcEditView->Cut();};
 		void Copy(void) {pcEditView->Copy();};
@@ -49,18 +49,18 @@ class Buffer
 		void SelectAll(void) {pcEditView->SelectAll(); pcEditView->Invalidate(); pcEditView->Flush(); };
 		void Undo(void) {pcEditView->Undo();};
 		void Redo(void) {pcEditView->Redo();};
-		void Invoked(int32 nEvent);
+		void Invoked(int32_t nEvent);
 		void ContentChanged(bool iContent);
+		// false with the reason in errno
 		bool Save(void);
 		bool SaveAs(const char* pFileName);
-		void GotoLine(int32 iLineNo);
+		void GotoLine(int32_t iLineNo);
 		void MakeFocus(void);
-		void SetFontFamily(const char* cFam, const char* cStyle, const uint32 flags);
-		void SetFontSize(float size);
-		bool FindFirst(std::string zFindText, bool bCaseSensitive);
-		std::string &FindNext(void);
-		bool Replace(std::string zFText, std::string zRText);
-		void ForceRedraw(void);
+		// What is found is selected; the next one is after the selection
+		bool FindFirst(const std::string& zText, bool bCaseSensitive);
+		bool FindNext(const std::string& zText, bool bCaseSensitive);
+		// Replaces the selection if it is what was looked for
+		bool Replace(const std::string& zFText, const std::string& zRText, bool bCaseSensitive);
 		void SetFont( Font* font );
 
 		friend void SetCurrentTab(int iSel);
@@ -82,18 +82,10 @@ class Buffer
 		// Set to true if the content in the buffer has changed since last save
 		bool bContentChanged;
 
-		// Font information
-		std::string zFamily;				// Font family currently selected
-		std::string zStyle;					// Font style currently selected
-		float vSize;						// Font size currently selectes
-		uint32 iFlags; 						// Font flags
+		// The lines end as in a file of DOS, and will when it is saved
+		bool bDosLineEnds;
 
-		// Parameters for Find and Replace function
-		std::string zFindText;				// All used for find & replace
-		std::string zReplaceText;
-		int32 nTextPosition,nCurrentLine, nTotalLines;
-		bool bHasFind;
-		bool bCaseSensitive;
+		bool _Find(const std::string& zText, bool bCaseSensitive, int nColumn, int nLine);
 
 	protected:
 		// Counter to keep track of the number of new buffers

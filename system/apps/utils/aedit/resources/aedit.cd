@@ -102,6 +102,7 @@ MSG_ALERT_QUIT_YES							Quit
 MSG_ALERT_QUIT_NO							Cancel
 MSG_ALERT_FILE_OPEN_TITLE					Error
 MSG_ALERT_FILE_OPEN_OK						OK
+MSG_ALERT_FILE_OPEN_NO_TEXT					It is not a text file.
 
 MSG_STATUSBAR_WELCOME=2000					Welcome to AEdit!
 MSG_STATUSBAR_CLOSED_FILE					File "%s" has been closed.

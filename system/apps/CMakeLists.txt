@@ -93,6 +93,17 @@ add_app(aterm utils/aterm SOURCES main.cpp pty.cpp tview.cpp settings.cpp swindo
 add_app(AView utils/aview SOURCES main.cpp appwindow.cpp iview.cpp ICON icons/icon48x48.png
     PICTURES icons/fileopen.png icons/first.png icons/previous.png icons/next.png icons/last.png
     DESKTOP AView.desktop)
+add_app(aedit utils/aedit SOURCES main.cpp appwindow.cpp buffer.cpp editview.cpp mytabview.cpp icons.cpp
+    dialog.cpp aboutdialog.cpp finddialog.cpp gotodialog.cpp replacedialog.cpp ICON pixmaps/icon48x48.png
+    PICTURES pixmaps/about.png pixmaps/stock_close_16.png pixmaps/stock_copy_16.png pixmaps/stock_copy_24.png
+    pixmaps/stock_cut_16.png pixmaps/stock_cut_24.png pixmaps/stock_exit_16.png pixmaps/stock_font_16.png
+    pixmaps/stock_jump_to_16.png pixmaps/stock_left_arrow_16.png pixmaps/stock_new_16.png pixmaps/stock_new_24.png
+    pixmaps/stock_open_16.png pixmaps/stock_open_24.png pixmaps/stock_paste_16.png pixmaps/stock_paste_24.png
+    pixmaps/stock_redo_16.png pixmaps/stock_redo_24.png pixmaps/stock_right_arrow_16.png pixmaps/stock_save_16.png
+    pixmaps/stock_save_24.png pixmaps/stock_save_as_16.png pixmaps/stock_search_16.png pixmaps/stock_search_24.png
+    pixmaps/stock_search_replace_16.png pixmaps/stock_select_all_16.png pixmaps/stock_undo_16.png
+    pixmaps/stock_undo_24.png
+    DESKTOP aedit.desktop)
 add_app(Settings utils/settings SOURCES main.cpp mainwindow.cpp page.cpp appearance.cpp desktop.cpp dock.cpp
     filetypes.cpp font.cpp keyboard.cpp language.cpp mouse.cpp ICON ../../../other/icons/settings.png
     PICTURES icons/appearance.png icons/desktop.png icons/dock.png icons/filetypes.png icons/font.png icons/keyboard.png

@@ -86,6 +86,12 @@ FindDialog :: FindDialog() : Dialog()
 	pcCaseCheckbox = new CheckBox( Rect(),"case_checkbox", MSG_FIND_CASE_SENSITIVE, new Message( M_VOID ) );
 	pcBottomPanel->AddChild( pcCaseCheckbox );
 
+	// What the Tab key goes to
+	pcFindTextView->SetTabOrder( NEXT_TAB_ORDER );
+	pcFirstButton->SetTabOrder( NEXT_TAB_ORDER );
+	pcNextButton->SetTabOrder( NEXT_TAB_ORDER );
+	pcCaseCheckbox->SetTabOrder( NEXT_TAB_ORDER );
+
 	// Set the focus
 	MakeFocus();
 }
@@ -116,12 +122,12 @@ void FindDialog :: HandleMessage( Message* pcMessage )
 	{
 		case M_BUT_FIND_GO:
 		{
-			_FindFirst();
+			_Find( true );
 			break;
 		}
 		case M_BUT_FIND_NEXT:
 		{
-			_FindNext();
+			_Find( false );
 			break;
 		}
 		case M_BUT_FIND_CLOSE:
@@ -131,12 +137,12 @@ void FindDialog :: HandleMessage( Message* pcMessage )
 		}
 		case M_BUT_FIND_TEXTVIEW:
 		{
-			int32 nEvent;
+			int32_t nEvent;
 			
-			if( pcMessage->FindInt32( "events", &nEvent ) == EOK )
+			if( pcMessage->FindInt32( "events", &nEvent ) == 0 )
 			{
 				if( nEvent & TextView::EI_ENTER_PRESSED )
-					_FindFirst();			
+					_Find( true );			
 			}
 			break;
 		}
@@ -174,42 +180,23 @@ Point FindDialog :: GetPreferredSize( bool bSize ) const
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FindDialog :: _FindFirst()
+void FindDialog :: _Find( bool bFirst )
 {
-	Buffer* current = AEditApp::GetAEditWindow()->pcCurrentBuffer;
+	AEditWindow* pcWindow = AEditApp::GetAEditWindow();
+	Buffer* current = pcWindow->pcCurrentBuffer;
 
 	if( current != NULL )
 	{
 		String text = pcFindTextView->GetBuffer()[0];
+		bool bCase = pcCaseCheckbox->GetValue();
 
-		if( current->FindFirst( text, pcCaseCheckbox->GetValue() ? true : false ) )
+		if( bFirst ? current->FindFirst( text, bCase ) : current->FindNext( text, bCase ) )
 		{
-			AEditApp::GetAEditWindow()->SetStatus( MSG_STATUSBAR_SEARCH_FOUND.c_str(), text.c_str() );
+			pcWindow->SetStatus( MSG_STATUSBAR_SEARCH_FOUND.c_str(), text.c_str() );
 			current->MakeFocus();
 		}
 		else
-			AEditApp::GetAEditWindow()->SetStatus( MSG_STATUSBAR_SEARCH_NOT_FOUND_1.c_str(), text.c_str() );
-	}
-}
-
-void FindDialog :: _FindNext()
-{
-	Buffer* current = AEditApp::GetAEditWindow()->pcCurrentBuffer;
-
-	if( current != NULL )
-	{
-		String text;
-		text = current->FindNext();
-
-		if( text != "" )
-		{
-			AEditApp::GetAEditWindow()->SetStatus( MSG_STATUSBAR_SEARCH_FOUND.c_str(), text.c_str() );
-			current->MakeFocus();
-		}
-		else
-		{
-			AEditApp::GetAEditWindow()->SetStatus( MSG_STATUSBAR_SEARCH_NOT_FOUND_2 );
-		}
+			pcWindow->SetStatus( MSG_STATUSBAR_SEARCH_NOT_FOUND_1.c_str(), text.c_str() );
 	}
 }
 

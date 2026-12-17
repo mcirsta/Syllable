@@ -38,10 +38,17 @@ void MyTabView::Paint(const Rect& cUpdate)
 }
 
 // We implement this function to be able to do drag and drop of files
-void MyTabView::MouseUp(const Point& cPosition, uint32 nButtons, Message* pcData)
+void MyTabView::MouseUp(const Point& cPosition, uint32_t nButtons, Message* pcData)
 {
 	if(pcData!=NULL)
 		pcMainWindow->DragAndDrop(pcData);
 	else
 		TabView::MouseUp(cPosition, nButtons, pcData);
+}
+
+// What the text leaves are the shortcuts of the menu: one command each, however long the keys are held
+void MyTabView::KeyDown(const char* pzString, const char* pzRawString, uint32_t nQualifiers)
+{
+	if( !( nQualifiers & QUAL_REPEAT ) )
+		TabView::KeyDown(pzString, pzRawString, nQualifiers);
 }
