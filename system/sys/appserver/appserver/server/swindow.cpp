@@ -1419,7 +1419,7 @@ void SrvWindow::HandleMouseTransaction()
 
 	if( pcWnd != s_pcLastMouseWindow )
 	{
-		InputNode::SetMousePos( cMousePos );
+		InputNode::RepeatMousePos();
 	}
 }
 

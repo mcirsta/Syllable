@@ -42,6 +42,7 @@ public:
     virtual ~InputNode();
 
     static void   SetMousePos( const os::Point& cPos );
+    static void   RepeatMousePos();
     static os::Point GetMousePos();
     static uint32_t GetMouseButtons();
   

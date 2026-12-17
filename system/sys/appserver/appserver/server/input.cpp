@@ -128,6 +128,17 @@ void InputNode::SetMousePos( const Point & cPos )
 //    }
 }
 
+/* Reports the pointer where it is, for the windows that have changed below it.
+ * A move by nothing: SetMousePos() with what GetMousePos() gave would undo a
+ * move that the mouse has made since. */
+void InputNode::RepeatMousePos()
+{
+	Message *pcEvent = new Message( M_MOUSE_MOVED );
+
+	pcEvent->AddPoint( "delta_move", Point( 0, 0 ) );
+	EnqueueEvent( pcEvent );
+}
+
 Point InputNode::GetMousePos()
 {
 	return ( s_cMousePos );
