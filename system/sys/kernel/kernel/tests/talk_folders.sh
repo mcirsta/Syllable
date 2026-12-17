@@ -87,8 +87,8 @@ program()
 	run "sed 's/^Name=.*/Name=$2/; s/^Exec=.*/Exec=$1/; s/^Categories.*/MimeType=text\\/plain;/' aclock.desktop > $1.desktop"
 }
 
-# In the session there are the two directories of the desktop and one for the
-# settings; these are added.
+# In the session there are the two directories of the desktop, one for the
+# settings and four for what the user makes, which go to make room for these.
 again dlogin
 asks start
 keys "syllable"
@@ -98,7 +98,7 @@ desktop session
 run 'cd /usr/share/applications; rm aedit.desktop'
 program touch First
 program rm Second
-run 'cd /home/syllable; mkdir dir secret; echo a > aa.txt; echo z > zz.txt; touch -d 2020-01-01 zz.txt; chown syllable:syllable dir *.txt; chmod 700 secret'
+run 'cd /home/syllable; rmdir Documents Movies Music Pictures; mkdir dir secret; echo a > aa.txt; echo z > zz.txt; touch -d 2020-01-01 zz.txt; chown syllable:syllable dir *.txt; chmod 700 secret'
 
 # Home on the desktop
 point 28 60

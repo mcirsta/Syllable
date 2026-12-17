@@ -69,7 +69,7 @@ keys "syllable"
 again registrar
 again Dock
 desktop session
-run 'cd /home/syllable; desk=/boot/desk'
+run 'cd /home/syllable; rmdir Documents Movies Music Pictures; desk=/boot/desk'
 run '$desk picture a.png 900 700; $desk picture b.jpg 900 700; chown syllable ?.*; ls'
 expect "a.png"
 

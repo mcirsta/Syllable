@@ -34,7 +34,7 @@
 class Desktop : public os::Window
 {
 public:
-	Desktop();
+	Desktop( bool bStartup );
 	~Desktop();
 	void HandleMessage( os::Message* );
 	bool OkToQuit();
@@ -57,6 +57,7 @@ private:
 
 	void SaveSettings();
 	void LoadBackground();
+	void OpenStartupFiles();
 	void PostSingleClick();
 	void ShowFontShadow();
 	os::IconDirectoryView* m_pcView;
@@ -64,6 +65,7 @@ private:
 	os::String m_zBackground;
 	bool m_bSingleClick;
 	bool m_bFontShadows;
+	bool m_bStartup;
 	
 	os::Event* m_apcCalls[NUM_CALLS];
 	os::Event* m_pcRegistrarEv;

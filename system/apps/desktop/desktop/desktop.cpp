@@ -23,8 +23,11 @@
 #include <gui/image.h>
 #include <gui/desktop.h>
 #include <sys/stat.h>
+#include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <syllable/filesystem.h>
 #include <util/application.h>
@@ -36,6 +39,7 @@
 #include "resources/desktop.h"
 
 #define WALLPAPERS "/usr/share/wallpapers/"
+#define STARTUP "Settings/Desktop/Startup"	/* in the home directory */
 
 /* Gives a directory of the user an icon of the system */
 static void set_icon( const os::String& zDirectory, const os::String& zIcon )
@@ -48,8 +52,9 @@ static void set_icon( const os::String& zDirectory, const os::String& zIcon )
 	close( nFile );
 }
 
-/* Makes the directory of the desktop, with its first icons, and the trash
-   when they are not there. An icon that the user deletes stays away. */
+/* Makes the directory of the desktop, with its first icons, the user's other
+   directories and the trash when they are not there. What the user deletes
+   stays away. */
 static void make_places( const os::String& zHome, const os::String& zDesktop )
 {
 	const os::String zTrash = zHome + "/Trash";
@@ -59,6 +64,9 @@ static void make_places( const os::String& zHome, const os::String& zDesktop )
 	if( mkdir( zDesktop.c_str(), 0700 ) < 0 )
 		return;
 	set_icon( zHome, SYLLABLE_ICONS "home.png" );
+	for( const char* pzDirectory : { "Documents", "Movies", "Music", "Pictures", "Settings", "Settings/Desktop", STARTUP } )
+		if( mkdir( ( zHome + "/" + pzDirectory ).c_str(), 0700 ) < 0 && errno != EEXIST )
+			perror( pzDirectory );
 
 	const struct
 	{
@@ -81,7 +89,7 @@ static os::Rect get_screen()
 	return( os::Rect( os::Point( 0, 0 ), os::Point( cDesktop.GetResolution() ) - os::Point( 1, 1 ) ) );
 }
 
-Desktop::Desktop() : os::Window( get_screen(), "desktop", MSG_DESKTOP_TITLE, os::WND_NO_BORDER | os::WND_BACKMOST, os::ALL_DESKTOPS )
+Desktop::Desktop( bool bStartup ) : os::Window( get_screen(), "desktop", MSG_DESKTOP_TITLE, os::WND_NO_BORDER | os::WND_BACKMOST, os::ALL_DESKTOPS )
 {
 	const char* pzHome = getenv( "HOME" );
 	const os::String zHome = pzHome != NULL ? pzHome : "/";
@@ -103,6 +111,7 @@ Desktop::Desktop() : os::Window( get_screen(), "desktop", MSG_DESKTOP_TITLE, os:
 	m_zBackground = cSettings.GetString( "background_image", os::DEFAULT_WALLPAPER );
 	m_bSingleClick = cSettings.GetBool( "single_click", false );
 	m_bFontShadows = cSettings.GetBool( "desktop_font_shadow", true );
+	m_bStartup = bStartup;
 	m_pcManager = NULL;
 
 	LoadBackground();
@@ -169,6 +178,8 @@ void Desktop::HandleMessage( os::Message* pcMessage )
 			{
 				m_pcManager = os::RegistrarManager::Get();
 				m_pcView->ReRead();
+				if( m_bStartup )
+					OpenStartupFiles();
 			} catch( ... )
 			{
 			}
@@ -203,6 +214,30 @@ void Desktop::DesktopActivated( int nDesktop, bool bActive )
 {
 	if( bActive && GetFrame() != get_screen() )
 		ScreenModeChanged( os::IPoint( get_screen().Size() ), os::CS_NO_COLOR_SPACE );
+}
+
+static int is_startup_file( const struct dirent* psEntry )
+{
+	return( psEntry->d_name[0] != '.' && strstr( psEntry->d_name, "Disabled" ) == NULL );
+}
+
+/* Opens all in the user's startup directory, as a double click does: programs
+   and documents, or links to them. */
+void Desktop::OpenStartupFiles()
+{
+	const os::String zDirectory = m_pcView->GetPath() + "/../" STARTUP "/";
+	struct dirent** ppsFiles;
+	int nCount = scandir( zDirectory.c_str(), &ppsFiles, is_startup_file, alphasort );
+
+	if( nCount < 0 )
+		return;
+	for( int i = 0; i < nCount; i++ )
+	{
+		if( m_pcManager->Launch( this, zDirectory + ppsFiles[i]->d_name, false ) < 0 )
+			fprintf( stderr, "Desktop: cannot open the startup file %s\n", ppsFiles[i]->d_name );
+		free( ppsFiles[i] );
+	}
+	free( ppsFiles );
 }
 
 /* These are called in the application's thread: the window's may be drawing */

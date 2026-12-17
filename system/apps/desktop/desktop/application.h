@@ -29,7 +29,7 @@ class Desktop;
 class App : public os::Application
 {
 public:
-	App();
+	App( bool bStartup );
 	bool OkToQuit();
 	virtual void HandleMessage( os::Message* pcMessage );
 private:

@@ -18,11 +18,13 @@
  */
  
 
+#include <string.h>
 #include "application.h"
 
+/* With -s it opens the user's startup files: init asks for it at the login */
 int main( int argc, char *argv[] )
 {
-	App* pcApp = new App();
+	App* pcApp = new App( argc > 1 && strcmp( argv[1], "-s" ) == 0 );
 	pcApp->Run();
 	return( 0 );
 }

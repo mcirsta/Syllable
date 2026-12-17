@@ -5,7 +5,8 @@
 # program alone, or the registrar with both; the server takes the programs that it showed with it, and the login
 # window comes. Logging out closes the programs and brings that window too. A
 # server that cannot run leaves a shell on the screen, and the end of that
-# shell tries the desktop again. The dock turns the system off.
+# shell tries the desktop again. The dock turns the system off. A script in
+# the user's folder for it is started with each session.
 
 . "${talk%/*}/desktop.sh"
 
@@ -52,9 +53,22 @@ started()
 	session $1
 }
 
+# opened SCRIPT...: waits until as many have written their name as are given
+# here, and looks whether it is just these
+opened()
+{
+	say "until [ \$(wc -l < /home/syllable/opened) -ge $# ]; do sleep 0.2; done 2> /dev/null; echo \$(cat /home/syllable/opened) opened\$((1+1))\\n"
+	expect "$* opened2" 30
+}
+
 started start
 terminal first
 idle 5 2 appserver registrar Dock desktop
+
+# what a session opens, from the next one on
+startup=/home/syllable/Settings/Desktop/Startup
+say "ls -d $startup; for i in one two.Disabled .three; do echo '#!/bin/sh' > $startup/\$i; echo \"echo \$i >> /home/syllable/opened\" >> $startup/\$i; chmod 755 $startup/\$i; done\\n"
+expect "$startup"
 
 # the dock alone
 say 'kill -9 $Dock\n'
@@ -63,7 +77,7 @@ desktop dock
 say '/boot/desk pid aterm; echo "still $(($(/boot/desk pid aterm) - aterm)) $(($(/boot/desk pid appserver) - appserver))"\n'
 expect "still 0 0"
 
-# the desktop program alone
+# the desktop program alone, which opens nothing again
 again desktop
 say 'kill -9 $desktop\n'
 again desktop
@@ -71,12 +85,14 @@ desktop desktop
 say 'echo "still $(($(/boot/desk pid Dock) - Dock))"\n'
 expect "still 0"
 
-# the registrar, which takes both with it: they know only the old one
+# the registrar, which takes both with it, as they know only the old one, and
+# what they have opened
 say 'kill -9 $registrar\n'
 again registrar
 again Dock
 again desktop
 desktop registrar
+opened one
 
 # logging out
 say '/boot/desk logout\n'
@@ -88,6 +104,7 @@ expect "gone2"
 session login
 say '/boot/desk pid aterm || echo closed$((1+1))\n'
 expect "closed2"
+opened one one
 
 # the server
 terminal second

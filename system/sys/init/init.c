@@ -105,6 +105,7 @@ static struct
 
 static int g_bTextMode;		/* no desktop is wanted */
 static int g_bDesktop;		/* the screen has the desktop, not a shell */
+static int g_bStartup;		/* the desktop program opens the user's startup files */
 static int g_nFailures;		/* of the desktop's programs, in a row */
 static int g_nDesktopLog = -1;
 static char g_zUser[LOGIN_NAME_MAX];	/* whose session it is, "" without one */
@@ -395,7 +396,7 @@ static int run_desktop_program( int nProgram, int nLoginPipe )
 	{
 		fprintf( stderr, "init: %s: %s\n", getenv( "HOME" ), strerror( errno ) );
 	}
-	execl( pzPath, pzPath, NULL );
+	execl( pzPath, pzPath, nProgram == DESKTOP && g_bStartup ? "-s" : NULL, NULL );
 	fprintf( stderr, "init: %s: %s\n", pzPath, strerror( errno ) );
 	return( 1 );
 }
@@ -470,6 +471,10 @@ static void start_program( int nProgram )
 		printf( "init: fork: %s\n", strerror( errno ) );
 	}
 	close( anPipe[1] );
+	if ( nProgram == DESKTOP )
+	{
+		g_bStartup = 0;
+	}
 	g_asPrograms[nProgram].hProcess = hChild;
 	g_asPrograms[nProgram].nStarted = get_seconds();
 }
@@ -481,6 +486,10 @@ static void stop_program( int nProgram )
 {
 	pid_t hProcess = g_asPrograms[nProgram].hProcess;
 
+	if ( nProgram == DESKTOP )
+	{
+		g_bStartup = 1;	/* what it opened ends with it */
+	}
 	if ( hProcess < 0 )
 	{
 		return;
