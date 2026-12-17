@@ -83,12 +83,12 @@ static uint32 find_clean_page( MemArea_s *psArea, pte_t * pDstPte, uintptr_t nAd
 
 		// Make sure it don't get dirty between our test and the COW
 		sOrigPte = *pSrcPte;
-		PTE_VALUE( *pSrcPte ) &= ~PTE_WRITE;
+		pte_clear_bits( pSrcPte, PTE_WRITE );
 		flush_tlb_global();
 
 		if ( ( PTE_VALUE( *pSrcPte ) & PTE_PRESENT ) == 0 || ( PTE_VALUE( *pSrcPte ) & PTE_DIRTY ) )
 		{
-			PTE_VALUE( *pSrcPte ) |= PTE_VALUE( sOrigPte ) & PTE_WRITE;
+			pte_set_bits( pSrcPte, PTE_VALUE( sOrigPte ) & PTE_WRITE );
 			flush_tlb_global();
 			unlock_area( psSrcArea, LOCK_AREA_READ );
 			continue;
@@ -122,7 +122,7 @@ static uint32 find_clean_page( MemArea_s *psArea, pte_t * pDstPte, uintptr_t nAd
 			set_pte_address( pDstPte, nNewPage );
 			PTE_VALUE( *pDstPte ) |= PTE_WRITE | PTE_ACCESSED | PTE_DIRTY | PTE_PRESENT | PTE_USER;
 
-			PTE_VALUE( *pSrcPte ) |= PTE_VALUE( sOrigPte ) & PTE_WRITE;
+			pte_set_bits( pSrcPte, PTE_VALUE( sOrigPte ) & PTE_WRITE );
 		}
 		else
 		{

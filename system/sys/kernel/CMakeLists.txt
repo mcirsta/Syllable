@@ -671,6 +671,9 @@ if(SYLLABLE_USERLAND)
     add_musl_test(pty)
     add_musl_test(poll)
     add_musl_test(memory)
+    # cow_race_test: a page of a file that a program has changed is not given
+    # to another one, with both at work on two processors
+    add_musl_test(cow_race)
     add_musl_test(threads)
     # threads_smp_test: the same on four processors, at the same time
     set(MUSL_TEST_CPUS 4)

@@ -472,7 +472,7 @@ static int swap_tick( void )
 	if ( PTE_ISACCESSED( *pPte ) )
 	{
 		touch_page( psPage );
-		PTE_VALUE( *pPte ) &= ~PTE_ACCESSED;
+		pte_clear_bits( pPte, PTE_ACCESSED );
 	}
 	age_page( psPage );
 
@@ -627,7 +627,7 @@ int swap_out_pages( int nCount )
 			if ( PTE_ISACCESSED( *pPte ) )
 			{
 				touch_page( psPage );
-				PTE_VALUE( *pPte ) &= ~PTE_ACCESSED;
+				pte_clear_bits( pPte, PTE_ACCESSED );
 			}
 			age_page( psPage );
 

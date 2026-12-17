@@ -1228,7 +1228,7 @@ status_t clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow )
 
 	if ( bCow )
 	{
-		PTE_VALUE( *pSrc ) &= ~PTE_WRITE;
+		pte_clear_bits( pSrc, PTE_WRITE );
 	}
 
 	nPageNr = PAGE_NR( nPageAddress );
@@ -2934,16 +2934,16 @@ static void protect_area_pages( MemArea_s *psArea )
 		}
 		if ( psArea->a_nProtection & AREA_READ )
 		{
-			PTE_VALUE( *pPte ) |= PTE_USER;
+			pte_set_bits( pPte, PTE_USER );
 		}
 		else
 		{
-			PTE_VALUE( *pPte ) &= ~PTE_USER;
+			pte_clear_bits( pPte, PTE_USER );
 		}
 		/* a page that may be written again becomes writable when it is written */
 		if ( ( psArea->a_nProtection & AREA_WRITE ) == 0 )
 		{
-			PTE_VALUE( *pPte ) &= ~PTE_WRITE;
+			pte_clear_bits( pPte, PTE_WRITE );
 		}
 	}
 	flush_tlb_global();

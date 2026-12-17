@@ -74,6 +74,21 @@ extern sem_id g_hAreaTableSema;
 #define	PTE_ISACCESSED( pte )	(PTE_VALUE(pte) & PTE_ACCESSED)
 #define	PTE_ISDIRTY( pte )	(PTE_VALUE(pte) & PTE_DIRTY)
 
+/* The processors set the accessed and the dirty bit of a page by themselves, at
+ * any moment in which it is in use. Other bits of such an entry are changed in
+ * one step, or a bit that a processor sets meanwhile is lost: a page without
+ * its dirty bit is taken for what the file has (find_clean_page()).
+ */
+static inline void pte_set_bits( pte_t *pPte, uint32 nBits )
+{
+	__asm__ volatile ( "lock; orl %1,%0" : "+m" ( PTE_VALUE( *pPte ) ) : "ri" ( nBits ) );
+}
+
+static inline void pte_clear_bits( pte_t *pPte, uint32 nBits )
+{
+	__asm__ volatile ( "lock; andl %1,%0" : "+m" ( PTE_VALUE( *pPte ) ) : "ri" ( ~nBits ) );
+}
+
 static const size_t PTRS_PER_PTE = 1024;
 
 // Bit patterns for the p_nFlags member of Page_s
