@@ -1,3 +1,3 @@
-SUBDIRS= DateTime Login Media Network Screen UsersAndGroups
+SUBDIRS= DateTime Login Media Network UsersAndGroups
 include $(ATHEOS_SRC)/recurse.rules
 

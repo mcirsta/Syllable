@@ -18,6 +18,7 @@ MSG_FONT						Skrifttype
 MSG_KEYBOARD					Tastatur
 MSG_LANGUAGE					Sprog
 MSG_MOUSE						Mus
+MSG_SCREEN						Skærm
 
 MSG_COLOR_COLORS=200			Farveskema
 MSG_COLOR_NORMAL				Programmer
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Valgte sprog
 MSG_LANGUAGE_ACTIVATE			Tilføj sprog >
 MSG_LANGUAGE_DEACTIVATE			< Fjern sprog
 MSG_LANGUAGE_NOTE				Programmerne bruger det nye sprog, næste gang de startes.
+
+MSG_SCREEN_RESOLUTION=1000		Opløsning
+MSG_SCREEN_ONLY					Grafikdriveren har ingen anden opløsning.
+MSG_SCREEN_REFUSED				Grafikdriveren afviste denne opløsning.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Bekræft Indstillinger
+MSG_SCREEN_CONFIRM_TEXT			Virker de nye indstillinger?\n\nEllers skal du vente lidt, hvorefter de\ngamle indstillinger vil blive gendannet.
+MSG_SCREEN_YES					Ja
+MSG_SCREEN_NO					Nej

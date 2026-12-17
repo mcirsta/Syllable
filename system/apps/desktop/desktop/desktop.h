@@ -39,7 +39,6 @@ public:
 	void HandleMessage( os::Message* );
 	bool OkToQuit();
 	void ScreenModeChanged( const os::IPoint& cRes, os::color_space eSpace );
-	void DesktopActivated( int nDesktop, bool bActive );
 	
 	os::String GetBackground() { return( m_zBackground ); }
 

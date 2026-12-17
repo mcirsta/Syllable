@@ -963,22 +963,19 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			}
 			else if( (nDesktop < 32 && nDesktop >= 0) || nDesktop == os::Desktop::ACTIVE_DESKTOP )
 			{
-				screen_mode sMode;
+				/* The mode is that of all desktops */
+				const screen_mode sMode = g_pcDispDrv->GetCurrentScreenMode();
 
-				std::string cBackdropPath;
-				get_desktop_config( &nDesktop, &sMode, &cBackdropPath );
-
+				if( nDesktop == os::Desktop::ACTIVE_DESKTOP )
+				{
+					nDesktop = get_active_desktop();
+				}
 				cReply.AddInt32( "desktop", nDesktop );
 				cReply.AddIPoint( "resolution", IPoint( sMode.m_nWidth, sMode.m_nHeight ) );
 				cReply.AddInt32( "bytes_per_line", sMode.m_nBytesPerLine );
 				cReply.AddInt32( "color_space", sMode.m_eColorSpace );
 				cReply.AddFloat( "refresh_rate", sMode.m_vRefreshRate );
-				cReply.AddFloat( "h_pos", sMode.m_vHPos );
-				cReply.AddFloat( "v_pos", sMode.m_vVPos );
-				cReply.AddFloat( "h_size", sMode.m_vHSize );
-				cReply.AddFloat( "v_size", sMode.m_vVSize );
-				cReply.AddString( "backdrop_path", cBackdropPath.c_str() );
-				if( nDesktop == get_active_desktop() || nDesktop == os::Desktop::ACTIVE_DESKTOP )
+				if( nDesktop == get_active_desktop() )
 				{
 					cReply.AddInt32( "screen_area", g_pcScreenBitmap->m_hArea );
 				}
@@ -999,6 +996,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			Message cReply;
 
 			cReply.AddInt32( "count", g_pcDispDrv->GetScreenModeCount() );
+			cReply.AddInt32( "default", get_default_screenmode() );
 			pcReq->SendReply( &cReply );
 			break;
 		}
@@ -1029,43 +1027,23 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		}
 	case AR_SET_SCREEN_MODE:
 		{
-			int32_t nDesktop;
-
 			Message cReply;
 
-			if( pcReq->FindInt32( "desktop", &nDesktop ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-
-			screen_mode sMode;
-			IPoint cScrRes( 640, 480 );
-			int32_t nColorSpace;
+			screen_mode sMode = g_pcDispDrv->GetCurrentScreenMode();
+			IPoint cScrRes( sMode.m_nWidth, sMode.m_nHeight );
+			int32_t nColorSpace = sMode.m_eColorSpace;
+			bool bSave = true;
 
 			pcReq->FindIPoint( "resolution", &cScrRes );
 			pcReq->FindInt32( "color_space", &nColorSpace );
 			pcReq->FindFloat( "refresh_rate", &sMode.m_vRefreshRate );
-			pcReq->FindFloat( "h_pos", &sMode.m_vHPos );
-			pcReq->FindFloat( "v_pos", &sMode.m_vVPos );
-			pcReq->FindFloat( "h_size", &sMode.m_vHSize );
-			pcReq->FindFloat( "v_size", &sMode.m_vVSize );
+			pcReq->FindBool( "save", &bSave );
 
 			sMode.m_nWidth = cScrRes.x;
 			sMode.m_nHeight = cScrRes.y;
 			sMode.m_eColorSpace = static_cast < color_space > ( nColorSpace );
 
-			if( nDesktop >= 0 && nDesktop <= 32 )
-			{
-				AppserverConfig::GetInstance()->SetDesktopScreenMode( nDesktop, sMode );
-				cReply.AddInt32( "error", 0 );
-			}
-			else
-			{
-				fprintf( stderr, "Error: SrvApplication::DispatchMessage() invalid desktop %d in AR_SET_SCREEN_MODE request\n", nDesktop );
-				cReply.AddInt32( "error", EINVAL );
-			}
+			cReply.AddInt32( "error", AppserverConfig::GetInstance()->SetScreenMode( sMode, bSave ) ? 0 : EINVAL );
 			pcReq->SendReply( &cReply );
 			break;
 		}

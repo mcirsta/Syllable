@@ -18,6 +18,7 @@ MSG_FONT						Γραμματοσειρά
 MSG_KEYBOARD					Πληκτρολόγιο
 MSG_LANGUAGE					Γλώσσα
 MSG_MOUSE						Mouse
+MSG_SCREEN						Οθόνη
 
 MSG_COLOR_COLORS=200			Θέμα Χρώματος
 MSG_COLOR_NORMAL				Εφαρμογή
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Ενεργές Γλώσσες
 MSG_LANGUAGE_ACTIVATE			Ενεργοποίηση Γλώσσας >
 MSG_LANGUAGE_DEACTIVATE			< Απενεργοποίηση Γλώσσας
 MSG_LANGUAGE_NOTE				Τα προγράμματα χρησιμοποιούν τη νέα γλώσσα στην επόμενη εκκίνησή τους.
+
+MSG_SCREEN_RESOLUTION=1000		Ανάλυση
+MSG_SCREEN_ONLY					Ο οδηγός γραφικών δεν έχει άλλη ανάλυση.
+MSG_SCREEN_REFUSED				Ο οδηγός γραφικών απέρριψε αυτή την ανάλυση.
+MSG_SCREEN_OK					ΟΚ
+MSG_SCREEN_CONFIRM				Επιβεβαίωση ανάλυσης
+MSG_SCREEN_CONFIRM_TEXT			Λειτουργεί σωστά η νέα λειτουργία προβολής;\n\nΑν όχι παρακαλούμε περιμένετε και θα επιστρέψετε αυτόματα\nστην παλαιά λειτουργία.
+MSG_SCREEN_YES					Ναι
+MSG_SCREEN_NO					Όχι

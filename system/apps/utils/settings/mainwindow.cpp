@@ -24,6 +24,7 @@ static const struct
 	{ "keyboard", "icons/keyboard.png", ID_MSG_KEYBOARD, CreateKeyboardPage },
 	{ "language", "icons/language.png", ID_MSG_LANGUAGE, CreateLanguagePage },
 	{ "mouse", "icons/mouse.png", ID_MSG_MOUSE, CreateMousePage },
+	{ "screen", "icons/screen.png", ID_MSG_SCREEN, CreateScreenPage },
 };
 static const int NUM_ENTRIES = sizeof( g_asEntries ) / sizeof( g_asEntries[0] );
 

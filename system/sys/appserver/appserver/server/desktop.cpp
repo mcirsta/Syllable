@@ -106,37 +106,11 @@ static struct Desktop
 	SrvWindow *m_pcFirstSystemWindow;
 	SrvWindow *m_pcActiveWindow;
 	SrvWindow *m_apcFocusStack[FOCUS_STACK_SIZE];
-	screen_mode m_sScreenMode;
-	std::string m_cBackdropPath;
 	os::Rect m_cMaxWindowFrame;
 } g_asDesktops[32];
 
-
-void set_desktop_config( int nDesktop, const screen_mode & sMode, const std::string & cBackDropPath )
-{
-	assert( nDesktop >= 0 && nDesktop < 32 );
-
-	g_asDesktops[nDesktop].m_sScreenMode = sMode;
-	g_asDesktops[nDesktop].m_cMaxWindowFrame = os::Rect( 0, 0, sMode.m_nWidth - 1, sMode.m_nHeight - 1 );
-}
-
-
-int get_desktop_config( int *pnActiveDesktop, screen_mode * psMode, std::string * pcBackdropPath )
-{
-	if( *pnActiveDesktop == os::Desktop::ACTIVE_DESKTOP )
-	{
-		*pnActiveDesktop = g_nActiveDesktop;
-	}
-	if( psMode != NULL )
-	{
-		*psMode = g_asDesktops[*pnActiveDesktop].m_sScreenMode;
-	}
-	if( pcBackdropPath != NULL )
-	{
-		*pcBackdropPath = g_asDesktops[*pnActiveDesktop].m_cBackdropPath;
-	}
-	return ( 0 );
-}
+/* Which of the driver's modes it has started with, or -1 */
+static int g_nDefaultMode = -1;
 
 SrvWindow *get_first_window( int nDesktop )
 {
@@ -200,220 +174,119 @@ void set_active_window( SrvWindow * pcWindow, bool bNotifyPrevious )
 		__assertw( g_asDesktops[g_nActiveDesktop].m_pcActiveWindow != pcPrevious );
 }
 
-class ModeCmp
+/* Sets the mode, which all desktops have. When the driver does not have it, as
+ * on another machine than the settings were made on, it stays with the one that
+ * it has; any mode is better than none. Returns whether it is the wanted one. */
+static bool setup_screenmode( const screen_mode & sMode )
 {
-      public:
-	bool operator () ( const screen_mode & cMode1, const screen_mode & cMode2 )
+	std::vector < screen_mode > cModes = { sMode, g_pcDispDrv->GetCurrentScreenMode() };
+	screen_mode sOther;
+	uint i;
+
+	for( int j = 0; j < g_pcDispDrv->GetScreenModeCount(); ++j )
 	{
-		if( BitsPerPixel( cMode1.m_eColorSpace ) != BitsPerPixel( cMode2.m_eColorSpace ) )
+		if( g_pcDispDrv->GetScreenModeDesc( j, &sOther ) )
 		{
-			return ( BitsPerPixel( cMode1.m_eColorSpace ) < BitsPerPixel( cMode2.m_eColorSpace ) );
-		}
-		else
-		{
-			return ( cMode1.m_nWidth < cMode2.m_nWidth );
+			cModes.push_back( sOther );
 		}
 	}
-};
-
-static bool setup_screenmode( int nDesktop, bool bForce )
-{
-	if( bForce == false && nDesktop == g_nActiveDesktop )
+	for( i = 0; i < cModes.size() && g_pcDispDrv->SetScreenMode( cModes[i] ) != 0; ++i )
 	{
-		return ( false );
+		fprintf( stderr, "Error: Failed to set screen mode %dx%d %dbpp\n", cModes[i].m_nWidth, cModes[i].m_nHeight, BitsPerPixel( cModes[i].m_eColorSpace ) );
 	}
-	if( bForce == false && g_nActiveDesktop != -1 && g_asDesktops[nDesktop].m_sScreenMode.m_nWidth == g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_nWidth && g_asDesktops[nDesktop].m_sScreenMode.m_nHeight == g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_nHeight && g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace == g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_eColorSpace )
-	{
-		return ( false );
-	}
-	bool bModeSet = true;
-	
-	if( g_nActiveDesktop != -1 )
-		g_pcTopView->FreeBackbuffers();
-
-	if( g_pcDispDrv->SetScreenMode( g_asDesktops[nDesktop].m_sScreenMode ) != 0 )
-	{
-		bModeSet = false;
-		std::vector < screen_mode > cModes;
-		int nModeCount = g_pcDispDrv->GetScreenModeCount();
-
-		for( int i = 0; i < nModeCount; ++i )
-		{
-			screen_mode sMode;
-
-			if( g_pcDispDrv->GetScreenModeDesc( i, &sMode ) == false )
-			{
-				continue;
-			}
-			cModes.push_back( sMode );
-		}
-		if( cModes.size() == 0 )
-		{
-			fprintf( stderr, "Error: Display driver does not list any screen modes. Please check that your video adapter supports VESA 2.0\n" );
-			fprintf( stderr, "Terminating application server...\n" );
-			exit( 1 );
-		}
-		std::sort( cModes.begin(), cModes.end(  ), ModeCmp(  ) );
-		// Find the mode closest to 640x480
-		for( uint i = 0; i < cModes.size(); ++i )
-		{
-			if( cModes[i].m_nWidth >= 640 || i == cModes.size() - 1 )
-			{
-				if( cModes[i].m_nWidth > 640 && i > 0 )
-				{
-					i--;
-				}
-				fprintf( stderr, "Error: Failed to set screen mode %dx%d %dbpp on desktop %d. Reverting to %dx%d %dbpp\n", g_asDesktops[nDesktop].m_sScreenMode.m_nWidth, g_asDesktops[nDesktop].m_sScreenMode.m_nHeight, BitsPerPixel( g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace ), nDesktop, cModes[i].m_nWidth, cModes[i].m_nHeight, BitsPerPixel( cModes[i].m_eColorSpace ) );
-
-				g_asDesktops[nDesktop].m_sScreenMode.m_nWidth = cModes[i].m_nWidth;
-				g_asDesktops[nDesktop].m_sScreenMode.m_nHeight = cModes[i].m_nHeight;
-				g_asDesktops[nDesktop].m_sScreenMode.m_nBytesPerLine = cModes[i].m_nBytesPerLine;
-				g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace = cModes[i].m_eColorSpace;
-				g_asDesktops[nDesktop].m_sScreenMode.m_vRefreshRate = 60.0f;
-				g_asDesktops[nDesktop].m_cMaxWindowFrame = os::Rect( 0, 0, g_asDesktops[nDesktop].m_sScreenMode.m_nWidth - 1,
-												g_asDesktops[nDesktop].m_sScreenMode.m_nHeight - 1 );
-
-
-				// If this fails we try all the screen-modes before giving up.
-				if( g_pcDispDrv->SetScreenMode( g_asDesktops[nDesktop].m_sScreenMode ) == 0 )
-				{
-					bModeSet = true;
-					break;
-				}
-				for( i = 0; i < cModes.size(); ++i )
-				{
-					fprintf( stderr, "Error: Failed to set screen mode %dx%d %dbpp on desktop %d. Reverting to %dx%d %dbpp\n", g_asDesktops[nDesktop].m_sScreenMode.m_nWidth, g_asDesktops[nDesktop].m_sScreenMode.m_nHeight, BitsPerPixel( g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace ), nDesktop, cModes[i].m_nWidth, cModes[i].m_nHeight, BitsPerPixel( cModes[i].m_eColorSpace ) );
-
-					g_asDesktops[nDesktop].m_sScreenMode.m_nWidth = cModes[i].m_nWidth;
-					g_asDesktops[nDesktop].m_sScreenMode.m_nHeight = cModes[i].m_nHeight;
-					g_asDesktops[nDesktop].m_sScreenMode.m_nBytesPerLine = cModes[i].m_nBytesPerLine;
-					g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace = cModes[i].m_eColorSpace;
-					g_asDesktops[nDesktop].m_sScreenMode.m_vRefreshRate = 60.0f;
-					g_asDesktops[nDesktop].m_cMaxWindowFrame = os::Rect( 0, 0, g_asDesktops[nDesktop].m_sScreenMode.m_nWidth - 1,
-												g_asDesktops[nDesktop].m_sScreenMode.m_nHeight - 1 );
-
-					if( g_pcDispDrv->SetScreenMode( g_asDesktops[nDesktop].m_sScreenMode ) == 0 )
-					{
-						bModeSet = true;
-						break;
-					}
-				}
-
-				break;
-			}
-		}
-	}
-	if( bModeSet == false )
+	if( i == cModes.size() )
 	{
 		fprintf( stderr, "Error: All screen modes failed. Game over!\n" );
 		fprintf( stderr, "Terminating application server...\n" );
 		exit( 1 );
 	}
-	
+
 	AreaInfo_s sFBAreaInfo;
+	const screen_mode sNewMode = g_pcDispDrv->GetCurrentScreenMode();
+
 	get_area_info( g_nFrameBufferArea, &sFBAreaInfo );
-	g_pcScreenBitmap->m_nWidth = g_pcDispDrv->GetCurrentScreenMode().m_nWidth;
-	g_pcScreenBitmap->m_nHeight = g_pcDispDrv->GetCurrentScreenMode().m_nHeight;
-	g_pcScreenBitmap->m_nBytesPerLine = g_pcDispDrv->GetCurrentScreenMode().m_nBytesPerLine;
-	g_pcScreenBitmap->m_eColorSpc = g_pcDispDrv->GetCurrentScreenMode().m_eColorSpace;
+	g_pcScreenBitmap->m_nWidth = sNewMode.m_nWidth;
+	g_pcScreenBitmap->m_nHeight = sNewMode.m_nHeight;
+	g_pcScreenBitmap->m_nBytesPerLine = sNewMode.m_nBytesPerLine;
+	g_pcScreenBitmap->m_eColorSpc = sNewMode.m_eColorSpace;
 	g_pcScreenBitmap->m_pRaster = ( ( uint8_t * )sFBAreaInfo.pAddress ) + g_pcDispDrv->GetFramebufferOffset();
 	g_pcScreenBitmap->m_nVideoMemOffset = g_pcDispDrv->GetFramebufferOffset();
-	// update screenmode with correct nBytesPerLine
-	g_asDesktops[nDesktop].m_sScreenMode.m_nBytesPerLine = g_pcScreenBitmap->m_nBytesPerLine;
-	
-	if( g_nActiveDesktop != -1 )
-	{
-		g_pcTopView->SetFrame( Rect( 0, 0, g_pcScreenBitmap->m_nWidth - 1, g_pcScreenBitmap->m_nHeight - 1 ) );
-		if( g_asDesktops[nDesktop].m_sScreenMode.m_eColorSpace != g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_eColorSpace )
-		{
-			SrvSprite::ColorSpaceChanged();
-		}
-	
-		Point cMousePos = InputNode::GetMousePos();
-
-		cMousePos.x = floor( cMousePos.x * g_asDesktops[nDesktop].m_sScreenMode.m_nWidth / g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_nWidth );
-		cMousePos.y = floor( cMousePos.y * g_asDesktops[nDesktop].m_sScreenMode.m_nHeight / g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_nHeight );
-		InputNode::SetMousePos( cMousePos );
-	}
-	return ( true );
+	return ( i == 0 );
 }
 
-void set_desktop_screenmode( int nDesktop, const screen_mode & sMode )
+/* The windows of the desktop after the room for them has changed from cOldRoom
+ * to what it is now: a maximized one has the new room, and with bScreen, when
+ * the screen has another size, one that is now outside comes in. One without a
+ * border places itself. */
+static void follow_room( int nDesktop, const Rect & cOldRoom, bool bScreen )
 {
-	assert( nDesktop >= 0 && nDesktop < 32 );
-	SrvWindow *pcWindow;
-	int nOldWidth = g_asDesktops[nDesktop].m_sScreenMode.m_nWidth, nOldHeight = g_asDesktops[nDesktop].m_sScreenMode.m_nHeight;
-
-	g_asDesktops[nDesktop].m_sScreenMode = sMode;
-	
-	if( nDesktop == g_nActiveDesktop )
+	for( SrvWindow * pcWindow = g_asDesktops[nDesktop].m_pcFirstWindow; pcWindow != NULL; pcWindow = pcWindow->m_asDTState[nDesktop].m_pcNextWindow )
 	{
-		setup_screenmode( nDesktop, true );
-		g_asDesktops[nDesktop].m_cMaxWindowFrame.left = g_asDesktops[nDesktop].m_cMaxWindowFrame.top = 0;
-		g_asDesktops[nDesktop].m_cMaxWindowFrame.right = g_asDesktops[nDesktop].m_sScreenMode.m_nWidth - 1;
-		g_asDesktops[nDesktop].m_cMaxWindowFrame.bottom = g_asDesktops[nDesktop].m_sScreenMode.m_nHeight - 1;
-		
-		/* The following code copied from set_desktop() */
-		int nMoveTally = 0;
-		
-		/* Notify windows of res change, make sure all windows are on-screen if changing to smaller resolution */
-		for( pcWindow = g_asDesktops[nDesktop].m_pcFirstWindow; pcWindow != NULL; pcWindow = pcWindow->m_asDTState[nDesktop].m_pcNextWindow )
+		/* One that is on several desktops follows the one that is shown, or the first */
+		const uint32_t nMask = pcWindow->GetDesktopMask();
+
+		if( nDesktop != g_nActiveDesktop && ( nMask & ( ( 1U << nDesktop ) - 1 ) || nMask & ( 1U << g_nActiveDesktop ) ) )
 		{
-			Layer *pcTopWid = pcWindow->GetTopView();
-			Rect cFrame = pcWindow->GetFrame();
-			Rect cNewFrame = cFrame;
-			
-			/* If screen resolution has decreased, make sure no windows are offscreen */
-			if( g_asDesktops[nDesktop].m_sScreenMode.m_nWidth < nOldWidth || g_asDesktops[nDesktop].m_sScreenMode.m_nHeight < nOldHeight )
+			continue;
+		}
+		if( ( pcWindow->GetFlags() & WND_NO_BORDER ) == 0 )
+		{
+			pcWindow->GetWndBorder()->FollowRoom( pcWindow->GetAppTarget(), cOldRoom, g_asDesktops[nDesktop].m_cMaxWindowFrame, bScreen );
+			if( nDesktop != g_nActiveDesktop )
 			{
-				bool bMoved = false;
-				/* move a window only if too little (or none) of it is visible; don't resize any windows */
-				if( cFrame.left > g_asDesktops[nDesktop].m_cMaxWindowFrame.right - 32 )
+				for( SrvWindow::DeskTopState_s & sState : pcWindow->m_asDTState )
 				{
-					cNewFrame.left = 5 + 12*(nMoveTally % 6) + g_asDesktops[nDesktop].m_cMaxWindowFrame.left;
-					cNewFrame.right = cNewFrame.left + cFrame.Width();
-					bMoved = true;
-				}
-				if( cFrame.top > g_asDesktops[nDesktop].m_cMaxWindowFrame.bottom - 32 )
-				{
-					cNewFrame.top = 50 + 12*(nMoveTally % 6) + g_asDesktops[nDesktop].m_cMaxWindowFrame.top;
-					cNewFrame.bottom = cNewFrame.top + cFrame.Height();
-					bMoved = true;
-				}
-
-				if( bMoved )
-				{
-					nMoveTally++;
-					if( pcWindow->GetWndBorder() )
-					{
-						cFrame = pcWindow->GetWndBorder()->AlignFrame( cNewFrame );
-					}
-					pcWindow->m_asDTState[nDesktop].m_cFrame = cNewFrame;
-					
-					pcWindow->SetFrame( cNewFrame );
-					pcTopWid->Invalidate( true );  /* Window needs to be redrawn */
-					Messenger *pcTarget = pcWindow->GetAppTarget();
-
-					if( pcTarget != NULL )
-					{
-						Message cMsg( M_WINDOW_FRAME_CHANGED );
-
-						cMsg.AddRect( "_new_frame", cNewFrame );
-						if( pcTarget->SendMessage( &cMsg ) < 0 )
-						{
-							fprintf( stderr, "Error: set_desktop_screenmode() failed to send M_WINDOW_FRAME_CHANGED to %s\n", pcWindow->GetTitle() );
-						}
-					}
+					sState.m_cFrame = pcWindow->GetFrame();
 				}
 			}
+		}
+		if( bScreen )
+		{
 			pcWindow->ScreenModeChanged( IPoint( g_pcScreenBitmap->m_nWidth, g_pcScreenBitmap->m_nHeight ), g_pcScreenBitmap->m_eColorSpc );
 		}
-
-		g_pcTopView->ScreenModeChanged();
-		g_pcTopView->Invalidate( true );
-		g_pcTopView->SetDirtyRegFlags();
-		g_pcTopView->UpdateRegions();
 	}
+}
+
+/* Changes the mode. False when the driver refused it and the old one is back. */
+bool set_screenmode( const screen_mode & sMode )
+{
+	const IPoint cOldSize( g_pcScreenBitmap->m_nWidth, g_pcScreenBitmap->m_nHeight );
+	const color_space eOldSpace = g_pcScreenBitmap->m_eColorSpc;
+
+	SrvSprite::Hide();
+	g_pcTopView->FreeBackbuffers();
+	const bool bSet = setup_screenmode( sMode );
+	const IPoint cSize( g_pcScreenBitmap->m_nWidth, g_pcScreenBitmap->m_nHeight );
+
+	g_pcTopView->SetFrame( Rect( 0, 0, cSize.x - 1, cSize.y - 1 ) );
+	if( g_pcScreenBitmap->m_eColorSpc != eOldSpace )
+	{
+		SrvSprite::ColorSpaceChanged();
+	}
+	for( int i = 0; i < 32; ++i )
+	{
+		/* What the dock has at an edge stays its own */
+		const Rect cOldRoom = g_asDesktops[i].m_cMaxWindowFrame;
+
+		g_asDesktops[i].m_cMaxWindowFrame.right += cSize.x - cOldSize.x;
+		g_asDesktops[i].m_cMaxWindowFrame.bottom += cSize.y - cOldSize.y;
+		follow_room( i, cOldRoom, true );
+	}
+	g_pcTopView->ScreenModeChanged();
+	g_pcTopView->Invalidate( true );
+	g_pcTopView->SetDirtyRegFlags();
+	g_pcTopView->UpdateRegions();
+	SrvSprite::Unhide();
+
+	const Point cMousePos = InputNode::GetMousePos();
+
+	InputNode::SetMousePos( Point( floor( cMousePos.x * cSize.x / cOldSize.x ), floor( cMousePos.y * cSize.y / cOldSize.y ) ) );
+	return ( bSet );
+}
+
+int get_default_screenmode()
+{
+	return ( g_nDefaultMode );
 }
 
 
@@ -638,57 +511,19 @@ void set_desktop( int nDesktop, bool bNotifyActiveWnd )
 	/* deactivate active window of old desktop */
 	if( bNotifyActiveWnd && g_asDesktops[g_nActiveDesktop].m_pcActiveWindow != NULL ) { g_asDesktops[g_nActiveDesktop].m_pcActiveWindow->WindowActivated( false ); }
 	
-	bool bScreenModeChanged = setup_screenmode( nDesktop, false );
-	/* Has screen resolution decreased? */
-	bool bResolutionDecreased = ( (g_asDesktops[nDesktop].m_sScreenMode.m_nWidth < g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_nWidth) || (g_asDesktops[nDesktop].m_sScreenMode.m_nHeight < g_asDesktops[g_nActiveDesktop].m_sScreenMode.m_nHeight) );
-	
 	g_nActiveDesktop = nDesktop;
 
 	SrvWindow *pcWindow;
 
-	int nMoveTally = 0;
 	for( pcWindow = g_asDesktops[nDesktop].m_pcFirstWindow; pcWindow != NULL; pcWindow = pcWindow->m_asDTState[nDesktop].m_pcNextWindow )
 	{
 		Layer *pcTopWid = pcWindow->GetTopView();
-		Rect cFrame = pcWindow->m_asDTState[nDesktop].m_cFrame;
-		Rect cNewFrame = cFrame;
 
 		g_pcTopView->AddChild( pcTopWid, false );
 		/* Make sure all windows are unfocused */
 		if( pcWindow->GetDecorator() ) pcWindow->GetDecorator()->SetFocusState( false );  /* GetDecorator() could be NULL for bitmap windows? */
 
 		cViews.erase( pcTopWid );
-
-		/* If changing to desktop with smaller resolution, make sure no windows are offscreen */
-		/* The following code is re-used in set_desktop_screenmode() */
-		if( bResolutionDecreased )
-		{
-			bool bMoved = false;
-            /* move window only if it is almost completely offscreen (left/top edge is within 32 pixels of screen edge). never resize */
-			if( cFrame.left > g_asDesktops[nDesktop].m_cMaxWindowFrame.right - 32 )
-			{
-				cNewFrame.left = 5 + 12*(nMoveTally % 6) + g_asDesktops[nDesktop].m_cMaxWindowFrame.left;
-				cNewFrame.right = cNewFrame.left + cFrame.Width();
-				bMoved = true;
-			}
-			if( cFrame.top > g_asDesktops[nDesktop].m_cMaxWindowFrame.bottom - 32 )
-			{
-				cNewFrame.top = 50 + 12*(nMoveTally % 6) + g_asDesktops[nDesktop].m_cMaxWindowFrame.top;
-				cNewFrame.bottom = cNewFrame.top + cFrame.Height();
-				bMoved = true;
-			}
-
-			if( bMoved )
-			{
-				if( pcWindow->GetWndBorder() )
-				{
-					cNewFrame = pcWindow->GetWndBorder()->AlignFrame( cNewFrame );
-				}
-				pcWindow->m_asDTState[nDesktop].m_cFrame = cNewFrame;
-				nMoveTally++;
-			}
-		}
-		/* TODO: compensate for window borders when calculating new positions, using pcWindow->GetDecorator()->GetBorderSize() [see wndborder.cpp line 655] */
 
 		if( pcWindow->GetFrame() != pcWindow->m_asDTState[nDesktop].m_cFrame )
 		{
@@ -708,10 +543,6 @@ void set_desktop( int nDesktop, bool bNotifyActiveWnd )
 			}
 		}
 		pcWindow->DesktopActivated( nDesktop, true, IPoint( g_pcScreenBitmap->m_nWidth, g_pcScreenBitmap->m_nHeight ), g_pcScreenBitmap->m_eColorSpc );
-		if( bScreenModeChanged )
-		{
-			pcWindow->ScreenModeChanged( IPoint( g_pcScreenBitmap->m_nWidth, g_pcScreenBitmap->m_nHeight ), g_pcScreenBitmap->m_eColorSpc );
-		}
 	}
 	/* Activate the new desktop's active window */
 	if( bNotifyActiveWnd ) {
@@ -726,11 +557,6 @@ void set_desktop( int nDesktop, bool bNotifyActiveWnd )
 		}
 	}
 	
-	if( bScreenModeChanged )
-	{
-		g_pcTopView->Invalidate( true );
-	}
-
 	std::set < Layer * >::iterator i;
 	for( i = cViews.begin(); i != cViews.end(  ); ++i )
 	{
@@ -763,7 +589,18 @@ void set_desktop_max_window_frame( int nDesktop, os::Rect cFrame )
 	if( nDesktop == os::Desktop::ACTIVE_DESKTOP )
 		nDesktop = g_nActiveDesktop;
 	__assertw( nDesktop >= 0 && nDesktop < 32 );
+	const Rect cOldRoom = g_asDesktops[nDesktop].m_cMaxWindowFrame;
+
+	if( cFrame == cOldRoom )
+		return;
 	g_asDesktops[nDesktop].m_cMaxWindowFrame = cFrame;
+	follow_room( nDesktop, cOldRoom, false );
+	if( nDesktop == g_nActiveDesktop )
+	{
+		SrvSprite::Hide();
+		g_pcTopView->UpdateRegions( false );
+		SrvSprite::Unhide();
+	}
 }
 
 /* Takes the driver that the open graphics device nFd names, which keeps the
@@ -837,7 +674,7 @@ static bool start_gfx_driver( int nFd, const char *pzDevPath )
 
 bool init_desktops()
 {
-	g_pcScreenBitmap = new SrvBitmap( 0, 0, g_asDesktops[0].m_sScreenMode.m_eColorSpace, NULL, 0 );
+	g_pcScreenBitmap = new SrvBitmap( 0, 0, CS_RGB32, NULL, 0 );
 	g_pcScreenBitmap->m_bVideoMem = true;
 	g_pcScreenBitmap->m_nFlags = Bitmap::NO_ALPHA_CHANNEL;
 
@@ -906,16 +743,29 @@ bool init_desktops()
 	g_pcScreenBitmap->m_hArea = g_nFrameBufferArea;
 	g_pcScreenBitmap->m_pRaster = ( uint8_t * )sFBAreaInfo.pAddress;
 
-	/* A desktop that the settings have no mode for gets the driver's own */
-	for( uint i = 0; i < sizeof( g_asDesktops ) / sizeof( g_asDesktops[0] ); ++i )
+	/* Without a resolution in the settings it is the driver's own */
+	const IPoint cResolution = AppserverConfig::GetInstance()->GetResolution();
+
+	screen_mode sMode = g_pcDispDrv->GetCurrentScreenMode();
+	screen_mode sOther;
+
+	for( int i = 0; i < g_pcDispDrv->GetScreenModeCount(); ++i )
 	{
-		if( g_asDesktops[i].m_sScreenMode.m_nWidth == 0 )
+		if( g_pcDispDrv->GetScreenModeDesc( i, &sOther ) && sOther.m_nWidth == sMode.m_nWidth && sOther.m_nHeight == sMode.m_nHeight && sOther.m_eColorSpace == sMode.m_eColorSpace )
 		{
-			set_desktop_config( i, g_pcDispDrv->GetCurrentScreenMode(), "" );
+			g_nDefaultMode = i;
 		}
 	}
-
-	setup_screenmode( 0, false );
+	if( cResolution.x > 0 )
+	{
+		sMode.m_nWidth = cResolution.x;
+		sMode.m_nHeight = cResolution.y;
+	}
+	setup_screenmode( sMode );
+	for( auto & sDesktop : g_asDesktops )
+	{
+		sDesktop.m_cMaxWindowFrame = Rect( 0, 0, g_pcScreenBitmap->m_nWidth - 1, g_pcScreenBitmap->m_nHeight - 1 );
+	}
 
 	g_nActiveDesktop = 0;
 	g_pcTopView = new TopLayer( g_pcScreenBitmap );

@@ -87,7 +87,7 @@ public:
     status_t	SetKeymap( const char* pzName );
     status_t	SetKeyboardTimings( int nDelay, int nRepeat );
     
-    int			GetScreenModeCount();
+    int			GetScreenModeCount( int* pnDefault = NULL );
     int			GetScreenModeInfo( int nIndex, screen_mode* psMode );
 
     void		SetWindowDecorator( const char* pzPath );
@@ -140,7 +140,7 @@ private:
     int   LockDesktop( int nDesktop, Message* pcDesktopParams );
     int	  UnlockDesktop( int nCookie );
     int   SwitchDesktop( int nDesktop );
-    void  SetScreenMode( int nDesktop, uint32_t nValidityMask, screen_mode* psMode );
+    bool  SetScreenMode( const screen_mode& sMode, bool bSave );
   
     int  CreateBitmap( int nWidth, int nHeight, color_space eColorSpc,
 		      uint32_t nFlags, int* phHandle, int* phArea );

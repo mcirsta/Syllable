@@ -49,7 +49,6 @@ public:
     void	     	 						SetSizeLimits( const os::Point& cMinSize, const os::Point& cMaxSize );
     void	     	 						GetSizeLimits( os::Point* pcMinSize, os::Point* pcMaxSize );
     void		 							SetAlignment( const os::IPoint& cSize, const os::IPoint& cSizeOffset, const os::IPoint& cPos, const os::IPoint& cPosOffset );
-    os::Rect	 							AlignFrame( const os::Rect& cFrame );
     
     virtual void	 						SetFrame( const os::Rect& cRect );
     virtual void	 						Paint( const os::IRect& cUpdateRect, bool bUpdate = false );
@@ -59,7 +58,10 @@ public:
     void									MouseUp( os::Messenger* pcAppTarget, const os::Point& cPos, int nButton );
     void									WndMoveReply( os::Messenger* pcAppTarget );
     bool 									HasPendingSizeEvents() const;
+    void									FollowRoom( os::Messenger* pcAppTarget, const os::Rect& cOldRoom, const os::Rect& cRoom, bool bScreen );
 private:
+    void									TellFrame( os::Messenger* pcAppTarget, const os::IRect& cFrame );
+    os::IRect								GetMaxFrame( const os::Rect& cRoom );
     os::IPoint								GetHitPointBase() const;
     os::IRect								AlignRect( const os::IRect& cRect, const os::IRect& cBorders );
     void									DoSetFrame( const os::Rect& cRect );

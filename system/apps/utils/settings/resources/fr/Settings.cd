@@ -18,6 +18,7 @@ MSG_FONT						Police
 MSG_KEYBOARD					Clavier
 MSG_LANGUAGE					Langue
 MSG_MOUSE						Souris
+MSG_SCREEN						Écran
 
 MSG_COLOR_COLORS=200			Schéma de couleurs
 MSG_COLOR_NORMAL				Application
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Langues actives
 MSG_LANGUAGE_ACTIVATE			Activer la langue >
 MSG_LANGUAGE_DEACTIVATE			< Désactiver la langue
 MSG_LANGUAGE_NOTE				Les programmes utilisent la nouvelle langue à leur prochain démarrage.
+
+MSG_SCREEN_RESOLUTION=1000		Résolution
+MSG_SCREEN_ONLY					Le pilote graphique n'a pas d'autre résolution.
+MSG_SCREEN_REFUSED				Le pilote graphique a refusé cette résolution.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Confirmation de changement de résolution
+MSG_SCREEN_CONFIRM_TEXT			Ce nouveau mode vidéo fonctionne-t-il correctement?\n\nSi ce n'est pas le cas, veuillez patienter et vous retournerez\nautomatiquement à l'ancien mode.
+MSG_SCREEN_YES					Oui
+MSG_SCREEN_NO					Non

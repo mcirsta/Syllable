@@ -18,6 +18,7 @@ MSG_FONT						Fontes
 MSG_KEYBOARD					Teclado
 MSG_LANGUAGE					Idiomas
 MSG_MOUSE						Mouse
+MSG_SCREEN						Tela
 
 MSG_COLOR_COLORS=200			Esquema de Cores
 MSG_COLOR_NORMAL				Aplicativo
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Idiomas Ativados
 MSG_LANGUAGE_ACTIVATE			Ativar Idioma >
 MSG_LANGUAGE_DEACTIVATE			< Desativar Idioma
 MSG_LANGUAGE_NOTE				Os programas usam o novo idioma na próxima vez que forem iniciados.
+
+MSG_SCREEN_RESOLUTION=1000		Resolução
+MSG_SCREEN_ONLY					O driver gráfico não tem outra resolução.
+MSG_SCREEN_REFUSED				O driver gráfico recusou esta resolução.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Confirmar resolução
+MSG_SCREEN_CONFIRM_TEXT			A nova resolução está funcionando perfeitamente?\n\nCaso não esteja, aguarde que automaticamente ela\nretornará à resolução antiga.
+MSG_SCREEN_YES					Sim
+MSG_SCREEN_NO					Não

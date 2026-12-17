@@ -29,6 +29,9 @@
  *   desk applications
  *	prints the names and programs of the applications, as that registrar
  *	gives them
+ *   desk mode WIDTH HEIGHT
+ *	asks for that resolution of the screen and prints the one that it has
+ *	then, with "refused" when the graphics driver does not have it
  *   desk picture FILE.png|FILE.jpg WIDTH HEIGHT [BLOCK [ROWS]]
  *	writes a picture with blocks of BLOCK x BLOCK pixels, 100 if it is not
  *	given, red, green and blue in turn; a PNG file ends after about
@@ -51,6 +54,7 @@
 
 #include <appserver/protocol.h>
 #include <gui/bitmap.h>
+#include <gui/desktop.h>
 #include <gui/image.h>
 #include <storage/file.h>
 #include <storage/memfile.h>
@@ -374,6 +378,16 @@ static int picture( const char *pzFile, int nWidth, int nHeight, int nBlock, int
 	return ( fclose( psFile ) != 0 );
 }
 
+static int set_mode( int nWidth, int nHeight )
+{
+	new os::Application( "application/x-vnd.syllable-desk" );
+	const bool bSet = os::Desktop().SetResolution( nWidth, nHeight );
+	const os::IPoint cSize = os::Desktop().GetResolution();
+
+	printf( "%dx%d%s\n", cSize.x, cSize.y, bSet ? "" : ", refused" );
+	return ( bSet ? 0 : 1 );
+}
+
 int main( int argc, char **argv )
 {
 	if ( argc >= 4 && strcmp( argv[1], "waits" ) == 0 )
@@ -408,6 +422,10 @@ int main( int argc, char **argv )
 	if ( argc == 2 && strcmp( argv[1], "applications" ) == 0 )
 	{
 		return ( applications() );
+	}
+	if ( argc == 4 && strcmp( argv[1], "mode" ) == 0 )
+	{
+		return ( set_mode( atoi( argv[2] ), atoi( argv[3] ) ) );
 	}
 	if ( argc == 2 && strcmp( argv[1], "minimize" ) == 0 )
 	{

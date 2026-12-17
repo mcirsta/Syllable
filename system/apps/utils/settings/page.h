@@ -34,5 +34,6 @@ Page* CreateFontPage();
 Page* CreateKeyboardPage();
 Page* CreateLanguagePage();
 Page* CreateMousePage();
+Page* CreateScreenPage();
 
 #endif

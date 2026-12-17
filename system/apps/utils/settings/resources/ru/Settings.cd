@@ -18,6 +18,7 @@ MSG_FONT						Шрифт
 MSG_KEYBOARD					Клавиатура
 MSG_LANGUAGE					Язык
 MSG_MOUSE						Mouse
+MSG_SCREEN						Экран
 
 MSG_COLOR_COLORS=200			Цветовая схема
 MSG_COLOR_NORMAL				Приложение
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Активно используемые языки
 MSG_LANGUAGE_ACTIVATE			Активировать язык >
 MSG_LANGUAGE_DEACTIVATE			< Деактивировать язык
 MSG_LANGUAGE_NOTE				Программы используют новый язык при следующем запуске.
+
+MSG_SCREEN_RESOLUTION=1000		Разрешение
+MSG_SCREEN_ONLY					У графического драйвера нет других разрешений.
+MSG_SCREEN_REFUSED				Графический драйвер отклонил это разрешение.
+MSG_SCREEN_OK					ОК
+MSG_SCREEN_CONFIRM				Подтвердить разрешение
+MSG_SCREEN_CONFIRM_TEXT			Правильно ли работает новый видеорежим?\n\nЕсли нет, пожалуйста, подождите и Вы автоматически\nвернётесь к старому режиму.
+MSG_SCREEN_YES					Да
+MSG_SCREEN_NO					Нет

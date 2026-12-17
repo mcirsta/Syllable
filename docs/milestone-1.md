@@ -590,3 +590,17 @@ It showed these faults, all from 0.6.7 unless it says otherwise:
 - The window to open or save a file offered places that are not there any more (`/applications`, `/system`), began in the list of files when a name was to be typed, and gave an empty name or that of a folder to the program as a file.
 
 What it costs, in Release: the editor is 197 KB, the monitor 113 KB, 0.6.7's other 48 pictures 4.4 MB. The CD image grows from 20.8 MB to 24.9 MB, which is 20%, almost all of it pictures (owner); they cost nothing but the space until one is chosen. The monitor wakes 13 times in 5 seconds at its normal speed, and uses 1 to 3% of a processor in QEMU without KVM. Nothing new runs while neither program is open.
+
+**The resolution of the screen (2026-12-17).** The settings have the entry Screen, in the place of 0.6.7's program: the resolutions that the graphics driver has, and after Apply the question whether the new one can be seen. Without an answer the old one is back after 15 seconds, and also when the window is closed or the user logs out. Only what was answered with Yes is in `/etc/appserver.conf`, as `Resolution = 1024 768`. Without that line, or when the driver does not have that resolution, as when the disk is in another machine now, the screen has the driver's own. All desktops have the same one (owner): 0.6.7 had a mode for each of its 32 desktops and changed it with the desktop, which is gone.
+
+In QEMU the screen has one resolution, which the page says. So `settings_test` only asks for another one, which is refused, and starts the application server with one from another machine in its file. The change itself was tried by hand, on Hyper-V with its own driver and in QEMU with a driver for the trial.
+
+Nobody had changed the mode on our system while the desktop runs. The pictures, the dock, the login window and the pointer followed; these were wrong, all from 0.6.7:
+
+- A maximized window kept the size of the old screen. It follows now, also when the dock goes to another edge.
+- A window that was partly outside of the smaller screen stayed so, and its buttons could not be reached.
+- When the driver refused a mode, the program was told that it had it, and the server took the one that is nearest to 640x480 instead of the one that it had.
+- A change of any setting wrote the modes of all desktops to the file, so that they stayed when the disk was started on a machine with another screen.
+- The server let a request for a 33rd desktop through, where it has 32.
+
+The application server is 25 KB smaller, 472 KB; `/usr/bin/Settings` grows by 30 KB to 333 KB.

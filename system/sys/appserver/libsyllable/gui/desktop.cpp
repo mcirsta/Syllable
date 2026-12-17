@@ -69,10 +69,6 @@ Desktop::Desktop( int nDesktop )
 	cDesktopParams.FindInt( "bytes_per_line", &m->m_psScreenMode->m_nBytesPerLine );
 	cDesktopParams.FindInt32( "color_space", &nColorSpace );
 	cDesktopParams.FindFloat( "refresh_rate", &m->m_psScreenMode->m_vRefreshRate );
-	cDesktopParams.FindFloat( "h_pos", &m->m_psScreenMode->m_vHPos );
-	cDesktopParams.FindFloat( "v_pos", &m->m_psScreenMode->m_vVPos );
-	cDesktopParams.FindFloat( "h_size", &m->m_psScreenMode->m_vHSize );
-	cDesktopParams.FindFloat( "v_size", &m->m_psScreenMode->m_vVSize );
 
 	m->m_psScreenMode->m_nWidth = cResolution.x;
 	m->m_psScreenMode->m_nHeight = cResolution.y;
@@ -134,41 +130,47 @@ void *Desktop::GetFrameBuffer()
 	return ( m->m_pFrameBuffer );
 }
 
-bool Desktop::SetScreenMode( screen_mode * psMode )
+/** Change the screen mode.
+ * \par Description:
+ * The mode is that of all desktops. Windows that would be outside of a smaller
+ * screen are moved, and maximized ones follow it.
+ * \param psMode - One of the modes that Application::GetScreenModeInfo() lists.
+ * \param bSave - Whether the resolution is also that of the next start.
+ * \return False if the graphics driver refused the mode; the old one stays.
+ *****************************************************************************/
+bool Desktop::SetScreenMode( const screen_mode * psMode, bool bSave )
 {
-	m->m_psScreenMode->m_nWidth = psMode->m_nWidth;
-	m->m_psScreenMode->m_nHeight = psMode->m_nHeight;
-	m->m_psScreenMode->m_eColorSpace = psMode->m_eColorSpace;
-	m->m_psScreenMode->m_vRefreshRate = psMode->m_vRefreshRate;
-	m->m_psScreenMode->m_vHPos = psMode->m_vHPos;
-	m->m_psScreenMode->m_vVPos = psMode->m_vVPos;
-	m->m_psScreenMode->m_vHSize = psMode->m_vHSize;
-	m->m_psScreenMode->m_vVSize = psMode->m_vVSize;
-	Application::GetInstance()->SetScreenMode( m->m_nDesktop, 0, m->m_psScreenMode );
+	if( Application::GetInstance()->SetScreenMode( *psMode, bSave ) == false )
+	{
+		return ( false );
+	}
+	*m->m_psScreenMode = *psMode;
 	return ( true );
 }
 
 bool Desktop::SetResolution( int nWidth, int nHeight )
 {
-	m->m_psScreenMode->m_nWidth = nWidth;
-	m->m_psScreenMode->m_nHeight = nHeight;
+	screen_mode sMode = *m->m_psScreenMode;
 
-	Application::GetInstance()->SetScreenMode( m->m_nDesktop, 0, m->m_psScreenMode );
-	return ( true );
+	sMode.m_nWidth = nWidth;
+	sMode.m_nHeight = nHeight;
+	return ( SetScreenMode( &sMode ) );
 }
 
 bool Desktop::SetColorSpace( color_space eColorSpace )
 {
-	m->m_psScreenMode->m_eColorSpace = eColorSpace;
-	Application::GetInstance()->SetScreenMode( m->m_nDesktop, 0, m->m_psScreenMode );
-	return ( true );
+	screen_mode sMode = *m->m_psScreenMode;
+
+	sMode.m_eColorSpace = eColorSpace;
+	return ( SetScreenMode( &sMode ) );
 }
 
 bool Desktop::SetRefreshRate( float vRefreshRate )
 {
-	m->m_psScreenMode->m_vRefreshRate = vRefreshRate;
-	Application::GetInstance()->SetScreenMode( m->m_nDesktop, 0, m->m_psScreenMode );
-	return ( true );
+	screen_mode sMode = *m->m_psScreenMode;
+
+	sMode.m_vRefreshRate = vRefreshRate;
+	return ( SetScreenMode( &sMode ) );
 }
 
 bool Desktop::Activate() const

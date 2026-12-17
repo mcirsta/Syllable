@@ -16,6 +16,7 @@ MSG_FONT						Font
 MSG_KEYBOARD					Keyboard
 MSG_LANGUAGE					Language
 MSG_MOUSE						Mouse
+MSG_SCREEN						Screen
 
 MSG_COLOR_COLORS=200			Colours
 MSG_COLOR_NORMAL				Application
@@ -97,3 +98,12 @@ MSG_LANGUAGE_ACTIVE				Active Languages
 MSG_LANGUAGE_ACTIVATE			Activate Language >
 MSG_LANGUAGE_DEACTIVATE			< Deactivate Language
 MSG_LANGUAGE_NOTE				Programs have the new language the next time they are started.
+
+MSG_SCREEN_RESOLUTION=1000		Resolution
+MSG_SCREEN_ONLY					The graphics driver has no other resolution.
+MSG_SCREEN_REFUSED				The graphics driver refused this resolution.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Confirmation
+MSG_SCREEN_CONFIRM_TEXT			Are the new display settings working properly?\n\nIf not, please wait and the previous settings will be restored.
+MSG_SCREEN_YES					Yes
+MSG_SCREEN_NO					No

@@ -210,12 +210,6 @@ void Desktop::ScreenModeChanged( const os::IPoint& cRes, os::color_space eSpace 
 	LoadBackground();
 }
 
-void Desktop::DesktopActivated( int nDesktop, bool bActive )
-{
-	if( bActive && GetFrame() != get_screen() )
-		ScreenModeChanged( os::IPoint( get_screen().Size() ), os::CS_NO_COLOR_SPACE );
-}
-
 static int is_startup_file( const struct dirent* psEntry )
 {
 	return( psEntry->d_name[0] != '.' && strstr( psEntry->d_name, "Disabled" ) == NULL );

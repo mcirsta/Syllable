@@ -18,6 +18,7 @@ MSG_FONT						Fuente
 MSG_KEYBOARD					Teclado
 MSG_LANGUAGE					Idioma
 MSG_MOUSE						Ratón
+MSG_SCREEN						Pantalla
 
 MSG_COLOR_COLORS=200			Esquema de colores
 MSG_COLOR_NORMAL				Aplicación
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Idiomas Activos
 MSG_LANGUAGE_ACTIVATE			Activar Idioma >
 MSG_LANGUAGE_DEACTIVATE			< Desactivar Idioma
 MSG_LANGUAGE_NOTE				Los programas usan el nuevo idioma la próxima vez que se inician.
+
+MSG_SCREEN_RESOLUTION=1000		Resolución
+MSG_SCREEN_ONLY					El controlador gráfico no tiene otra resolución.
+MSG_SCREEN_REFUSED				El controlador gráfico ha rechazado esta resolución.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Confirmar resolución
+MSG_SCREEN_CONFIRM_TEXT			¿El nuevo modo de video funciona correctamente?\n\nSi no es así, espera un poco y automáticamente\nregresarás al modo de video anterior.
+MSG_SCREEN_YES					Sí
+MSG_SCREEN_NO					No

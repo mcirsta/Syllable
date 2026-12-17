@@ -18,6 +18,7 @@ MSG_FONT						Betükészlet
 MSG_KEYBOARD					Billentyüzet
 MSG_LANGUAGE					Nyelv
 MSG_MOUSE						Egér
+MSG_SCREEN						Képernyö
 
 MSG_COLOR_COLORS=200			Színösszeállítás
 MSG_COLOR_NORMAL				Alkalmazás-panel
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Aktivált nyelvek
 MSG_LANGUAGE_ACTIVATE			Nyelv aktiválása >
 MSG_LANGUAGE_DEACTIVATE			< Nyelv deaktiválása
 MSG_LANGUAGE_NOTE				A programok a következő indításukkor használják az új nyelvet.
+
+MSG_SCREEN_RESOLUTION=1000		Felbontás
+MSG_SCREEN_ONLY					A grafikus meghajtónak nincs más felbontása.
+MSG_SCREEN_REFUSED				A grafikus meghajtó elutasította ezt a felbontást.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Megjelenítési mód megerösítése
+MSG_SCREEN_CONFIRM_TEXT			Szeretnéd használni ezt a beállítást?\n\nHa nem, akkor várj\nés visszaáll az elözö beállításra.
+MSG_SCREEN_YES					Igen
+MSG_SCREEN_NO					Nem

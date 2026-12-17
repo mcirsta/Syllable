@@ -236,12 +236,24 @@ std::string AppserverConfig::GetWindowDecoratorPath() const
 	return ( m_cWindowDecoratorPath );
 }
 
-void AppserverConfig::SetDesktopScreenMode( int nDesktop, const screen_mode & sMode )
+/* With bSave the resolution is for the next start too; without, only what is
+ * on the screen changes. False when the driver refused the mode. */
+bool AppserverConfig::SetScreenMode( const screen_mode & sMode, bool bSave )
 {
 	g_cLayerGate.Close();
-	set_desktop_screenmode( nDesktop, sMode );
+	const bool bSet = set_screenmode( sMode );
 	g_cLayerGate.Open();
-	m_bDirty = true;
+	if( bSet && bSave )
+	{
+		m_cResolution = IPoint( sMode.m_nWidth, sMode.m_nHeight );
+		m_bDirty = true;
+	}
+	return ( bSet );
+}
+
+IPoint AppserverConfig::GetResolution() const
+{
+	return ( m_cResolution );
 }
 
 void AppserverConfig::SetDefaultColor( default_color_t eIndex, const Color32_s & sColor )
@@ -456,91 +468,13 @@ int AppserverConfig::LoadConfig( FILE *hFile, bool bActivateConfig )
 		{
 			continue;
 		}
-		if( match_name( "Desktop", zLineBuf ) )
+		if( match_name( "Resolution", zLineBuf ) )
 		{
-			int nDesktop, nWidth, nHeight;
-			screen_mode sMode;
-			char zBackDropPath[1024];
-			char zColorSpace[16];
-			bool bValid = false;
+			int nWidth, nHeight;
 
-			if( sscanf( zLineBuf, "Desktop %d = %d %d %f %f %f %f %f %15s %1023s\n", &nDesktop, &nWidth, &nHeight, &sMode.m_vHPos, &sMode.m_vVPos, &sMode.m_vHSize, &sMode.m_vVSize, &sMode.m_vRefreshRate, zColorSpace, zBackDropPath ) == 10 )
+			if( sscanf( zLineBuf, "Resolution = %d %d\n", &nWidth, &nHeight ) == 2 && nWidth > 0 && nHeight > 0 )
 			{
-				bValid = true;
-			}
-			else if( sscanf( zLineBuf, "Desktop %d = %d %d %15s %1023s\n", &nDesktop, &nWidth, &nHeight, zColorSpace, zBackDropPath ) == 5 )
-			{
-				sMode.m_vHPos = 80.0f;
-				sMode.m_vVPos = 50.0f;
-				sMode.m_vHSize = 70.0f;
-				sMode.m_vVSize = 80.0f;
-				sMode.m_vRefreshRate = 60.0f;
-
-				bValid = true;
-			}
-			if( bValid )
-			{
-				sMode.m_nWidth = nWidth;
-				sMode.m_nHeight = nHeight;
-
-				if( strcmp( zColorSpace, "RGB32" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_RGB32;
-				}
-				else if( strcmp( zColorSpace, "RGB24" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_RGB24;
-				}
-				else if( strcmp( zColorSpace, "RGB16" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_RGB16;
-				}
-				else if( strcmp( zColorSpace, "RGB15" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_RGB15;
-				}
-				else if( strcmp( zColorSpace, "CMAP8" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_CMAP8;
-				}
-				else if( strcmp( zColorSpace, "GRAY8" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_GRAY8;
-				}
-				else if( strcmp( zColorSpace, "GRAY1" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_GRAY1;
-				}
-				else if( strcmp( zColorSpace, "YUV422" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_YUV422;
-				}
-				else if( strcmp( zColorSpace, "YUV411" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_YUV411;
-				}
-				else if( strcmp( zColorSpace, "YUV420" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_YUV420;
-				}
-				else if( strcmp( zColorSpace, "YUV444" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_YUV444;
-				}
-				else if( strcmp( zColorSpace, "YUV9" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_YUV9;
-				}
-				else if( strcmp( zColorSpace, "YUV12" ) == 0 )
-				{
-					sMode.m_eColorSpace = CS_YUV12;
-				}
-				else
-				{
-					fprintf( stderr, "Invalid color-space at line %d in appserver config file\n", nLine );
-					sMode.m_eColorSpace = CS_RGB16;
-				}
-				set_desktop_config( nDesktop, sMode, zBackDropPath );
+				m_cResolution = IPoint( nWidth, nHeight );
 			}
 			else
 			{
@@ -732,65 +666,10 @@ int AppserverConfig::SaveConfig()
 		return ( -1 );
 	}
 
-	for( int i = 0; i < 32; ++i )
+	if( m_cResolution.x > 0 )
 	{
-		screen_mode sMode;
-
-		std::string cBackdropPath;
-		const char *pzColorSpace;
-
-		get_desktop_config( &i, &sMode, &cBackdropPath );
-
-		switch ( sMode.m_eColorSpace )
-		{
-		case CS_RGB32:
-			pzColorSpace = "RGB32";
-			break;
-		case CS_RGB24:
-			pzColorSpace = "RGB24";
-			break;
-		case CS_RGB16:
-			pzColorSpace = "RGB16";
-			break;
-		case CS_RGB15:
-			pzColorSpace = "RGB15";
-			break;
-		case CS_CMAP8:
-			pzColorSpace = "CMAP8";
-			break;
-		case CS_GRAY8:
-			pzColorSpace = "GRAY8";
-			break;
-		case CS_GRAY1:
-			pzColorSpace = "GRAY1";
-			break;
-		case CS_YUV422:
-			pzColorSpace = "YUV422";
-			break;
-		case CS_YUV411:
-			pzColorSpace = "YUV411";
-			break;
-		case CS_YUV420:
-			pzColorSpace = "YUV420";
-			break;
-		case CS_YUV444:
-			pzColorSpace = "YUV444";
-			break;
-		case CS_YUV9:
-			pzColorSpace = "YUV9";
-			break;
-		case CS_YUV12:
-			pzColorSpace = "YUV12";
-			break;
-		default:
-			pzColorSpace = "INV";
-			break;
-		}
-
-		fprintf( hFile, "Desktop %02d = %4d %4d %.2f %.2f %.2f %.2f %.2f %6s \"%s\"\n", i, sMode.m_nWidth, sMode.m_nHeight, sMode.m_vHPos, sMode.m_vVPos, sMode.m_vHSize, sMode.m_vVSize, sMode.m_vRefreshRate, pzColorSpace, cBackdropPath.c_str() );
+		fprintf( hFile, "Resolution = %d %d\n\n", m_cResolution.x, m_cResolution.y );
 	}
-
-	fprintf( hFile, "\n" );
 
 	std::map <std::string, os::font_properties >::iterator cIterator;
 

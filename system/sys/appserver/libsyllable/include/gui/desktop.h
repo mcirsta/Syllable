@@ -52,7 +52,7 @@ public:
     IPoint	GetResolution() const;
     color_space	GetColorSpace() const;
     void*	GetFrameBuffer();
-    bool	SetScreenMode( screen_mode* psMode );
+    bool	SetScreenMode( const screen_mode* psMode, bool bSave = true );
     bool	SetResolution( int nWidth, int nHeight );
     bool	SetColorSpace( color_space eColorSpace );
     bool	SetRefreshRate( float vRefreshRate );

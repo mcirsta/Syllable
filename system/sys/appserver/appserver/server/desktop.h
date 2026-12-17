@@ -25,9 +25,8 @@
 
 bool init_desktops();
 
-void set_desktop_config( int nDesktop, const os::screen_mode& sMode, const std::string& cBackDropPath );
-int  get_desktop_config( int* pnActiveDesktop, os::screen_mode* psMode, std::string* pcBackdropPath );
-void set_desktop_screenmode( int nDesktop, const os::screen_mode& sMode );
+bool set_screenmode( const os::screen_mode& sMode );
+int  get_default_screenmode();
 
 int get_active_desktop();
 int get_prev_desktop();
@@ -42,9 +41,6 @@ void add_window_to_desktop( SrvWindow* pcWindow );
 void remove_window_from_desktop( SrvWindow* pcWindow );
 void remove_from_focusstack( SrvWindow* pcWindow );
 void set_desktop( int nNum, bool bNotifyActiveWnd = true );
-
-//void set_desktop_screenmode( int nDesktop, int nWidth, int nHeight, os::color_space eColorSpace, float vRefreshRate,
-//			     float vHPos, float vVPos, float vHSize, float vVSize );
 
 #endif // __F_DESKTOP_H__
 

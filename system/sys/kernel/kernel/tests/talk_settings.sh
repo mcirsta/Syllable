@@ -113,11 +113,23 @@ varied()
 	! uniform "$1"
 }
 
+# as NAME PLACE: whether the place is as in the picture NAME
+as()
+{
+	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/$1.ppm" "$2" | cksum)" ]
+}
+
+# other NAME PLACE: whether it is not
+other()
+{
+	! as "$@"
+}
+
 # opened NAME: waits for the window, whose list of entries is white at its end
 opened()
 {
 	shows $1
-	holds "no window of the settings" all "^ff ff ff$" "340 480 140 120"
+	holds "no window of the settings" all "^ff ff ff$" "340 520 140 100"
 }
 
 # window NAME PAGE: opens the settings from the shell
@@ -292,6 +304,15 @@ apply
 shows put
 is drawn "1205 8 35 16" "the clock is not back"
 
+# the screen: the driver has one resolution, as the page says. Another one is
+# refused, and everything stays where it is.
+entry screen 495 drawn "650 204 200 12"
+say '/boot/desk mode 800 600\n'
+expect "1280x800, refused" 30
+expect "# "
+shows refused
+holds "the screen is not as it was" as screen "0 30 1280 770"
+
 # the language: German instead of English, with the black of its flag
 entry language 419 drawn "724 180 90 10"
 push 560 240
@@ -328,20 +349,10 @@ typed a.log "text/x-log, New types, /usr/bin/AView"
 run 'USER=syllable /boot/desk applications | grep /Settings'
 expect "Einstellungen, /usr/bin/Settings"
 
-# as NAME PLACE: whether the place is as in the picture NAME
-as()
-{
-	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/$1.ppm" "$2" | cksum)" ]
-}
-
-# other NAME PLACE: whether it is not
-other()
-{
-	! as "$@"
-}
-
 # The application server has the larger titles and the delays from its file
-# when it starts again.
+# when it starts again. There the file has a resolution from another machine,
+# which this one does not have.
+run "echo 'Resolution = 800 600' >> /etc/appserver.conf"
 run 'kill -9 $(/boot/desk pid appserver)'
 again dlogin
 asks restarted

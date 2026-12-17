@@ -81,7 +81,8 @@ public:
     int		SetWindowDecoratorPath( const std::string& cPath );
     std::string	GetWindowDecoratorPath() const;
 
-    void	SetDesktopScreenMode( int nDesktop, const os::screen_mode& sMode );
+    bool	SetScreenMode( const os::screen_mode& sMode, bool bSave );
+    os::IPoint	GetResolution() const;
     void	SetDefaultColor( os::default_color_t eIndex, const os::Color32_s& sColor );
 
       // Misc configurations:
@@ -92,6 +93,7 @@ private:
     bool		m_bDirty;
     std::string	m_cWindowDecoratorPath;
     std::string	m_cKeymapPath;
+    os::IPoint	m_cResolution;			// 0,0: the graphics driver's own
     bigtime_t	m_nKeyDelay;
     bigtime_t	m_nKeyRepeat;
     bigtime_t	m_nDoubleClickDelay;

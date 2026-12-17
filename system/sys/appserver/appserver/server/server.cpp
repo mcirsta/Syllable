@@ -1158,26 +1158,6 @@ int main( int argc, char **argv )
 	g_pcLayers = new Array < Layer >;
 
 	AppserverConfig *pcConfig = new AppserverConfig();
-	screen_mode sMode;
-
-
-	/* no mode: init_desktops() takes the one of the graphics driver, unless
-	 * the settings have another */
-	sMode.m_nWidth = 0;
-	sMode.m_nHeight = 0;
-	sMode.m_nBytesPerLine = 0;
-	sMode.m_eColorSpace = CS_RGB32;
-	sMode.m_vRefreshRate = 60.0f;
-	sMode.m_vHPos = 80;
-	sMode.m_vVPos = 50;
-	sMode.m_vHSize = 70;
-	sMode.m_vVSize = 80;
-
-	for( int i = 0; i < 32; ++i )
-	{
-		set_desktop_config( i, sMode, "" );
-	}
-
 	FILE *hFile;
 
 	fprintf( stderr, "Load configuration\n" );

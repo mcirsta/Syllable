@@ -18,6 +18,7 @@ MSG_FONT						Schrift
 MSG_KEYBOARD					Tastatur
 MSG_LANGUAGE					Sprache
 MSG_MOUSE						Maus
+MSG_SCREEN						Bildschirm
 
 MSG_COLOR_COLORS=200			Farbschema
 MSG_COLOR_NORMAL				Anwendung
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Aktive Sprachen
 MSG_LANGUAGE_ACTIVATE			Aktiviere Sprache >
 MSG_LANGUAGE_DEACTIVATE			< Deaktiviere Sprache
 MSG_LANGUAGE_NOTE				Programme haben die neue Sprache beim nächsten Start.
+
+MSG_SCREEN_RESOLUTION=1000		Auflösung
+MSG_SCREEN_ONLY					Der Grafiktreiber hat keine andere Auflösung.
+MSG_SCREEN_REFUSED				Der Grafiktreiber hat diese Auflösung abgelehnt.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Auflösung bestätigen
+MSG_SCREEN_CONFIRM_TEXT			Funktioniert die Einstellung wie gewünscht?\n\nWenn nicht, haben Sie Geduld, bis die Einstellungen\nzurückgestellt werden.
+MSG_SCREEN_YES					Ja
+MSG_SCREEN_NO					Nein

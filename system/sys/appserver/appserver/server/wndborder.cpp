@@ -18,6 +18,7 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include <algorithm>
 #include <stdio.h>
 #include "wndborder.h"
 #include "swindow.h"
@@ -347,19 +348,6 @@ void WndBorder::SetAlignment( const IPoint & cSize, const IPoint & cSizeOffset, 
 	m_cAlignPosOff.y = cPosOffset.y % cPos.y;
 }
 
-
-/** Align the frame of the window.
- * \par Description:
- *  This function returns an aligned frame.
- *  This function calls AlignRect() 
- * \param Rect - an os::Rect containing the fame
- * \author Kurt Skauen
- * \author Rick Caudill(modified and documented)
- *****************************************************************************/
-os::Rect WndBorder::AlignFrame( const os::Rect & cFrame )
-{
-	return( static_cast < IRect > (AlignRect( static_cast < IRect > (cFrame), static_cast < IRect > (m_pcDecorator->GetBorderSize()) ) ) );
-}
 
 /**internal*/
 void WndBorder::Paint( const IRect & cUpdateRect, bool bUpdate )
@@ -706,30 +694,7 @@ bool WndBorder::MouseMoved( Messenger * pcAppTarget, const Point & cNewPos, int 
 		IRect cAlignedFrame = AlignRect( m_cRawFrame, cBorders );
 
 
-		//if there isn't any moves pending
-		if( m_bWndMovePending == false )
-		{
-			//create a message and add the new frame
-			Message cMsg( M_WINDOW_FRAME_CHANGED );
-			cMsg.AddRect( "_new_frame", RectToClient( cAlignedFrame, m_pcDecorator ) );
-
-			//send the message, and say so on stderr if we cannot
-			if( pcAppTarget->SendMessage( &cMsg ) < 0 )
-			{
-				fprintf( stderr, "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
-			}
-			
-			//the frame is not updated because there isn't moves pending
-			m_bFrameUpdated = false;
-		}
-		else
-		{
-			//the frame is updated because there are moves pending
-			m_bFrameUpdated = true;
-		}
-		
-		//there are now moves pending
-		m_bWndMovePending = true;
+		TellFrame( pcAppTarget, cAlignedFrame );
 		
 		//realign delta move and size to (0,0)
 		m_cDeltaMove = IPoint( 0, 0 );
@@ -866,26 +831,7 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 			//if the frame has been maximized, we want to restore
 			if (m_bFrameMaxHit)
 			{
-				//if there are not any moves pending
-				if( m_bWndMovePending == false )
-				{
-					//create a message and add _new_frame to it
-					Message cMsg( M_WINDOW_FRAME_CHANGED );
-					cMsg.AddRect( "_new_frame", RectToClient( m_cStoredFrame, m_pcDecorator ) );
-
-					//send the mesage
-					if( pcAppTarget->SendMessage( &cMsg ) < 0 )
-					{
-						fprintf( stderr, "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
-					}
-					//the frame has not been updated
-					m_bFrameUpdated = false;
-				}
-				else
-				{
-					//the frame has been updated
-					m_bFrameUpdated = true;
-				}
+				TellFrame( pcAppTarget, m_cStoredFrame );
 								
 				//restore the old frame
 				SetFrame( m_cStoredFrame );
@@ -898,63 +844,9 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 			}
 			else
 			{
-				//create a rect for the borders
-				IRect cBorders( 0, 0, 0, 0 );
+				IRect cAlignedFrame = GetMaxFrame( get_desktop_max_window_frame( get_active_desktop() ) );
 
-				//make sure the decorator is not null
-				if( m_pcDecorator != NULL )
-				{
-					//then get the borders
-					cBorders = static_cast < IRect > ( m_pcDecorator->GetBorderSize() );
-				}
-				
-				//get the max frame
-				os::Rect cMaxFrame = get_desktop_max_window_frame( get_active_desktop() );
-
-				//if not horizontally resizeable
-				if( nFlags & WND_NOT_H_RESIZABLE )
-				{
-					cMaxFrame.right = GetFrame().Width(  ) + cMaxFrame.left;
-				}
-				
-				//if not vertically resizable
-				if( nFlags & WND_NOT_V_RESIZABLE )
-				{
-					cMaxFrame.bottom = GetFrame().Height(  )+ cMaxFrame.top;
-				}
-
-				//make sure sizes are valid
-				//the right should have at least the left plus the x axis
-				//the bottom should have at least the top plus y axis
-				if( cMaxFrame.right - cMaxFrame.left > m_cMaxSize.x - 1 )
-					cMaxFrame.right = cMaxFrame.left + m_cMaxSize.x - 1;
-				if( cMaxFrame.bottom - cMaxFrame.top > m_cMaxSize.y - 1 )
-					cMaxFrame.bottom = cMaxFrame.top + m_cMaxSize.y - 1;
-
-				//align the rect
-				IRect cAlignedFrame = AlignRect( cMaxFrame, cBorders );
-
-				//there isn't any moves pending
-				if( m_bWndMovePending == false )
-				{
-					//create a message and add _new_frame to it
-					Message cMsg( M_WINDOW_FRAME_CHANGED );
-					cMsg.AddRect( "_new_frame", RectToClient( cAlignedFrame, m_pcDecorator ) );
-
-					//call the send the mesage to the app
-					if( pcAppTarget->SendMessage( &cMsg ) < 0 )
-					{
-						fprintf( stderr, "WndBorder::MouseMoved() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
-					}
-					
-					//the frame has not been updated
-					m_bFrameUpdated = false;
-				}
-				else
-				{
-					//the frame is updated
-					m_bFrameUpdated = true;
-				}
+				TellFrame( pcAppTarget, cAlignedFrame );
 				
 				//the frame's maximize has been hit and the frame is stored
 				m_bFrameMaxHit = true;
@@ -966,7 +858,6 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 				m_pcParent->UpdateRegions( false );
 				SrvSprite::Unhide();
 			}
-			m_bWndMovePending = true; //moves are pending
 		}
 	}
 
@@ -996,6 +887,94 @@ void WndBorder::MouseUp( Messenger * pcAppTarget, const Point & cPos, int nButto
 	//then we restore the cursor
 	SrvApplication::RestoreCursor();
 }
+
+/** Tells the program the new frame of its window
+ * \par Description:
+ *  The program answers, and WndMoveReply() is called. Until then it gets no
+ *  other frame: what has changed meanwhile it gets after that.
+ *****************************************************************************/
+void WndBorder::TellFrame( Messenger * pcAppTarget, const IRect & cFrame )
+{
+	if( m_bWndMovePending == false )
+	{
+		Message cMsg( M_WINDOW_FRAME_CHANGED );
+
+		cMsg.AddRect( "_new_frame", RectToClient( cFrame, m_pcDecorator ) );
+		if( pcAppTarget->SendMessage( &cMsg ) < 0 )
+		{
+			fprintf( stderr, "WndBorder::TellFrame() failed to send M_WINDOW_FRAME_CHANGED message to window\n" );
+		}
+	}
+	m_bFrameUpdated = m_bWndMovePending;
+	m_bWndMovePending = true;
+}
+
+/** The frame that the window has when it is maximized
+ * \param cRoom - the part of the screen that windows may fill
+ *****************************************************************************/
+IRect WndBorder::GetMaxFrame( const Rect & cRoom )
+{
+	const uint32_t nFlags = m_pcWindow->GetFlags();
+	Rect cFrame = cRoom;
+
+	if( nFlags & WND_NOT_H_RESIZABLE )
+	{
+		cFrame.right = cFrame.left + GetFrame().Width();
+	}
+	if( nFlags & WND_NOT_V_RESIZABLE )
+	{
+		cFrame.bottom = cFrame.top + GetFrame().Height();
+	}
+	if( cFrame.right - cFrame.left > m_cMaxSize.x - 1 )
+	{
+		cFrame.right = cFrame.left + m_cMaxSize.x - 1;
+	}
+	if( cFrame.bottom - cFrame.top > m_cMaxSize.y - 1 )
+	{
+		cFrame.bottom = cFrame.top + m_cMaxSize.y - 1;
+	}
+	return ( AlignRect( static_cast < IRect > ( cFrame ), static_cast < IRect > ( m_pcDecorator->GetBorderSize() ) ) );
+}
+
+/** The frame, moved left and up until it is in the room or at its corner */
+static IRect bring_in( const IRect & cFrame, const IRect & cRoom )
+{
+	IPoint cMove( std::min( cRoom.right - cFrame.right, 0 ), std::min( cRoom.bottom - cFrame.bottom, 0 ) );
+
+	cMove.x = std::max( cMove.x, std::min( cRoom.left - cFrame.left, 0 ) );
+	cMove.y = std::max( cMove.y, std::min( cRoom.top - cFrame.top, 0 ) );
+	return ( cFrame + cMove );
+}
+
+/** The room for windows has changed
+ * \par Description:
+ *  A maximized window has the new room. With bScreen, for a screen of another
+ *  size, another window comes in as far as it fits, and so does the frame that
+ *  a maximized one goes back to. It keeps its size.
+ *****************************************************************************/
+void WndBorder::FollowRoom( Messenger * pcAppTarget, const Rect & cOldRoom, const Rect & cRoom, bool bScreen )
+{
+	IRect cFrame = GetIFrame();
+
+	if( m_bFrameMaxHit && bScreen )
+	{
+		m_cStoredFrame = bring_in( m_cStoredFrame, static_cast < IRect > ( cRoom ) );
+	}
+	if( m_bFrameMaxHit && cFrame == GetMaxFrame( cOldRoom ) )
+	{
+		cFrame = GetMaxFrame( cRoom );
+	}
+	else if( bScreen )
+	{
+		cFrame = bring_in( cFrame, static_cast < IRect > ( cRoom ) );
+	}
+	if( cFrame != GetIFrame() )
+	{
+		TellFrame( pcAppTarget, cFrame );
+		SetFrame( cFrame );
+	}
+}
+
 /** Determines if there is an app target and then it sends a message to the app
  * \par Description:
  *  This function determines whether there is an app target and then it sends the message

@@ -18,6 +18,7 @@ MSG_FONT						Typsnitt
 MSG_KEYBOARD					Tangentbord
 MSG_LANGUAGE					Språk
 MSG_MOUSE						Mus
+MSG_SCREEN						Skärm
 
 MSG_COLOR_COLORS=200			Färgschema
 MSG_COLOR_NORMAL				Applikation
@@ -99,3 +100,12 @@ MSG_LANGUAGE_ACTIVE				Valda språk
 MSG_LANGUAGE_ACTIVATE			Lägg till språk >
 MSG_LANGUAGE_DEACTIVATE			< Ta bort språk
 MSG_LANGUAGE_NOTE				Programmen använder det nya språket nästa gång de startas.
+
+MSG_SCREEN_RESOLUTION=1000		Upplösning
+MSG_SCREEN_ONLY					Grafikdrivrutinen har ingen annan upplösning.
+MSG_SCREEN_REFUSED				Grafikdrivrutinen nekade den här upplösningen.
+MSG_SCREEN_OK					Ok
+MSG_SCREEN_CONFIRM				Verkställ upplösning
+MSG_SCREEN_CONFIRM_TEXT			Fungerar det nya läget bra?\n\nOm inte, vänta så kommer det tidigare läget\natt återställas.
+MSG_SCREEN_YES					Ja
+MSG_SCREEN_NO					Nej

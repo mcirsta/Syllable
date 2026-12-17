@@ -318,17 +318,25 @@ void Application::PopCursor()
 	Messenger( m->m_hSrvAppPort ).SendMessage( &cReq );
 }
 
-int Application::GetScreenModeCount()
+/** Get the number of screen modes.
+ * \param pnDefault - If given, it is set to the index of the mode that the
+ *	graphics driver started with, or to -1.
+ * \return The number of modes that GetScreenModeInfo() knows.
+ *****************************************************************************/
+int Application::GetScreenModeCount( int* pnDefault )
 {
 	Message cReq( AR_GET_SCREENMODE_COUNT );
 	Message cReply;
+	int32_t nCount = 0;
+	int32_t nDefault = -1;
 
 	Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, &cReply );
-
-	int nCount;
-
-	cReply.FindInt( "count", &nCount );
-
+	cReply.FindInt32( "count", &nCount );
+	cReply.FindInt32( "default", &nDefault );
+	if( pnDefault != NULL )
+	{
+		*pnDefault = nDefault;
+	}
 	return ( nCount );
 }
 
@@ -943,22 +951,20 @@ int Application::SwitchDesktop( int nDesktop )
 	return ( Messenger( m->m_hServerPort ).SendMessage( &cReq ) );
 }
 
-void Application::SetScreenMode( int nDesktop, uint32_t nValidityMask, screen_mode * psMode )
+bool Application::SetScreenMode( const screen_mode & sMode, bool bSave )
 {
 	Message cReq( AR_SET_SCREEN_MODE );
-
-	cReq.AddInt32( "desktop", nDesktop );
-	cReq.AddIPoint( "resolution", IPoint( psMode->m_nWidth, psMode->m_nHeight ) );
-	cReq.AddInt32( "color_space", psMode->m_eColorSpace );
-	cReq.AddFloat( "refresh_rate", psMode->m_vRefreshRate );
-	cReq.AddFloat( "h_pos", psMode->m_vHPos );
-	cReq.AddFloat( "v_pos", psMode->m_vVPos );
-	cReq.AddFloat( "h_size", psMode->m_vHSize );
-	cReq.AddFloat( "v_size", psMode->m_vVSize );
-
 	Message cReply;
+	int32_t nError = EINVAL;
+
+	cReq.AddIPoint( "resolution", IPoint( sMode.m_nWidth, sMode.m_nHeight ) );
+	cReq.AddInt32( "color_space", sMode.m_eColorSpace );
+	cReq.AddFloat( "refresh_rate", sMode.m_vRefreshRate );
+	cReq.AddBool( "save", bSave );
 
 	Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, &cReply );
+	cReply.FindInt32( "error", &nError );
+	return ( nError == 0 );
 }
 
 void Application::SetWindowDecorator( const char *pzPath )

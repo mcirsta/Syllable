@@ -122,13 +122,8 @@ WinSelect::WinSelect():Layer( NULL, g_pcTopView, "win_select", Rect( 0, 0, 1, 1 
 	{
 		m_cWindows[m_nCurSelect]->MakeFocus( true );
 	}
-	int nDesktop = os::Desktop::ACTIVE_DESKTOP;
-
-	screen_mode sMode;
-
 	nHeight += 250;
-	get_desktop_config( &nDesktop, &sMode, NULL );
-	SetFrame( Rect( 0, 0, nWidth + 10, nHeight ) + Point( sMode.m_nWidth / 2 - nWidth / 2, sMode.m_nHeight / 2 - nHeight / 2 ) );
+	SetFrame( Rect( 0, 0, nWidth + 10, nHeight ) + Point( g_pcScreenBitmap->m_nWidth / 2 - nWidth / 2, g_pcScreenBitmap->m_nHeight / 2 - nHeight / 2 ) );
 	g_pcTopView->LayerFrameChanged( this, GetIFrame() );
 }
 
