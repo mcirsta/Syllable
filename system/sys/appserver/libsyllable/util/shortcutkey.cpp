@@ -83,7 +83,7 @@ void ShortcutKey::SetFromLabel( const char* pzLabel )
 {
 	int i, len = strlen( pzLabel );
 
-	for( i = 0; i < len; i+=utf8_char_length( pzLabel[i] ) ) {
+	for( i = 0; i < len; i+=utf8_char_length( pzLabel + i ) ) {
 		if( pzLabel[i] == '_' && pzLabel[i+1] != '_' ) {
 			_SetKey( &pzLabel[i+1] );
 			return;

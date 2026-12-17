@@ -1418,7 +1418,8 @@ void ListViewContainer::MakeVisible( int nRow, bool bCenter )
 	{
 		if( bCenter )
 		{
-			float vOffset = y - vViewHeight * 0.5f + vTotRowHeight * 0.5f;
+			/* Whole pixels: what is drawn between two is rounded differently for lines and areas */
+			float vOffset = floorf( y - vViewHeight * 0.5f + vTotRowHeight * 0.5f );
 
 			if( vOffset < 0.0f )
 			{

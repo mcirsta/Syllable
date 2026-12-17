@@ -306,7 +306,7 @@ void Layer::DrawString( const char *pzString, int nLength )
 		{
 			while( nLength > 0 )
 			{
-				int nCharLen = utf8_char_length( *pzString );
+				int nCharLen = utf8_char_length( pzString );
 
 				if( nCharLen > nLength )
 				{
@@ -340,7 +340,7 @@ void Layer::DrawString( const char *pzString, int nLength )
 		{
 			while( nLength > 0 )
 			{
-				int nCharLen = utf8_char_length( *pzString );
+				int nCharLen = utf8_char_length( pzString );
 
 				if( nCharLen > nLength )
 				{
@@ -374,7 +374,7 @@ void Layer::DrawString( const char *pzString, int nLength )
 		{
 			while( nLength > 0 )
 			{
-				int nCharLen = utf8_char_length( *pzString );
+				int nCharLen = utf8_char_length( pzString );
 
 				if( nCharLen > nLength )
 				{
@@ -415,7 +415,7 @@ int _FindEndOfLine( const char *pzStr, int nLen )
 
 	while( nLen > 0 && *pzStr != '\n' )
 	{
-		len = utf8_char_length( *pzStr );
+		len = utf8_char_length( pzStr );
 		nLen -= len;
 		pzStr += len;
 		i += len;
@@ -492,7 +492,7 @@ void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uin
 		for( i = nLength; i > 0; p += nCharLength )
 		{
 			// Get char length
-			nCharLength = utf8_char_length( *p );
+			nCharLength = utf8_char_length( p );
 			nWordLength += nCharLength;
 			i -= nCharLength;
 
@@ -543,7 +543,7 @@ void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uin
 			if( *p == '\n' )
 				nRows++;
 
-			nCharLength = utf8_char_length( *p );
+			nCharLength = utf8_char_length( p );
 
 			i -= nCharLength;
 			p += nCharLength;
@@ -724,7 +724,7 @@ void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uin
 					bNewLine = false;
 				}
 
-				int nCharLen = utf8_char_length( *pzLine );
+				int nCharLen = utf8_char_length( pzLine );
 				if( nCharLen > nLineLength )
 					break;
 

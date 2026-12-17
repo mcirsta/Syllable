@@ -499,7 +499,7 @@ int SFontInstance::GetStringWidth( const char *pzString, int nLength )
 	g_cFontLock.Lock();
 	while( nLength > 0 )
 	{
-		int nCharLen = utf8_char_length( *pzString );
+		int nCharLen = utf8_char_length( pzString );
 
 		if( nCharLen > nLength )
 		{
@@ -542,7 +542,7 @@ IPoint SFontInstance::GetTextExtent( const char *pzString, int nLength, uint32_t
 		for( i = nLength; i > 0; p += nCharLength )
 		{
 			// Get char length
-			nCharLength = utf8_char_length( *p );
+			nCharLength = utf8_char_length( p );
 			nWordLength += nCharLength;
 			i -= nCharLength;
 
@@ -660,7 +660,7 @@ IPoint SFontInstance::GetTextExtent( const char *pzString, int nLength, uint32_t
 				while( nLineLength > 0 && !bDone );
 			}	// if()
 
-			int nCharLen = utf8_char_length( *pzLine );
+			int nCharLen = utf8_char_length( pzLine );
 			if( nCharLen > nLineLength )
 				break;
 
@@ -704,7 +704,7 @@ int SFontInstance::GetStringLength( const char *pzString, int nLength, int nWidt
 	g_cFontLock.Lock();
 	while( nLength > 0 )
 	{
-		int nCharLen = utf8_char_length( *pzString );
+		int nCharLen = utf8_char_length( pzString );
 
 		if( nCharLen > nLength )
 		{

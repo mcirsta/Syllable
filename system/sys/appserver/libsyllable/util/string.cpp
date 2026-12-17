@@ -81,7 +81,7 @@ size_t String::CountChars() const
 {
 	int nNumChars = 0;
 
-	for( uint i = 0; i < m_cString.size(); i += utf8_char_length( m_cString[i] ) )
+	for( uint i = 0; i < m_cString.size(); i += utf8_char_length( m_cString.c_str() + i ) )
 	{
 		nNumChars++;
 	}

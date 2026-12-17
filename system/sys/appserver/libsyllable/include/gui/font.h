@@ -62,6 +62,23 @@ inline int utf8_char_length( uint8_t nFirstByte )
     return( ((0xe5000000 >> ((nFirstByte >> 3) & 0x1e)) & 3) + 1 );
 }
 
+/* The length of the character that starts there. What is no UTF-8 gives
+   characters that end before the first byte that does not belong to them. */
+inline int utf8_char_length( const char* pzChar )
+{
+    if ( (pzChar[0] & 0x80) == 0 ) {
+	return( 1 );
+    }
+    int nLength = utf8_char_length( uint8_t( pzChar[0] ) );
+
+    for ( int i = 1 ; i < nLength ; ++i ) {
+	if ( (pzChar[i] & 0xc0) != 0x80 ) {
+	    return( i );
+	}
+    }
+    return( nLength );
+}
+
 inline int utf8_to_unicode( const char* pzSource )
 {
     if ( (pzSource[0]&0x80) == 0 ) {

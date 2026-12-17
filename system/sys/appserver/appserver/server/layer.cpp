@@ -106,8 +106,9 @@ void Layer::Init()
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-Layer::Layer( SrvWindow * pcWindow, Layer * pcParent, const char *pzName, const Rect & cFrame, int nFlags, void *pUserObj ):m_cName( pzName ), m_cFrame( cFrame ), m_cIFrame( cFrame )
+Layer::Layer( SrvWindow * pcWindow, Layer * pcParent, const char *pzName, const Rect & cFrame, int nFlags, void *pUserObj ):m_cName( pzName ), m_cIFrame( cFrame )
 {
+	m_cFrame = static_cast < Rect > ( m_cIFrame );
 	m_pcWindow = pcWindow;
 	m_pcParent = pcParent;
 	m_pUserObject = pUserObj;
@@ -162,6 +163,7 @@ Layer::~Layer()
 	g_pcLayers->Remove( m_hHandle );
 	DeleteRegions();
 
+	delete m_pcActiveDamageReg;
 	delete m_pcDrawConstrainReg;
 	delete m_pcShapeConstrainReg;
 
@@ -422,6 +424,9 @@ void Layer::Added( int nHideCount )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
+/* The active damage stays: its M_PAINT is on the way to the application. If
+   the layer is shown again before that has come, a new M_PAINT has to wait for
+   it as always, or the first one ends the update of the second. */
 void Layer::DeleteRegions()
 {
 	__assertw( m_pcPrevBitmapReg == NULL );
@@ -430,14 +435,12 @@ void Layer::DeleteRegions()
 	delete m_pcBitmapReg;
 	delete m_pcBitmapFullReg;
 	delete m_pcDamageReg;
-	delete m_pcActiveDamageReg;
 	delete m_pcDrawReg;
 
 	m_pcBitmapReg = NULL;
 	m_pcBitmapFullReg = NULL;
 	m_pcDrawReg = NULL;
 	m_pcDamageReg = NULL;
-	m_pcActiveDamageReg = NULL;
 	m_pcDrawReg = NULL;
 
 	Layer *pcChild;
@@ -526,7 +529,8 @@ void Layer::UpdateIfNeeded()
 		return;
 	}
 	
-	if( m_pcDamageReg != NULL )
+	/* EndUpdate() goes on with what is damaged during an update */
+	if( m_pcDamageReg != NULL && !m_bIsUpdating )
 	{
 		if( m_pcActiveDamageReg == NULL )
 		{
@@ -929,7 +933,8 @@ void Layer::SetFrame( const Rect & cRect )
 {
 	IRect cIRect( cRect );
 
-	m_cFrame = cRect;
+	/* Whole pixels, as what is drawn is clipped with: a half would be rounded differently in each place */
+	m_cFrame = static_cast < Rect > ( cIRect );
 
 	if( m_nHideCount == 0 )
 	{
@@ -1586,7 +1591,11 @@ void Layer::EndUpdate( void )
 	/* Do not send the paint message until the resize has been finished */
 	if( m_pcWindow != NULL && m_pcWindow->HasPendingSizeEvents( this ) )
 		return;
-		
+
+	/* Hidden: all of it is damaged once it is shown again */
+	if( m_nHideCount > 0 )
+		return;
+
 	if( m_pcDamageReg != NULL )
 	{
 		/* If this is a transparent layer and one of the parent layers has a damage region

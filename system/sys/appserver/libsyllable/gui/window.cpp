@@ -732,7 +732,7 @@ void Window::CenterInWindow( Window * pcWin )
 	Rect cBounds = GetBounds();
 	Rect cR = pcWin->GetFrame();
 
-	MoveTo( cR.left + ( cR.Width() - cBounds.Width(  ) ) / 2, cR.top + ( cR.Height(  ) - cBounds.Height(  ) ) / 2 );
+	MoveTo( floor( cR.left + ( cR.Width() - cBounds.Width(  ) ) / 2 ), floor( cR.top + ( cR.Height(  ) - cBounds.Height(  ) ) / 2 ) );
 }
 
 /** Move the window to the center of the screen
@@ -747,7 +747,7 @@ void Window::CenterInScreen()
 	Desktop cDesktop;
 	IPoint cPoint = cDesktop.GetResolution();
 
-	MoveTo( cPoint.x / 2 - cBounds.Width() / 2, cPoint.y / 2 - cBounds.Height(  ) / 2 );
+	MoveTo( floor( cPoint.x / 2 - cBounds.Width() / 2 ), floor( cPoint.y / 2 - cBounds.Height(  ) / 2 ) );
 }
 
 /** Resize the window relative to it's current size
