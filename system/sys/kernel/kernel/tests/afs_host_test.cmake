@@ -38,30 +38,26 @@ function(damage name command)
     endif()
 endfunction()
 
-# 16 MB: the damage below is written where this layout has its blocks, and
-# the end of the volume must stay free. So the files are those of our image
-# without /usr/lib, whose C++ libraries are most of its size and change with
-# the compiler and the build type, and without the fonts in /usr/share/fonts.
-set(small ${WORK}/small)
-execute_process(COMMAND cp -a ${TREE} ${small})
-file(REMOVE_RECURSE ${small}/usr/lib ${small}/usr/share/fonts)
-execute_process(COMMAND du -sm ${small} OUTPUT_VARIABLE small_mb)
-string(REGEX MATCH "^[0-9]+" small_mb "${small_mb}")
-if(small_mb GREATER 12)
-    message(FATAL_ERROR "The files for the 16 MB volume are ${small_mb} MB: with its 2 MB journal, more than 12 MB leaves its end used")
+# 128 MB, which has much room for our image to grow: the damage below is
+# written where a volume of this size has its blocks, and its end must stay
+# free.
+execute_process(COMMAND du -sm ${TREE} OUTPUT_VARIABLE tree_mb)
+string(REGEX MATCH "^[0-9]+" tree_mb "${tree_mb}")
+if(tree_mb GREATER 100)
+    message(FATAL_ERROR "The files for the 128 MB volume are ${tree_mb} MB, which may leave no free blocks at its end")
 endif()
-run("mkfs.afs" works ${MKFS} -s 16M -L Test -d ${small} ${WORK}/test.img)
+run("mkfs.afs" works ${MKFS} -s 128M -L Test -d ${TREE} ${WORK}/test.img)
 check(test.img 0)
 
-# A volume of 16384 blocks of 1024 bytes: the bitmap is blocks 34 and 35, the
-# journal 36 to 2083, the root directory's inode block 2084, that of the
-# index directory 2085.
+# A volume of 131072 blocks of 1024 bytes: the bitmap is blocks 34 to 49, the
+# journal 50 to 2097, the root directory's inode block 65536, in the middle,
+# and that of the index directory 65537.
 #
 # What the bitmap and the count of used blocks have wrong is repaired, and
 # the volume is then what it was.
-foreach(case "the bitmap has a used block free:35076:\\357:in use and the bitmap has it free"
-             "the bitmap has a free block taken:36863:\\200:not in use and the bitmap has them taken"
-             "the count of used blocks is wrong:1082:\\001:The superblock counts")
+foreach(case "the bitmap has a used block free:43008:\\376:in use and the bitmap has it free"
+             "the bitmap has a free block taken:51199:\\200:not in use and the bitmap has them taken"
+             "the count of used blocks is wrong:1083:\\001:The superblock counts")
     string(REPLACE ":" ";" case "${case}")
     list(GET case 0 what)
     list(GET case 1 at)
@@ -79,8 +75,8 @@ endforeach()
 
 # Anything else is found and left alone: the root directory is no inode, and
 # the index directory's inode is a copy of the root's.
-foreach(case "there is no inode there:printf '\\000' | dd of=bad.img bs=1 seek=2134016 conv=notrunc"
-             "in use already:dd if=test.img of=bad.img bs=1024 skip=2084 seek=2085 count=1 conv=notrunc")
+foreach(case "there is no inode there:printf '\\000' | dd of=bad.img bs=1 seek=67108864 conv=notrunc"
+             "in use already:dd if=test.img of=bad.img bs=1024 skip=65536 seek=65537 count=1 conv=notrunc")
     string(REPLACE ":" ";" case "${case}")
     list(GET case 0 text)
     list(GET case 1 command)
@@ -124,8 +120,6 @@ endif()
 
 # a tree of some 2000 files, which fills the journal more than once
 # The volume is sized from the tree, the files of our image, which grows.
-execute_process(COMMAND du -sm ${TREE} OUTPUT_VARIABLE tree_mb)
-string(REGEX MATCH "^[0-9]+" tree_mb "${tree_mb}")
 math(EXPR many_mb "${tree_mb} * 30 * 3 / 2 + 64")
 file(MAKE_DIRECTORY ${WORK}/many)
 foreach(copy RANGE 1 30)
@@ -155,7 +149,7 @@ endif()
 run("afscp ls and get changed the image" works cmp ${WORK}/before.img ${WORK}/test.img)
 file(CHMOD ${WORK}/test.img PERMISSIONS OWNER_READ OWNER_WRITE)
 run("What afscp read is not what mkfs.afs was given" works
-    diff -r --no-dereference ${small} ${WORK}/read)
+    diff -r --no-dereference ${TREE} ${WORK}/read)
 
 # a file of more than one block run, a mode and a time
 execute_process(COMMAND sh -c "head -c 3000000 /dev/urandom > ${WORK}/big && chmod 640 ${WORK}/big && touch -d @1000000 ${WORK}/big")
