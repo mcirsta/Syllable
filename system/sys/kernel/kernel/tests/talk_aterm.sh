@@ -157,7 +157,7 @@ keys ". /boot/pidof"
 say 'until [ -s /boot/pid ]; do sleep 0.2; done; kill -0 $(cat /boot/pid) && echo there$((1+1))\n'
 expect "there2"
 push 986 88
-say 'wait %%2; echo closed$((1+1)); cat /boot/aterm.log\n'
+say 'wait $!; echo closed$((1+1)); cat /boot/aterm.log\n'
 expect "closed2"
 say 'while kill -0 $(cat /boot/pid) 2> /dev/null; do sleep 0.2; done; echo gone$((1+1))\n'
 expect "gone2"
@@ -168,15 +168,16 @@ say 'aterm nothing & echo next$((1+1))\n'
 expect "next2"
 check "written 0 $red" "no message in red"
 monitor "sendkey ret"
-say 'wait %%2; echo ended $?\n'
+say 'wait $!; echo ended $?\n'
 expect "ended 0"
 
-# one that ends at once, and the end of the session
+# one that ends at once, and the end of the session, which can end the terminal
+# before the shell waits for it: then it knows the process but no job any more
 say 'aterm true; echo true $?\n'
 expect "true 0"
 say 'aterm & echo last$((1+1))\n'
 expect "last2"
 check "written 0 $red" "no prompt"
-say '/boot/desk logout; wait %%2; echo session ended $?\n'
+say '/boot/desk logout; wait $!; echo session ended $?\n'
 expect "session ended 0"
 wait_gone session
