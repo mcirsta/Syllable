@@ -131,7 +131,7 @@ SCSI_device_s *scsi_scan_device( SCSI_host_s * psHost, int nChannel, int nDevice
 	int nError;
 	SCSI_device_s *psDevice = NULL;
 
-	printk( "Scanning device %i:%i:%i...\n", nChannel, nDevice, nLun );
+	kerndbg( KERN_DEBUG, "Scanning device %i:%i:%i...\n", nChannel, nDevice, nLun );
 
 	/* Build SCSI_INQUIRY command */
 	memset( &sCmd, 0, sizeof( sCmd ) );

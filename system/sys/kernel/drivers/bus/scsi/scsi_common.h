@@ -61,7 +61,7 @@ SCSI_device_s * scsi_add_cdrom( SCSI_host_s * psHost, int nChannel, int nDevice,
 
 unsigned char scsi_get_command_size( int nOpcode );
 
-status_t scsi_request_sense( SCSI_device_s* psDevice, SCSI_sense_s *psSense );
+status_t scsi_request_sense( SCSI_device_s* psDevice, const SCSI_cmd_s *psFailed, SCSI_sense_s *psSense );
 status_t scsi_check_sense( SCSI_device_s* psDevice, SCSI_sense_s *psSense, bool bQuiet );
 status_t scsi_test_ready( SCSI_device_s* psDevice );
 status_t scsi_unit_not_ready( SCSI_device_s * psDevice, SCSI_sense_s * psSense );

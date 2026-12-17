@@ -71,7 +71,7 @@ retry:
 	{
 		SCSI_sense_s sSense;
 
-		nError = scsi_request_sense( psDevice, &sSense );
+		nError = scsi_request_sense( psDevice, &sCmd, &sSense );
 		if( nError < 0 )
 		{
 			kerndbg( KERN_PANIC, "Unable to request sense data from SCSI device, aborting.\n" );
@@ -236,7 +236,7 @@ retry:
 	{
 		SCSI_sense_s sSense;
 
-		nError = scsi_request_sense( psDevice, &sSense );
+		nError = scsi_request_sense( psDevice, &sCmd, &sSense );
 		if( nError < 0 )
 		{
 			kerndbg( KERN_PANIC, "Unable to request sense data from SCSI device, aborting.\n" );
@@ -315,7 +315,7 @@ retry:
 	{
 		SCSI_sense_s sSense;
 
-		nError = scsi_request_sense( psDevice, &sSense );
+		nError = scsi_request_sense( psDevice, &sCmd, &sSense );
 		if( nError < 0 )
 		{
 			kerndbg( KERN_PANIC, "Unable to request sense data from SCSI device, aborting.\n" );
@@ -514,7 +514,7 @@ SCSI_device_s * scsi_add_cdrom( SCSI_host_s * psHost, int nChannel, int nDevice,
 	psDevice->nType = ( nSCSIResult[0] & 0x1f );
 	psDevice->nSCSILevel = ( nSCSIResult[2] & 0x07 );
 	psDevice->bRemovable = ( 0x80 & nSCSIResult[1] ) >> 7;
-	psDevice->pDataBuffer = kmalloc( 0xffff, MEMF_KERNEL );
+	psDevice->pDataBuffer = kmalloc( SCSI_BUFFER_SIZE, MEMF_KERNEL );
 	psDevice->nStart = 0;
 	psDevice->bMediaChanged = false;
 	psDevice->bTocValid = false;

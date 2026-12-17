@@ -194,8 +194,6 @@ static int scsi_disk_decode_partitions( SCSI_device_s * psInode )
 		}
 
 		psPartition = kmalloc( sizeof( SCSI_device_s ), MEMF_KERNEL | MEMF_CLEAR | MEMF_OKTOFAILHACK );
-		memset( psPartition, 0, sizeof( SCSI_device_s ) );
-
 		if( psPartition == NULL )
 		{
 			printk( "Error: scsi_disk_decode_partitions() no memory for partition inode\n" );
@@ -292,7 +290,7 @@ SCSI_device_s * scsi_add_disk( SCSI_host_s * psHost, int nChannel, int nDevice, 
 	psDevice->nType = ( nSCSIResult[0] & 0x1f );
 	psDevice->nSCSILevel = ( nSCSIResult[2] & 0x07 );
 	psDevice->bRemovable = ( 0x80 & nSCSIResult[1] ) >> 7;
-	psDevice->pDataBuffer = kmalloc( 0xffff, MEMF_KERNEL );
+	psDevice->pDataBuffer = kmalloc( SCSI_BUFFER_SIZE, MEMF_KERNEL );
 
 	if( psDevice->bRemovable )
 		printk( "SCSI: Removable device\n" );

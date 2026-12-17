@@ -57,9 +57,6 @@ int scsi_generic_open( void *pNode, uint32 nFlags, void **ppCookie )
 	}
 	else
 	{
-		/* No harm in allowing the drive firmware a little time */
-		snooze( 10000 );
-
 		nError = scsi_read_capacity( psDevice, NULL );
 		if( nError < 0 )
 		{
@@ -101,8 +98,8 @@ static int scsi_generic_do_read( SCSI_device_s * psDevice, off_t nPos, void *pBu
 
 	while( nToRead > 0 )
 	{
-		if( nToRead > 0xffff )
-			nReadNow = 0xffff - 0xffff % psDevice->nSectorSize;
+		if( nToRead > SCSI_BUFFER_SIZE )
+			nReadNow = SCSI_BUFFER_SIZE;
 		else
 			nReadNow = nToRead;
 
@@ -164,6 +161,13 @@ int scsi_generic_read( void *pNode, void *pCookie, off_t nPos, void *pBuffer, si
 	int nRet;
 
 	kerndbg( KERN_DEBUG_LOW, "scsi_generic_read() called\n" );
+
+	if( nPos < 0 )
+		return -EINVAL;
+	if( nPos >= psDevice->nSize )
+		return 0;
+	if( nPos + nLen > psDevice->nSize )
+		nLen = psDevice->nSize - nPos;
 
 	LOCK( psDevice->hLock );
 
@@ -232,8 +236,8 @@ int scsi_generic_readv( void *pNode, void *pCookie, off_t nPos, const struct iov
 	{
 		char *pSrcPtr = psDevice->pDataBuffer;
 
-		if( nToRead > 0xffff )
-			nReadNow = 0xffff - 0xffff % psDevice->nSectorSize;
+		if( nToRead > SCSI_BUFFER_SIZE )
+			nReadNow = SCSI_BUFFER_SIZE;
 		else
 			nReadNow = nToRead;
 
@@ -291,8 +295,8 @@ static int scsi_generic_do_write( SCSI_device_s * psDevice, off_t nPos, const vo
 
 	while( nToWrite > 0 )
 	{
-		if( nToWrite > 0xffff )
-			nWriteNow = 0xffff - 0xffff % psDevice->nSectorSize;
+		if( nToWrite > SCSI_BUFFER_SIZE )
+			nWriteNow = SCSI_BUFFER_SIZE;
 		else
 			nWriteNow = nToWrite;
 
@@ -358,6 +362,12 @@ int scsi_generic_write( void *pNode, void *pCookie, off_t nPos, const void *pBuf
 		printk( "SCSI: Invalid position requested\n" );
 		return -EIO;
 	}
+	if( nPos < 0 )
+		return -EINVAL;
+	if( nPos >= psDevice->nSize )
+		return 0;
+	if( nPos + nLen > psDevice->nSize )
+		nLen = psDevice->nSize - nPos;
 
 	LOCK( psDevice->hLock );
 
@@ -442,7 +452,7 @@ int scsi_generic_writev( void *pNode, void *pCookie, off_t nPos, const struct io
 
 	while( nBytesLeft > 0 )
 	{
-		int nCurSize = min( 0xffff - 0xffff % psDev->nSectorSize, nBytesLeft );
+		int nCurSize = min( SCSI_BUFFER_SIZE, nBytesLeft );
 		char *pDstPtr = psDev->pDataBuffer;
 		int nBytesInBuf = 0;
 

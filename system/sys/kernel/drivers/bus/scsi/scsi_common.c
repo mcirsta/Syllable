@@ -48,8 +48,13 @@ unsigned char scsi_get_command_size( int nOpcode )
 	return ( nSCSICmdSize[( ( nOpcode ) >> 5 ) & 7] );
 }
 
-/* Send a REQUEST_SENSE packet and read the response in psSense */
-status_t scsi_request_sense( SCSI_device_s * psDevice, SCSI_sense_s * psSense )
+/* Sense data in the fixed format, without anything of the vendor's own */
+#define SENSE_LENGTH	18
+
+/* Give the reason why a command failed. A host driver may have got the sense
+   data with the failure, and then the device has none any more; otherwise ask
+   for them with a REQUEST_SENSE packet. */
+status_t scsi_request_sense( SCSI_device_s * psDevice, const SCSI_cmd_s * psFailed, SCSI_sense_s * psSense )
 {
 	SCSI_cmd_s sCmd;
 
@@ -61,12 +66,19 @@ status_t scsi_request_sense( SCSI_device_s * psDevice, SCSI_sense_s * psSense )
 		return -EINVAL;
 	}
 
+	if( psFailed->s.sSense.sense_key != SCSI_NO_SENSE )
+	{
+		*psSense = psFailed->s.sSense;
+		return 0;
+	}
+
 	/* Create and queue request sense command */
+	memset( psSense, 0, sizeof( *psSense ) );
 	scsi_init_cmd( &sCmd, psDevice );
 
 	sCmd.nDirection = SCSI_DATA_READ;
 	sCmd.pRequestBuffer = (void*)psSense;
-	sCmd.nRequestSize = sizeof( psSense );
+	sCmd.nRequestSize = SENSE_LENGTH;
 
 	sCmd.nCmd[0] = SCSI_REQUEST_SENSE;
 	sCmd.nCmd[4] = sCmd.nRequestSize;
@@ -75,7 +87,7 @@ status_t scsi_request_sense( SCSI_device_s * psDevice, SCSI_sense_s * psSense )
 
 	psDevice->psHost->queue_command( &sCmd );
 
-	if( sCmd.s.sSense.sense_key != SCSI_NO_SENSE || sCmd.nResult < 0 )
+	if( sCmd.s.sSense.sense_key != SCSI_NO_SENSE || sCmd.nResult != 0 )
 	{
 		kerndbg( KERN_WARNING, "Could not get SCSI sense data. Sense key is 0x%04x\n", ( sCmd.s.nSense[2] & 0xf0 ) );
 		return -EIO;
@@ -532,7 +544,7 @@ retry:
 	{
 		SCSI_sense_s sSense;
 
-		nError = scsi_request_sense( psDevice, &sSense );
+		nError = scsi_request_sense( psDevice, &sCmd, &sSense );
 		if( nError < 0 )
 		{
 			kerndbg( KERN_PANIC, "Unable to request sense data from SCSI device, aborting.\n" );
@@ -593,7 +605,7 @@ status_t scsi_read_capacity( SCSI_device_s * psDevice, unsigned long *pnCapacity
 	{
 		SCSI_sense_s sSense;
 
-		nError = scsi_request_sense( psDevice, &sSense );
+		nError = scsi_request_sense( psDevice, &sCmd, &sSense );
 		if( nError < 0 )
 		{
 			kerndbg( KERN_PANIC, "Unable to request sense data from SCSI device, aborting.\n" );
@@ -622,19 +634,22 @@ status_t scsi_read_capacity( SCSI_device_s * psDevice, unsigned long *pnCapacity
 		psDevice->nSectorSize = 2048;
 
 	psDevice->nSectors = 1 + be32_to_cpu( sCap.lba );
-	psDevice->nSize = psDevice->nSectors * psDevice->nSectorSize;
+	/* A partition keeps the size that it has in the table */
+	if( psDevice->psRawDevice == psDevice )
+		psDevice->nSize = ( off_t )psDevice->nSectors * psDevice->nSectorSize;
 
 	if( pnCapacity != NULL )
 		*pnCapacity = psDevice->nSize;
 
-	kerndbg( KERN_DEBUG, "scsi_read_capacity(): %d bytes\n", psDevice->nSize );
+	kerndbg( KERN_DEBUG, "scsi_read_capacity(): %Ld bytes\n", psDevice->nSize );
 
 	return 0;
 
 error:
 	psDevice->nSectors = 0;
 	psDevice->nSectorSize = 0;
-	psDevice->nSize = 0;
+	if( psDevice->psRawDevice == psDevice )
+		psDevice->nSize = 0;
 
 	if( pnCapacity != NULL )
 		*pnCapacity = psDevice->nSize;

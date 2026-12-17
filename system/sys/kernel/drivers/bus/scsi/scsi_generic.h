@@ -27,6 +27,9 @@
 #include <kernel/types.h>
 #include <kernel/scsi.h>
 
+/* The size of pDataBuffer, and the most that one command transfers */
+#define SCSI_BUFFER_SIZE	65536
+
 int scsi_generic_open( void *pNode, uint32 nFlags, void **ppCookie );
 int scsi_generic_close( void *pNode, void *pCookie );
 int scsi_generic_read( void *pNode, void *pCookie, off_t nPos, void *pBuffer, size_t nLen );
