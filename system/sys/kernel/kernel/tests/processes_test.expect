@@ -5,6 +5,14 @@ fork: child runs
 fork: exited 1 status 3
 another program
 echo: exited 1 status 0
+/tmp/plain: [/tmp/plain][first second][third]
+/tmp/script: [args and more][/tmp/script][first second][third]
+/tmp/of_script: [args and more][/tmp/script][/tmp/of_script][first second][third]
+/tmp/itself: Symbolic link loop
+/tmp/of_missing: No such file or directory
+/tmp/nothing: Exec format error
+/tmp/text: Exec format error
+/tmp/long: Exec format error
 missing: No such file or directory
 no child: -1 No child process
 pipes: read nothing 0, two parts of which one is there 10, write until a signal comes 4096 and then -1 Interrupted system call, read 4096 and then -1

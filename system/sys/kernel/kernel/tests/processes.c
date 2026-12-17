@@ -8,6 +8,9 @@
  * The parent starts this program again as "child", with the child's standard
  * output on a pipe, and then starts a program of the system that is linked
  * with libc.so.
+ *
+ * It also writes scripts, files that begin with "#!" and the program that
+ * they are for, and starts them.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -124,6 +127,56 @@ static void pipes( void )
 	close( anPipe[1] );
 }
 
+/* What a script is for: shows what it was given */
+static int script( char **argv )
+{
+	while ( *++argv != NULL )
+	{
+		printf( "[%s]", *argv );
+	}
+	printf( "\n" );
+	return 0;
+}
+
+/* Writes a script that begins with "#!" and this line, and starts it */
+static void run_script( const char *pzPath, const char *pzStart, const char *pzLine )
+{
+	char *apzArgs[] = { "name", "first second", "third", NULL };
+	int nFile = open( pzPath, O_WRONLY | O_CREAT | O_TRUNC, 0755 );
+	pid_t hChild;
+
+	dprintf( nFile, "%s%s\nwhat follows\n", pzStart, pzLine );
+	close( nFile );
+	printf( "%s: ", pzPath );
+	fflush( stdout );
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		execve( pzPath, apzArgs, environ );
+		printf( "%s\n", strerror( errno ) );
+		exit( 1 );
+	}
+	waitpid( hChild, NULL, 0 );
+}
+
+static void scripts( const char *pzSelf )
+{
+	char zLine[300];
+
+	snprintf( zLine, sizeof( zLine ), "%s", pzSelf );
+	run_script( "/tmp/plain", "#!", zLine );
+	snprintf( zLine, sizeof( zLine ), "%s  args and more \t", pzSelf );
+	run_script( "/tmp/script", "#! ", zLine );
+	run_script( "/tmp/of_script", "#!", "/tmp/script" );
+	run_script( "/tmp/itself", "#!", "/tmp/itself" );
+	run_script( "/tmp/of_missing", "#!", "/tmp/missing" );
+	run_script( "/tmp/nothing", "#!", " \t" );
+	run_script( "/tmp/text", "", "echo hello" );
+	memset( zLine, 'x', sizeof( zLine ) - 1 );
+	zLine[sizeof( zLine ) - 1] = '\0';
+	run_script( "/tmp/long", "#!", zLine );
+}
+
 int main( int argc, char **argv )
 {
 	char zPid[16];
@@ -138,6 +191,10 @@ int main( int argc, char **argv )
 	if ( argc > 1 && strcmp( argv[1], "child" ) == 0 )
 	{
 		return child( argc, argv );
+	}
+	if ( argc > 1 && ( strncmp( argv[1], "/tmp/", 5 ) == 0 || strncmp( argv[1], "args", 4 ) == 0 ) )
+	{
+		return script( argv );
 	}
 	sprintf( zPid, "%d", ( int )getpid() );
 	setenv( "PROCESSES_TEST", "yes", 1 );
@@ -202,6 +259,8 @@ int main( int argc, char **argv )
 	{
 		return 1;
 	}
+
+	scripts( argv[0] );
 
 	/* a program that does not exist, and no child left to wait for */
 	execve( "/test/missing", apzEcho, environ );

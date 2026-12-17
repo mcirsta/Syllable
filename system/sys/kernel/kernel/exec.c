@@ -47,6 +47,10 @@
 
 #define MAX_ARGS_PER_NODE 500
 
+/* The first line of a script, and how many scripts may name each other */
+#define MAX_SCRIPT_LINE 255
+#define MAX_SCRIPTS 5
+
 typedef struct _ArgCopy ArgCopy_s;
 struct _ArgCopy
 {
@@ -273,6 +277,201 @@ static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCoun
 	return ( pnEntry );
 }
 
+/* Opens the file of a program that the caller may run. *ppsBinDir becomes
+ * the directory that it is in, after a link at the end of the path.
+ */
+static int open_program( const char *pzPath, Inode_s **ppsBinDir, struct stat *psStat )
+{
+	int nFile = extended_open( true, NULL, pzPath, ppsBinDir, O_RDONLY, 0 );
+	int nError;
+
+	if ( nFile < 0 )
+	{
+		return ( nFile );
+	}
+	nError = fstat( nFile, psStat );
+	if ( nError >= 0 )
+	{
+		nError = S_ISDIR( psStat->st_mode ) ? -EISDIR : S_ISREG( psStat->st_mode ) ? check_run( nFile ) : -EINVAL;
+	}
+	if ( nError < 0 )
+	{
+		close( nFile );
+		put_inode( *ppsBinDir );
+		return ( nError );
+	}
+	return ( nFile );
+}
+
+static inline bool is_blank( char c )
+{
+	return ( c == ' ' || c == '\t' );
+}
+
+/* Looks whether a file is a program or a script. A script begins with "#!"
+ * and the path of the program that it is for; what follows on the line is one
+ * argument for that program. Both stay in pzLine. Returns 1 for a script, 0
+ * for an ELF file, and -ENOEXEC for what is neither.
+ */
+static int read_script_line( int nFile, char *pzLine, const char **ppzInterpreter, const char **ppzArgument )
+{
+	int nSize = read_pos( nFile, 0, pzLine, MAX_SCRIPT_LINE );
+	int i;
+
+	if ( nSize < 0 )
+	{
+		return ( nSize );
+	}
+	if ( nSize >= 4 && memcmp( pzLine, "\177ELF", 4 ) == 0 )
+	{
+		return ( 0 );
+	}
+	if ( nSize < 2 || pzLine[0] != '#' || pzLine[1] != '!' )
+	{
+		return ( -ENOEXEC );
+	}
+	for ( i = 2; i < nSize && pzLine[i] != '\n'; ++i )
+	{
+	}
+	if ( i == MAX_SCRIPT_LINE )
+	{
+		return ( -ENOEXEC );
+	}
+	while ( is_blank( pzLine[i - 1] ) )
+	{
+		--i;
+	}
+	pzLine[i] = '\0';
+	for ( pzLine += 2; is_blank( *pzLine ); ++pzLine )
+	{
+	}
+	if ( *pzLine == '\0' )
+	{
+		return ( -ENOEXEC );
+	}
+	*ppzInterpreter = pzLine;
+	while ( *pzLine != '\0' && !is_blank( *pzLine ) )
+	{
+		++pzLine;
+	}
+	*ppzArgument = NULL;
+	if ( *pzLine != '\0' )
+	{
+		for ( *pzLine++ = '\0'; is_blank( *pzLine ); ++pzLine )
+		{
+		}
+		*ppzArgument = pzLine;
+	}
+	return ( 1 );
+}
+
+/* The arguments for the program that runs a script: its path, the argument
+ * from the script if there is one, the script's path, and what the script was
+ * given except for its name. Returns the new list, or NULL without memory.
+ */
+static ArgCopy_s *add_script_args( ArgCopy_s *psArgs, int *pnArgCount, const char *pzInterpreter, const char *pzArgument, const char *pzPath )
+{
+	const char *apzArgs[] = { pzInterpreter, pzPath, NULL };
+	ArgCopy_s *psNode = kmalloc( sizeof( ArgCopy_s ), MEMF_KERNEL | MEMF_OKTOFAIL );
+	char *pzDst;
+	int i;
+
+	if ( psNode == NULL )
+	{
+		return ( NULL );
+	}
+	if ( pzArgument != NULL )
+	{
+		apzArgs[1] = pzArgument;
+		apzArgs[2] = pzPath;
+	}
+	psNode->psNext = psArgs;
+	psNode->nCount = ( pzArgument != NULL ) ? 3 : 2;
+	psNode->nBufSize = 0;
+	for ( i = 0; i < psNode->nCount; ++i )
+	{
+		psNode->anLengths[i] = strlen( apzArgs[i] );
+		psNode->nBufSize += psNode->anLengths[i] + 1;
+	}
+	psNode->pBuffer = kmalloc( psNode->nBufSize, MEMF_KERNEL | MEMF_OKTOFAIL );
+	if ( psNode->pBuffer == NULL )
+	{
+		kfree( psNode );
+		return ( NULL );
+	}
+	pzDst = psNode->pBuffer;
+	for ( i = 0; i < psNode->nCount; ++i )
+	{
+		psNode->apzArgs[i] = pzDst;
+		memcpy( pzDst, apzArgs[i], psNode->anLengths[i] + 1 );
+		pzDst += psNode->anLengths[i] + 1;
+	}
+	*pnArgCount += psNode->nCount;
+
+	if ( psArgs->nCount > 0 )
+	{
+		psArgs->nBufSize -= psArgs->anLengths[0] + 1;
+		--psArgs->nCount;
+		--*pnArgCount;
+		memmove( &psArgs->apzArgs[0], &psArgs->apzArgs[1], psArgs->nCount * sizeof( psArgs->apzArgs[0] ) );
+		memmove( &psArgs->anLengths[0], &psArgs->anLengths[1], psArgs->nCount * sizeof( psArgs->anLengths[0] ) );
+	}
+	return ( psNode );
+}
+
+/* Opens what a script is run with in the place of the script, until it is a
+ * program and no script itself. Returns 0, with the directory, the path, the
+ * state and the arguments of the program, or an error; what the caller has to
+ * free is in the same variables either way. The file is closed.
+ */
+static int find_program( int nFile, char **ppzPath, Inode_s **ppsBinDir, struct stat *psStat, ArgCopy_s **ppsArgs, int *pnArgCount )
+{
+	char zLine[MAX_SCRIPT_LINE + 1];
+	const char *pzInterpreter;
+	const char *pzArgument;
+	ArgCopy_s *psArgs;
+	char *pzPath;
+	int nError;
+	int i;
+
+	for ( i = 0;; ++i )
+	{
+		nError = read_script_line( nFile, zLine, &pzInterpreter, &pzArgument );
+		close( nFile );
+		if ( nError <= 0 )
+		{
+			return ( nError );
+		}
+		if ( i == MAX_SCRIPTS )
+		{
+			return ( -ELOOP );
+		}
+		psArgs = add_script_args( *ppsArgs, pnArgCount, pzInterpreter, pzArgument, *ppzPath );
+		if ( psArgs == NULL )
+		{
+			return ( -ENOMEM );
+		}
+		*ppsArgs = psArgs;
+		pzPath = kmalloc( strlen( pzInterpreter ) + 1, MEMF_KERNEL | MEMF_OKTOFAIL );
+		if ( pzPath == NULL )
+		{
+			return ( -ENOMEM );
+		}
+		strcpy( pzPath, pzInterpreter );
+		kfree( *ppzPath );
+		*ppzPath = pzPath;
+
+		put_inode( *ppsBinDir );
+		*ppsBinDir = NULL;
+		nFile = open_program( pzPath, ppsBinDir, psStat );
+		if ( nFile < 0 )
+		{
+			*ppsBinDir = NULL;
+			return ( nFile );
+		}
+	}
+}
+
 int sys_execve( SysCallRegs_s *psRegs )
 {
 	const char *a_pzPath = ( const char * )psRegs->ebx;
@@ -282,7 +481,6 @@ int sys_execve( SysCallRegs_s *psRegs )
 	Process_s *psProc;
 	LinuxProgram_s sProgram;
 	int nFile;
-	int nAllowed;
 	int nEnvCount;
 	ArgCopy_s *psEnvCopy = NULL;
 	ArgCopy_s *psArgCopy = NULL;
@@ -309,44 +507,11 @@ int sys_execve( SysCallRegs_s *psRegs )
 	psThread = CURRENT_THREAD;
 	psProc = psThread->tr_psProcess;
 
-	/* The directory the file is in, after a link at the end of the path,
-	 * becomes the program's (IoContext_s::ic_psBinDir).
-	 */
-	nFile = extended_open( true, NULL, pzPath, &psBinDir, O_RDONLY, 0 );
-
+	nFile = open_program( pzPath, &psBinDir, &sStat );
 	if ( nFile < 0 )
 	{
 		kfree( pzPath );
 		return ( nFile );
-	}
-	nError = fstat( nFile, &sStat );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_execve() failed to stat %s\n", pzPath );
-		close( nFile );
-		put_inode( psBinDir );
-		kfree( pzPath );
-		return ( nError );
-	}
-	nAllowed = check_run( nFile );
-	close( nFile );
-	if ( S_ISDIR( sStat.st_mode ) )
-	{
-		put_inode( psBinDir );
-		kfree( pzPath );
-		return ( -EISDIR );
-	}
-	if ( !S_ISREG( sStat.st_mode ) )
-	{
-		put_inode( psBinDir );
-		kfree( pzPath );
-		return ( -EINVAL );
-	}
-	if ( nAllowed < 0 )
-	{
-		put_inode( psBinDir );
-		kfree( pzPath );
-		return ( nAllowed );
 	}
 
 	psEnvCopy = copy_arg_list( envv, &nEnvCount );
@@ -354,6 +519,7 @@ int sys_execve( SysCallRegs_s *psRegs )
 	if ( psEnvCopy == NULL && envv != NULL )
 	{
 		printk( "Error: execve() failed to clone environment %p\n", envv );
+		close( nFile );
 		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( -ENOMEM );
@@ -363,12 +529,33 @@ int sys_execve( SysCallRegs_s *psRegs )
 	{
 		printk( "Error: execve() failed to clone argument list\n" );
 		free_arg_copy( psEnvCopy );
+		close( nFile );
 		put_inode( psBinDir );
 		kfree( pzPath );
 		return ( -ENOMEM );
 	}
+	zCommand[0] = '\0';
+	if ( psArgCopy->nCount > 0 )
+	{
+		const char *pzCmd = strrchr( psArgCopy->apzArgs[0], '/' );
+
+		strncpy( zCommand, ( NULL != pzCmd ) ? pzCmd + 1 : psArgCopy->apzArgs[0], OS_NAME_LENGTH - 1 );
+		zCommand[OS_NAME_LENGTH - 1] = '\0';
+	}
+	nError = find_program( nFile, &pzPath, &psBinDir, &sStat, &psArgCopy, &nArgCount );
+	if ( nError < 0 )
+	{
+		free_arg_copy( psEnvCopy );
+		free_arg_copy( psArgCopy );
+		if ( psBinDir != NULL )
+		{
+			put_inode( psBinDir );
+		}
+		kfree( pzPath );
+		return ( nError );
+	}
 	/* past the point of no return: the program's file, for "^/" paths
-	 * and /proc/self/exe
+	 * and /proc/self/exe, and its directory (IoContext_s::ic_psBinDir)
 	 */
 	if ( psProc->pr_psIoContext->ic_psBinDir != NULL )
 	{
@@ -378,16 +565,6 @@ int sys_execve( SysCallRegs_s *psRegs )
 	psProc->pr_psIoContext->ic_nBinNode = sStat.st_ino;
 
 	empty_mem_context( psProc->tc_psMemSeg );
-
-	if ( psArgCopy->nCount > 0 )
-	{
-		const char *pzCmd = strrchr( psArgCopy->apzArgs[0], '/' );
-
-		strncpy( zCommand, ( NULL != pzCmd ) ? pzCmd + 1 : psArgCopy->apzArgs[0], OS_NAME_LENGTH - 1 );
-		zCommand[OS_NAME_LENGTH - 1] = '\0';
-	}
-	else
-		zCommand[0] = '\0';
 
 	nError = load_linux_program( pzPath, &sProgram );
 	if ( nError < 0 )
