@@ -123,7 +123,7 @@ void InputNode::SetMousePos( const Point & cPos )
 //    if ( cPos != s_cMousePos ) {
 	Message *pcEvent = new Message( M_MOUSE_MOVED );
 
-	pcEvent->AddPoint( "delta_move", cPos - s_cMousePos );
+	pcEvent->AddPoint( "position", cPos );
 	EnqueueEvent( pcEvent );
 //    }
 }
@@ -185,15 +185,21 @@ void InputNode::EnqueueEvent( Message * pcEvent )
 	case M_MOUSE_MOVED:
 		{
 			Point cDeltaMove;
+			Point cPos;
 
-			if( pcEvent->FindPoint( "delta_move", &cDeltaMove ) == 0 )
+			if( pcEvent->FindPoint( "position", &cPos ) == 0 )
+			{
+				/* a place on the screen, where the speed has no part */
+				s_cMousePos = cPos;
+			}
+			else if( pcEvent->FindPoint( "delta_move", &cDeltaMove ) == 0 )
 			{
 				_CalculateMouseMovement( cDeltaMove );
 				s_cMousePos += cDeltaMove;
 			}
 			else
 			{
-				fprintf( stderr, "InputNode::EnqueueEvent() M_MOUSE_MOVED event missing delta_move entry\n" );
+				fprintf( stderr, "InputNode::EnqueueEvent() M_MOUSE_MOVED event without position and delta_move\n" );
 			}
 			pcEvent->AddInt32( "_button", s_nMouseButtons );	// To be removed
 			pcEvent->AddInt32( "_buttons", s_nMouseButtons );

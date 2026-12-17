@@ -108,7 +108,7 @@ start_server()
 {
 	say '/usr/bin/appserver > /boot/appserver.log 2>&1 &\n'
 	expect "# "
-	say 'until [ "$(grep -c "^Probe input node" /boot/appserver.log)" = 4 ]; do sleep 0.2; done; sleep 2; echo up$((1+1))\n'
+	say 'until [ "$(grep -c "^Probe input node" /boot/appserver.log)" -eq "$(ls /usr/lib/appserver/input | wc -l)" ]; do sleep 0.2; done; sleep 2; echo up$((1+1))\n'
 	expect "up2" 60
 }
 

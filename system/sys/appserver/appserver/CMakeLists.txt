@@ -56,6 +56,7 @@ add_plugin(input keyboard drivers/input/keyboard/keyboard.cpp)
 add_plugin(input usbkeyboard drivers/input/usbkeyboard/keyboard.cpp)
 add_plugin(input ps2mouse drivers/input/ps2mouse/ps2mouse.cpp)
 add_plugin(input usbmouse drivers/input/usbmouse/usbmouse.cpp)
+add_plugin(input pointer drivers/input/pointer/pointer.cpp)
 # the window frame, the one in the settings (DEFAULT_DECORATOR)
 add_plugin(decorators Blue drivers/decorators/Blue/BlueDecorator.cpp)
 

@@ -186,6 +186,7 @@ add_subdirectory(drivers/hcd/usb_uhci)
 add_subdirectory(drivers/hcd/usb_ohci)
 add_subdirectory(drivers/hcd/usb_ehci)
 add_subdirectory(drivers/hcd/usb_xhci)
+add_subdirectory(drivers/input/hv_mouse)
 add_subdirectory(drivers/input/usb_hid)
 add_subdirectory(drivers/input/usb_mouse)
 add_subdirectory(drivers/disk/usb)
@@ -467,7 +468,7 @@ set(REBUILT_DRIVERS
     usb:dev/bus/usb ext2:fs/ext2 fatfs:fs/fatfs
     acpi_cpu:dev/acpi_cpu usb_uhci:dev/hcd/usb_uhci usb_ohci:dev/hcd/usb_ohci
     usb_ehci:dev/hcd/usb_ehci usb_xhci:dev/hcd/usb_xhci
-    usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
+    hv_mouse:dev/input/hv_mouse usb_hid:dev/input/usb_hid disk/usb:dev/disk/usb
     hvn:dev/net/eth/hvn rtl8139:dev/net/eth/rtl8139 8390:dev/net/eth/8390
     pcnet32:dev/net/eth/pcnet32 eepro100:dev/net/eth/eepro100
     tulip:dev/net/eth/tulip es1370:dev/audio/es1370 hda:dev/audio/hda
@@ -927,7 +928,7 @@ if(SYLLABLE_USERLAND)
     set(appserver_root ${CMAKE_CURRENT_BINARY_DIR}/appserver-root)
     set(appserver_files bin/appserver)
     foreach(plugin video/framebuffer input/keyboard input/usbkeyboard input/ps2mouse input/usbmouse
-            decorators/Blue)
+            input/pointer decorators/Blue)
         list(APPEND appserver_files lib/appserver/${plugin})
     endforeach()
     list(TRANSFORM appserver_files PREPEND ${appserver_root}/ OUTPUT_VARIABLE appserver_built)
