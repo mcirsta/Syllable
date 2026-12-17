@@ -103,6 +103,9 @@ jobs:
             build/*.log
             build/*_test/test.out
             build/*_test/kernel.log
+            build/*_test/*/test.out
+            build/*_test/*/kernel.log
+            build/*_test/*/failed.ppm
             build/*/make.log
             build/libs-build/*.log
             deps/*-build/*.log

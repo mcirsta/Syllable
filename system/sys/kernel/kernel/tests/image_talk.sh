@@ -9,7 +9,8 @@
 # QEMU's first serial port is put on a pair of pipes in WORK, the second
 # (the kernel log) goes to WORK/kernel.log. What the guest wrote is kept in
 # WORK/test.out. Exit status 0 if every answer came. With QEMU_MONITOR set,
-# QEMU's monitor is on a pair of pipes as well, for monitor and keys below.
+# QEMU's monitor is on a pair of pipes as well, for monitor and keys below, and
+# WORK/failed.ppm is the screen at the end of a talk that failed.
 work=$1
 talk=$2
 shift 2
@@ -144,6 +145,14 @@ do
 	fi
 	sleep 0.2
 done
+
+if [ -n "$failed" ] && [ -n "$QEMU_MONITOR" ] && kill -0 $qemu 2> /dev/null
+then
+	why=$failed
+	failed=""
+	lit "$work/failed.ppm" > /dev/null
+	failed=$why
+fi
 
 trap - EXIT
 exec 3>&-
