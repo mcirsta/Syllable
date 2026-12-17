@@ -1161,10 +1161,12 @@ int main( int argc, char **argv )
 	screen_mode sMode;
 
 
-	sMode.m_nWidth = 640;
-	sMode.m_nHeight = 480;
-	sMode.m_nBytesPerLine = 1280;
-	sMode.m_eColorSpace = CS_RGB16;
+	/* no mode: init_desktops() takes the one of the graphics driver, unless
+	 * the settings have another */
+	sMode.m_nWidth = 0;
+	sMode.m_nHeight = 0;
+	sMode.m_nBytesPerLine = 0;
+	sMode.m_eColorSpace = CS_RGB32;
 	sMode.m_vRefreshRate = 60.0f;
 	sMode.m_vHPos = 80;
 	sMode.m_vVPos = 50;

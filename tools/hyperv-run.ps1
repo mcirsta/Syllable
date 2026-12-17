@@ -26,6 +26,7 @@
 # After the Say lines, each Mouse line does something with the machine's mouse,
 # half a second apart: "to X Y" in pixels, "down N" and "up N" (button),
 # "wheel N" (120 a step) or "screen FILE", which keeps the screen in FILE.
+# They do not wait until the Say lines are done.
 # SlaveDisk and ScsiDisk are further disks, used as they are and not copied:
 # the second of the first IDE channel, and one on the SCSI controller.
 param(
@@ -55,7 +56,11 @@ function Save-Screen($file) {
         Add-Type -AssemblyName System.Drawing
         $svc = Get-WmiObject -Namespace $ns -Class Msvm_VirtualSystemManagementService
         $vs = Get-WmiObject -Namespace $ns -Query "SELECT * FROM Msvm_VirtualSystemSettingData WHERE ElementName='$Name' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'"
-        $w = 800; $h = 600
+        # as large as the screen is now
+        $head = Get-WmiObject -Namespace $ns -Query "SELECT * FROM Msvm_VideoHead WHERE SystemName='$($vm.Id)'" | Sort-Object CurrentHorizontalResolution | Select-Object -Last 1
+        $w = [int]$head.CurrentHorizontalResolution; $h = [int]$head.CurrentVerticalResolution
+        "screen: $file, $w x $h"
+        if ($w -eq 0 -or $h -eq 0) { $w = 800; $h = 600 }
         $p = $svc.GetMethodParameters("GetVirtualSystemThumbnailImage")
         $p.TargetSystem = $vs.__PATH; $p.WidthPixels = $w; $p.HeightPixels = $h
         $r = $svc.InvokeMethod("GetVirtualSystemThumbnailImage", $p, $null)

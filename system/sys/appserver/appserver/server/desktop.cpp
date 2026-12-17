@@ -766,6 +766,75 @@ void set_desktop_max_window_frame( int nDesktop, os::Rect cFrame )
 	g_asDesktops[nDesktop].m_cMaxWindowFrame = cFrame;
 }
 
+/* Takes the driver that the open graphics device nFd names, which keeps the
+ * device open. False when it cannot be used; the device is closed then. */
+static bool start_gfx_driver( int nFd, const char *pzDevPath )
+{
+	char zAppserverDriverPath[PATH_MAX] = "/usr/lib/appserver/video/";
+	char zDriverPath[PATH_MAX];
+
+	memset( zDriverPath, 0, PATH_MAX );
+
+	/* every graphics device answers it; <syllable/framebuffer.h>
+	 * names it for the frame buffer */
+	if( ioctl( nFd, FB_IOCTL_GET_APPSERVER_DRIVER, &zDriverPath[0] ) != 0 )
+	{
+		fprintf( stderr, "Error: Failed to get the AppServer driver for %s\n", pzDevPath );
+		close( nFd );
+		return ( false );
+	}
+	strcat( zAppserverDriverPath, zDriverPath );
+
+	fprintf( stderr, "Using AppServer driver %s\n", zDriverPath );
+
+	/* Open the appserver driver */
+	void *pLib = dlopen( zAppserverDriverPath, RTLD_NOW );
+
+	if( pLib == NULL )
+	{
+		fprintf( stderr, "Error: Failed to load graphics driver %s: %s\n", zAppserverDriverPath, dlerror() );
+		close( nFd );
+		return ( false );
+	}
+
+	/* Get graphics driver init symbol */
+	gfxdrv_init_func *pInitFunc = ( gfxdrv_init_func * )dlsym( pLib, "init_gfx_driver" );
+
+	if( pInitFunc == NULL )
+	{
+		fprintf( stderr, "Error: Graphics driver %s does not export entry point init_gfx_driver()\n", zDriverPath );
+		dlclose( pLib );
+		close( nFd );
+		return ( false );
+	}
+	/* Try to initialize the driver. The device stays open while
+	 * its driver is used; a driver that fails goes with it. */
+	DisplayDriver *pcDriver = NULL;
+
+	try
+	{
+		pcDriver = pInitFunc( nFd );
+
+		if( pcDriver != NULL )
+		{
+			g_nFrameBufferArea = pcDriver->Open();
+			if( g_nFrameBufferArea >= 0 )
+			{
+				fprintf( stderr, "Using graphics driver %s\n", zDriverPath );
+				g_pcDispDrv = pcDriver;
+				return ( true );
+			}
+		}
+	}
+	catch( ... )
+	{
+	}
+	delete pcDriver;
+	dlclose( pLib );
+	close( nFd );
+	return ( false );
+}
+
 bool init_desktops()
 {
 	g_pcScreenBitmap = new SrvBitmap( 0, 0, g_asDesktops[0].m_sScreenMode.m_eColorSpace, NULL, 0 );
@@ -774,18 +843,28 @@ bool init_desktops()
 
 	fprintf( stderr, "Initialise graphics driver...\n" );
 
-	/* Iterate through the graphics driver nodes in /dev/graphics */
-	DIR *pKernelDriverDir = NULL;
+	/* The console's device is the screen that the boot loader left. It stays
+	 * open whichever driver is used, which keeps the console from the screen
+	 * and the keyboards; its own driver is only for when there is no other. */
+	static const char zScreen[] = "framebuffer";
+	static const char zScreenPath[] = "/dev/graphics/framebuffer";
+	int nScreen = open( zScreenPath, O_RDWR );
 
-	pKernelDriverDir = opendir( "/dev/graphics" );
+	if( nScreen < 0 )
+	{
+		fprintf( stderr, "Failed to open %s: %s\n", zScreenPath, strerror( errno ) );
+	}
+
+	/* Iterate through the graphics driver nodes in /dev/graphics */
+	DIR *pKernelDriverDir = opendir( "/dev/graphics" );
 
 	if( pKernelDriverDir != NULL )
 	{
 		struct dirent *psEntry;
 
-		while( ( psEntry = readdir( pKernelDriverDir ) ) != NULL )
+		while( g_pcDispDrv == NULL && ( psEntry = readdir( pKernelDriverDir ) ) != NULL )
 		{
-			if( strcmp( psEntry->d_name, "." ) == 0 || strcmp( psEntry->d_name, ".." ) == 0 )
+			if( strcmp( psEntry->d_name, "." ) == 0 || strcmp( psEntry->d_name, ".." ) == 0 || strcmp( psEntry->d_name, zScreen ) == 0 )
 			{
 				continue;
 			}
@@ -803,72 +882,13 @@ bool init_desktops()
 				fprintf( stderr, "Error: Failed to open graphics driver node %s\n", zDevPath );
 				continue;
 			}
-
-			/* Get appserver driver */
-			char zAppserverDriverPath[PATH_MAX] = "/usr/lib/appserver/video/";
-			char zDriverPath[PATH_MAX];
-
-			memset( zDriverPath, 0, PATH_MAX );
-
-			/* every graphics device answers it; <syllable/framebuffer.h>
-			 * names it for the frame buffer */
-			if( ioctl( nFd, FB_IOCTL_GET_APPSERVER_DRIVER, &zDriverPath[0] ) != 0 )
-			{
-				fprintf( stderr, "Error: Failed to get the AppServer driver for %s\n", zDevPath );
-			}
-			strcat( zAppserverDriverPath, zDriverPath );
-
-
-			fprintf( stderr, "Using AppServer driver %s\n", zDriverPath );
-
-			/* Open the appserver driver */
-			void *pLib = dlopen( zAppserverDriverPath, RTLD_NOW );
-
-			if( pLib == NULL )
-			{
-				fprintf( stderr, "Error: Failed to load graphics driver %s: %s\n", zAppserverDriverPath, dlerror() );
-				close( nFd );
-				continue;
-			}
-			gfxdrv_init_func *pInitFunc;
-
-			/* Get graphics driver init symbol */
-			pInitFunc = ( gfxdrv_init_func * )dlsym( pLib, "init_gfx_driver" );
-
-			if( pInitFunc == NULL )
-			{
-				fprintf( stderr, "Error: Graphics driver %s does not export entry point init_gfx_driver()\n", zDriverPath );
-				dlclose( pLib );
-				close( nFd );
-				continue;
-			}
-			/* Try to initialize the driver. The device stays open while
-			 * its driver is used; a driver that fails goes with it. */
-			DisplayDriver *pcDriver = NULL;
-
-			try
-			{
-				pcDriver = pInitFunc( nFd );
-
-				if( pcDriver != NULL )
-				{
-					g_nFrameBufferArea = pcDriver->Open();
-					if( g_nFrameBufferArea >= 0 )
-					{
-						fprintf( stderr, "Using graphics driver %s\n", zDriverPath );
-						g_pcDispDrv = pcDriver;
-						break;
-					}
-				}
-			}
-			catch( ... )
-			{
-			}
-			delete pcDriver;
-			dlclose( pLib );
-			close( nFd );
+			start_gfx_driver( nFd, zDevPath );
 		}
 		closedir( pKernelDriverDir );
+	}
+	if( g_pcDispDrv == NULL && nScreen >= 0 )
+	{
+		start_gfx_driver( nScreen, zScreenPath );
 	}
 
 	/* The VESA driver, which set modes through the BIOS in real mode,
@@ -885,6 +905,15 @@ bool init_desktops()
 	g_pcScreenBitmap->m_pcDriver = g_pcDispDrv;
 	g_pcScreenBitmap->m_hArea = g_nFrameBufferArea;
 	g_pcScreenBitmap->m_pRaster = ( uint8_t * )sFBAreaInfo.pAddress;
+
+	/* A desktop that the settings have no mode for gets the driver's own */
+	for( uint i = 0; i < sizeof( g_asDesktops ) / sizeof( g_asDesktops[0] ); ++i )
+	{
+		if( g_asDesktops[i].m_sScreenMode.m_nWidth == 0 )
+		{
+			set_desktop_config( i, g_pcDispDrv->GetCurrentScreenMode(), "" );
+		}
+	}
 
 	setup_screenmode( 0, false );
 

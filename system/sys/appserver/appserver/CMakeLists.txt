@@ -51,6 +51,8 @@ function(add_plugin kind name)
 endfunction()
 # for /dev/graphics/framebuffer, loaded by the name that the device gives
 add_plugin(video framebuffer drivers/video/framebuffer/framebuffer.cpp)
+# for /dev/graphics/hv_video
+add_plugin(video hv_video drivers/video/hv_video/hv_video.cpp)
 # the server loads all there are in lib/appserver/input
 add_plugin(input keyboard drivers/input/keyboard/keyboard.cpp)
 add_plugin(input usbkeyboard drivers/input/usbkeyboard/keyboard.cpp)
