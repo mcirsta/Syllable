@@ -51,6 +51,7 @@ static const uint32_t KSTACK_MAGIC = 0x23145567;
 static status_t do_get_thread_info( thread_id hThread, thread_info * psInfo )
 {
 	Thread_s *psThread;
+	bigtime_t nCPUTime;
 
 	psThread = get_thread_by_handle( hThread );
 
@@ -58,6 +59,7 @@ static status_t do_get_thread_info( thread_id hThread, thread_info * psInfo )
 	{
 		return ( -ESRCH );
 	}
+	memset( psInfo, 0, sizeof( *psInfo ) );
 	strcpy( psInfo->ti_thread_name, psThread->tr_zName );	/* Thread name        */
 	strcpy( psInfo->ti_process_name, psThread->tr_psProcess->tc_zName );	/* Process name        */
 
@@ -70,9 +72,15 @@ static status_t do_get_thread_info( thread_id hThread, thread_info * psInfo )
 
 	psInfo->ti_priority = psThread->tr_nPriority;
 	psInfo->ti_dynamic_pri = psThread->tr_nPriority;
+	/* A thread that runs now is charged for that when it stops */
+	nCPUTime = psThread->tr_nCPUTime;
+	if ( psThread->tr_nState == TS_RUN && psThread->tr_nCurrentCPU != -1 )
+	{
+		nCPUTime += get_cpu_time( psThread->tr_nCurrentCPU ) - psThread->tr_nLaunchTime;
+	}
 	psInfo->ti_sys_time = psThread->tr_nSysTime;	/* Micros in user mode  */
-	psInfo->ti_user_time = psThread->tr_nCPUTime - psThread->tr_nSysTime;	/*      Micros in kernal mode   */
-	psInfo->ti_real_time = psThread->tr_nCPUTime;	/* Total micros of execution            */
+	psInfo->ti_user_time = nCPUTime - psThread->tr_nSysTime;	/*      Micros in kernal mode   */
+	psInfo->ti_real_time = nCPUTime;	/* Total micros of execution            */
 	psInfo->ti_quantum = psThread->tr_nQuantum;	/* Maximum allowed micros of execution before preemption */
 
 	psInfo->ti_stack = psThread->tr_pUserStack;	/* lowest address of the user stack     */
@@ -81,21 +89,16 @@ static status_t do_get_thread_info( thread_id hThread, thread_info * psInfo )
 	psInfo->ti_kernel_stack = psThread->tc_plKStack - psThread->tc_lKStackSize / 4 - 1;	/* lowest address of the kernel stack     */
 	psInfo->ti_kernel_stack_size = psThread->tc_lKStackSize;	/* Size (in bytes) of kernel stack     */
 	psInfo->ti_waits = psThread->tr_nWaits;
+	psInfo->ti_pid = psThread->tr_psProcess->pr_hFirstThread;
 	return ( 0 );
 }
 
 status_t sys_get_thread_info( const thread_id hThread, thread_info * const psInfo )
 {
-	thread_id hRealThread;
+	thread_info sInfo;
+	thread_id hRealThread = hThread;
 	uint32 nOldFlags;
-	status_t nError;
-
-	nError = verify_mem_area( psInfo, sizeof( *psInfo ), true );
-	if ( nError < 0 )
-	{
-		printk( "Error: sys_get_thread_info() failed to lock info buffer\n" );
-		return ( nError );
-	}
+	status_t nError = -ESRCH;
 
 	nOldFlags = cli();
 	sched_lock();
@@ -104,25 +107,57 @@ status_t sys_get_thread_info( const thread_id hThread, thread_info * const psInf
 	{
 		hRealThread = MArray_GetNextIndex( &g_sThreadTable, 0 );
 	}
-	else
-	{
-		hRealThread = hThread;
-	}
-
-
 	if ( hRealThread != -1 )
 	{
-		nError = do_get_thread_info( hRealThread, psInfo );
-	}
-	else
-	{
-		nError = -ESRCH;
+		nError = do_get_thread_info( hRealThread, &sInfo );
 	}
 
 	sched_unlock();
 	put_cpu_flags( nOldFlags );
 
+	if ( nError >= 0 && memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) ) < 0 )
+	{
+		nError = -EFAULT;
+	}
 	return ( nError );
+}
+
+/** The thread after the one that ti_thread_id names, which may have ended;
+ *  0 is before the first. Returns 1, or 0 when there is none.
+ ****************************************************************************/
+status_t sys_get_next_thread_info( thread_info * const psInfo )
+{
+	thread_info sInfo;
+	thread_id hThread;
+	uint32 nOldFlags;
+	status_t nError = -ESRCH;
+
+	if ( memcpy_from_user( &hThread, &psInfo->ti_thread_id, sizeof( hThread ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	if ( hThread < 0 )
+	{
+		return ( -EINVAL );
+	}
+
+	nOldFlags = cli();
+	sched_lock();
+
+	hThread = MArray_GetNextIndex( &g_sThreadTable, hThread );
+	if ( hThread != -1 )
+	{
+		nError = do_get_thread_info( hThread, &sInfo );
+	}
+
+	sched_unlock();
+	put_cpu_flags( nOldFlags );
+
+	if ( nError < 0 )
+	{
+		return ( 0 );
+	}
+	return ( ( memcpy_to_user( psInfo, &sInfo, sizeof( sInfo ) ) < 0 ) ? -EFAULT : 1 );
 }
 
 /*****************************************************************************

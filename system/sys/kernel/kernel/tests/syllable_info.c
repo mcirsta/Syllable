@@ -5,9 +5,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <syllable/filesystem.h>
@@ -52,6 +54,96 @@ static void watch( const char *pzPath, port_id hPort, int nFlags, int nData )
 		printf( "watch %s: %s\n", pzPath, strerror( errno ) );
 	}
 	close( nFile );
+}
+
+/* Sleeps or works for 300 ms. Returns how long this thread ran in that time,
+ * *pnActive is how long the processors were in use, and *pnThreads how long
+ * all threads ran but those that run when there is nothing to do. */
+static bigtime_t measure( int bWork, bigtime_t *pnActive, bigtime_t *pnThreads )
+{
+	system_info sSystem;
+	thread_info sInfo;
+	struct timespec sStart, sNow;
+	bigtime_t nMine = 0;
+	int nSign, i;
+
+	*pnActive = *pnThreads = 0;
+	for ( nSign = -1; nSign <= 1; nSign += 2 )
+	{
+		get_system_info( &sSystem );
+		for ( i = 0; i < sSystem.nCPUCount; ++i )
+		{
+			*pnActive += nSign * sSystem.asCPUInfo[i].nActiveTime;
+		}
+		memset( &sInfo, 0, sizeof( sInfo ) );
+		while ( get_next_thread_info( &sInfo ) == 1 )
+		{
+			if ( strncmp( sInfo.ti_thread_name, "idle", 4 ) != 0 )
+			{
+				*pnThreads += nSign * sInfo.ti_real_time;
+			}
+			if ( sInfo.ti_thread_id == gettid() )
+			{
+				nMine += nSign * sInfo.ti_real_time;
+			}
+		}
+		if ( nSign > 0 )
+		{
+			break;
+		}
+		clock_gettime( CLOCK_MONOTONIC, &sStart );
+		do
+		{
+			if ( !bWork )
+			{
+				usleep( 300000 );
+			}
+			clock_gettime( CLOCK_MONOTONIC, &sNow );
+		}
+		while ( ( sNow.tv_sec - sStart.tv_sec ) * 1000 + ( sNow.tv_nsec - sStart.tv_nsec ) / 1000000 < 300 );
+	}
+	return ( nMine );
+}
+
+static void all_threads( void )
+{
+	thread_info sInfo;
+	system_info sSystem;
+	thread_id hLast = 0;
+	bigtime_t nMine = 0, nActive = 0, nThreads = 0;
+	int nCount = 0, nFound = 0, bInOrder = 1, bRight, bWork, i;
+
+	memset( &sInfo, 0, sizeof( sInfo ) );
+	while ( get_next_thread_info( &sInfo ) == 1 )
+	{
+		bInOrder &= sInfo.ti_thread_id > hLast;
+		hLast = sInfo.ti_thread_id;
+		nFound += sInfo.ti_thread_id == gettid();
+		nCount++;
+	}
+	get_system_info( &sSystem );
+	printf( "all threads: in order %d, this one %d, as many as the system has %d\n", bInOrder, nFound,
+		abs( sSystem.nUsedThreads - nCount ) <= 3 );
+	sInfo.ti_thread_id = -5;
+	printf( "a wrong number: %s\n", get_next_thread_info( &sInfo ) < 0 && errno == EINVAL ? "EINVAL" : "taken" );
+
+	/* The processors are in use for as long as threads run on them, whatever
+	 * else the system does meanwhile. The two are not asked for at the same
+	 * moment, and the host can stop the machine in between: so one of five
+	 * times has to be right. */
+	for ( bWork = 1; bWork >= 0; --bWork )
+	{
+		for ( i = 0, bRight = 0; i < 5 && !bRight; ++i )
+		{
+			nMine = measure( bWork, &nActive, &nThreads );
+			bRight = nActive > nThreads - 60000 && nActive < nThreads + 60000 && ( bWork ? nMine > 150000 : nMine < 60000 );
+		}
+		printf( "300 ms of %s: the processors' time is the threads' %d\n", bWork ? "work" : "sleep", bRight );
+		if ( !bRight )
+		{
+			printf( "processors %lld us, threads %lld us, this one %lld us\n", ( long long )nActive, ( long long )nThreads, ( long long )nMine );
+		}
+	}
 }
 
 int main( void )
@@ -172,6 +264,10 @@ int main( void )
 	{
 		printf( "no such thread: %s\n", errno == ESRCH ? "ESRCH" : strerror( errno ) );
 	}
+
+	/* all threads, in the order of their numbers; this one works meanwhile,
+	   and its time is counted while it runs */
+	all_threads();
 
 	/* the PCI devices: QEMU's machine has Intel's host bridge */
 	for ( i = 0; get_pci_info( &sPci, i ) >= 0; ++i )

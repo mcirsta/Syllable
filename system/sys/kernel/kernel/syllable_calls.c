@@ -58,6 +58,7 @@ int sys_get_mount_point( int nIndex, char *pzBuffer, int nBufLen );
 status_t sys_get_fs_info( int nVersion, int nFile, fs_info * psInfo );
 status_t sys_get_system_info( system_info * psInfo, int nVersion );
 status_t sys_get_thread_info( const thread_id hThread, thread_info * const psInfo );
+status_t sys_get_next_thread_info( thread_info * const psInfo );
 status_t sys_get_pci_info( PCI_Info_s * psInfo, int nIndex );
 status_t sys_get_directory_path( int nFD, char *pzBuffer, int nBufLen );
 
@@ -154,4 +155,5 @@ const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT] = {
 	[33] = sys_get_thread_info,
 	[34] = sys_get_pci_info,
 	[35] = sys_get_directory_path,	/* 4131 */
+	[36] = sys_get_next_thread_info,
 };

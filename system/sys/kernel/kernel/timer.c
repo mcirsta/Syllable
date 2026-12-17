@@ -128,7 +128,7 @@ bigtime_t get_idle_time( int nProcessor )
 	nTime = g_asProcessorDescs[nPhysCPU].pi_nIdleTime;
 	if( g_asProcessorDescs[nPhysCPU].pi_psCurrentThread == g_asProcessorDescs[nPhysCPU].pi_psIdleThread )
 	{
-		nTime += g_asProcessorDescs[nPhysCPU].pi_nCPUTime - g_asProcessorDescs[nPhysCPU].pi_psCurrentThread->tr_nLaunchTime;
+		nTime += get_cpu_time( nPhysCPU ) - g_asProcessorDescs[nPhysCPU].pi_psCurrentThread->tr_nLaunchTime;
 	}
 	sched_unlock();
 	put_cpu_flags( nFlags );

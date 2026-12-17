@@ -61,7 +61,7 @@ The headers have:
 | `<syllable/msgport.h>` | `create_port`, `delete_port`, `send_msg`, `get_msg`, `send_msg_x`, `get_msg_x`, `raw_send_msg_x`, `raw_get_msg_x`, `get_msg_size`, `get_port_info`, `get_next_port_info`, `make_port_public`, `make_port_private`, `find_port`, `set_app_server_port`, `get_app_server_port` |
 | `<syllable/areas.h>` | `create_area`, `clone_area`, `delete_area`, `remap_area`, `get_area_info` |
 | `<syllable/sysinfo.h>` | `get_system_info` |
-| `<syllable/threads.h>` | `get_thread_info` |
+| `<syllable/threads.h>` | `get_thread_info`, `get_next_thread_info` |
 | `<syllable/pci.h>` | `get_pci_info` |
 
 `remap_area()` maps any physical memory into an area, the kernel's

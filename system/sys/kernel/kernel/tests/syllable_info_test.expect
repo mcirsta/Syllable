@@ -17,6 +17,10 @@ event code ok 1, event 3, data 0x3, name "moved", size ok 1
 thread is mine 1, running 1
 waits counted 1, the same in getrusage 1
 no such thread: ESRCH
+all threads: in order 1, this one 1, as many as the system has 1
+a wrong number: EINVAL
+300 ms of work: the processors' time is the threads' 1
+300 ms of sleep: the processors' time is the threads' 1
 PCI devices 1, host bridge 1
 exit status 0
 TEST END

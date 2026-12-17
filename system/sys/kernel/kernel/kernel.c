@@ -119,8 +119,7 @@ status_t do_get_system_info( system_info * psInfo, int nVersion, bool bFromKerne
 
 				sInfo.asCPUInfo[i].nCoreSpeed = g_asProcessorDescs[nID].pi_nCoreSpeed;
 				sInfo.asCPUInfo[i].nBusSpeed = g_asProcessorDescs[nID].pi_nBusSpeed;
-				sInfo.asCPUInfo[i].nActiveTime = get_system_time();
-				sInfo.asCPUInfo[i].nActiveTime -= g_asProcessorDescs[nID].pi_psIdleThread->tr_nCPUTime;
+				sInfo.asCPUInfo[i].nActiveTime = get_system_time() - get_idle_time( i );
 			}
 
 			sInfo.nKernelVersion = g_nKernelVersion;

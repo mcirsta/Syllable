@@ -54,12 +54,16 @@ typedef struct {
 	void *ti_kernel_stack;
 	uint32_t ti_kernel_stack_size;
 	uint32_t ti_waits;		/* how often it has gone to sleep */
+	int ti_pid;			/* the process, as getpid() gives it */
 } thread_info;
 
 /* __id is a thread's id, as gettid() gives it; -1 is the first thread
  * of the system. */
 #ifndef __KERNEL__
 status_t get_thread_info(thread_id __id, thread_info *__info);
+/* The thread after the one that ti_thread_id names, 0 at the start: 1, or
+ * 0 when there is none. */
+status_t get_next_thread_info(thread_info *__info);
 #endif
 
 #ifdef __cplusplus
