@@ -23,6 +23,9 @@
 # does not, the kernel debugger on the second port is asked what every
 # thread waits for, as run_qemu.sh does. File names such as com1.txt are
 # Windows devices: the files are named serial1.txt and serial2.txt.
+# After the Say lines, each Mouse line does something with the machine's mouse,
+# half a second apart: "to X Y" in pixels, "down N" and "up N" (button),
+# "wheel N" (120 a step) or "screen FILE", which keeps the screen in FILE.
 # SlaveDisk and ScsiDisk are further disks, used as they are and not copied:
 # the second of the first IDE channel, and one on the SCSI controller.
 param(
@@ -32,6 +35,7 @@ param(
     [int]$Boot = 45,
     [string[]]$Keys = @(),
     [string[]]$Say = @(),
+    [string[]]$Mouse = @(),
     [int]$Wait = 60,
     [switch]$PowerOff,
     [switch]$Shutdown,
@@ -57,10 +61,12 @@ function Save-Screen($file) {
         $r = $svc.InvokeMethod("GetVirtualSystemThumbnailImage", $p, $null)
         if ($r.ReturnValue -ne 0 -or $null -eq $r.ImageData) { "screen: return value " + $r.ReturnValue; return }
         $data = [byte[]]$r.ImageData
+        # the picture ends the data; what comes before it is the length
+        $skip = $data.Length - $w * $h * 2
         $bmp = New-Object System.Drawing.Bitmap($w, $h, [System.Drawing.Imaging.PixelFormat]::Format16bppRgb565)
         $lock = $bmp.LockBits((New-Object System.Drawing.Rectangle(0, 0, $w, $h)), [System.Drawing.Imaging.ImageLockMode]::WriteOnly, $bmp.PixelFormat)
         for ($y = 0; $y -lt $h; $y++) {
-            [System.Runtime.InteropServices.Marshal]::Copy($data, [int]($y * $w * 2), [IntPtr]($lock.Scan0.ToInt64() + $y * $lock.Stride), [int]($w * 2))
+            [System.Runtime.InteropServices.Marshal]::Copy($data, [int]($skip + $y * $w * 2), [IntPtr]($lock.Scan0.ToInt64() + $y * $lock.Stride), [int]($w * 2))
         }
         $bmp.UnlockBits($lock)
         $bmp.Save((Join-Path $Out $file), [System.Drawing.Imaging.ImageFormat]::Png)
@@ -158,7 +164,23 @@ if ($Keys.Count -gt 0) {
     foreach ($line in $Keys) { [void]$kb.TypeText($line); [void]$kb.TypeKey(13); Start-Sleep -Seconds 1 }
 }
 if ($Say.Count -gt 0 -or $PowerOff -or $Shutdown) {
-    foreach ($line in $Say + @('echo hvdone$((40+2))')) { Send-Line $line }
+    foreach ($line in $Say) { Send-Line $line }
+    if ($Mouse.Count -gt 0) {
+        $m = Get-WmiObject -Namespace $ns -Query "SELECT * FROM Msvm_SyntheticMouse WHERE SystemName='$($vm.Id)'"
+        foreach ($line in $Mouse) {
+            Start-Sleep -Milliseconds 500
+            $word = -split $line
+            $r = switch ($word[0]) {
+                'to' { $m.SetAbsolutePosition([int]$word[1], [int]$word[2]) }
+                'down' { $m.SetButtonState([int]$word[1], $true) }
+                'up' { $m.SetButtonState([int]$word[1], $false) }
+                'wheel' { $m.SetScrollPosition([int]$word[1]) }
+                'screen' { Save-Screen $word[1] }
+            }
+            if ($word[0] -ne 'screen' -and $r.ReturnValue -ne 0) { "mouse: ${line}: return value " + $r.ReturnValue }
+        }
+    }
+    Send-Line 'echo hvdone$((40+2))'
     $end = (Get-Date).AddSeconds($Wait)
     while ((Get-Date) -lt $end -and (Read-Serial1) -notmatch "hvdone42") { Start-Sleep -Seconds 1 }
     if ((Read-Serial1) -match "hvdone42") { "the shell on the first serial port answered" } else { "no answer on the first serial port after $Wait s" }
