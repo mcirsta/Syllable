@@ -88,30 +88,30 @@ public:
 		return NULL;
 	}
 	
+	// The list of places ends with the one that is shown
+	void ShowPath()
+	{
+		std::string cDropString = m_pcDirView->GetPath() + ( std::string ) "/";
+
+		if( cDropString == "//" )
+		{
+			cDropString = "/";
+		}
+		while( m_pcTypeDrop->GetItemCount() > m_nPlaces )
+		{
+			m_pcTypeDrop->DeleteItem( m_nPlaces );
+		}
+		m_pcTypeDrop->AppendItem( cDropString );
+		m_pcTypeDrop->SetSelection( m_nPlaces, false );
+	}
+
 	void PathChanged( Window* win )
 	{
 		String cTitlePath = m_pcCatalog->GetString( ID_MSG_FILEREQUESTER_BROWSE_LOCATION_LABEL, "Searching in: " ) + m_pcDirView->GetPath();
 		win->SetTitle( cTitlePath );
 		m_cSelectedName = "";
 
-		if( m_pcTypeDrop->GetItemCount() >= 5 )
-		{
-			for( int i = 5; i <= m_pcTypeDrop->GetItemCount(); i++ )
-				m_pcTypeDrop->DeleteItem( i );
-		}
-			
-		std::string cDropString = m_pcDirView->GetPath() + ( std::string ) "/";
-
-		if( cDropString != "//" )
-		{
-			m_pcTypeDrop->InsertItem( 5, cDropString.c_str() );
-			m_pcTypeDrop->SetSelection( 5, false );
-		}
-		else
-		{
-			m_pcTypeDrop->InsertItem( 5, "/" );
-			m_pcTypeDrop->SetSelection( 5, false );
-		}
+		ShowPath();
 			
 		m_cBackStack.push( m_pcDirView->GetPath() + "/" );
 		if( m_cBackStack.size() > 1 )
@@ -136,6 +136,7 @@ public:
 	Button *m_pcCancelButton;
 	StringView *m_pcFileString;
 	DropdownMenu *m_pcTypeDrop;
+	int m_nPlaces;				// in it before the path that is shown
 	ImageButton *m_pcUpButton;
 	ImageButton *m_pcHomeButton;
 	ImageButton *m_pcBackButton;
@@ -329,15 +330,16 @@ FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, Strin
 	AddChild( m->m_pcRoot );
 	
 	m->m_pcTypeDrop->SetReadOnly( true );
-	m->m_pcTypeDrop->AppendItem( cRootName );
-	m->m_pcTypeDrop->AppendItem( cRootName + "Documents/" );
-	m->m_pcTypeDrop->AppendItem( cRootName + "Trash/" );
-	m->m_pcTypeDrop->AppendItem( "/applications/" );
-	m->m_pcTypeDrop->AppendItem( "/system/" );
-
-	std::string cDropString = m->m_pcDirView->GetPath() + ( std::string ) "/";
-	m->m_pcTypeDrop->InsertItem( 5, cDropString.c_str() );
-	m->m_pcTypeDrop->SetSelection( 5, false );
+	const String acPlaces[] = { cRootName, cRootName + "Documents/", cRootName + "Pictures/", cRootName + "Trash/", "/" };
+	for( const String & cPlace : acPlaces )
+	{
+		if( access( cPlace.c_str(), F_OK ) == 0 )
+		{
+			m->m_pcTypeDrop->AppendItem( cPlace );
+		}
+	}
+	m->m_nPlaces = m->m_pcTypeDrop->GetItemCount();
+	m->ShowPath();
 	m->m_pcTypeDrop->SetSelectionMessage( new Message( ID_DROP_CHANGE ) );
 	m->m_pcTypeDrop->SetTarget( this );
 
@@ -359,7 +361,14 @@ FileRequester::FileRequester( file_req_mode_t nMode, Messenger * pcTarget, Strin
 	AddShortcut( ShortcutKey( 27 ), new Message( ID_CANCEL ) );	// ESC
 
 	m->m_pcDirView->SetView( IconView::VIEW_DETAILS );
-	m->m_pcDirView->MakeFocus();
+	if( nMode == SAVE_REQ )
+	{
+		m->m_pcPathView->MakeFocus();	// for the name
+	}
+	else
+	{
+		m->m_pcDirView->MakeFocus();
+	}
 	
 	Unlock();
 }
@@ -571,15 +580,25 @@ void FileRequester::HandleMessage( Message * pcMessage )
 					Show( false );
 				}
 			}
-			else
+			else if( !m->m_pcPathView->GetBuffer()[0].empty() )
 			{
-				Path cPath( m->m_pcDirView->GetPath().c_str(  ) );
+				String cName = m->m_pcPathView->GetBuffer()[0];
+				Path cPath( cName[0] == '/' ? cName : m->m_pcDirView->GetPath() );
 
-				cPath.Append( m->m_pcPathView->GetBuffer()[0].c_str(  ) );
+				if( cName[0] != '/' )
+				{
+					cPath.Append( cName );
+				}
 
 				struct stat sStat;
+				bool bExists = stat( cPath.GetPath().c_str(), &sStat ) >= 0;
 
-				if( pcMessage->GetCode() != ID_ALERT && stat( cPath.GetPath(  ).c_str(), &sStat ) >= 0 )
+				if( bExists && S_ISDIR( sStat.st_mode ) && m->m_nNodeType == NODE_FILE )
+				{
+					SetPath( cPath.GetPath() + "/" );
+					m->PathChanged( this );
+				}
+				else if( bExists && pcMessage->GetCode() != ID_ALERT )
 				{
 					String cMsg;
 					

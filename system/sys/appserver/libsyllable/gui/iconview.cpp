@@ -1374,11 +1374,22 @@ public:
 				Flush();
 			break;
 			case os::VK_ESCAPE:
-				/* Clear selection, cancel find-as-you-type */
+			{
+				/* Clear selection, cancel find-as-you-type. Without a selection it is for the window. */
+				bool bSelected = false;
+
 				m->m_nLastKeyDownTime = 0;
+				for( Icon* pcIcon : m->m_cIcons )
+					bSelected |= pcIcon->m_bSelected;
+				if( !bSelected )
+				{
+					os::View::KeyDown( pzString, pzRawString, nQualifiers );
+					break;
+				}
 				m->DeselectAll();
 				m->m_pcControl->SelectionChanged();
 				Flush();
+			}
 			break;
 			case os::VK_PAGE_DOWN:
 				if( m->m_eType == VIEW_ICONS || m->m_eType == VIEW_DETAILS )  /* vertical scrolling */

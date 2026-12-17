@@ -147,12 +147,17 @@ class TabView::Private {
 		m_nSelectedTab = 0;
 		m_vScrollOffset = 0;
 		m_bMouseClicked = false;
+		m_bShowTabs = true;
 	}
+
+	/* where the pages begin */
+	float GetTop() const { return( m_bShowTabs ? m_vTabHeight : 2.0f ); }
 
 	uint m_nSelectedTab;
 	float m_vScrollOffset;
 	Point m_cHitPos;
 	bool m_bMouseClicked;
+	bool m_bShowTabs;
 	float m_vTabHeight;
 	float m_vGlyphHeight;
 	font_height m_sFontHeight;
@@ -203,7 +208,7 @@ void TabView::FrameSized( const Point & cDelta )
 		{
 			Rect cClientBounds = cBounds;
 
-			cClientBounds.Resize( 2.0f, m->m_vTabHeight, -2.0f, -2.0f );
+			cClientBounds.Resize( 2.0f, m->GetTop(), -2.0f, -2.0f );
 			cClientBounds.Floor();
 			pcView->SetFrame( cClientBounds );
 		}
@@ -379,7 +384,7 @@ int TabView::InsertTab( uint nIndex, TabViewTab* pcTab, View * pcView )
 		AddChild( pcView );
 		Rect cBounds = GetNormalizedBounds();
 
-		cBounds.Resize( 2, m->m_vTabHeight, -2, -2 );
+		cBounds.Resize( 2, m->GetTop(), -2, -2 );
 		cBounds.Floor();
 		pcView->SetFrame( cBounds );
 		if( nIndex != m->m_nSelectedTab )
@@ -465,7 +470,7 @@ View *TabView::DeleteTab( uint nIndex )
 				View *pcNewView = m->m_cTabList[m->m_nSelectedTab]->GetView();
 				Rect cClientBounds = GetNormalizedBounds();
 
-				cClientBounds.Resize( 2.0f, m->m_vTabHeight, -2.0f, -2.0f );
+				cClientBounds.Resize( 2.0f, m->GetTop(), -2.0f, -2.0f );
 				cClientBounds.Floor();
 				pcNewView->SetFrame( cClientBounds );
 				pcNewView->Show( true );
@@ -537,6 +542,36 @@ int TabView::GetTabCount() const
 	return ( m->m_cTabList.size() );
 }
 
+/** Show or hide the tabs.
+ * \par Description:
+ *	Without the tabs the page has their place too. The selection is then
+ *	changed with SetSelection() only. They are shown at first.
+ * \param bShow - Set to false to hide the tabs.
+ * \sa AreTabsShown()
+ *****************************************************************************/
+
+void TabView::ShowTabs( bool bShow )
+{
+	if( bShow == m->m_bShowTabs )
+	{
+		return;
+	}
+	m->m_bShowTabs = bShow;
+	m->m_pcTopView->Show( bShow );
+	FrameSized( Point( 0, 0 ) );
+	Invalidate();
+	Flush();
+}
+
+/** Tells if the tabs are shown.
+ * \sa ShowTabs()
+ *****************************************************************************/
+
+bool TabView::AreTabsShown() const
+{
+	return ( m->m_bShowTabs );
+}
+
 /** Get the current selection
  * \par Description:
  *	Returns the zero based index of the selected tab.
@@ -578,7 +613,7 @@ void TabView::SetSelection( uint nIndex, bool bNotify )
 			View *pcView = m->m_cTabList[m->m_nSelectedTab]->GetView();
 			Rect cClientBounds = GetNormalizedBounds();
 
-			cClientBounds.Resize( 2.0f, m->m_vTabHeight, -2.0f, -2.0f );
+			cClientBounds.Resize( 2.0f, m->GetTop(), -2.0f, -2.0f );
 			cClientBounds.Floor();
 			pcView->SetFrame( cClientBounds );
 			pcView->Show( true );
@@ -609,7 +644,7 @@ void TabView::MouseDown( const Point & cPosition, uint32_t nButtons )
 		View::MouseDown( cPosition, nButtons );
 		return;
 	}
-	if( cPosition.y >= m->m_vTabHeight )
+	if( !m->m_bShowTabs || cPosition.y >= m->m_vTabHeight )
 	{
 		return;
 	}
@@ -801,7 +836,7 @@ void TabView::Paint( const Rect & cUpdateRect )
 	cTabRect.bottom = m->m_vTabHeight - 3;
 	cTabRect.Floor();
 
-	cBounds.top += m->m_vTabHeight - 2;
+	cBounds.top += m->GetTop() - 2;
 
 	cBounds.Floor();
 
@@ -825,6 +860,15 @@ void TabView::Paint( const Rect & cUpdateRect )
 
 	SetFgColor( sFgCol );
 	DrawLine( Point( cBounds.left + 1, cBounds.top + 1 ), Point( cBounds.left + 1, cBounds.bottom - 2 ) );
+
+	if( !m->m_bShowTabs )
+	{
+		SetFgColor( sFgShadowCol );
+		DrawLine( Point( cBounds.left, cBounds.top ), Point( cBounds.right, cBounds.top ) );
+		SetFgColor( sFgCol );
+		DrawLine( Point( cBounds.left + 1, cBounds.top + 1 ), Point( cBounds.right - 1, cBounds.top + 1 ) );
+		return;
+	}
 
 	float x = m->m_vScrollOffset;
 

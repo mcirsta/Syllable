@@ -782,6 +782,10 @@ void TextView::Cut( bool bSendNotify )
 {
 	String cBuffer;
 
+	if( !m_pcEditor->GetSelection( NULL, NULL ) )
+	{
+		return;		// Delete() would take the next character
+	}
 	m_pcEditor->GetRegion( &cBuffer );
 	m_pcEditor->Delete();
 	if( bSendNotify )
@@ -809,6 +813,10 @@ void TextView::Paste( bool bSendNotify )
 	nError = pcData->FindString( "text/plain", &pzBuffer );
 	if( nError == 0 )
 	{
+		if( m_pcEditor->GetSelection( NULL, NULL ) )
+		{
+			m_pcEditor->Delete();
+		}
 		m_pcEditor->InsertString( NULL, pzBuffer );
 		if( bSendNotify )
 		{
@@ -1007,11 +1015,13 @@ void TextView::AdjustScrollbars( bool bDoScroll, float vDeltaX, float vDeltaY )
 void TextView::Undo( void )
 {
 	m_pcEditor->Undo();
+	m_pcEditor->CommitEvents();
 }
 
 void TextView::Redo( void )
 {
 	m_pcEditor->Redo();
+	m_pcEditor->CommitEvents();
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1404,7 +1414,7 @@ void TextEdit::Select( const IPoint & cStart, const IPoint & cEnd )
 		y1 = t;
 		t = x2;
 		x2 = x1;
-		x1 = 1;
+		x1 = t;
 	}
 
 	if( m_bRegionActive )
@@ -1609,7 +1619,7 @@ void TextEdit::InsertString( IPoint * pcPos, const char *pzBuffer, bool bMakeUnd
 
 	int nLength;
 
-	for( nLength = 0; pzBuffer[nLength] != '\0'; nLength += utf8_char_length( pzBuffer[nLength] ) )
+	for( nLength = 0; pzBuffer[nLength] != '\0'; nLength += utf8_char_length( pzBuffer + nLength ) )
 	{
 		if( m_nMaxLength != -1 && m_nCurrentLength >= m_nMaxLength )
 		{
@@ -1795,8 +1805,14 @@ void TextEdit::GetRegion( IPoint cStart, IPoint cEnd, String *pcBuffer, bool bAd
 	}
 }
 
+/* Without a selection the clipboard keeps what it has */
 void TextEdit::GetRegion( String *pcBuffer, bool bAddToClipboard ) const
 {
+	if( !m_bRegionActive )
+	{
+		*pcBuffer = "";
+		return;
+	}
 	GetRegion( m_cRegionStart, m_cRegionEnd, pcBuffer, bAddToClipboard );
 }
 
@@ -1888,7 +1904,8 @@ void TextEdit::Undo()
 //      fprintf( stderr, "UNDO: END\n");
 		return;
 	}
-	m_bRegionActive = false;
+	ClearSelection();
+	InvalidateLines( m_cCsrPos.y, m_cCsrPos.y );	// the cursor goes elsewhere
 
 //    UndoNode* psNode = m_cUndoStack.front();
 //    m_cUndoStack.erase( m_cUndoStack.begin() );
@@ -1916,7 +1933,8 @@ void TextEdit::Redo()
 //      fprintf( stderr, "REDO: END\n");
 		return;
 	}
-	m_bRegionActive = false;
+	ClearSelection();
+	InvalidateLines( m_cCsrPos.y, m_cCsrPos.y );	// the cursor goes elsewhere
 
 	UndoNode *psNode = *( --m_iUndoIterator );
 
@@ -2090,7 +2108,7 @@ void TextEdit::Delete()
 		}
 		else
 		{
-			cEnd.x += utf8_char_length( m_cBuffer[m_cCsrPos.y][m_cCsrPos.x] );
+			cEnd.x += utf8_char_length( m_cBuffer[m_cCsrPos.y].c_str() + m_cCsrPos.x );
 		}
 		Delete( m_cCsrPos, cEnd );
 	}
@@ -2724,14 +2742,21 @@ bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uin
 		{
 			switch ( tolower( pzRawString[0] ) )
 			{
+			case 'a':
+				SelectAll();
+				CommitEvents();
+				return true;
 			case 'x':
 				if( !m_bReadOnly )
 				{
-					String cBuffer;
+					if( m_bRegionActive )
+					{
+						String cBuffer;
 
-					GetRegion( &cBuffer );
-					Delete();
-					CommitEvents();
+						GetRegion( &cBuffer );
+						Delete();
+						CommitEvents();
+					}
 					return true;
 				}
 				return false;
@@ -2768,12 +2793,20 @@ bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uin
 				return true;
 			case 'y':
 				Redo();
+				CommitEvents();
 				return true;
 			case 'z':
 				Undo();
+				CommitEvents();
 				return true;
 			}
 		}
+	}
+
+	// The characters of Ctrl and a letter are those of Home, End and others
+	if( bCtrl && !bAlt && isalpha( ( uint8_t )pzRawString[0] ) )
+	{
+		return false;
 	}
 
 	if( !bCtrl && !bAlt && bShift )
@@ -2811,10 +2844,13 @@ bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uin
 	switch ( pzString[0] )
 	{
 	case 0:
-		break;
+		return false;
 	case VK_ESCAPE:
 		m_nPendingEvents |= TextView::EI_ESC_PRESSED;
-		MakeFocus( false );
+		if( !m_bMultiLine )
+		{
+			MakeFocus( false );
+		}
 		break;
 	case VK_ENTER:
 		if( m_bMultiLine )
@@ -2868,7 +2904,7 @@ bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uin
 		}
 		else
 		{ /* move cursor right one character */
-			MoveHoriz( utf8_char_length( m_cBuffer[m_cCsrPos.y][m_cCsrPos.x] ), bShift );
+			MoveHoriz( utf8_char_length( m_cBuffer[m_cCsrPos.y].c_str() + m_cCsrPos.x ), bShift );
 			m_vCsrGfxPos = -1.0f;
 		}
 		break;
@@ -2953,6 +2989,11 @@ bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uin
 		m_vCsrGfxPos = -1.0f;
 		break;
 	default:
+		// What is no text, as Ctrl+K or a function key, may be a shortcut
+		if( ( bCtrl && !bAlt ) || ( ( uint8_t )pzString[0] < ' ' && pzString[0] != VK_TAB ) )
+		{
+			return false;
+		}
 		String cStr( pzString );
 
 		if( m_pcParent->FilterKeyStroke( &cStr ) )
@@ -2985,7 +3026,7 @@ bool TextEdit::HandleKeyDown( const char *pzString, const char *pzRawString, uin
 			nDelta--;
 		}
 		MoveHoriz( nDelta, false );
-		MoveHoriz( utf8_char_length( m_cBuffer[m_cCsrPos.y][m_cCsrPos.x] ), true );
+		MoveHoriz( utf8_char_length( m_cBuffer[m_cCsrPos.y].c_str() + m_cCsrPos.x ), true );
 		m_vCsrGfxPos = -1.0f;
 	}
 

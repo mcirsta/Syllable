@@ -87,6 +87,8 @@ public:
     View*		DeleteTab( uint nIndex );
     View*		GetTabView( uint nIndex ) const;
     int			GetTabCount() const;
+    void		ShowTabs( bool bShow );
+    bool		AreTabsShown() const;
 
     int			SetTabTitle( uint nIndex, const String& cTitle );
     const String&	GetTabTitle( uint nIndex ) const;
