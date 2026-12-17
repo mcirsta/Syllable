@@ -1820,6 +1820,29 @@ found:
 	return ( psNext );
 }
 
+/**
+ * Charges the running thread for the time since it was last charged. Every
+ * call of DoSchedule() does it, also one that lets the thread go on: one that
+ * has a processor to itself would not be charged for as long as that lasts,
+ * and its timers (ITIMER_VIRTUAL, ITIMER_PROF) would stand still.
+ */
+static void charge_thread( Thread_s *psThread, int nThisProc, int64 nCurTime )
+{
+	int64 nCPUTime = nCurTime - psThread->tr_nLaunchTime;
+
+	if ( psThread->tr_nPriority <= IDLE_PRIORITY )
+	{
+		g_asProcessorDescs[nThisProc].pi_nIdleTime += nCPUTime;
+	}
+	psThread->tr_nCPUTime += nCPUTime;
+	if ( psThread != IDLE_THREAD )
+	{
+		// Charge thread's quantum for it's use
+		psThread->tr_nQuantum -= nCPUTime;
+	}
+	psThread->tr_nLaunchTime = nCurTime;
+}
+
 /** Schedule the next thread to run
  * \par Description:
  * Schedule a (possibly) different thread on the current CPU.   First, check if the current thread
@@ -1827,11 +1850,11 @@ found:
  * the Scheduler lock was taken already, bail, because that lock protects CURRENT_THREAD.  Call
  * select_thread() to pick the next thread to run.  If the thread returned was in virtual x86 mode
  * and this isn't the boot CPU, or the thread returned was bound to a different CPU, skip to the
- * next thread.  If we didn't find a suitable thread, use the idle thread.  If, at this point, we
- * are switching to the current thread, there's nothing to do, return.  Otherwise, mark the next
- * thread running, charge the current thread for it's CPU time, and add it to the ready list if it's
- * still runnable.  Remove the next thread from the ready list, and set it's launch time.  If the
- * previous thread dirtied the FPU, save the FPU sate for it.  Actually switch the CPU contexts to
+ * next thread.  If we didn't find a suitable thread, use the idle thread.  Charge the current
+ * thread for it's CPU time.  If, at this point, we are switching to the current thread, there's
+ * nothing more to do, return.  Otherwise, mark the next thread running, and add the current one to
+ * the ready list if it's still runnable.  Remove the next thread from the ready list, and set
+ * it's launch time.  If the previous thread dirtied the FPU, save the FPU sate for it.  Actually switch the CPU contexts to
  * the new thread.  Return into the new thread.
  * \par Note:
  * \par Locks Required:
@@ -1935,6 +1958,11 @@ void DoSchedule( SysCallRegs_s* psRegs )
 		psNext = IDLE_THREAD;
 	}
 
+	if ( psPrev != NULL )
+	{
+		charge_thread( psPrev, nThisProc, nCurTime );
+	}
+
 	if ( psNext == psPrev )
 	{
 		sched_unlock();
@@ -1946,21 +1974,12 @@ void DoSchedule( SysCallRegs_s* psRegs )
 
 	if ( psPrev != NULL )
 	{
-		int64 nCPUTime = nCurTime - psPrev->tr_nLaunchTime;
-		if ( psPrev->tr_nPriority <= IDLE_PRIORITY )
-		{
-			g_asProcessorDescs[nThisProc].pi_nIdleTime += nCPUTime;
-		}
-		psPrev->tr_nCPUTime += nCPUTime;
 		if ( IDLE_THREAD == psPrev )
 		{
 			psPrev->tr_nState = TS_READY;
 		}
 		else
 		{
-			// Charge thread's quantum for it's use
-			psPrev->tr_nQuantum -= nCPUTime;
-
 			if ( psPrev->tr_nState == TS_RUN )
 			{
 				// If the thread had used it's quantum (bTimedOut), then add to expired queue.

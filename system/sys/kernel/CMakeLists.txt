@@ -670,6 +670,8 @@ if(SYLLABLE_USERLAND)
     add_musl_test(permissions)
     add_musl_test(processes)
     add_musl_test(signals)
+    # cpu_time_test: the processor time of a busy program goes on
+    add_musl_test(cpu_time)
     add_musl_test(pty)
     add_musl_test(poll)
     add_musl_test(memory)
