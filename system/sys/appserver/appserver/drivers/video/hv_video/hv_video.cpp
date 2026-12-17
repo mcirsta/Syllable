@@ -36,7 +36,7 @@
 
 using namespace os;
 
-#define SEND_INTERVAL	10000	/* us */
+#define SEND_INTERVAL	5000	/* us; the mouse moves every 8 ms, and each move is to be told at once */
 
 class HyperVDriver : public DisplayDriver
 {
