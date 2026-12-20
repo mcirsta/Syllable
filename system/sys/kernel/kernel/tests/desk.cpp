@@ -1,5 +1,6 @@
-/* For aclock_test, dock_test, desktop_test, folders_test, aview_test and
- * settings_test: what their talks need of the desktop that no program of the system has.
+/* For aclock_test, dock_test, desktop_test, folders_test, aview_test,
+ * settings_test and admin_test: what their talks need of the desktop that no
+ * program of the system has.
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
  *	time, which is how often something woke them
@@ -32,14 +33,29 @@
  *   desk mode WIDTH HEIGHT
  *	asks for that resolution of the screen and prints the one that it has
  *	then, with "refused" when the graphics driver does not have it
+ *   desk admin USER PASSWORD|- [zone NAME|time SECONDS]...
+ *	asks the admin service as the user, from root: proves who it is with
+ *	the password, unless it is -, then asks for the tasks in turn, a time
+ *	zone or a time in seconds since 1970; prints each answer, and whether
+ *	that of the proof took 2 seconds or more
+ *   desk hold USER
+ *	connects to the admin service as the user, from root, and asks
+ *	nothing; says when it is connected, and how soon the service closed
+ *	the connection
  *   desk picture FILE.png|FILE.jpg WIDTH HEIGHT [BLOCK [ROWS]]
  *	writes a picture with blocks of BLOCK x BLOCK pixels, 100 if it is not
  *	given, red, green and blue in turn; a PNG file ends after about
  *	ROWS rows
  */
+#include <errno.h>
+#include <grp.h>
+#include <pwd.h>
 #include <stdio.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -60,6 +76,7 @@
 #include <storage/memfile.h>
 #include <storage/operations.h>
 #include <storage/registrar.h>
+#include <util/admin.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -388,6 +405,118 @@ static int set_mode( int nWidth, int nHeight )
 	return ( bSet ? 0 : 1 );
 }
 
+static bool become( const char *pzUser )
+{
+	struct passwd *psUser = getpwnam( pzUser );
+
+	if ( psUser == NULL || initgroups( pzUser, psUser->pw_gid ) < 0 || setgid( psUser->pw_gid ) < 0 ||
+		setuid( psUser->pw_uid ) < 0 )
+	{
+		printf( "no user %s\n", pzUser );
+		return ( false );
+	}
+	return ( true );
+}
+
+static long long get_ms()
+{
+	struct timespec sTime;
+
+	clock_gettime( CLOCK_MONOTONIC, &sTime );
+	return ( sTime.tv_sec * 1000LL + sTime.tv_nsec / 1000000 );
+}
+
+static int hold( const char *pzUser )
+{
+	struct sockaddr_un sAddress = {};
+	char nByte;
+
+	if ( !become( pzUser ) )
+	{
+		return ( 1 );
+	}
+	sAddress.sun_family = AF_UNIX;
+	strcpy( sAddress.sun_path, "/run/admin" );
+	const int nFile = socket( AF_UNIX, SOCK_STREAM, 0 );
+	if ( nFile < 0 || connect( nFile, ( struct sockaddr * )&sAddress, sizeof( sAddress ) ) < 0 )
+	{
+		printf( "hold of %s: %s\n", pzUser, strerror( errno ) );
+		return ( 1 );
+	}
+	printf( "hold of %s: connected\n", pzUser );
+	fflush( stdout );
+
+	const long long nStart = get_ms();
+	const ssize_t nSize = recv( nFile, &nByte, 1, 0 );
+	const long long nTime = get_ms() - nStart;
+
+	if ( nSize != 0 )
+	{
+		printf( "hold of %s: not closed: %s\n", pzUser, ( nSize < 0 ) ? strerror( errno ) : "an answer" );
+	}
+	else if ( nTime < 1000 )
+	{
+		printf( "hold of %s: closed at once\n", pzUser );
+	}
+	else if ( nTime >= 4500 && nTime < 8000 )
+	{
+		printf( "hold of %s: closed after 5 s\n", pzUser );
+	}
+	else
+	{
+		printf( "hold of %s: closed after %lld ms\n", pzUser, nTime );
+	}
+	return ( 0 );
+}
+
+static int admin( const char *pzUser, const char *pzPassword, char **apzTasks )
+{
+	if ( !become( pzUser ) )
+	{
+		return ( 1 );
+	}
+
+	os::Admin cAdmin;
+	int nFailures = 0;
+
+	printf( "%s is %s administrator\n", pzUser, os::Admin::IsAdministrator() ? "an" : "no" );
+	if ( strcmp( pzPassword, "-" ) != 0 )
+	{
+		struct timespec sStart, sEnd;
+
+		clock_gettime( CLOCK_MONOTONIC, &sStart );
+		const int nResult = cAdmin.Prove( pzPassword );
+		const int nError = errno;
+		clock_gettime( CLOCK_MONOTONIC, &sEnd );
+		const long long nTime = ( sEnd.tv_sec - sStart.tv_sec ) * 1000LL + ( sEnd.tv_nsec - sStart.tv_nsec ) / 1000000;
+
+		printf( "proof of %s: %s, %s\n", pzUser, nResult == 0 ? "done" : strerror( nError ),
+			nTime >= 2000 ? "after 2 s or more" : "sooner" );
+		nFailures += ( nResult != 0 );
+	}
+	for ( ; apzTasks[0] != NULL && apzTasks[1] != NULL; apzTasks += 2 )
+	{
+		int nResult;
+
+		if ( strcmp( apzTasks[0], "zone" ) == 0 )
+		{
+			nResult = cAdmin.SetTimeZone( apzTasks[1] );
+		}
+		else if ( strcmp( apzTasks[0], "time" ) == 0 )
+		{
+			nResult = cAdmin.SetTime( strtoll( apzTasks[1], NULL, 10 ) * 1000000LL );
+		}
+		else
+		{
+			printf( "no task %s\n", apzTasks[0] );
+			return ( 2 );
+		}
+		printf( "%s %s of %s: %s\n", apzTasks[0], apzTasks[1], pzUser, nResult == 0 ? "done" : strerror( errno ) );
+		nFailures += ( nResult != 0 );
+	}
+	return ( nFailures != 0 );
+}
+
 int main( int argc, char **argv )
 {
 	if ( argc >= 4 && strcmp( argv[1], "waits" ) == 0 )
@@ -439,6 +568,14 @@ int main( int argc, char **argv )
 	{
 		return ( close_windows( 0 ) );
 	}
+	if ( argc == 3 && strcmp( argv[1], "hold" ) == 0 )
+	{
+		return ( hold( argv[2] ) );
+	}
+	if ( argc >= 4 && strcmp( argv[1], "admin" ) == 0 )
+	{
+		return ( admin( argv[2], argv[3], argv + 4 ) );
+	}
 	if ( argc >= 5 && argc <= 7 && strcmp( argv[1], "picture" ) == 0 )
 	{
 		return ( picture( argv[2], atoi( argv[3] ), atoi( argv[4] ), argc > 5 ? atoi( argv[5] ) : 100,
@@ -446,6 +583,7 @@ int main( int argc, char **argv )
 	}
 	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off |\n"
 		"       copy|move|replace|keep NEW OLD | delete PATH |\n"
+		"       admin USER PASSWORD|- [zone NAME|time SECONDS]... | hold USER |\n"
 		"       picture FILE WIDTH HEIGHT [BLOCK [ROWS]]\n" );
 	return ( 2 );
 }

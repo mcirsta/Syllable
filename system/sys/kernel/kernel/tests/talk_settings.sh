@@ -5,7 +5,9 @@
 # system has. The keymap is the user's: they have it after the next login, and
 # the application server has what is in its file when it starts again. So are
 # the types of files and the language, which the registrar has then. A
-# resolution is in the file when somebody has said that it can be seen.
+# resolution is in the file when somebody has said that it can be seen. The
+# time and its zone are the system's: the admin service puts them in force,
+# after the user's password, which the window asks for once.
 #
 # The window is in 325,145 to 954,634, its entries on the left, the page's
 # controls from 500,170 and the three buttons below them.
@@ -126,11 +128,26 @@ other()
 	! as "$@"
 }
 
+# zoned NAME: waits until the time zone in force is that one
+zoned()
+{
+	say "until readlink /etc/localtime | grep -q '/$1\$'; do sleep 0.2; done 2> /dev/null; echo zoned\$((1+1))\\n"
+	expect "zoned2" 30
+}
+
+# dated TEST: waits until the time in seconds passes the shell's TEST, to
+# which a is the time before
+dated()
+{
+	say "until [ \$(date +%%s) $1 ]; do sleep 0.2; done; echo dated\$((1+1))\\n"
+	expect "dated2" 30
+}
+
 # opened NAME: waits for the window, whose list of entries is white at its end
 opened()
 {
 	shows $1
-	holds "no window of the settings" all "^ff ff ff$" "340 520 140 100"
+	holds "no window of the settings" all "^ff ff ff$" "340 560 140 60"
 }
 
 # window NAME PAGE: opens the settings from the shell
@@ -193,7 +210,7 @@ push 60 110
 opened window
 
 # the mouse: with its buttons swapped the right one pushes the program's
-entry mouse 457 drawn "520 429 100 12"
+entry mouse 495 drawn "520 429 100 12"
 push 506 435
 apply
 saved "MouseSwapButtons *= true"
@@ -203,12 +220,47 @@ point 769 605
 click 2
 saved "MouseSwapButtons *= false"
 
+# the date and the time: another time zone, which the admin service puts in
+# force after the user's password, a wrong one first; a year later, for which
+# the window does not ask again; the year as it was, and the zone of a new
+# system
+run 'a=$(date +%%s)'
+entry datetime 229 drawn "712 262 160 12"
+push 625 190
+shows map
+holds "no map of the time zones" varied "600 240 240 140"
+push 923 218
+shows zones
+is text "510 262 80 10" "no list of the time zones"
+push 600 264
+apply
+shows password
+is text "505 358 250 12" "no window for the password"
+keys "wrong"
+shows wrong
+is drawn "505 398 140 10" "no word of a wrong password"
+keys "syllable"
+zoned Pacific/Pago_Pago
+push 540 190
+push 882 230
+apply
+dated '-gt $((a + 300 * 86400))'
+push 882 239
+apply
+dated '-lt $((a + 86400))'
+default
+apply
+zoned UTC
+# its clock stops when another page is shown
+entry mouse2 495 drawn "520 429 100 12"
+idle 5 0 Settings
+
 # the types of files: another name for one of the system, which Enter applies
 # and Default takes back; a new one, which takes an extension from the other
 # and has a program. The keymap is still the American one.
 run 'cd /tmp; echo a > a.txt; echo a > a.log; chmod 644 a.*'
 typed a.txt "text/plain, Text, /usr/bin/aedit"
-entry filetypes 305 drawn "796 232 48 10"
+entry filetypes 343 drawn "796 232 48 10"
 push 560 384
 push 920 237
 keys " files"
@@ -240,7 +292,7 @@ typed a.txt "text/plain, Text, /usr/bin/aedit"
 
 # the keyboard: the Belgian keymap, which Undo forgets at first, and another
 # delay
-entry keyboard 381 drawn "512 238 50 8"
+entry keyboard 419 drawn "512 238 50 8"
 push 540 322
 undo
 shows undone
@@ -256,14 +308,14 @@ shows typed
 is drawn "511 403 30 11" "nothing in the field to try the keys"
 
 # the fonts: larger titles
-entry font 343 drawn "508 204 40 12"
+entry font 381 drawn "508 204 40 12"
 push 923 286
 apply
 saved 'DefaultFont: "System/Window" .* 8.50 0.00 0.00'
 
 # the desktop: no picture, the first line of the list, which Undo forgets at
 # first, and another one
-entry desktop 229 drawn "512 238 40 8"
+entry desktop 267 drawn "512 238 40 8"
 first
 undo
 apply
@@ -285,7 +337,7 @@ shows back
 is bare "$wallpaper" "the wallpaper is not back"
 
 # the dock: at the bottom without its clock, at the right with it
-entry dock 267 drawn "524 254 32 10"
+entry dock 305 drawn "524 254 32 10"
 push 606 210
 shows places
 is drawn "508 239 40 10" "no places to choose from"
@@ -323,7 +375,7 @@ shows put
 is drawn "1205 8 35 16" "the clock is not back"
 
 # the language: German instead of English, with the black of its flag
-entry language 419 drawn "724 180 90 10"
+entry language 457 drawn "724 180 90 10"
 push 560 240
 push 607 555
 push 800 213
@@ -417,12 +469,12 @@ desktop last
 # the programs of the user are in German: the name of the entry for the fonts
 run "HOME=/home/syllable Settings language > /dev/null 2>&1 &"
 opened german
-holds "the texts are English" other filetypes "370 338 60 12"
+holds "the texts are English" other filetypes "370 376 60 12"
 closes
 window dock2 dock
 is drawn "524 254 32 10" "no page dock"
 holds "the title is not as it was" as blue "360 151 150 14"
-entry keyboard2 381 drawn "512 238 50 8"
+entry keyboard2 419 drawn "512 238 50 8"
 holds "the delays are not as they were" as typed "505 440 430 140"
 
 # With nothing to do it sleeps.

@@ -109,3 +109,36 @@ MSG_SCREEN_CONFIRM				Επιβεβαίωση ανάλυσης
 MSG_SCREEN_CONFIRM_TEXT			Λειτουργεί σωστά η νέα λειτουργία προβολής;\n\nΑν όχι παρακαλούμε περιμένετε και θα επιστρέψετε αυτόματα\nστην παλαιά λειτουργία.
 MSG_SCREEN_YES					Ναι
 MSG_SCREEN_NO					Όχι
+
+// Date & Time, as 0.6.7 had it
+MSG_DATETIME=1100						Ημερομηνία & Ώρα
+MSG_DATETIME_TIMEDATE=1101				Ώρα & Ημερομηνία
+MSG_DATETIME_TIMEZONE=1102				Ζώνη Ώρας
+MSG_DATETIME_TIME=1103					Ώρα
+MSG_DATETIME_DATE=1104					Ημερομηνία
+MSG_DATETIME_JANUARY=1105				Ιανουάριος
+MSG_DATETIME_FEBRUARY=1106				Φεβρουάριος
+MSG_DATETIME_MARCH=1107					Μάρτιος
+MSG_DATETIME_APRIL=1108					Απρίλιος
+MSG_DATETIME_MAY=1109					Μάιος
+MSG_DATETIME_JUNE=1110					Ιούνιος
+MSG_DATETIME_JULY=1111					Ιούλιος
+MSG_DATETIME_AUGUST=1112				Αύγουστος
+MSG_DATETIME_SEPTEMBER=1113				Σεπτέμβριος
+MSG_DATETIME_OCTOBER=1114				Οκτώβριος
+MSG_DATETIME_NOVEMBER=1115				Νοέμβριος
+MSG_DATETIME_DECEMBER=1116				Δεκέμβριος
+MSG_DATETIME_SUNDAY=1117				Κυριακή
+MSG_DATETIME_MONDAY=1118				Δευτέρα
+MSG_DATETIME_TUESDAY=1119				Τρίτη
+MSG_DATETIME_WEDNESDAY=1120				Τετάρτη
+MSG_DATETIME_THURSDAY=1121				Πέμπτη
+MSG_DATETIME_FRIDAY=1122				Παρασκευή
+MSG_DATETIME_SATURDAY=1123				Σάββατο
+MSG_DATETIME_SU=1124					Κυρ
+MSG_DATETIME_MO=1125					Δευ
+MSG_DATETIME_TU=1126					Τρ
+MSG_DATETIME_WE=1127					Τετ
+MSG_DATETIME_TH=1128					Πε
+MSG_DATETIME_FR=1129					Παρ
+MSG_DATETIME_SA=1130					Σαβ

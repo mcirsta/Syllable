@@ -15,6 +15,11 @@
  * started on the first, eth0, as Syllable's own start did, and not waited
  * for.
  *
+ * The socket of the admin service, /run/admin, is listened on: when a
+ * program connects to it, the service, /usr/libexec/admind, is started as
+ * root with the socket, and it ends by itself when it has not been used for
+ * a minute (docs/admin-service.md).
+ *
  * Then these are kept running, each started again when it ends: a shell on
  * the first serial port, and on the screen the desktop, which is the
  * application server with the login window or with a session. The login
@@ -44,12 +49,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <poll.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "admin.h"
 
 #define SHELL	"/bin/bash"
 #define SCRIPT	"/etc/rc"
@@ -70,6 +80,9 @@
 
 /* The file that the login window writes the user's name to */
 #define SESSION_FILE	3
+/* The admin service, which gets its socket as this file */
+#define ADMIN_SERVICE	"/usr/libexec/admind"
+#define ADMIN_FILE	3
 
 /* The programs that are kept running: shells, with their terminal and its
  * type, and those of the desktop, which have no type.
@@ -110,6 +123,11 @@ static int g_nFailures;		/* of the desktop's programs, in a row */
 static int g_nDesktopLog = -1;
 static char g_zUser[LOGIN_NAME_MAX];	/* whose session it is, "" without one */
 static int g_nLoginPipe = -1;	/* what the login window writes is read here */
+static int g_nAdminSocket = -1;	/* -1 when the admin service cannot run */
+static pid_t g_hAdmin = -1;	/* the admin service, -1 when it does not run */
+static time_t g_nAdminStarted;
+static int g_nAdminFailures;	/* in a row */
+static sigset_t g_sSignals;	/* those that the children start with */
 
 static void make_places( void )
 {
@@ -459,6 +477,7 @@ static void start_program( int nProgram )
 	hChild = fork();
 	if ( hChild == 0 )
 	{
+		sigprocmask( SIG_SETMASK, &g_sSignals, NULL );
 		if ( pzTerm == NULL )
 		{
 			_exit( run_desktop_program( nProgram, anPipe[1] ) );
@@ -536,6 +555,102 @@ static int start_session( void )
 	stop_program( DESKTOP );
 	printf( "init: %s has logged in\n", g_zUser );
 	return( 1 );
+}
+
+/* Makes the socket of the admin service, if there is the service, which
+ * everyone may connect to.
+ */
+static void open_admin_socket( void )
+{
+	struct sockaddr_un sAddress = { .sun_family = AF_UNIX, .sun_path = ADMIN_SOCKET };
+
+	if ( access( ADMIN_SERVICE, X_OK ) < 0 )
+	{
+		return;
+	}
+	g_nAdminSocket = socket( AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0 );
+	if ( g_nAdminSocket < 0 || bind( g_nAdminSocket, ( struct sockaddr * )&sAddress, sizeof( sAddress ) ) < 0 ||
+	     chmod( ADMIN_SOCKET, 0666 ) < 0 || listen( g_nAdminSocket, 16 ) < 0 )
+	{
+		printf( "init: %s: %s\n", ADMIN_SOCKET, strerror( errno ) );
+		close( g_nAdminSocket );
+		g_nAdminSocket = -1;
+	}
+}
+
+/* A program has connected to the admin service: starts it, with the
+ * socket.
+ */
+/* Counts the quick failures of the admin service in a row. After
+ * MAX_FAILURES the socket is closed, so that programs are refused and do not
+ * wait for it. Returns whether it failed.
+ */
+static int admin_failed( int bFailed )
+{
+	g_nAdminFailures = bFailed ? g_nAdminFailures + 1 : 0;
+	if ( g_nAdminFailures == MAX_FAILURES )
+	{
+		printf( "init: the admin service cannot run\n" );
+		close( g_nAdminSocket );
+		unlink( ADMIN_SOCKET );
+		g_nAdminSocket = -1;
+	}
+	return( bFailed );
+}
+
+static void start_admin( void )
+{
+	g_nAdminStarted = get_seconds();
+	g_hAdmin = fork();
+	if ( g_hAdmin == 0 )
+	{
+		int nNull = open( "/dev/null", O_RDONLY | O_CLOEXEC );
+
+		sigprocmask( SIG_SETMASK, &g_sSignals, NULL );
+		setsid();
+		if ( nNull < 0 || dup2( nNull, 0 ) < 0 )
+		{
+			close( 0 );
+		}
+		/* dup2() of a file to itself would leave it to be closed */
+		if ( g_nAdminSocket == ADMIN_FILE )
+		{
+			fcntl( ADMIN_FILE, F_SETFD, 0 );
+		}
+		else
+		{
+			dup2( g_nAdminSocket, ADMIN_FILE );
+		}
+		execl( ADMIN_SERVICE, ADMIN_SERVICE, NULL );
+		printf( "init: %s: %s\n", ADMIN_SERVICE, strerror( errno ) );
+		_exit( 1 );
+	}
+	/* as a quick failure of the service: the connection waits */
+	if ( g_hAdmin < 0 )
+	{
+		printf( "init: fork: %s\n", strerror( errno ) );
+		admin_failed( 1 );
+		sleep( 1 );
+	}
+}
+
+/* The admin service has ended, as it does when it has not been used for a
+ * while. Returns whether it failed at its start.
+ */
+static int admin_ended( int nStatus )
+{
+	g_hAdmin = -1;
+	if ( nStatus != 0 )
+	{
+		printf( "init: %s ended, status %d\n", ADMIN_SERVICE,
+			WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : 128 + WTERMSIG( nStatus ) );
+	}
+	return( admin_failed( nStatus != 0 && get_seconds() - g_nAdminStarted < RUN_TIME ) );
+}
+
+/* SIGCHLD comes only while init waits, and ends the wait */
+static void child_ended( int nSignal )
+{
 }
 
 /* The dock has ended as it does when the user logs out */
@@ -618,6 +733,7 @@ static int program_ended( int nProgram, int nStatus )
 
 int main( int argc, char **argv )
 {
+	sigset_t sChild;
 	int i;
 
 	setvbuf( stdout, NULL, _IOLBF, 0 );
@@ -643,8 +759,18 @@ int main( int argc, char **argv )
 		open_desktop_log();
 	}
 
+	open_admin_socket();
+	sigemptyset( &sChild );
+	sigaddset( &sChild, SIGCHLD );
+	signal( SIGCHLD, child_ended );
+	sigprocmask( SIG_BLOCK, &sChild, &g_sSignals );
+
 	for ( ;; )
 	{
+		struct pollfd sAdmin = { g_nAdminSocket, POLLIN, 0 };
+		struct timespec sSecond = { 1, 0 };
+		int bRunning = g_hAdmin >= 0;
+		int bEnded = 0;
 		int bFailed = 0;
 		int nStatus = 0;
 		pid_t hChild;
@@ -655,14 +781,22 @@ int main( int argc, char **argv )
 			{
 				start_program( i );
 			}
+			bRunning |= g_asPrograms[i].hProcess >= 0;
 		}
-		hChild = waitpid( -1, &nStatus, 0 );
-		if ( hChild < 0 && errno != EINTR )
+		/* until a program ends or one connects to the admin service; with
+		 * nothing running, what is wanted is looked at again each second */
+		if ( ppoll( &sAdmin, g_hAdmin < 0 && g_nAdminSocket >= 0, bRunning ? NULL : &sSecond, &g_sSignals ) > 0 &&
+		     ( sAdmin.revents & POLLIN ) )
 		{
-			bFailed = 1;
+			start_admin();
 		}
-		while ( hChild > 0 )
+		while ( ( hChild = waitpid( -1, &nStatus, WNOHANG ) ) > 0 )
 		{
+			bEnded = 1;
+			if ( hChild == g_hAdmin )
+			{
+				bFailed |= admin_ended( nStatus );
+			}
 			for ( i = 0; i < NUM_PROGRAMS; ++i )
 			{
 				if ( g_asPrograms[i].hProcess == hChild )
@@ -670,12 +804,14 @@ int main( int argc, char **argv )
 					bFailed |= program_ended( i, nStatus );
 				}
 			}
-			hChild = waitpid( -1, &nStatus, WNOHANG );
 		}
 		/* When the system is turned off, its programs end first and this
 		 * one moments later: nothing is started again in between. And a
 		 * program that cannot run is not tried in a tight loop.
 		 */
-		usleep( bFailed ? 1000000 : 100000 );
+		if ( bEnded )
+		{
+			usleep( bFailed ? 1000000 : 100000 );
+		}
 	}
 }

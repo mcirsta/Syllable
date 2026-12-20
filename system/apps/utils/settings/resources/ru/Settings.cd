@@ -109,3 +109,36 @@ MSG_SCREEN_CONFIRM				Подтвердить разрешение
 MSG_SCREEN_CONFIRM_TEXT			Правильно ли работает новый видеорежим?\n\nЕсли нет, пожалуйста, подождите и Вы автоматически\nвернётесь к старому режиму.
 MSG_SCREEN_YES					Да
 MSG_SCREEN_NO					Нет
+
+// Date & Time, as 0.6.7 had it
+MSG_DATETIME=1100						Дата и время
+MSG_DATETIME_TIMEDATE=1101				Время и дата
+MSG_DATETIME_TIMEZONE=1102				Часовой пояс
+MSG_DATETIME_TIME=1103					Время
+MSG_DATETIME_DATE=1104					Дата
+MSG_DATETIME_JANUARY=1105				Январь
+MSG_DATETIME_FEBRUARY=1106				Февраль
+MSG_DATETIME_MARCH=1107					Март
+MSG_DATETIME_APRIL=1108					Апрель
+MSG_DATETIME_MAY=1109					Май
+MSG_DATETIME_JUNE=1110					Июнь
+MSG_DATETIME_JULY=1111					Июль
+MSG_DATETIME_AUGUST=1112				Август
+MSG_DATETIME_SEPTEMBER=1113				Сентябрь
+MSG_DATETIME_OCTOBER=1114				Октябрь
+MSG_DATETIME_NOVEMBER=1115				Ноябрь
+MSG_DATETIME_DECEMBER=1116				Декабрь
+MSG_DATETIME_SUNDAY=1117				Воскресенье
+MSG_DATETIME_MONDAY=1118				Понедельник
+MSG_DATETIME_TUESDAY=1119				Вторник
+MSG_DATETIME_WEDNESDAY=1120				Среда
+MSG_DATETIME_THURSDAY=1121				Четверг
+MSG_DATETIME_FRIDAY=1122				Пятница
+MSG_DATETIME_SATURDAY=1123				Суббота
+MSG_DATETIME_SU=1124					Вс
+MSG_DATETIME_MO=1125					Пн
+MSG_DATETIME_TU=1126					Вт
+MSG_DATETIME_WE=1127					Ср
+MSG_DATETIME_TH=1128					Чт
+MSG_DATETIME_FR=1129					Пт
+MSG_DATETIME_SA=1130					Сб

@@ -82,3 +82,13 @@ MSG_MOUNT_ERROR_CREATE_MOUNTPOINT						Could not create mount point for device %
 MSG_MOUNT_ERROR_OTHER_ERROR								Could not mount %s:\n%s
 MSG_MOUNT_ERROR_UNMOUNT									Could not unmount %s:\n%s
 
+// Admin dialog
+MSG_ADMIN_TITLE=7000								Administrator
+MSG_ADMIN_TEXT									To make this change, type your password.
+MSG_ADMIN_NOT_ADMIN								Only an administrator may make this change.
+MSG_ADMIN_PASSWORD								Password:
+MSG_ADMIN_WRONG									The password is wrong.
+MSG_ADMIN_FAILED								The admin service cannot be reached: %s
+MSG_ADMIN_OK									_OK
+MSG_ADMIN_CANCEL								_Cancel
+MSG_ADMIN_CLOSE									_Close

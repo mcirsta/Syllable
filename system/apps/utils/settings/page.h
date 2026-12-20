@@ -18,6 +18,8 @@ public:
 	virtual void Default() = 0;
 	/* Puts in force what is shown */
 	virtual void Apply() = 0;
+	/* The page is shown again, or hidden while another one is */
+	virtual void Shown( bool bVisible ) {}
 
 protected:
 	/* Asks the dock or the desktop, whose answer comes as a message with that
@@ -27,6 +29,7 @@ protected:
 };
 
 Page* CreateAppearancePage();
+Page* CreateDateTimePage();
 Page* CreateDesktopPage();
 Page* CreateDockPage();
 Page* CreateFileTypesPage();

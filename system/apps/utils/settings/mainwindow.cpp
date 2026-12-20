@@ -17,6 +17,7 @@ static const struct
 	Page* (*pCreate)();
 } g_asEntries[] = {
 	{ "appearance", "icons/appearance.png", ID_MSG_APPEARANCE, CreateAppearancePage },
+	{ "datetime", "icons/datetime.png", ID_MSG_DATETIME, CreateDateTimePage },
 	{ "desktop", "icons/desktop.png", ID_MSG_DESKTOP, CreateDesktopPage },
 	{ "dock", "icons/dock.png", ID_MSG_DOCK, CreateDockPage },
 	{ "filetypes", "icons/filetypes.png", ID_MSG_FILETYPES, CreateFileTypesPage },
@@ -122,10 +123,16 @@ void MainWindow::ShowPage( int nPage )
 	/* A hidden page still gets its messages, and what was changed in it but not
 	   applied stays */
 	if( m_nPage >= 0 )
+	{
 		m_apcPages[m_nPage]->Show( false );
+		m_apcPages[m_nPage]->Shown( false );
+	}
 	m_nPage = nPage;
 	if( m_apcPages[nPage] != NULL )
+	{
 		m_apcPages[nPage]->Show( true );
+		m_apcPages[nPage]->Shown( true );
+	}
 	else
 	{
 		m_apcPages[nPage] = g_asEntries[nPage].pCreate();

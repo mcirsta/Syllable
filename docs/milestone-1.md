@@ -604,3 +604,14 @@ Nobody had changed the mode on our system while the desktop runs. The pictures, 
 - The server let a request for a 33rd desktop through, where it has 32.
 
 The application server is 25 KB smaller, 472 KB; `/usr/bin/Settings` grows by 30 KB to 333 KB.
+
+**The date, the time and the admin service (2026-12-21).** The settings have the entry Date & Time, in the place of 0.6.7's program, with its two tabs: the time with a clock and the date with a calendar, and the time zones with a map. A change is shown as it goes on, and Apply puts it in force. Setting the time and the zone are for root, so the page asks the admin service, which the owner decided on 2026-12-20 ([admin-service.md](admin-service.md)): `init` starts `/usr/libexec/admind` when a program connects to `/run/admin`, the service asks a user in the group `wheel` for their own password, once for the window, and it ends after a minute without a connection. It sets the kernel's time and the battery-backed clock, through `clock_settime` and the new driver `/dev/misc/rtc`, which the kernel did not have, and makes `/etc/localtime` a link to the chosen zone. The library has `os::Admin` for the requests and `os::AdminDialog`, the window for the password. `time_test` sets both clocks, `admin_test` asks the service as an administrator, as another user and as root, and `settings_test` uses the page with a wrong password and the right one. Open: item 187, and item 188, which made the service take fixed structures instead of messages.
+
+Faults found on the way, from 0.6.7 unless it says otherwise:
+
+- Ours: the kernel had no call to set the time of day, and nothing wrote the battery-backed clock.
+- The program for the date and time could not set them: its fields only showed the clock, and Apply changed the time zone alone.
+- Nine of the 71 zones in its list were wrong: five were on the other side of Greenwich, as the names `Etc/GMT-6` and the like count the other way, Nuku'alofa was eleven hours west instead of thirteen east, and three named files that are not there. 16 had no place on the map, which then showed Greenwich, and Vienna and Magadan were misspelled.
+- Not fixed here: `clone_area()` checks no owner and gives the clone the protection asked for, so any program can write in the memory of a process of root's (item 167).
+
+What it costs, in Release: `/usr/bin/Settings` grows by 70 KB, 19%, to 437 KB: 37 KB of code for the page, 21 KB for its map and icon, 6 KB of texts in 12 languages (owner: the image may grow when it is accounted for). The page is made when its entry is first chosen, and its clock ticks only while it is shown. `admind` is 169 KB, linked statically as `init` and `dhcpc` are; the driver 14 KB; libsyllable grows by about 12 KB, 0.8%. Nothing new runs while nobody asks: `init` waits for a connection in the same wait as for its programs.

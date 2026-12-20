@@ -1100,7 +1100,8 @@ if(SYLLABLE_USERLAND)
         VERBATIM)
     add_custom_target(toybox ALL DEPENDS ${toybox_dir}/bin/toybox)
 
-    # An image of our own: a CD with init, the dynamically linked bash,
+    # An image of our own: a CD with init and the admin service that it
+    # starts, /usr/libexec/admind, the dynamically linked bash,
     # toybox, libc.so, which is also the loader, hello as a first program,
     # in /usr/lib, stripped, libsyllable.so.8 with the C++ libraries
     # of our GCC that it needs, zlib, libpng, FreeType and libjpeg, the time
@@ -1168,7 +1169,9 @@ if(SYLLABLE_USERLAND)
                 ${image_dir}/root/bin ${image_dir}/root/lib ${image_dir}/root/etc
                 ${image_dir}/root/var/log ${image_dir}/root/usr/lib ${image_dir}/root/usr/bin
                 ${image_dir}/root/root ${image_dir}/root/home ${image_dir}/root/var/lib
+                ${image_dir}/root/usr/libexec
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/usr/libexec/admind ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
         # Limine's installer, which the install library runs
@@ -1227,7 +1230,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpapers_dir}/CREDITS ${image_dir}/root/usr/share/doc/wallpapers/CREDITS
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${init_source} ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/passwd
@@ -1455,6 +1458,9 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(aedit_test desk aedit -DDESKTOP=ON)
         # the system monitor
         add_disk_program_test(sysinfo_test desk sysinfo -DDESKTOP=ON)
+        # the admin service, which init starts for a program that asks it for
+        # a task of root's, as an administrator or not
+        add_disk_program_test(admin_test desk admin)
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)

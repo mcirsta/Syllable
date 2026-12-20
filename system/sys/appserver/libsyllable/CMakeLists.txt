@@ -45,7 +45,7 @@ add_custom_command(OUTPUT ${resource_section}
     VERBATIM)
 
 set(gui_sources
-    bitmap.cpp button.cpp checkbox.cpp checkmenu.cpp colorrequester.cpp
+    admindialog.cpp bitmap.cpp button.cpp checkbox.cpp checkmenu.cpp colorrequester.cpp
     control.cpp desktop.cpp dropdownmenu.cpp filerequester.cpp font.cpp
     frameview.cpp icondirview.cpp iconview.cpp image.cpp imagebutton.cpp
     imageview.cpp inputbox.cpp layoutview.cpp listview.cpp menu.cpp
@@ -59,7 +59,7 @@ set(gui_sources
     fontrequester/fontrequester.cpp fontrequester/fontrequesterview.cpp)
 list(TRANSFORM gui_sources PREPEND gui/)
 set(util_sources
-    application.cpp appserverconfig.cpp catalog.cpp circularbuffer.cpp
+    admin.cpp application.cpp appserverconfig.cpp catalog.cpp circularbuffer.cpp
     clipboard.cpp datetime.cpp event.cpp handler.cpp image.cpp invoker.cpp
     keymap.cpp locale.cpp looper.cpp message.cpp messagefilter.cpp
     messagequeue.cpp messenger.cpp optionparser.cpp regexp.cpp resources.cpp
@@ -76,7 +76,9 @@ list(TRANSFORM storage_sources PREPEND storage/)
 add_library(syllable SHARED ${gui_sources} ${util_sources} ${storage_sources}
     translation/translator.cpp ${catalog_header} ${resource_section})
 set_target_properties(syllable PROPERTIES SOVERSION 8 LINK_DEPENDS ${resource_section})
-target_include_directories(syllable PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+# admin.h: the requests of the admin service, which is in init/
+target_include_directories(syllable PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../init)
 target_link_libraries(syllable PRIVATE m)
 target_link_options(syllable PRIVATE -Wl,--no-undefined)
 add_custom_command(TARGET syllable POST_BUILD

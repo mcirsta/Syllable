@@ -21,6 +21,7 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **Copying.** The window that shows how far a copy is has one grey. The release had one for the window and another for the texts in it.
 - **Image viewer.** Its window is 640 x 480 instead of 300 x 275 and fits the picture into it. The release showed the corner of a picture at its full size. The title has the name of the file.
 - **Terminal.** Copy and paste are in its menu.
+- **Date and time.** The page sets the date and the time, which the release only showed, and they go to the battery-backed clock too; the release's Apply changed the time zone alone. Nine of its 71 zones were wrong and 16 had no place on the map; they are right now. The user's own password is asked once for the window, through the admin service; the release's program could change the zone only for root.
 - **Settings.** One program in place of 16 (owner). The colours are chosen with the colour wheel of the library instead of three sliders with numbers; the sliders of the mouse and the keyboard show their values.
 - **Screen.** When the resolution gets smaller, every window comes in as far as it fits, where the release moved only those that were almost gone, and a maximized one stays as large as the screen. The settings ask once, after the change, whether it can be seen; the release also warned before it.
 - **File types.** The programs that say themselves that they open a type are in its list too, so that one of them can be chosen. A type that the system knows cannot be removed, and Default gives it back as it was.
@@ -33,7 +34,7 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **One click.** The release was delivered with "Use single-click interface" switched on for its one user, though the program's own default is off; a double click then opened two windows. Ours needs a double click; the setting is in Settings, Desktop.
 - **Icons on the desktop:** Applications and Disks, with which disks were mounted (item 171), and Documentation, Audio Player, Media Player, Media Settings, Volume, Web Browser and the Welcome pages, whose programs and files are not on the image.
 - **Dock:** 12 of its 13 plugins, of which the release showed the camera, the meters of processor, memory and disk, the battery and the field for an address (item 161).
-- **Settings:** the entries for Date and Time, Login, Media, Mixer, Network, Printers and Users, the choice of the window frame, and saved schemes of colours (item 177).
+- **Settings:** the entries for Login, Media, Mixer, Network, Printers and Users, the choice of the window frame, and saved schemes of colours (item 177).
 - **Screen:** all desktops have the same resolution (owner, 2026-12-17), where the release could give each one its own. The colour depth and the refresh rate cannot be chosen, as our drivers have one of each (item 177).
 - **Home directory:** Bookmarks is not made, as there is no browser (item 178).
 - **System monitor:** the temperatures, fans and voltages, and the name of what a thread waits for (item 184).

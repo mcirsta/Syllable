@@ -107,3 +107,37 @@ MSG_SCREEN_CONFIRM				Confirmation
 MSG_SCREEN_CONFIRM_TEXT			Are the new display settings working properly?\n\nIf not, please wait and the previous settings will be restored.
 MSG_SCREEN_YES					Yes
 MSG_SCREEN_NO					No
+
+MSG_DATETIME=1100						Date & Time
+MSG_DATETIME_TIMEDATE					Time & Date
+MSG_DATETIME_TIMEZONE					Time Zone
+MSG_DATETIME_TIME						Time
+MSG_DATETIME_DATE						Date
+MSG_DATETIME_JANUARY					January
+MSG_DATETIME_FEBRUARY					February
+MSG_DATETIME_MARCH						March
+MSG_DATETIME_APRIL						April
+MSG_DATETIME_MAY						May
+MSG_DATETIME_JUNE						June
+MSG_DATETIME_JULY						July
+MSG_DATETIME_AUGUST						August
+MSG_DATETIME_SEPTEMBER					September
+MSG_DATETIME_OCTOBER					October
+MSG_DATETIME_NOVEMBER					November
+MSG_DATETIME_DECEMBER					December
+MSG_DATETIME_SUNDAY						Sunday
+MSG_DATETIME_MONDAY						Monday
+MSG_DATETIME_TUESDAY					Tuesday
+MSG_DATETIME_WEDNESDAY					Wednesday
+MSG_DATETIME_THURSDAY					Thursday
+MSG_DATETIME_FRIDAY						Friday
+MSG_DATETIME_SATURDAY					Saturday
+MSG_DATETIME_SU							Su
+MSG_DATETIME_MO							Mo
+MSG_DATETIME_TU							Tu
+MSG_DATETIME_WE							We
+MSG_DATETIME_TH							Th
+MSG_DATETIME_FR							Fr
+MSG_DATETIME_SA							Sa
+MSG_DATETIME_FAILED						The change could not be made: %s
+MSG_DATETIME_OK							Ok

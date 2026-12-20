@@ -104,10 +104,10 @@ add_app(aedit utils/aedit SOURCES main.cpp appwindow.cpp buffer.cpp editview.cpp
     pixmaps/stock_search_replace_16.png pixmaps/stock_select_all_16.png pixmaps/stock_undo_16.png
     pixmaps/stock_undo_24.png
     DESKTOP aedit.desktop)
-add_app(Settings utils/settings SOURCES main.cpp mainwindow.cpp page.cpp appearance.cpp desktop.cpp dock.cpp
+add_app(Settings utils/settings SOURCES main.cpp mainwindow.cpp page.cpp appearance.cpp datetime.cpp desktop.cpp dock.cpp
     filetypes.cpp font.cpp keyboard.cpp language.cpp mouse.cpp screen.cpp ICON ../../../other/icons/settings.png
-    PICTURES icons/appearance.png icons/desktop.png icons/dock.png icons/filetypes.png icons/font.png icons/keyboard.png
-    icons/language.png icons/mouse.png icons/screen.png flags/da.png flags/de.png flags/en.png flags/es.png flags/fr.png flags/hu.png
+    PICTURES icons/appearance.png icons/datetime.png icons/desktop.png icons/dock.png icons/filetypes.png icons/font.png icons/keyboard.png
+    icons/language.png icons/mouse.png icons/screen.png timezone.png flags/da.png flags/de.png flags/en.png flags/es.png flags/fr.png flags/hu.png
     flags/nl.png flags/pl.png flags/pt-br.png flags/sv.png
     DESKTOP Settings.desktop)
 add_app(SysInfo utils/slbmgr SOURCES main.cpp panel.cpp sysinfopanel.cpp drivespanel.cpp devicespanel.cpp

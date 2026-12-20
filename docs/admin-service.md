@@ -1,6 +1,8 @@
 # The admin service
 
-Decided by the owner on 2026-12-20; nothing of it is built yet.
+Decided by the owner on 2026-12-20. Built on 2026-12-21, with the tasks of
+the page Date & Time of the settings; what is left is item 187 of the
+[open items](open-items.md).
 
 ## Why
 
@@ -28,10 +30,17 @@ alone could change.
 ## How it works
 
 **Started when it is needed.** `init` makes the socket `/run/admin`, which
-everyone may connect to, and listens on it. At the first connection it starts
-`/usr/libexec/admind` as root and hands it the socket. The service takes all
-connections until it has had none for a minute, and then ends; `init` listens
-again. Nothing runs while nobody asks.
+everyone may connect to, and listens on it, in the same wait as for its
+programs, without polling. At the first connection it starts
+`/usr/libexec/admind` as root, with the socket as its file 3. The service
+takes all connections, 16 at a time, until it has had none for a minute, and
+then ends; `init` listens again. A user who is no administrator, who may do
+nothing, has one connection at a time, closed after its answer or after five
+seconds without a request, so that such a user cannot take the places of the
+administrators' programs. Nothing runs while nobody asks. When the
+service fails three times within seconds of its start, `init` closes the
+socket and says so in the log, so that it does not start it again and
+again.
 
 **Who asks.** Message ports cannot be used: any program can send to any port,
 and a message does not say who sent it (item 167). A local socket does: the
@@ -39,30 +48,57 @@ service asks the kernel for the user at the other end (`SO_PEERCRED`).
 
 **The proof.** Before its first task, a connection gives the user's password,
 which the service checks against `/etc/shadow`, together with the user's
-membership of `wheel`. Root needs no proof. The proof holds for the
+membership of `wheel` (group 10). Root needs no proof. The proof holds for the
 connection: a window of the settings keeps one connection while it is open,
 so it asks once. A wrong password is answered after a pause of two seconds.
 
 **The tasks.** Each one is a fixed request with arguments that the service
 checks: no shell commands, and no paths that the caller chooses where the task
 is not about a path. Each task done goes to the system log, with the name of
-the user. The first tasks are those of the page Date and Time: the date and
-the time, which go to the hardware clock too, and the time zone, a link
-`/etc/localtime` to one of `/usr/share/zoneinfo`. Others come with the pages
-and programs that need them: users and groups, passwords, the network,
-mounting disks, the installer and the packages.
+the user. The first tasks are those of the page Date & Time:
 
-**The requests** are `os::Message`s, flattened as between the programs and the
-application server, which already reads what any program sends it. The service
-is a small C++ program linked with libsyllable.
+- the date and the time, in microseconds since 1970, which the service gives
+  the kernel (`clock_settime`) and the battery-backed clock
+  (`/dev/misc/rtc`, the driver `drivers/misc/rtc`, which only root may set);
+  that clock holds the years 1970 to 2069, and a time outside them is
+  refused; when the clock cannot be set, the time of the system still is,
+  and the log says so;
+- the time zone: the name of a file in `/usr/share/zoneinfo` that is a zone
+  file, without `..` and with at most one directory, to which a new link
+  `/etc/localtime` is made and renamed over the old one.
 
-**In libsyllable** a class connects to the service and sends the requests,
-and one dialog, the same for all programs, asks for the password in the
-program's language.
+Others come with the pages and programs that need them: users and groups,
+passwords, the network, mounting disks, the installer and the packages.
+
+**The requests** are fixed structures in C, of one size for every task
+(`system/sys/init/admin.h`): the task, a time and a text of 256 bytes. The
+answer is 0 or an error number: `EPERM` for a user who is no administrator,
+`EACCES` for a wrong password or a task without the proof, `EINVAL` for an
+argument that is not right. The design first had `os::Message`s, flattened as
+between the programs and the application server; but `Message::Unflatten()`
+believes the sizes that the data gives (item 188), which a service of root's
+must not. So the service is a small program in C (`system/sys/init/admind.c`),
+without libsyllable, linked statically as `init` is.
+
+**In libsyllable** `os::Admin` (`util/admin.h`) connects to the service and
+sends the requests; its functions wait for the answer, one request at a time
+on a connection. A copy of an `os::Admin` shares the connection and its proof.
+`os::AdminDialog` (`gui/admindialog.h`), the same for all programs, asks for
+the password in the program's language; it keeps a copy of the `os::Admin`
+and, when it closes, sends a message that says whether the user proved who
+they are, so a page opens one dialog at a time.
 
 **What the user sees.** A page for the system shows its values to everyone.
 Apply asks for the password once for each window. A user who is not in
 `wheel` is told that only an administrator may change it.
+
+**Tests.** `admin_test` asks the service as `syllable`, with a wrong password,
+without a proof and with the right one, as a user who is not in `wheel` and as
+root, with names of zones that are none and times that the clock cannot keep;
+it holds a connection as a user who is not in `wheel`, and leaves while a wrong
+password waits for its answer; and it has the service end and start again. `settings_test` uses the page, its window for
+the password and the page's Default. `time_test` has the kernel set the time
+and the battery-backed clock.
 
 ## Not part of it
 
