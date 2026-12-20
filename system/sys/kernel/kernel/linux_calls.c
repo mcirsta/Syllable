@@ -1118,6 +1118,49 @@ static int sys_clock_getres64( int nClock, struct linux_timespec64 *psUserTime )
 	return ( 0 );
 }
 
+/* clock_settime64(): only the time of day can be set, and only by the super
+ * user. The time since the boot goes on unchanged.
+ */
+static int linux_clock_settime( int nClock, const struct linux_timespec64 *psTime )
+{
+	if ( nClock != LINUX_CLOCK_REALTIME || psTime->tv_sec < 0 || psTime->tv_sec >= 1000000000000LL ||
+	     psTime->tv_nsec < 0 || psTime->tv_nsec >= 1000000000 )
+	{
+		return ( -EINVAL );
+	}
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
+	set_real_time( psTime->tv_sec * 1000000 + psTime->tv_nsec / 1000 );
+	return ( 0 );
+}
+
+static int sys_clock_settime( int nClock, const long *pnUserTime )
+{
+	struct linux_timespec64 sTime;
+	long anTime[2];
+
+	if ( memcpy_from_user( anTime, pnUserTime, sizeof( anTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	sTime.tv_sec = anTime[0];
+	sTime.tv_nsec = anTime[1];
+	return ( linux_clock_settime( nClock, &sTime ) );
+}
+
+static int sys_clock_settime64( int nClock, const struct linux_timespec64 *psUserTime )
+{
+	struct linux_timespec64 sTime;
+
+	if ( memcpy_from_user( &sTime, psUserTime, sizeof( sTime ) ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	return ( linux_clock_settime( nClock, &sTime ) );
+}
+
 /* Sleeps for a time, or until a time of the clock with TIMER_ABSTIME. A
  * signal ends it with -EINTR; the time left is then put into *psTime, and
  * *pbLeft is set, for a sleep that is not absolute.
@@ -2950,6 +2993,7 @@ static const void *const g_apLinuxCalls[] = {
 	[240] = sys_linux_futex,
 	[252] = sys_linux_exit_group,
 	[258] = sys_set_tid_address,
+	[264] = sys_clock_settime,
 	[267] = sys_clock_nanosleep,
 	[295] = sys_linux_openat,
 	[296] = sys_mkdirat,
@@ -2995,6 +3039,7 @@ static const void *const g_apLinuxCalls[] = {
 	[379] = sys_pwritev2,
 	[383] = sys_statx,
 	[403] = sys_clock_gettime64,
+	[404] = sys_clock_settime64,
 	[406] = sys_clock_getres64,
 	[407] = sys_clock_nanosleep64,
 	[412] = sys_utimensat64,

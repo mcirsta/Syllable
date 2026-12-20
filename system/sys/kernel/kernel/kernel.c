@@ -73,7 +73,7 @@ status_t do_get_system_info( system_info * psInfo, int nVersion, bool bFromKerne
 			const char* const* apzArgv;
 			char* pzPos;
 
-			sInfo.nBootTime = g_sSysBase.ex_nBootTime;	/* time of boot (# usec since 1/1/70) */
+			sInfo.nBootTime = get_boot_time();	/* time of boot (# usec since 1/1/70) */
 			sInfo.nCPUCount = g_nActiveCPUCount;
 			sInfo.nCPUType = g_asProcessorDescs[g_nBootCPU].pi_nFeatures;
 			sInfo.nMaxPages = g_sSysBase.ex_nTotalPageCount;	/* total # physical pages               */

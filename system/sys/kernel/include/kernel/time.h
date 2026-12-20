@@ -61,6 +61,8 @@ typedef struct
 }	ClockTime_s;
 
 uint32	sys_SetTime( ClockTime_s*	psTime );
+void	set_real_time( bigtime_t nTime );
+bigtime_t get_boot_time( void );
 
 
 uint32	ClockToSec( ClockTime_s* psTime );

@@ -104,6 +104,37 @@ bigtime_t get_real_time( void )
 	return ( nTime );
 }
 
+//****************************************************************************/
+/** Sets the time of day, in microseconds since 1970-01-01, as
+ * clock_settime() does. The time since the boot goes on unchanged.
+ * \ingroup Timers
+ * \param nTime the new time of day.
+ *****************************************************************************/
+/* The time of the start, in the time of day: it moves when that is set */
+bigtime_t get_boot_time( void )
+{
+	bigtime_t nTime;
+	uint32 nSeq;
+
+	do
+	{
+		nSeq = read_seqbegin( &g_sTimerSeqLock );
+		nTime = g_sSysBase.ex_nBootTime;
+	}
+	while ( read_seqretry( &g_sTimerSeqLock, nSeq ) );
+
+	return ( nTime );
+}
+
+void set_real_time( bigtime_t nTime )
+{
+	uint32 nFlags = write_seqlock_disable( &g_sTimerSeqLock );
+
+	g_sSysBase.ex_nBootTime += nTime - g_sSysBase.ex_nRealTime;
+	g_sSysBase.ex_nRealTime = nTime;
+	write_sequnlock_enable( &g_sTimerSeqLock, nFlags );
+}
+
 
 //****************************************************************************/
 /** Returns the total idle time for the given CPU.

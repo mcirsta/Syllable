@@ -171,6 +171,7 @@ add_subdirectory(fs/tmpfs)
 add_subdirectory(drivers/ps2)
 add_subdirectory(drivers/misc/serial)
 add_subdirectory(drivers/misc/random)
+add_subdirectory(drivers/misc/rtc)
 add_subdirectory(drivers/misc/console)
 add_subdirectory(drivers/misc/devices)
 add_subdirectory(drivers/disk/bios)
@@ -463,7 +464,7 @@ set(REBUILT_DRIVERS
     acpi:dev/bus/acpi pci:dev/bus/pci vmbus:dev/bus/vmbus scsi:dev/bus/scsi
     hvs:dev/disk/hvs ata:dev/bus/ata ata_pci:dev/hcd/ata_pci
     afs:fs/afs iso9660:fs/iso9660 ramfs:fs/ramfs tmpfs:fs/tmpfs
-    ps2:dev/ps2 serial:dev/misc/serial random:dev/random
+    ps2:dev/ps2 serial:dev/misc/serial rtc:dev/misc/rtc random:dev/random
     console:dev/console
     devices:dev/devices bios:dev/disk/bios vmware:dev/graphics/vmware
     usb:dev/bus/usb ext2:fs/ext2 fatfs:fs/fatfs
@@ -1402,6 +1403,9 @@ if(SYLLABLE_USERLAND)
         # /dev/graphics/framebuffer, on the screen that Limine left: the
         # program takes it, draws, and gives it back
         add_disk_program_test(framebuffer_test framebuffer framebuffer)
+        # the time of day and the battery-backed clock, /dev/misc/rtc, which
+        # QEMU starts at a time of the test's
+        add_disk_program_test(time_test time time "-DQEMU_ARGS=-rtc base=2031-02-03T04:05:06")
         # the application server on that screen: it draws it, follows the
         # keyboard and the mouse, which QEMU moves, and gives all of them
         # back when it is killed; with the PS/2 ones, and with USB ones on
