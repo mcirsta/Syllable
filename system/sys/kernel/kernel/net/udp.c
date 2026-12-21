@@ -28,6 +28,7 @@
 #include <kernel/ip.h>
 #include <kernel/net.h>
 #include <kernel/udp.h>
+#include <kernel/if.h>
 #include <kernel/icmp.h>
 #include <posix/errno.h>
 #include <posix/ioctls.h>
@@ -124,8 +125,11 @@ static UDPPort_s *udp_find_port( uint16 nPort )
  *
  * If an endpoint is found that meets all criteria, it is used.
  * Otherwise the first interface matching most criteria is used.
+ * An endpoint tied to a card (SO_BINDTODEVICE) is used only for a packet
+ * that came in on that card, pzCard, which is empty for one of this
+ * machine's own, as Linux's come in on its loopback card.
  */
-static void udp_enqueue_packet( UDPPort_s *psPort, PacketBuf_s *psPkt )
+static void udp_enqueue_packet( UDPPort_s *psPort, PacketBuf_s *psPkt, const char *pzCard )
 {
 	UDPHeader_s *psUdpHdr = psPkt->pb_uTransportHdr.psUDP;
 	IpHeader_s *psIpHdr = psPkt->pb_uNetworkHdr.psIP;
@@ -150,6 +154,11 @@ static void udp_enqueue_packet( UDPPort_s *psPort, PacketBuf_s *psPkt )
 		format_ipaddress( zDst, psTmp->ue_anRemoteAddr );
 //    printk( "udp_enqueue_packet() test endpoint %s:%d -> %s:%d\n",
 //          zSrc, psTmp->ue_nLocalPort, zDst, psTmp->ue_nRemotePort );
+
+		if ( psTmp->ue_acBindToDevice[0] != 0 && strncmp( psTmp->ue_acBindToDevice, pzCard, IFNAMSIZ ) != 0 )
+		{
+			continue;
+		}
 
 		if ( IP_SAMEADDR( psTmp->ue_anLocalAddr, anNullAddr ) == false )
 		{
@@ -228,6 +237,7 @@ void udp_in( PacketBuf_s *psPkt, int nDataLen )
 {
 	UDPHeader_s *psUdpHdr = psPkt->pb_uTransportHdr.psUDP;
 	UDPPort_s *psPort;
+	char zCard[IFNAMSIZ];
 	int nSrcPort;
 	int nDstPort;
 
@@ -248,6 +258,20 @@ void udp_in( PacketBuf_s *psPkt, int nDataLen )
 		return;
 	}
 
+	/* the card it came in on, for the sockets tied to one */
+	zCard[0] = 0;
+	if ( psPkt->pb_bLocal == false )
+	{
+		NetInterface_s *psCard = get_net_interface( psPkt->pb_nIfIndex );
+
+		if ( psCard != NULL )
+		{
+			strncpy( zCard, psCard->ni_zName, IFNAMSIZ - 1 );
+			zCard[IFNAMSIZ - 1] = 0;
+			release_net_interface( psCard );
+		}
+	}
+
 	LOCK( g_hUDPPortLock );
 
 	psPort = udp_find_port( nDstPort );
@@ -259,7 +283,7 @@ void udp_in( PacketBuf_s *psPkt, int nDataLen )
 		UNLOCK( g_hUDPPortLock );
 		return;
 	}
-	udp_enqueue_packet( psPort, psPkt );
+	udp_enqueue_packet( psPort, psPkt, zCard );
 	UNLOCK( g_hUDPPortLock );
 }
 
@@ -305,6 +329,12 @@ static int udp_add_endpoint( UDPEndPoint_s *psUDPCtrl )
 	{
 		for ( psEndP = psPort->up_psFirstEndPoint; psEndP != NULL; psEndP = psEndP->ue_psNext )
 		{
+			/* as Linux, sockets tied to different cards do not meet */
+			if ( psEndP->ue_acBindToDevice[0] != 0 && psUDPCtrl->ue_acBindToDevice[0] != 0 &&
+			     strncmp( psEndP->ue_acBindToDevice, psUDPCtrl->ue_acBindToDevice, IFNAMSIZ ) != 0 )
+			{
+				continue;
+			}
 			if ( IP_SAMEADDR( psEndP->ue_anLocalAddr, psUDPCtrl->ue_anLocalAddr ) && IP_SAMEADDR( psEndP->ue_anRemoteAddr, psUDPCtrl->ue_anRemoteAddr ) && psEndP->ue_nRemotePort == psUDPCtrl->ue_nRemotePort )
 			{
 				printk( "udp_create_endpoint() port %d is in use\n", psUDPCtrl->ue_nLocalPort );

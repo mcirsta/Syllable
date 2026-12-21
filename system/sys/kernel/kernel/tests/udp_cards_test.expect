@@ -1,0 +1,9 @@
+TEST BEGIN
+bind eth0:68: ok
+bind eth1:68: ok
+bind eth0:67: ok
+bind eth1:67: ok
+the socket of eth1 got: out of eth0
+the socket of eth0 got: out of eth1
+exit status 0
+TEST END
