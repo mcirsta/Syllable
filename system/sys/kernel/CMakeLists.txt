@@ -1560,6 +1560,14 @@ if(SYLLABLE_USERLAND)
         -DDISK=${image_dir}/root.afs -DFSCK=${host_dir}/fsck.afs
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/power_cut_test
         -P ${tests}/power_cut_test.cmake)
+    # The power is cut while the cache writes a file whose size the journal
+    # has, over blocks of a deleted file.
+    add_test(NAME power_cut_order_test COMMAND ${CMAKE_COMMAND}
+        -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so
+        "-DMODULES=${RELEASE_MODULES}"
+        -DDISK=${image_dir}/root.afs -DFSCK=${host_dir}/fsck.afs
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/power_cut_order_test
+        -P ${tests}/power_cut_order_test.cmake)
     # The system puts itself on a disk, as an installer will.
     add_test(NAME disk_install_test COMMAND ${CMAKE_COMMAND}
         -DKERNEL=${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so

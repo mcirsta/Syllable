@@ -874,6 +874,13 @@ static int afs_mount( kdev_t nFsID, const char *pzDevPath, uint32 nFlags, const 
 		nError = psVolume->av_hJournalLock;
 		goto error4;
 	}
+	psVolume->av_hWritesLock = create_semaphore( "afs_writes_mutex", 1, 0 );
+	if( psVolume->av_hWritesLock < 0 )
+	{
+		printk( "Error : afs_mount() failed to create the writes semaphore\n" );
+		nError = psVolume->av_hWritesLock;
+		goto error4;
+	}
 	psVolume->av_hJournalListsLock = create_semaphore( "afs_journal_lists_mutex", 1, SEM_RECURSIVE );
 	if( psVolume->av_hJournalLock < 0 )
 	{
@@ -991,6 +998,7 @@ static int afs_unmount( void *pVolume )
 	afs_delete_hash_table( &psVolume->av_sLogHashTable );
 	delete_semaphore( psVolume->av_hJournalLock );
 	delete_semaphore( psVolume->av_hJournalListsLock );
+	delete_semaphore( psVolume->av_hWritesLock );
 	delete_semaphore( psVolume->av_hBlockListMutex );
 	delete_semaphore( psVolume->av_hIndexDirMutex );
 	close( psVolume->av_nDevice );
@@ -1042,20 +1050,112 @@ int afs_rfsstat( void *pVolume, fs_info * psInfo )
  * \return 0 (success)
  * \sa
  *****************************************************************************/
+/* Write the inodes of files that are still open, whose size is otherwise
+ * written when they are closed (afs_set_inode_dirty()). A vnode on the list
+ * cannot leave memory while a transaction is open: afs_write_inode() takes
+ * it off in a transaction of its own. Each is taken once, also when writes
+ * go on meanwhile. */
+static void afs_write_dirty_inodes( AfsVolume_s * psVolume )
+{
+	AfsVNode_s *psVNode;
+	int nLeft = 0;
+	int nError;
+
+	LOCK( psVolume->av_hWritesLock );
+	for( psVNode = psVolume->av_psFirstDirty; psVNode != NULL; psVNode = psVNode->vn_psNextDirty )
+	{
+		nLeft++;
+	}
+	UNLOCK( psVolume->av_hWritesLock );
+
+	while( nLeft-- > 0 )
+	{
+		if( afs_begin_transaction( psVolume ) < 0 )
+		{
+			return;
+		}
+		LOCK( psVolume->av_hWritesLock );
+		psVNode = psVolume->av_psFirstDirty;
+		UNLOCK( psVolume->av_hWritesLock );
+		if( psVNode == NULL )
+		{
+			afs_end_transaction( psVolume, true );
+			return;
+		}
+		nError = 0;
+		AFS_LOCK( psVNode );
+		if( psVNode->vn_psInode->ai_nFlags & INF_WAS_WRITTEN )
+		{
+			nError = afs_do_write_inode( psVolume, psVNode->vn_psInode );
+		}
+		else
+		{
+			afs_clear_inode_dirty( psVolume, psVNode->vn_psInode );
+		}
+		AFS_UNLOCK( psVNode );
+		afs_end_transaction( psVolume, nError >= 0 );
+		if( nError < 0 )
+		{
+			printk( "Error: afs_sync() failed to write an inode: %d\n", nError );
+			return;
+		}
+	}
+}
+
 int afs_sync( void *pVolume )
 {
 	AfsVolume_s * psVolume = pVolume;
+
+	if( ( psVolume->av_nFlags & FS_IS_READONLY ) == 0 )
+	{
+		afs_write_dirty_inodes( psVolume );
+	}
 	afs_flush_journal( psVolume );
 	/* the first error of the disk; the journal's own writes are counted
 	 * by the cache too (write_phys_blocks()) */
 	return ( flush_device_cache( psVolume->av_nDevice, false ) );
 }
 
+/* Write the dirty blocks of a file's data, with its vnode locked */
+static int afs_flush_file_blocks( AfsVolume_s * psVolume, AfsInode_s * psInode )
+{
+	const int nBlockSize = psVolume->av_psSuperBlock->as_nBlockSize;
+	off_t nCount = ( psInode->ai_sData.ds_nSize + nBlockSize - 1 ) / nBlockSize;
+	off_t nBlock = 0;
+	off_t nStart;
+	int nError = 0;
+	int nRun;
+	int nWrite;
+
+	while( nBlock < nCount )
+	{
+		nWrite = afs_get_stream_blocks( psVolume, &psInode->ai_sData, nBlock, nCount - nBlock, &nStart, &nRun );
+		if( nWrite < 0 || nRun <= 0 )
+		{
+			return( nWrite < 0 ? nWrite : -EIO );
+		}
+		if( nRun > nCount - nBlock )
+		{
+			nRun = nCount - nBlock;
+		}
+		nWrite = flush_cache_blocks( psVolume->av_nDevice, nStart, nRun );
+		if( nWrite < 0 && nError >= 0 )
+		{
+			nError = nWrite;
+		}
+		nBlock += nRun;
+	}
+	return( nError );
+}
+
 /** Write a file of an AFS volume to the disk (fsync(), fdatasync())
  * \par Description:
  * A write changes the file's size only in memory, and the inode is written
- * when the file is closed: it is written here first, in a transaction of
- * its own, and then the volume is written as afs_sync() does.
+ * when the file is closed: it is written first, in a transaction of its own.
+ * Then the file's data, and the journal, which keeps the inode and what else
+ * changed at a power cut (afs_commit_journal()), with the file data that it
+ * may point to, and the disk writes its own cache. Other files' data is not
+ * written.
  * \param pVolume	AFS filesystem pointer
  * \param pNode	AFS vnode of the file
  * \return 0, or the first error of the disk
@@ -1066,6 +1166,7 @@ static int afs_fsync( void *pVolume, void *pNode )
 	AfsVolume_s * psVolume = pVolume;
 	AfsInode_s * psInode = ( ( AfsVNode_s * )pNode )->vn_psInode;
 	int nError;
+	int nCommit;
 
 	if( ( psVolume->av_nFlags & FS_IS_READONLY ) == 0 && ( psInode->ai_nFlags & INF_WAS_WRITTEN ) )
 	{
@@ -1086,7 +1187,29 @@ static int afs_fsync( void *pVolume, void *pNode )
 			return ( nError );
 		}
 	}
-	return ( afs_sync( pVolume ) );
+	if( psVolume->av_nFlags & FS_IS_READONLY )
+	{
+		return ( 0 );
+	}
+	nError = 0;
+	/* a directory's blocks are in the journal */
+	if( S_ISDIR( psInode->ai_nMode ) == false )
+	{
+		AFS_LOCK( psInode->ai_psVNode );
+		nError = afs_flush_file_blocks( psVolume, psInode );
+		AFS_UNLOCK( psInode->ai_psVNode );
+	}
+	nCommit = afs_commit_journal( psVolume );
+	if( nCommit < 0 && nError >= 0 )
+	{
+		nError = nCommit;
+	}
+	nCommit = flush_device_write_cache( psVolume->av_nDevice );
+	if( nCommit < 0 && nError >= 0 )
+	{
+		nError = nCommit;
+	}
+	return ( nError );
 }
 
 /** Read stats of an AFS file
@@ -1825,6 +1948,59 @@ static int afs_expand_file( AfsVolume_s * psVolume, AfsInode_s * psInode, AfsFil
  * \return number of octets written on success, negative error code on failure
  * \sa
  *****************************************************************************/
+static int afs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, const void *pBuffer, size_t nLen );
+
+/* Lengthen a file to nSize with zeros, with its vnode locked: the blocks of
+ * the new part are written, so that they do not show what they held before,
+ * the data of a deleted file among it (afs_truncate(), and a write past the
+ * end). A file that cannot be lengthened that far keeps its size. */
+static int afs_zero_fill( AfsVolume_s * psVolume, AfsInode_s * psInode, off_t nSize )
+{
+	const off_t nBufSize = psVolume->av_psSuperBlock->as_nBlockSize;
+	off_t nOldSize = psInode->ai_sData.ds_nSize;
+	off_t nPos = nOldSize;
+	off_t nLen = nSize - nOldSize;
+	void *pBuffer;
+	int nError;
+
+	if( nLen <= 0 )
+	{
+		return ( 0 );
+	}
+	pBuffer = afs_alloc_block_buffer( psVolume );
+	if( pBuffer == NULL )
+	{
+		printk( "Error: afs_zero_fill() no memory for a buffer\n" );
+		return ( -ENOMEM );
+	}
+	memset( pBuffer, 0, nBufSize );
+	nError = afs_expand_file( psVolume, psInode, NULL, &nPos, &nLen );
+	while( nLen > 0 )
+	{
+		off_t nCurLen = min( nLen, nBufSize );
+
+		nError = afs_do_write( psVolume, psInode, pBuffer, nPos, nCurLen, false );
+		if( nError < 0 )
+		{
+			break;
+		}
+		nPos += nCurLen;
+		nLen -= nCurLen;
+	}
+	afs_free_block_buffer( psVolume, pBuffer );
+	if( nError >= 0 && psInode->ai_sData.ds_nSize < nSize )
+	{
+		nError = -ENOSPC;
+	}
+	if( nError < 0 )
+	{
+		printk( "Error: afs_zero_fill() failed to lengthen a file: %d\n", nError );
+		psInode->ai_sData.ds_nSize = nOldSize;
+		afs_revert_inode( psVolume, psInode );
+	}
+	return ( nError );
+}
+
 static int afs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, const void *pBuffer, size_t nLen )
 {
 	AfsVolume_s * psVolume = pVolume;
@@ -1854,6 +2030,17 @@ static int afs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 			nPos = psInode->ai_sData.ds_nSize;
 		if( psCookie->fc_nOMode & O_DIRECT )
 			bDirect = true;
+	}
+
+	/* a gap reads as zeros, not as what its blocks held before */
+	if( nPos > psInode->ai_sData.ds_nSize )
+	{
+		nError = afs_zero_fill( psVolume, psInode, nPos );
+		if( nError < 0 )
+		{
+			AFS_UNLOCK( psInode->ai_psVNode );
+			return ( nError );
+		}
 	}
 
 	// Check if we must expand the file.
@@ -1926,6 +2113,17 @@ static int afs_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, co
 			nPos = psInode->ai_sData.ds_nSize;
 		if( psCookie->fc_nOMode & O_DIRECT )
 			bDirect = true;
+	}
+
+	/* a gap reads as zeros, not as what its blocks held before */
+	if( nPos > psInode->ai_sData.ds_nSize )
+	{
+		nError = afs_zero_fill( psVolume, psInode, nPos );
+		if( nError < 0 )
+		{
+			AFS_UNLOCK( psInode->ai_psVNode );
+			return ( nError );
+		}
 	}
 
 		// Check if we must expand the file.
@@ -2293,6 +2491,8 @@ static int afs_write_inode( void *pVolume, void *pNode )
 		printk( "Error: afs_write_inode() failed to begin transaction: %d\n", nError );
 		return ( nError );
 	}
+	/* in the transaction: afs_write_dirty_inodes() counts on it */
+	afs_clear_inode_dirty( psVolume, psInode );
 	if( atomic_read( &psInode->ai_nLinkCount ) == 0 )
 	{
 		nError = afs_delete_file_attribs( psVolume, psInode, false );
@@ -3081,8 +3281,7 @@ int afs_truncate( void *pVolume, void *pNode, off_t nLen )
 	AfsVolume_s * psVolume = pVolume;
 	AfsInode_s * psInode = ( ( AfsVNode_s * )pNode )->vn_psInode;
 	int nError;
-	off_t nOldSize, nPos, nBufSize;
-	void * pBuffer = NULL;
+	off_t nOldSize;
 
 	if( S_ISDIR( psInode->ai_nMode ) )
 	{
@@ -3127,55 +3326,8 @@ int afs_truncate( void *pVolume, void *pNode, off_t nLen )
 	}
 	else
 	{
-		// Expand
-		// Will need a buffer to write zeros.  Get it now so that we can handle failure
-		// gracefully
-		pBuffer = afs_alloc_block_buffer( psVolume );
-		if ( !pBuffer )
-		{
-			printk( "PANIC : %s failed to truncate file! No memory!\n", __FUNCTION__ );
-			nError = -ENOMEM;
-			goto error;
-		}
 		AFS_LOCK( psInode->ai_psVNode );
-		// Set the position to the end of the file if opened in append mode
-		nPos = psInode->ai_sData.ds_nSize;
-		nLen = nLen - nPos;
-		// Expand file
-		nError = afs_expand_file( psVolume, psInode, NULL, &nPos, &nLen );
-		if( nLen > 0 )
-		{
-			// Need to write zeros into expanded space.
-			nBufSize = psVolume->av_psSuperBlock->as_nBlockSize;
-			memset(pBuffer, 0, nBufSize);
-			while (nLen > 0)
-			{
-				if (nLen >= nBufSize)
-				{
-					nError = afs_do_write( pVolume, psInode, pBuffer, nPos, nBufSize, false );
-					nPos += nBufSize;
-					nLen -= nBufSize;
-				}
-				else
-				{
-					nError = afs_do_write( pVolume, psInode, pBuffer, nPos, nLen, false );
-					nPos += nLen;
-					nLen -= nLen;
-				}
-				if (nError < 0)
-				{
-					printk( "%s Uh oh.  nError < 0 \n", __FUNCTION__ );
-					break;
-				}
-			}
-		}
-		afs_free_block_buffer( psVolume, pBuffer );
-		if( nError < 0 )
-		{
-			printk( "%s Something failed... %d \n", __FUNCTION__, nError );
-			psInode->ai_sData.ds_nSize = nOldSize;
-			afs_revert_inode( psVolume, psInode );
-		}
+		nError = afs_zero_fill( psVolume, psInode, nLen );
 		AFS_UNLOCK( psInode->ai_psVNode );
 	}
 	if( nError < 0 )

@@ -454,6 +454,27 @@ status_t flush_device_cache( dev_t nDevice, bool bOnlyLogBlocks )
 	return( nError );
 }
 
+/* The image is written as the program runs: no cache of its own to write */
+status_t flush_device_write_cache( dev_t nDevice )
+{
+	return( 0 );
+}
+
+status_t flush_cache_blocks( dev_t nDev, off_t nStart, off_t nCount )
+{
+	status_t nError = 0;
+	off_t i;
+
+	for( i = 0; i < nCount; ++i )
+	{
+		if( flush_cache_block( nDev, nStart + i ) < 0 )
+		{
+			nError = -EIO;
+		}
+	}
+	return( nError );
+}
+
 status_t shutdown_device_cache( dev_t nDevice )
 {
 	status_t nError = flush_device_cache( nDevice, false );

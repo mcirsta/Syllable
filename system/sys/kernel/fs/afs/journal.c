@@ -562,6 +562,7 @@ int afs_replay_log( AfsVolume_s * psVolume )
 	psSuperBlock->as_nLogStart = psVolume->av_nLoggStart;
 	psSuperBlock->as_nValidLogBlocks = 0;
 
+	flush_device_write_cache( psVolume->av_nDevice );
 	afs_write_superblock( psVolume );
 //  write_phys_blocks( psVolume->av_nDevice, 0, psVolume->av_psSuperBlock, 1, nBlockSize );
 
@@ -895,6 +896,9 @@ static int afs_discard_flushed_journal_entries( AfsVolume_s * psVolume )
 	}
 	kfree( psTrans );
 
+	/* its blocks are written home: on the disk, out of the disk's own
+	 * cache, before the journal no longer holds them */
+	flush_device_write_cache( psVolume->av_nDevice );
 	afs_write_superblock( psVolume );
 
 	// If the now last transaction is written to log we write it to the disk now.
@@ -972,6 +976,90 @@ static int afs_wait_for_log_space( AfsVolume_s * psVolume, int nBlockCount )
  * \return 0 on success, negative error code on failure
  * \sa
  ****************************************************************************/
+/** Note file data that a transaction may point to
+ * \par Description:
+ * A write that makes a file longer writes its data to the cache and then
+ * changes the size in memory, which a transaction later takes to the journal.
+ * The blocks are noted before the size changes, and the next transaction to
+ * go to the journal writes them first (afs_write_ordered_blocks()), so that a
+ * power cut cannot leave a file whose size covers blocks that still hold what
+ * they held before, the data of a deleted file among it. As ext4's ordered
+ * mode.
+ * \param psVolume	AFS volume
+ * \param nStart	First block, or -1 for "all the data of the volume"
+ * \param nLen	Number of blocks
+ ****************************************************************************/
+void afs_order_blocks( AfsVolume_s * psVolume, off_t nStart, int nLen )
+{
+	AfsOrderedRuns_s *psRuns;
+
+	LOCK( psVolume->av_hWritesLock );
+	psRuns = &psVolume->av_asOrdered[psVolume->av_nOrdered];
+	if( nStart < 0 )
+	{
+		psRuns->or_bAll = true;
+	}
+	if( psRuns->or_bAll == false )
+	{
+		int i = psRuns->or_nCount - 1;
+
+		/* a run that goes on from the last one, as appends do */
+		if( i >= 0 && nStart >= psRuns->or_asRuns[i].nStart && nStart <= psRuns->or_asRuns[i].nStart + psRuns->or_asRuns[i].nLen )
+		{
+			if( nStart + nLen > psRuns->or_asRuns[i].nStart + psRuns->or_asRuns[i].nLen )
+			{
+				psRuns->or_asRuns[i].nLen = nStart + nLen - psRuns->or_asRuns[i].nStart;
+			}
+		}
+		else if( psRuns->or_nCount < AFS_ORDERED_RUNS )
+		{
+			psRuns->or_asRuns[psRuns->or_nCount].nStart = nStart;
+			psRuns->or_asRuns[psRuns->or_nCount].nLen = nLen;
+			psRuns->or_nCount++;
+		}
+		else
+		{
+			psRuns->or_bAll = true;
+		}
+	}
+	UNLOCK( psVolume->av_hWritesLock );
+}
+
+/* Write the file data noted for the transaction that goes to the journal
+ * now (afs_order_blocks()), with the journal's lists locked. Writes that go
+ * on meanwhile note theirs for the next one. */
+static int afs_write_ordered_blocks( AfsVolume_s * psVolume )
+{
+	AfsOrderedRuns_s *psRuns;
+	int nError = 0;
+	int nRun;
+	int i;
+
+	LOCK( psVolume->av_hWritesLock );
+	psRuns = &psVolume->av_asOrdered[psVolume->av_nOrdered];
+	psVolume->av_nOrdered ^= 1;
+	UNLOCK( psVolume->av_hWritesLock );
+
+	if( psRuns->or_bAll )
+	{
+		nError = flush_device_cache( psVolume->av_nDevice, false );
+	}
+	else
+	{
+		for( i = 0; i < psRuns->or_nCount; ++i )
+		{
+			nRun = flush_cache_blocks( psVolume->av_nDevice, psRuns->or_asRuns[i].nStart, psRuns->or_asRuns[i].nLen );
+			if( nRun < 0 && nError >= 0 )
+			{
+				nError = nRun;
+			}
+		}
+	}
+	psRuns->or_nCount = 0;
+	psRuns->or_bAll = false;
+	return( nError );
+}
+
 static int afs_write_transaction_to_log( AfsVolume_s * psVolume )
 {
 	const int nBlockSize = psVolume->av_psSuperBlock->as_nBlockSize;
@@ -994,6 +1082,10 @@ static int afs_write_transaction_to_log( AfsVolume_s * psVolume )
 	{
 		panic( "afs_write_transaction_to_log() First block start after log-area. Log: %Ld->%Ld, Log-start: %Ld\n", psVolume->av_nLoggStart, psVolume->av_nLoggEnd, psTrans->at_nLogStart );
 	}
+
+	/* the file data that the transaction may point to first:
+	 * a failure is counted by the cache (fsync()) */
+	afs_write_ordered_blocks( psVolume );
 
 	nBlockAddr = psTrans->at_nLogStart;
 //  printk( "Write transaction from %d(%d blocks)\n", (int)psTrans->at_nLogStart, psTrans->at_nBlockCount );
@@ -1055,7 +1147,12 @@ static int afs_write_transaction_to_log( AfsVolume_s * psVolume )
 //  printk( "afs_write_transaction_to_log() New journal range = %d(%d)\n",
 //       (int)psVolume->av_psSuperBlock->as_nLogStart, psVolume->av_psSuperBlock->as_nValidLogBlocks );
 
+	/* The superblock commits the transaction: the data and the journal's
+	 * blocks are on the disk, out of the disk's own cache, before it, and
+	 * it is before the blocks are written home, as Linux does. */
+	flush_device_write_cache( psVolume->av_nDevice );
 	afs_write_superblock( psVolume );
+	flush_device_write_cache( psVolume->av_nDevice );
 
 	if( psVolume->av_psLastTrans != NULL && psVolume->av_psLastTrans->at_bWrittenToLog && psVolume->av_psLastTrans->at_bWrittenToDisk == false )
 	{
@@ -1674,6 +1771,28 @@ int afs_start_journal_flusher( AfsVolume_s * psVolume )
  * \return
  * \sa
  ****************************************************************************/
+/** Commit the transactions so far, for fsync()
+ * \par Description:
+ * The transaction that is not in the journal yet goes there, with the file
+ * data it may point to: what it changed is then kept at a power cut, as the
+ * journal is written back when the volume is mounted. Unlike
+ * afs_flush_journal(), its blocks are not waited for to be written home.
+ * \param psVolume	AFS volume
+ * \return 0, or the error of writing the journal
+ ****************************************************************************/
+int afs_commit_journal( AfsVolume_s * psVolume )
+{
+	int nError;
+
+	LOCK( psVolume->av_hJournalLock );
+	LOCK( psVolume->av_hJournalListsLock );
+	nError = afs_write_transaction_to_log( psVolume );
+	afs_discard_flushed_journal_entries( psVolume );
+	UNLOCK( psVolume->av_hJournalListsLock );
+	UNLOCK( psVolume->av_hJournalLock );
+	return( nError );
+}
+
 void afs_flush_journal( AfsVolume_s * psVolume )
 {
 	kerndbg( KERN_DEBUG, "Flushing journal:\n" );

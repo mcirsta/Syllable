@@ -27,6 +27,7 @@
 #include <kernel/malloc.h>
 #include <kernel/string.h>
 #include <kernel/bcache.h>
+#include <kernel/semaphore.h>
 #include <kernel/stat.h>
 #include <kernel/pgroups.h>
 
@@ -514,7 +515,96 @@ status_t afs_do_write_inode( AfsVolume_s * psVolume, AfsInode_s * psInode )
 		return( -EINVAL );
 	}
 	psInode->ai_nFlags &= ~INF_WAS_WRITTEN;
+	afs_clear_inode_dirty( psVolume, psInode );
 	return( afs_logged_write( psVolume, psInode, nInodeBlock ) );
+}
+
+/** An inode changed in memory only
+ * \par Description:
+ * A write changes a file's size and times in memory, and the inode is
+ * written when the file is closed, by fsync(), or by sync(): afs_sync()
+ * finds the inodes of files that are still open in this list.
+ * \param psVolume	AFS volume
+ * \param psInode	the inode, with its vnode locked
+ ****************************************************************************/
+void afs_set_inode_dirty( AfsVolume_s * psVolume, AfsInode_s * psInode )
+{
+	AfsVNode_s *psVNode = psInode->ai_psVNode;
+
+	/* not an inode of an attribute, which its operation writes */
+	if( psVNode == NULL || psVNode->vn_psInode != psInode || psVNode->vn_bDirty )
+	{
+		return;
+	}
+	LOCK( psVolume->av_hWritesLock );
+	if( psVNode->vn_bDirty == false )
+	{
+		psVNode->vn_psPrevDirty = NULL;
+		psVNode->vn_psNextDirty = psVolume->av_psFirstDirty;
+		if( psVolume->av_psFirstDirty != NULL )
+		{
+			psVolume->av_psFirstDirty->vn_psPrevDirty = psVNode;
+		}
+		psVolume->av_psFirstDirty = psVNode;
+		psVNode->vn_bDirty = true;
+	}
+	UNLOCK( psVolume->av_hWritesLock );
+}
+
+/* The inode is written, or leaves memory */
+void afs_clear_inode_dirty( AfsVolume_s * psVolume, AfsInode_s * psInode )
+{
+	AfsVNode_s *psVNode = psInode->ai_psVNode;
+
+	if( psVNode == NULL || psVNode->vn_psInode != psInode )
+	{
+		return;
+	}
+	LOCK( psVolume->av_hWritesLock );
+	if( psVNode->vn_bDirty )
+	{
+		if( psVNode->vn_psPrevDirty != NULL )
+		{
+			psVNode->vn_psPrevDirty->vn_psNextDirty = psVNode->vn_psNextDirty;
+		}
+		else
+		{
+			psVolume->av_psFirstDirty = psVNode->vn_psNextDirty;
+		}
+		if( psVNode->vn_psNextDirty != NULL )
+		{
+			psVNode->vn_psNextDirty->vn_psPrevDirty = psVNode->vn_psPrevDirty;
+		}
+		psVNode->vn_psNextDirty = psVNode->vn_psPrevDirty = NULL;
+		psVNode->vn_bDirty = false;
+	}
+	UNLOCK( psVolume->av_hWritesLock );
+}
+
+/* Note the blocks that a write past the end of a file wrote to, from nFrom
+ * to nTo, before the size grows (afs_order_blocks()) */
+static void afs_order_written_blocks( AfsVolume_s * psVolume, AfsInode_s * psInode, off_t nFrom, off_t nTo )
+{
+	const int nBlockSize = psVolume->av_psSuperBlock->as_nBlockSize;
+	off_t nBlock = nFrom / nBlockSize;
+	off_t nLast = ( nTo - 1 ) / nBlockSize;
+	off_t nStart;
+	int nRun;
+
+	while( nBlock <= nLast )
+	{
+		if( afs_get_stream_blocks( psVolume, &psInode->ai_sData, nBlock, nLast - nBlock + 1, &nStart, &nRun ) < 0 || nRun <= 0 )
+		{
+			afs_order_blocks( psVolume, -1, 0 );
+			return;
+		}
+		if( nRun > nLast - nBlock + 1 )
+		{
+			nRun = nLast - nBlock + 1;
+		}
+		afs_order_blocks( psVolume, nStart, nRun );
+		nBlock += nRun;
+	}
 }
 
 /** Read from an AFS file
@@ -930,10 +1020,16 @@ int afs_do_write( AfsVolume_s * psVolume, AfsInode_s * psInode, const char *pBuf
 	{
 		if( ( nPos + a_nSize ) > psInode->ai_sData.ds_nSize )
 		{
+			/* the data before the size that covers it */
+			if( S_ISDIR( psInode->ai_nMode ) == false )
+			{
+				afs_order_written_blocks( psVolume, psInode, max( nPos, psInode->ai_sData.ds_nSize ), nPos + a_nSize );
+			}
 			psInode->ai_sData.ds_nSize = nPos + a_nSize;
 		}
 		psInode->ai_nModifiedTime = get_real_time();
 		psInode->ai_nFlags |= INF_WAS_WRITTEN | INF_STAT_CHANGED;
+		afs_set_inode_dirty( psVolume, psInode );
 	}
 
 	return( nError );

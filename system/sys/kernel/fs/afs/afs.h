@@ -172,6 +172,21 @@ typedef struct
 } AfsHashTable_s;
 
 
+#define AFS_ORDERED_RUNS 64
+
+/* Runs of file data that a transaction may point to, written before it goes
+ * to the journal (afs_order_blocks()) */
+typedef struct
+{
+	int or_nCount;
+	bool or_bAll;	/* more than fit: all the data of the volume is written */
+	struct
+	{
+		off_t nStart;
+		int nLen;
+	} or_asRuns[AFS_ORDERED_RUNS];
+} AfsOrderedRuns_s;
+
 typedef struct
 {
 	int av_nDevice;
@@ -203,6 +218,10 @@ typedef struct
 	bigtime_t av_nLastJournalAccesTime;
 	volatile bool av_bRunJournalFlusher;
 	int av_nFlags;		// Mount flags
+	sem_id av_hWritesLock;	/* av_asOrdered and av_psFirstDirty; taken last */
+	AfsOrderedRuns_s av_asOrdered[2];	/* one for writes, one for the commit */
+	int av_nOrdered;	/* the one for writes */
+	struct _AfsVNode *av_psFirstDirty;	/* inodes changed in memory only (afs_sync()) */
 } AfsVolume_s;
 
 
@@ -288,6 +307,9 @@ struct _AfsVNode
 	int vn_nBTreeVersion;	/* Increased each time a node is inserted or deleted from a b+tree
 				 * Used to invalidate iterators
 				 */
+	AfsVNode_s *vn_psNextDirty;	/* av_psFirstDirty */
+	AfsVNode_s *vn_psPrevDirty;
+	bool vn_bDirty;
 };
 
 #include <atheos/threads.h>
@@ -326,6 +348,10 @@ int afs_checkpoint_journal( AfsVolume_s * psVolume );
 int afs_end_transaction( AfsVolume_s * psVolume, bool bSubmitChanges );
 int afs_add_block_to_log( AfsVolume_s * psVolume, off_t nBlockNum, int nBlockCount );
 void afs_flush_journal( AfsVolume_s * psVolume );
+int afs_commit_journal( AfsVolume_s * psVolume );
+void afs_order_blocks( AfsVolume_s * psVolume, off_t nStart, int nLen );
+void afs_set_inode_dirty( AfsVolume_s * psVolume, AfsInode_s * psInode );
+void afs_clear_inode_dirty( AfsVolume_s * psVolume, AfsInode_s * psInode );
 int afs_replay_log( AfsVolume_s * psVolume );
 
 int afs_init_hash_table( AfsHashTable_s * psTable );
