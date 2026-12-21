@@ -944,15 +944,20 @@ int add_route_entry( struct rtentry *psREntry )
  * \par Description:
  * Deletes a route specified as a POSIX rtentry.
  *
- * This wraps del_route() for use by ioctl's on routing sockets.
+ * This wraps del_route() for use by ioctl's on routing sockets. As in
+ * Linux, a gateway that is given must be the route's too.
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 int delete_route_entry( struct rtentry *psREntry )
 {
 	struct sockaddr_in *psDestAddr = ( struct sockaddr_in * )&psREntry->rt_dst;
 	struct sockaddr_in *psNetMask = ( struct sockaddr_in * )&psREntry->rt_genmask;
+	struct sockaddr_in *psGateway = ( struct sockaddr_in * )&psREntry->rt_gateway;
+	ipaddr_t anNoAddr;
 
-	return del_route( ( ipaddr_p ) & psDestAddr->sin_addr, ( ipaddr_p ) & psNetMask->sin_addr, NULL );
+	IP_MAKEADDR( anNoAddr, 0, 0, 0, 0 );
+	return del_route( ( ipaddr_p ) & psDestAddr->sin_addr, ( ipaddr_p ) & psNetMask->sin_addr,
+			  IP_SAMEADDR( ( ipaddr_p ) & psGateway->sin_addr, anNoAddr ) ? NULL : ( ipaddr_p ) & psGateway->sin_addr );
 }
 
 static void db_dump_routes( int argc, char **argv )

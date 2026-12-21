@@ -1,0 +1,10 @@
+TEST BEGIN
+add 10.5.0.0/255.255.0.0 via 10.0.2.2: ok
+del 10.5.0.0/255.255.0.0 via 10.0.2.9: No such file or directory
+routes to 10.5.0.0: 1
+del 10.5.0.0/255.255.0.0 via 10.0.2.2: ok
+routes to 10.5.0.0: 0
+add 10.5.0.0/255.255.0.0 via 10.0.2.2: ok
+del 10.5.0.0/255.255.0.0 via 0.0.0.0: ok
+routes to 10.5.0.0: 0
+TEST END

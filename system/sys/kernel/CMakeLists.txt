@@ -789,6 +789,10 @@ if(SYLLABLE_USERLAND)
     unset(MUSL_TEST_HARDWARE)
     # fcntl() locks that wait (kernel/vfs/flock.c)
     add_musl_test(file_locks)
+    # SIOCDELRT and the gateway (kernel/net/route.c), with a card on a hub
+    set(MUSL_TEST_HARDWARE -netdev hubport,id=card0,hubid=0 -device rtl8139,netdev=card0)
+    add_musl_test(routes)
+    unset(MUSL_TEST_HARDWARE)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"
