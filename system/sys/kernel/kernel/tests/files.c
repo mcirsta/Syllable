@@ -44,6 +44,7 @@ static void relative_calls( void )
 	struct timespec asTimes[2] = { { 111, 0 }, { 222, 0 } };
 	struct stat sStat;
 	char zTarget[32];
+	int anPipe[2];
 	int nDir;
 	int nFile;
 	int nLink;
@@ -262,6 +263,7 @@ int main( int argc, char **argv )
 	struct dirent *psEntry;
 	FILE *hFile;
 	struct flock sLock;
+	int anPipe[2];
 	int nDir;
 	int nCopy;
 	DIR *hDir;
@@ -410,6 +412,19 @@ int main( int argc, char **argv )
 	stat( "/tmp/files_test", &sStat );
 	printf( " O_TRUNC: size %ld\n", ( long )sStat.st_size );
 	unlink( "/tmp/files_test" );
+
+	/* what the kernel keeps of a file is written; a pipe has no such thing */
+	nFile = open( "/tmp", O_RDONLY );
+	printf( "fsync: %d", fsync( nFile ) );
+	close( nFile );
+	nFile = open( "/boot", O_RDONLY );
+	printf( " %d", fsync( nFile ) );
+	close( nFile );
+	pipe( anPipe );
+	printf( ", a pipe %s", fsync( anPipe[1] ) < 0 ? strerror( errno ) : "works" );
+	close( anPipe[0] );
+	close( anPipe[1] );
+	printf( ", closed %s\n", fsync( anPipe[1] ) < 0 ? strerror( errno ) : "works" );
 
 	relative_calls();
 	random_numbers();

@@ -1664,6 +1664,8 @@ int afs_start_journal_flusher( AfsVolume_s * psVolume )
  * panic (should come first.  Should not be possible, because of the journal lock).
  * Next, unconditionally write the outstanding transactions to the journal.  Wait for the
  * writes to complete, then unlock the journal.
+ * The transaction list is locked all the time, as writing a transaction frees its
+ * entries in the hash table and its buffers, in which afs_logged_read() looks.
  * \par Note:
  * This should be cleaned up.  Just test for open transaction and panic, then write to
  * log, wait for space, and unlock.
@@ -1677,6 +1679,7 @@ void afs_flush_journal( AfsVolume_s * psVolume )
 	kerndbg( KERN_DEBUG, "Flushing journal:\n" );
 
 	LOCK( psVolume->av_hJournalLock );
+	LOCK( psVolume->av_hJournalListsLock );
 
 	if( psVolume->av_nOldBlockCount + psVolume->av_nNewBlockCount + psVolume->av_nJournalSize / 128 > psVolume->av_nJournalSize )
 	{
@@ -1702,7 +1705,6 @@ void afs_flush_journal( AfsVolume_s * psVolume )
 	 * start at its first block. They are written home, which writes
 	 * nothing, and discarded, so the journal starts at its first block.
 	 */
-	LOCK( psVolume->av_hJournalListsLock );
 	while( psVolume->av_psLastTrans != NULL && psVolume->av_psLastTrans->at_nBlockCount == 0 && psVolume->av_psLastTrans->at_bWrittenToLog )
 	{
 		AfsTransaction_s *psTrans = psVolume->av_psLastTrans;
@@ -1717,9 +1719,9 @@ void afs_flush_journal( AfsVolume_s * psVolume )
 			break;
 		}
 	}
-	UNLOCK( psVolume->av_hJournalListsLock );
 	kerndbg( KERN_DEBUG, "All journal entries flushed\n" );
 
+	UNLOCK( psVolume->av_hJournalListsLock );
 	UNLOCK( psVolume->av_hJournalLock );
 }
 

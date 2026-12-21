@@ -15,6 +15,7 @@ append on creation: size 4 abcd
 link 120000, with a slash 40000, of a file Not a directory, opened Not a directory
 longer: 0 read 6 abcd 0 0
 shorter: 0 read 2 O_TRUNC: size 0
+fsync: 0 0, a pipe Invalid argument, closed Bad file descriptor
 mkdirat: 0 file 1
 symlinkat: 0 readlinkat: sub/file
 O_NOFOLLOW: link -1 Symbolic link loop file 1 O_PATH: 1 readlinkat: 8 sub/file link 1 of a file: -1 No such file or directory

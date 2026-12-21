@@ -1548,6 +1548,11 @@ status_t flush_locked_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks )
 	return( do_flush_device_cache( nDevice, bOnlyLoggedBlocks, true ) );
 }
 
+static bool can_flush_block( const CacheBlock_s *psBuffer )
+{
+	return ( ( psBuffer->cb_nFlags & CBF_DIRTY ) != 0 && psBuffer->cb_nRefCount == 0 );
+}
+
 status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 {
 	CacheBlock_s *pasIoList[BC_FLUSH_SIZE];
@@ -1569,11 +1574,9 @@ status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 
 	psBuffer = lookup_block( nDev, nBlockNum );
 
-	if ( psBuffer == NULL )
-	{
-		goto done;
-	}
-	if ( ( psBuffer->cb_nFlags & CBF_DIRTY ) == 0 )
+	/* A block that somebody holds may change while it is written, and they
+	 * must not find it busy: it stays dirty for the next time. */
+	if ( psBuffer == NULL || !can_flush_block( psBuffer ) )
 	{
 		goto done;
 	}
@@ -1582,7 +1585,7 @@ status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 	for ( count_t i = 1; nCount < BC_FLUSH_SIZE; ++i )
 	{
 		psBuffer = lookup_block( nDev, nBlockNum + i );
-		if ( psBuffer == NULL || ( psBuffer->cb_nFlags & CBF_DIRTY ) == 0 )
+		if ( psBuffer == NULL || !can_flush_block( psBuffer ) )
 		{
 			break;
 		}
@@ -1592,7 +1595,7 @@ status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 	while ( nCount < BC_FLUSH_SIZE )
 	{
 		psBuffer = lookup_block( nDev, nBlockNum - 1 );
-		if ( psBuffer == NULL || ( psBuffer->cb_nFlags & CBF_DIRTY ) == 0 )
+		if ( psBuffer == NULL || !can_flush_block( psBuffer ) )
 		{
 			break;
 		}

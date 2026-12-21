@@ -1409,6 +1409,8 @@ if(SYLLABLE_USERLAND)
         # the time of day and the battery-backed clock, /dev/misc/rtc, which
         # QEMU starts at a time of the test's
         add_disk_program_test(time_test time time "-DQEMU_ARGS=-rtc base=2031-02-03T04:05:06")
+        # fsync() on a disk, while others look in the same volume
+        add_disk_program_test(fsync_test fsync fsync)
         # the application server on that screen: it draws it, follows the
         # keyboard and the mouse, which QEMU moves, and gives all of them
         # back when it is killed; with the PS/2 ones, and with USB ones on

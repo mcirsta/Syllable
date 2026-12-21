@@ -1215,9 +1215,19 @@ int sys_fsync( int nFile )
 		kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
 		nError = psInode->i_psOperations->fsync( psInode->i_psVolume->v_pFSData, psInode->i_pFSData );
 	}
+	else if ( psFile->f_nType == FDT_SOCKET || psFile->f_nType == FDT_FIFO )
+	{
+		nError = -EINVAL;
+	}
+	/* a file system that cannot write one file writes all it keeps, and one
+	 * in memory has nothing to write */
+	else if ( psInode->i_psOperations->sync != NULL )
+	{
+		nError = psInode->i_psOperations->sync( psInode->i_psVolume->v_pFSData );
+	}
 	else
 	{
-		nError = ( -ENOSYS );
+		nError = 0;
 	}
 	UNLOCK_INODE_RO( psInode );
 
