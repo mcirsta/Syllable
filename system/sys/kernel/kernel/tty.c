@@ -101,6 +101,13 @@ struct Tty
 static sem_id g_hCTTYMutex = -1;
 static Tty_s *g_psFirstTty = NULL;
 
+/* How tty_queue_char() echoes the character once it has been taken and
+ * before the reader is woken. */
+enum { TTY_ECHO_NONE = 0, TTY_ECHO_CHAR, TTY_ECHO_NL };
+
+static int tty_output( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags, bool bEchoMode );
+static void tty_echo_one_char( Tty_s *psTty, char nChar );
+
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -468,7 +475,7 @@ int tty_read( Tty_s *psTty, char *pzBuf, size_t nLen, int nFlags )
  * SEE ALSO:
  ****************************************************************************/
 
-static int tty_queue_char( Tty_s *psTty, char nChar, int nFlags )
+static int tty_queue_char( Tty_s *psTty, char nChar, int nFlags, int nEchoMode, char nEchoChar )
 {
 	struct termios *psTermios = &psTty->t_sTermios;
 	int nError;
@@ -502,6 +509,21 @@ static int tty_queue_char( Tty_s *psTty, char nChar, int nFlags )
 	}
 	psTty->t_pzBuffer[psTty->t_nWritePos++] = nChar;
 	psTty->t_nWritePos &= ( TTY_BUFFER_SIZE - 1 );
+
+	/* Echo while t_hMutex is held and before the reader is woken, so the
+	 * echo reaches the device ahead of the reader, which needs t_hMutex to
+	 * take the line: otherwise the echo of a typed line could land after,
+	 * or in the middle of, what the program wrote in answer. t_hOutputMutex
+	 * is left out on purpose: a writer blocked for the start key or for
+	 * space in the queue holds it, and Ctrl+Q and Ctrl+C must still echo. */
+	if ( nEchoMode == TTY_ECHO_CHAR )
+	{
+		tty_echo_one_char( psTty, nEchoChar );
+	}
+	else if ( nEchoMode == TTY_ECHO_NL && ( Echo || EchoNl ) )
+	{
+		tty_output( psTty, "\n", 1, O_NONBLOCK, true );
+	}
 
 	/* The modes as they are now: looked at before the lock was held, they
 	 * could have changed, and a reader that waits for any character was not
@@ -782,24 +804,21 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		char nChar = ( IUcToLc ) ? tolower( pzBuf[i] ) : pzBuf[i];
 		if ( nChar == '\n' )
 		{
-			nError = tty_queue_char( psTty, ( INlToCr ) ? '\r' : '\n', nFlags );
-			if ( nError == 1 && ( Echo || EchoNl ) )
-			{
-				tty_output( psTty, "\n", 1, O_NONBLOCK, true );
-			}
+			nError = tty_queue_char( psTty, ( INlToCr ) ? '\r' : '\n', nFlags, TTY_ECHO_NL, '\n' );
 			goto noecho;
 		}
 		else if ( nChar == '\r' )
 		{
 			if ( !IIgnoreCr )
 			{
-				nError = tty_queue_char( psTty, ( ICrToNl ) ? '\n' : '\r', nFlags );
+				nError = tty_queue_char( psTty, ( ICrToNl ) ? '\n' : '\r', nFlags, TTY_ECHO_CHAR, nChar );
 			}
 			else
 			{
 				nError = 1;
+				tty_echo_one_char( psTty, nChar );
 			}
-			goto echo;
+			goto noecho;
 		}
 		else if ( psTty->t_bLiteralNext )
 		{
@@ -862,7 +881,7 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		}
 		else if ( ICanon && nChar == psTermios->c_cc[ VEOF ] )
 		{
-			nError = tty_queue_char( psTty, nChar, nFlags );
+			nError = tty_queue_char( psTty, nChar, nFlags, TTY_ECHO_NONE, 0 );
 			goto noecho;
 		}
 		else if ( IXonXoff && nChar == psTermios->c_cc[ VSTART ] )
@@ -951,14 +970,7 @@ int tty_input( Tty_s *psTty, const char *pzBuf, size_t nLen, int nFlags )
 		}
 
 	write_and_echo:
-		nError = tty_queue_char( psTty, nChar, nFlags );
-
-	echo:
-		// one that was not taken comes again
-		if ( nError == 1 )
-		{
-			tty_echo_one_char( psTty, nChar );
-		}
+		nError = tty_queue_char( psTty, nChar, nFlags, TTY_ECHO_CHAR, nChar );
 
 	noecho:
 
