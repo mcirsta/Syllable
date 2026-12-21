@@ -1256,6 +1256,7 @@ class Alert::Private
 		m_pcBitmap = NULL;
 		m_hMsgPort = -1;
 		m_pcInvoker = NULL;
+		m_bAnswered = false;
 		m_pcImage = NULL;
 	}
 
@@ -1278,6 +1279,7 @@ class Alert::Private
 	public:
     AlertView* m_pcView;
     Invoker*   m_pcInvoker;
+    bool       m_bAnswered;	/* a button was pressed */
     port_id    m_hMsgPort;
 	Bitmap* m_pcBitmap;
 	BitmapImage* m_pcImage;
@@ -1513,8 +1515,14 @@ Alert::Alert( const String & cTitle, os::View * pcView ):Window( Rect( 100, 50, 
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
+/* When it is closed without a button, the invoker gets the answer -1 */
 Alert::~Alert()
 {
+	if( m->m_pcInvoker != NULL && !m->m_bAnswered && m->m_pcInvoker->GetMessage() != NULL )
+	{
+		m->m_pcInvoker->GetMessage()->AddInt32( "which", -1 );
+		m->m_pcInvoker->Invoke();
+	}
 	delete m;
 }
 
@@ -1546,6 +1554,7 @@ void Alert::HandleMessage( Message * pcMessage )
 				}
 				else
 				{
+					m->m_bAnswered = true;
 					pcMsg->AddInt32( "which", pcMessage->GetCode() );
 					m->m_pcInvoker->Invoke();
 				}

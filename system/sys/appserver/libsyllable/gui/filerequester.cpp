@@ -481,7 +481,7 @@ void FileRequester::HandleMessage( Message * pcMessage )
 				fprintf( stderr, "FileRequester::HandleMessage() message from alert " "requester does not contain a 'which' element!\n" );
 				break;
 			}
-			if( nButton == 0 )
+			if( nButton != 1 )	// "No", or the window was closed
 			{
 				break;
 			}
