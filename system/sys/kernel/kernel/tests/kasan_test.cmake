@@ -7,12 +7,11 @@
 # The kernel has no disk, so it stops after failing to mount the boot file
 # system.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
-execute_process(
-    COMMAND ${QEMU} -kernel ${KERNEL}
-            -initrd "${MODULES}"
-            -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true kasan_test=true"
-            -display none -serial file:${LOG} -no-reboot -m 256
-    TIMEOUT 15)
+run_qemu_until("${BOOT_END}" 60
+    -kernel ${KERNEL}
+    -initrd "${MODULES}"
+    -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true kasan_test=true"
+    -display none -no-reboot -m 256)
 execute_process(COMMAND sh ${DECODE} -b ${BUILD} ${LOG}
     OUTPUT_VARIABLE decoded RESULT_VARIABLE result)
 file(READ ${LOG} log)

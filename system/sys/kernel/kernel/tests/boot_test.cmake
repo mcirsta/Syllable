@@ -4,12 +4,11 @@
 # set, are more of the kernel's arguments; EXPECT, when set, a pattern that
 # the log must have.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
-execute_process(
-    COMMAND ${QEMU} -kernel ${KERNEL}
-            -initrd "${MODULES}"
-            -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true ${ARGS}"
-            -display none -serial file:${LOG} -no-reboot -m 256
-    TIMEOUT 8)
+run_qemu_until("${BOOT_END}" 30
+    -kernel ${KERNEL}
+    -initrd "${MODULES}"
+    -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true ${ARGS}"
+    -display none -no-reboot -m 256)
 file(READ ${LOG} log)
 foreach(line "Boot from CPU #0" "Start init thread" "Enable interrupts"
              "Root file system mounted"

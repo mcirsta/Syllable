@@ -15,12 +15,11 @@ if(NAME STREQUAL "kernel_fault_irq_test")
             -display none -no-reboot -m 256
         TIMEOUT 30)
 else()
-    execute_process(
-        COMMAND ${QEMU} -kernel ${KERNEL}
-                -initrd "${MODULES}"
-                -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"
-                -display none -serial file:${LOG} -no-reboot -m 256
-        TIMEOUT 8)
+    run_qemu_until("kernel_fault_test: passed\\|${BOOT_END}" 30
+        -kernel ${KERNEL}
+        -initrd "${MODULES}"
+        -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true"
+        -display none -no-reboot -m 256)
 endif()
 file(READ ${LOG} log)
 if(NAME STREQUAL "kernel_fault_irq_test")

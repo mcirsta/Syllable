@@ -20,3 +20,17 @@ endif()
 if(CPU_MODEL)
     list(APPEND QEMU -cpu ${CPU_MODEL})
 endif()
+
+# Runs QEMU with the arguments that follow until PATTERN, a pattern of
+# grep, shows in LOG, or for SECONDS at most (run_qemu.sh, which also gives
+# the Debug kernel twice as long). The kernel log, on the first serial port,
+# goes to LOG. A test ends as soon as its result is there, also on a busy
+# machine, where a fixed time was too short (open item 195).
+function(run_qemu_until pattern seconds)
+    file(REMOVE ${LOG})
+    execute_process(
+        COMMAND sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/run_qemu.sh ${LOG} "${pattern}" ${seconds} ${LOG}
+                ${QEMU} ${ARGN})
+endfunction()
+# the end of a boot without a disk, which most tests here make
+set(BOOT_END "Failed to load boot shell\\|kernel panic")

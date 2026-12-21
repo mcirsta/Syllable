@@ -5,12 +5,14 @@
 # more than one processor (CPUS), the bug is made on the last one, and the
 # report must come from there.
 include(${CMAKE_CURRENT_LIST_DIR}/qemu.cmake)
-execute_process(
-    COMMAND ${QEMU} -kernel ${KERNEL}
-            -initrd "${MODULES}"
-            -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true ${PARAM}=true"
-            -display none -serial file:${LOG} -no-reboot -m 256
-    TIMEOUT 15)
+if(NOT END)
+    set(END "kernel panic")
+endif()
+run_qemu_until("${END}\\|${BOOT_END}" 60
+    -kernel ${KERNEL}
+    -initrd "${MODULES}"
+    -append "debug_port=1 debug_baudrate=115200 debug_plaintext=true ${PARAM}=true"
+    -display none -no-reboot -m 256)
 execute_process(COMMAND sh ${DECODE} -b ${BUILD} ${LOG}
     OUTPUT_VARIABLE decoded RESULT_VARIABLE result)
 file(READ ${LOG} log)
@@ -39,9 +41,6 @@ if(CPUS GREATER 1)
     if(NOT rest MATCHES "^${last}:")
         message(FATAL_ERROR "The report is not from processor ${last}:\n${log}")
     endif()
-endif()
-if(NOT END)
-    set(END "kernel panic")
 endif()
 if(NOT log MATCHES "${END}")
     message(FATAL_ERROR "No '${END}':\n${log}")
