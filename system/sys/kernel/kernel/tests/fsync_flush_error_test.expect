@@ -1,0 +1,12 @@
+TEST BEGIN
+mount: 0
+dd: /run/f/a: fsync: I/O error
+dd 1: 1
+dd 2: 0
+umount: 0
+usb mount: 0
+dd: /run/f/a: fsync: I/O error
+usb dd 1: 1
+usb dd 2: 0
+usb umount: 0
+TEST END

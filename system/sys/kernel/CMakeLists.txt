@@ -742,15 +742,32 @@ if(SYLLABLE_USERLAND)
     # fsync_error_test: fsync() and fdatasync() on a FAT disk of which QEMU
     # fails every write (kernel/tests/fsync_error.blkdebug): EIO, once for
     # each file open at the time, also for a write the cache did in the
-    # background (kernel/bcache.c, kernel/vfs/vfs.c sys_fsync())
+    # background (kernel/bcache.c, kernel/vfs/vfs.c sys_fsync()). QEMU also
+    # fails every flush of a disk's cache after a failed write, so this disk
+    # has no cache, which the IDE driver then does not flush.
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img
         COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img
         COMMAND mkfs.fat -C ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img 4096
         VERBATIM)
     add_custom_target(fsync_error_image ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img)
     set(MUSL_TEST_HARDWARE -drive
-        file=blkdebug:${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/fsync_error.blkdebug:${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img,format=raw,if=ide,index=3)
+        file=blkdebug:${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/fsync_error.blkdebug:${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img,format=raw,if=ide,index=3,cache.writeback=off)
     add_musl_test(fsync_error)
+    # fsync_flush_error_test: fsync() tells the disk to write its own cache,
+    # and answers EIO when that fails (kernel/tests/fsync_flush_error.blkdebug,
+    # kernel/bcache.c flush_device_cache(), the IDE driver's FLUSH CACHE)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error.img
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error.img
+        COMMAND mkfs.fat -C ${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error.img 4096
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error.img ${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error_usb.img
+        VERBATIM)
+    add_custom_target(fsync_flush_error_image ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error.img)
+    set(MUSL_TEST_HARDWARE -drive
+        file=blkdebug:${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/fsync_flush_error.blkdebug:${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error.img,format=raw,if=ide,index=3
+        -usb -device usb-ehci,id=ehci
+        -drive if=none,id=stick,file=blkdebug:${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/fsync_flush_error.blkdebug:${CMAKE_CURRENT_BINARY_DIR}/fsync_flush_error_usb.img,format=raw
+        -device usb-storage,bus=ehci.0,drive=stick)
+    add_musl_program_test(fsync_flush_error ${SYLLABLE_IMAGE_ROOT}/bin/ls)
     unset(MUSL_TEST_HARDWARE)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev

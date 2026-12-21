@@ -1,0 +1,6 @@
+# For fsync_flush_error_test: QEMU fails the first flush of the disk's own
+# cache, with EIO.
+[inject-error]
+event = "flush_to_disk"
+errno = "5"
+once = "on"

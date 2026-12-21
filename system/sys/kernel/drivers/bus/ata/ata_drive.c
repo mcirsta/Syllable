@@ -677,6 +677,34 @@ error:
 
 int ata_drive_partitions( ATA_device_s* psDev );
 
+/* The drive writes what it keeps in its cache, if it keeps anything there:
+ * a drive with the cache off writes all at once. */
+static status_t ata_drive_flush( ATA_device_s* psDev )
+{
+	ATA_port_s* psPort = psDev->psPort;
+	ATA_cmd_s sCmd;
+
+	/* word 85 bit 5: the write cache is on */
+	if( ( psPort->sID.command_set_features_enable_1 & 0x20 ) == 0 )
+		return( 0 );
+
+	ata_cmd_init( &sCmd, psPort );
+	sCmd.bCanDMA = true;	/* the interrupt, where there is one */
+	sCmd.nCmd[ATA_REG_CONTROL] = ATA_CONTROL_DEFAULT;
+	sCmd.nCmd[ATA_REG_DEVICE] = ATA_DEVICE_LBA;
+	/* word 83 bit 13: FLUSH CACHE EXT */
+	if( psPort->bLBA48bit && ( psPort->sID.command_set_2 & 0x2000 ) )
+		sCmd.nCmd[ATA_REG_COMMAND] = ATA_CMD_FLUSH_CACHE_48;
+	else
+		sCmd.nCmd[ATA_REG_COMMAND] = ATA_CMD_FLUSH_CACHE;
+
+	ata_cmd_queue( psPort, &sCmd );
+	LOCK( sCmd.hWait );
+	ata_cmd_free( &sCmd );
+
+	return( sCmd.nStatus < 0 ? -EIO : 0 );
+}
+
 status_t ata_drive_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pArgs, bool bFromKernel )
 {
 	ATA_device_s*  psInode  = pNode;
@@ -711,6 +739,12 @@ status_t ata_drive_ioctl( void* pNode, void* pCookie, uint32 nCommand, void* pAr
 		case IOCTL_REREAD_PTABLE:
 		{
 			nError = ata_drive_partitions( psInode );
+			break;
+		}
+
+		case IOCTL_FLUSH_WRITE_CACHE:
+		{
+			nError = ata_drive_flush( psInode );
 			break;
 		}
 

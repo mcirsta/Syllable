@@ -45,6 +45,39 @@ static size_t scsi_disk_read_partition_data( void *pCookie, off_t nOffset, void 
 	return scsi_generic_read( pCookie, NULL, nOffset, pBuffer, nSize );
 }
 
+/* The disk writes what it keeps in its cache (SYNCHRONIZE CACHE). One that
+ * does not know the command is not told: -ENOSYS. */
+static status_t scsi_disk_flush( SCSI_device_s * psDevice )
+{
+	SCSI_cmd_s sCmd;
+	SCSI_sense_s sSense;
+	status_t nError;
+
+	/* one command at a time, partitions share the lock of the disk */
+	LOCK( psDevice->hLock );
+	scsi_init_cmd( &sCmd, psDevice );
+	sCmd.nCmd[0] = SCSI_SYNCHRONIZE_CACHE;
+	if( psDevice->nSCSILevel <= SCSI_2 )
+		sCmd.nCmd[1] = ( psDevice->nLun << 5 ) & 0xe0;
+	sCmd.nCmdLen = scsi_get_command_size( SCSI_SYNCHRONIZE_CACHE );
+
+	nError = psDevice->psHost->queue_command( &sCmd );
+	if( nError == 0 && sCmd.nResult == 0 )
+	{
+		UNLOCK( psDevice->hLock );
+		return 0;
+	}
+	if( scsi_request_sense( psDevice, &sCmd, &sSense ) == 0 && sSense.sense_key == SCSI_ILLEGAL_REQUEST )
+		nError = -ENOSYS;
+	else
+	{
+		printk( "Error: the SCSI disk failed to write its cache\n" );
+		nError = -EIO;
+	}
+	UNLOCK( psDevice->hLock );
+	return nError;
+}
+
 static status_t scsi_disk_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bool bFromKernel )
 {
 	int nError = 0;
@@ -74,6 +107,10 @@ static status_t scsi_disk_ioctl( void *pNode, void *pCookie, uint32 nCommand, vo
 
 		case IOCTL_REREAD_PTABLE:
 			nError = scsi_disk_decode_partitions( psDevice );
+			break;
+
+		case IOCTL_FLUSH_WRITE_CACHE:
+			nError = scsi_disk_flush( psDevice );
 			break;
 
 		default:

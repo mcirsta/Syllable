@@ -656,6 +656,53 @@ again:
 	} else
 		nCommand = psCmd->nCmd[ATA_REG_COMMAND];
 	
+	/* A command without data (FLUSH CACHE): with the controller's
+	 * interrupt, for it can take long, else by the status */
+	if( psCmd->nTransferLength == 0 && !bChangeCmd )
+	{
+		uint8 nStatus;
+
+		if( bDMA )
+		{
+			psPort->bIRQError = false;
+			psPort->bDeviceError = false;
+			reset_semaphore( psPort->hIRQWait, 0 );
+		}
+		ATA_WRITE_REG( psPort, ATA_REG_COMMAND, nCommand )
+		ATA_READ_REG( psPort, ATA_REG_CONTROL, nControl )
+		ndelay( ATA_CMD_DELAY );
+		if( bDMA )
+		{
+			/* ATA allows 30 s for a flush */
+			if( lock_semaphore( psPort->hIRQWait, SEM_NOSIG, 30 * 1000 * 1000 ) == -ETIME )
+			{
+				printk( "Error: the drive did not end the command %i\n", nCommand );
+				goto err;
+			}
+			if( psPort->bDeviceError )
+			{
+				printk( "Error: the drive refused the command %i\n", nCommand );
+				goto err;
+			}
+		}
+		else
+		{
+			if( ata_io_wait( psPort, ATA_STATUS_BUSY, 0 ) != 0 )
+			{
+				printk( "Error: the drive did not end the command %i\n", nCommand );
+				goto err;
+			}
+			ATA_READ_REG( psPort, ATA_REG_STATUS, nStatus )
+			if( nStatus & ( ATA_STATUS_ERROR | ATA_STATUS_DF ) )
+			{
+				printk( "Error: the drive refused the command %i (status 0x%x)\n", nCommand, (uint)nStatus );
+				goto err;
+			}
+		}
+		psCmd->nStatus = psCmd->nError = 0;
+		goto end;
+	}
+	
 	if( bDMA )
 	{
 		/* Initialize DMA transfer */

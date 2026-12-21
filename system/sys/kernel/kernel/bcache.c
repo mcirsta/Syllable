@@ -34,6 +34,8 @@
 #include <inc/sysbase.h>
 #include <inc/global.h>
 #include <inc/bcache.h>
+#include <atheos/device.h>
+#include <kernel/ioctl.h>
 
 BlockCache_s g_sBlockCache;
 
@@ -1616,7 +1618,26 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
 
 status_t flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks )
 {
-	return( do_flush_device_cache( nDevice, bOnlyLoggedBlocks, false ) );
+	status_t nError = do_flush_device_cache( nDevice, bOnlyLoggedBlocks, false );
+	status_t nFlush;
+
+	/* For fsync() and sync(), the disk writes what it keeps in its own
+	 * cache too. A driver that cannot answers another error than EIO: a
+	 * disk without a cache of its own, or one that cannot be told. */
+	if ( bOnlyLoggedBlocks == false && nDevice >= 0 && nDevice < MAX_DEVICES )
+	{
+		nFlush = ioctl( nDevice, IOCTL_FLUSH_WRITE_CACHE, NULL );
+		if ( nFlush == -EIO )
+		{
+			atomic_inc( &g_asDevices[nDevice].de_nWriteErrors );
+			printk( "Error: device %d failed to write its own cache\n", nDevice );
+			if ( nError >= 0 )
+			{
+				nError = -EIO;
+			}
+		}
+	}
+	return ( nError );
 }
 
 

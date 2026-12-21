@@ -89,6 +89,8 @@ enum SATA_regs
 #define ATA_CMD_WRITE_DMA		0xCA	/* dma write data */
 #define ATA_CMD_READ_DMA_48		0x25	/* dma read data 48bit */
 #define ATA_CMD_WRITE_DMA_48	0x35	/* dma write data 48bit */
+#define ATA_CMD_FLUSH_CACHE	0xe7	/* write the drive's cache */
+#define ATA_CMD_FLUSH_CACHE_48	0xea	/* the same, 48bit */
 #define ATA_CMD_SET_FEATURES	0xEF	/* set features */
 
 /* ATA_REG_CONTROL */
