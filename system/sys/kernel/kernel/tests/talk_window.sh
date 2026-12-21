@@ -56,6 +56,27 @@ much()
 	[ "$n" -gt 50000 ]
 }
 
+# jump X Y: moves the pointer there, all at once: QEMU's mouse sends its first
+# four reports, and the rest of the way with what comes next
+jump()
+{
+	[ -n "$failed" ] && return 1
+	x=$1
+	y=$2
+	set --
+	while :
+	do
+		dx=$(step $((x - px)))
+		dy=$(step $((y - py)))
+		[ $dx = 0 ] && [ $dy = 0 ] && break
+		set -- "$@" "mouse_move $dx $dy"
+		px=$((px + dx * 3 / 2))
+		py=$((py + dy * 3 / 2))
+	done
+	monitor "$@"
+	sleep 0.3
+}
+
 start_server
 
 say '/boot/window &\n'
@@ -76,6 +97,13 @@ then
 	x=$(place field)
 	sees text 20 $((${x% *} - 49)) ${x#* } || failed="what was typed is not in the text field: $n pixels"
 fi
+click
+expect "pressed: abc"
+
+# a report that has a move and the button: it is pressed where the pointer goes
+x=$(place button)
+point $((${x% *} - 60)) $((${x#* } + 230))
+jump $x
 click
 expect "pressed: abc"
 

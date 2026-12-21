@@ -142,6 +142,13 @@ void PS2MouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32_t nButtons,
 	nButtonFlg = nButtons ^ nLastButtons;
 	nLastButtons = nButtons;
 
+	// first the place, for a click is where the pointer is
+	if( nDeltaX != 0 || nDeltaY != 0 ) {
+		Message *pcEvent = new Message( M_MOUSE_MOVED );
+
+		pcEvent->AddPoint( "delta_move", cDeltaMove );
+		EnqueueEvent( pcEvent );
+	}
 	if( nButtonFlg != 0 ) {
 		Message *pcEvent;
 
@@ -176,12 +183,6 @@ void PS2MouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32_t nButtons,
 			pcEvent->AddInt32( "_buttons", 3 );	// To be removed
 			EnqueueEvent( pcEvent );
 		}
-	}
-	if( nDeltaX != 0 || nDeltaY != 0 ) {
-		Message *pcEvent = new Message( M_MOUSE_MOVED );
-
-		pcEvent->AddPoint( "delta_move", cDeltaMove );
-		EnqueueEvent( pcEvent );
 	}
 	// (xxl) Vertical and/or horizontal scroll
 	if( nVScroll != 0 || nHScroll != 0 ) {

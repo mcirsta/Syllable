@@ -94,6 +94,12 @@ void SerMouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons )
     nButtonFlg	= nButtons ^ nLastButtons;
     nLastButtons	= nButtons;
 
+    // first the place, for a click is where the pointer is
+    if ( nDeltaX != 0 || nDeltaY != 0 ) {
+	Message* pcEvent = new Message( M_MOUSE_MOVED );
+	pcEvent->AddPoint( "delta_move", cDeltaMove );
+	EnqueueEvent( pcEvent );
+    }
     if ( nButtonFlg != 0 ) {
 	Message* pcEvent;
     
@@ -117,11 +123,6 @@ void SerMouseDriver::DispatchEvent( int nDeltaX, int nDeltaY, uint32 nButtons )
 	    pcEvent->AddInt32( "_buttons", 2 ); // To be removed
 	    EnqueueEvent( pcEvent );
 	}
-    }
-    if ( nDeltaX != 0 || nDeltaY != 0 ) {
-	Message* pcEvent = new Message( M_MOUSE_MOVED );
-	pcEvent->AddPoint( "delta_move", cDeltaMove );
-	EnqueueEvent( pcEvent );
     }
 }
 
