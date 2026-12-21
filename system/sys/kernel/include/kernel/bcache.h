@@ -33,6 +33,9 @@ status_t  shutdown_device_cache( dev_t nDevice );
 /* For the VFS, which reports failed writes to fsync() (not for drivers) */
 dev_t find_fs_cache_device( fs_id nFS );
 int get_device_write_errors( dev_t nDevice );
+/* For file systems: the disk's own cache, and the dirty blocks of a range */
+status_t flush_device_write_cache( dev_t nDevice );
+status_t flush_cache_blocks( dev_t nDev, off_t nStart, off_t nCount );
 int get_device_seen_write_errors( dev_t nDevice );
 void set_device_seen_write_errors( dev_t nDevice, int nErrors );
 

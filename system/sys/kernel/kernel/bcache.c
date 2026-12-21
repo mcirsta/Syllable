@@ -1216,6 +1216,10 @@ status_t write_logged_blocks( dev_t nDev, off_t nBlockNum, const void *pBuffer, 
 			if ( 0 == psBlock->cb_nRefCount )
 			{
 				bc_add_to_head( &g_sBlockCache.bc_sNormal, psBlock );
+				if ( g_sBlockCache.bc_nHeldWaiters > 0 )
+				{
+					wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
+				}
 			}
 			else
 			{
@@ -1271,6 +1275,10 @@ void release_cache_block( dev_t nDev, off_t nBlockNum )
 		if ( 0 == psBuffer->cb_nRefCount )
 		{
 			bc_add_to_head( &g_sBlockCache.bc_sNormal, psBuffer );
+			if ( g_sBlockCache.bc_nHeldWaiters > 0 )
+			{
+				wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
+			}
 		}
 		else
 		{
@@ -1474,6 +1482,10 @@ status_t cached_write( dev_t nDev, off_t nBlockNum, const void *pBuffer,
 			if ( 0 == psBlock->cb_nRefCount )
 			{
 				bc_add_to_head( &g_sBlockCache.bc_sNormal, psBlock );
+				if ( g_sBlockCache.bc_nHeldWaiters > 0 )
+				{
+					wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
+				}
 			}
 			else
 			{
@@ -1617,27 +1629,129 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
  * SEE ALSO:
  ****************************************************************************/
 
+/* The disk writes what it keeps in its own cache: for fsync() and sync(), and
+ * for a file system that needs blocks on the disk before it writes others (a
+ * journal). A driver that cannot answers another error than EIO: a disk
+ * without a cache of its own, or one that cannot be told. A failure counts as
+ * a failed write (get_device_write_errors()). */
+status_t flush_device_write_cache( dev_t nDevice )
+{
+	status_t nFlush;
+
+	if ( nDevice < 0 || nDevice >= MAX_DEVICES )
+	{
+		return ( -EINVAL );
+	}
+	nFlush = ioctl( nDevice, IOCTL_FLUSH_WRITE_CACHE, NULL );
+	if ( nFlush == -EIO )
+	{
+		atomic_inc( &g_asDevices[nDevice].de_nWriteErrors );
+		printk( "Error: device %d failed to write its own cache\n", nDevice );
+		return ( -EIO );
+	}
+	return ( 0 );
+}
+
 status_t flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks )
 {
 	status_t nError = do_flush_device_cache( nDevice, bOnlyLoggedBlocks, false );
 	status_t nFlush;
 
-	/* For fsync() and sync(), the disk writes what it keeps in its own
-	 * cache too. A driver that cannot answers another error than EIO: a
-	 * disk without a cache of its own, or one that cannot be told. */
-	if ( bOnlyLoggedBlocks == false && nDevice >= 0 && nDevice < MAX_DEVICES )
+	/* for fsync() and sync(), the disk's own cache too */
+	if ( bOnlyLoggedBlocks == false )
 	{
-		nFlush = ioctl( nDevice, IOCTL_FLUSH_WRITE_CACHE, NULL );
-		if ( nFlush == -EIO )
+		nFlush = flush_device_write_cache( nDevice );
+		if ( nFlush == -EIO && nError >= 0 )
 		{
-			atomic_inc( &g_asDevices[nDevice].de_nWriteErrors );
-			printk( "Error: device %d failed to write its own cache\n", nDevice );
-			if ( nError >= 0 )
-			{
-				nError = -EIO;
-			}
+			nError = -EIO;
 		}
 	}
+	return ( nError );
+}
+
+/* Write a list that flush_cache_blocks() gathered, with bc_hLock held */
+static status_t flush_gathered_blocks( CacheBlock_s **pasIoList, count_t *pnCount, status_t nError )
+{
+	status_t nList;
+
+	if ( *pnCount == 0 )
+	{
+		return ( nError );
+	}
+	UNLOCK( g_sBlockCache.bc_hLock );
+	nList = flush_block_list( pasIoList, *pnCount, false );
+	LOCK( g_sBlockCache.bc_hLock );
+	for ( count_t i = 0; i < *pnCount; ++i )
+	{
+		pasIoList[i]->cb_nFlags &= ~CBF_BUSY;
+	}
+	wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
+	*pnCount = 0;
+	return ( ( nList < 0 && nError >= 0 ) ? nList : nError );
+}
+
+/* Write the dirty blocks of a range of a device: the blocks of one file for
+ * fsync(), or file data that a file system writes before the blocks that
+ * point to it. A dirty block that another thread writes at that moment, or
+ * that somebody holds, is waited for, so that what was written to the range
+ * is on the disk, or has failed (get_device_write_errors()), once this
+ * returns; a thread that holds blocks itself does not wait for held ones, as
+ * they may be its own. Returns the first error. */
+status_t flush_cache_blocks( dev_t nDev, off_t nStart, off_t nCount )
+{
+	CacheBlock_s *pasIoList[BC_FLUSH_SIZE];
+	CacheBlock_s *psBuffer;
+	count_t nGathered = 0;
+	status_t nError = 0;
+	off_t nBlock;
+	off_t nEnd;
+
+	if ( nDev < 0 || nDev >= MAX_DEVICES || g_asDevices[nDev].de_nBlockCount == 0 )
+	{
+		printk( "Error: flush_cache_blocks() invalid device %d\n", nDev );
+		return ( -EINVAL );
+	}
+	nBlock = ( nStart < 0 ) ? 0 : nStart;
+	nEnd = nStart + nCount;
+	if ( nEnd > g_asDevices[nDev].de_nBlockCount )
+	{
+		nEnd = g_asDevices[nDev].de_nBlockCount;
+	}
+	LOCK( g_sBlockCache.bc_hLock );
+	while ( nBlock < nEnd )
+	{
+		psBuffer = hash_lookup( &g_sBlockCache.bc_sHashTab, nDev, nBlock );
+		if ( psBuffer == NULL || ( psBuffer->cb_nFlags & CBF_DIRTY ) == 0 ||
+		     ( psBuffer->cb_nRefCount > 0 && ( psBuffer->cb_nFlags & CBF_BUSY ) == 0 && CURRENT_THREAD->tr_nNumLockedCacheBlocks > 0 ) )
+		{
+			nBlock++;
+			continue;
+		}
+		if ( ( psBuffer->cb_nFlags & CBF_BUSY ) || psBuffer->cb_nRefCount > 0 )
+		{
+			/* what was gathered first; the lock was let go then, so look
+			 * again before waiting */
+			if ( nGathered > 0 )
+			{
+				nError = flush_gathered_blocks( pasIoList, &nGathered, nError );
+				continue;
+			}
+			g_sBlockCache.bc_nHeldWaiters++;
+			unlock_and_suspend_ex( g_sBlockCache.bc_hFlushDone, g_sBlockCache.bc_hLock, SEM_NOSIG, INFINITE_TIMEOUT );
+			LOCK( g_sBlockCache.bc_hLock );
+			g_sBlockCache.bc_nHeldWaiters--;
+			continue;
+		}
+		psBuffer->cb_nFlags |= CBF_BUSY;
+		pasIoList[nGathered++] = psBuffer;
+		nBlock++;
+		if ( nGathered == BC_FLUSH_SIZE )
+		{
+			nError = flush_gathered_blocks( pasIoList, &nGathered, nError );
+		}
+	}
+	nError = flush_gathered_blocks( pasIoList, &nGathered, nError );
+	UNLOCK( g_sBlockCache.bc_hLock );
 	return ( nError );
 }
 

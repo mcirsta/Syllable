@@ -368,6 +368,8 @@ static KernelSymbol_s g_asKernelSymbols[] = {
 	KSYMBOL( maybe_cached_read ),
 	KSYMBOL( maybe_cached_write ),
 	KSYMBOL( flush_device_cache ),
+	KSYMBOL( flush_device_write_cache ),
+	KSYMBOL( flush_cache_blocks ),
 	KSYMBOL( flush_locked_device_cache ),
 	KSYMBOL( flush_cache_block ),
 	KSYMBOL( setup_device_cache ),

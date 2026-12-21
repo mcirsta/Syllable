@@ -89,6 +89,7 @@ typedef struct
 	atomic_t bc_nDirtyCount;
 	sem_id bc_hLock;
 	sem_id bc_hFlushDone;	/* woken when the blocks of a flush are no longer busy */
+	int bc_nHeldWaiters;	/* who wait on it for a held block too (flush_cache_blocks()) */
 } BlockCache_s;
 
 
