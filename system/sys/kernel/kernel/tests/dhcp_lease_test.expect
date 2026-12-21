@@ -1,0 +1,14 @@
+TEST BEGIN
+dhcpc: 0
+asking: 0.0.0.0 255.255.255.255
+bound: 10.0.3.20 255.255.255.0
+search example.org
+nameserver 10.0.3.3
+nameserver 10.0.3.4
+asking: 0.0.0.0 255.255.255.255
+bound: 10.0.3.21 255.255.255.0
+search example.org
+nameserver 10.0.3.3
+nameserver 10.0.3.4
+a second one: 1
+ended: 0.0.0.0 255.255.255.255

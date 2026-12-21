@@ -823,6 +823,9 @@ if(SYLLABLE_USERLAND)
     # its only network card is the injector's: rtl8139 takes one card
     set(MUSL_TEST_INJECT ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/net_input.py)
     add_musl_program_test(net_input ${SYLLABLE_IMAGE_ROOT}/bin/nc)
+    # dhcpc with a DHCP server on the host that follows a script
+    set(MUSL_TEST_INJECT ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/dhcp_server.py)
+    add_musl_test(dhcp_lease)
     unset(MUSL_TEST_INJECT)
     # ARP answers while the card's address goes away (kernel/net/arp.c)
     set(MUSL_TEST_INJECT ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/arp_answer.py)
@@ -1179,9 +1182,7 @@ if(SYLLABLE_USERLAND)
     set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
     set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
     # Syllable's DHCP client
-    set(dhcpc_dir ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/dhcpc)
-    set(dhcpc_sources ${dhcpc_dir}/client.c ${dhcpc_dir}/dhcp.c ${dhcpc_dir}/packet.c
-        ${dhcpc_dir}/interface.c ${dhcpc_dir}/state.c ${dhcpc_dir}/inbound.c ${dhcpc_dir}/ntp.c)
+    set(dhcpc_source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/dhcpc/dhcpc.c)
     # The time zones: compiled for the C library, and tzdata.zi, their
     # source in one file, which the C++ library reads, with leapseconds.
     # tzdata.zi is made as upstream's Makefile does, without its comments.
@@ -1231,7 +1232,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/usr/libexec/admind ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
-        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/dhcpc ${dhcpc_source}
         # Limine's installer, which the install library runs
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${image_dir}/root/sbin/limine
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/bin/attr ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c
@@ -1288,7 +1289,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpapers_dir}/CREDITS ${image_dir}/root/usr/share/doc/wallpapers/CREDITS
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/passwd
