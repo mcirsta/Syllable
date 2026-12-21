@@ -457,6 +457,14 @@ void arp_expire_interface( EthInterface_s *psEthIf )
 
 	kerndbg( KERN_DEBUG_LOW, __FUNCTION__ "(): Expiring packets attached to interface %s.\n", psIf->ni_zName );
 
+	/* An ARP answer that comes in meanwhile uses the entries (arp_in()) */
+	if ( LOCK( g_hArpLock ) < 0 )
+	{
+		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Error acquiring ARP lock.\n" );
+
+		return;
+	}
+
 	while ( ( psEntry = psEthIf->ei_psFirstARPEntry ) != NULL )
 	{
 		psEthIf->ei_psFirstARPEntry = psEntry->ae_psNext;
@@ -466,13 +474,6 @@ void arp_expire_interface( EthInterface_s *psEthIf )
 
 		delete_net_queue( &psEntry->ae_sPackets );
 		kfree( psEntry );
-	}
-
-	if ( LOCK( g_hArpLock ) < 0 )
-	{
-		kerndbg( KERN_DEBUG, __FUNCTION__ "(): Error acquiring ARP lock.\n" );
-
-		return;
 	}
 
 	UNLOCK( g_hArpLock );

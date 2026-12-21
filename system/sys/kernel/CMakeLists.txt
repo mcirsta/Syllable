@@ -824,6 +824,10 @@ if(SYLLABLE_USERLAND)
     set(MUSL_TEST_INJECT ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/net_input.py)
     add_musl_program_test(net_input ${SYLLABLE_IMAGE_ROOT}/bin/nc)
     unset(MUSL_TEST_INJECT)
+    # ARP answers while the card's address goes away (kernel/net/arp.c)
+    set(MUSL_TEST_INJECT ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/arp_answer.py)
+    add_musl_test(arp_expire)
+    unset(MUSL_TEST_INJECT)
 
     # C++, with the C++ library of our GCC for i386-linux-musl
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)

@@ -1,0 +1,5 @@
+TEST BEGIN
+ifconfig: 0
+rounds: 100, address changes that failed: 0, datagrams sent: some
+exit status 0
+TEST END
