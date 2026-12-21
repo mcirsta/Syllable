@@ -341,7 +341,7 @@ status_t Event::SetMonitorEnabled( bool bEnabled, os::Handler* pcTarget, int nMe
 	if( m->m_bMonitorEnabled )
 	{
 		/* Delete monitor */
-		assert( m->m_pcTarget != NULL && pcTarget->GetLooper() != NULL );
+		assert( m->m_pcTarget != NULL && m->m_pcTarget->GetLooper() != NULL );
 		os::Message cMessage( EV_REMOVE_MONITOR );
 	
 		cMessage.AddString( "id", m->m_zID );
