@@ -193,7 +193,16 @@ static int ehci_halt (struct ehci_hcd *ehci)
 	temp = readl (&ehci->regs->command);
 	temp &= ~CMD_RUN;
 	writel (temp, &ehci->regs->command);
-	return handshake (&ehci->regs->status, STS_HALT, STS_HALT, 16 * 125);
+	/*
+	 * The EHCI spec gives the controller 16 microframes (2 ms) to halt
+	 * after Run/Stop is cleared, but a controller emulated by QEMU on a
+	 * loaded host can clear STS_HALT later than that, which made the boot
+	 * driver give up and the system start with no root (see stick_boot).
+	 * handshake() returns the moment the bit is set, so a larger limit
+	 * costs real hardware nothing; the BSD EHCI drivers likewise wait up
+	 * to 100 ms here.
+	 */
+	return handshake (&ehci->regs->status, STS_HALT, STS_HALT, 100 * 1000);
 }
 
 /* reset a non-running (STS_HALT == 1) controller */
@@ -383,16 +392,20 @@ static int ehci_start (struct usb_hcd *hcd)
 	ehci->hcs_params = readl (&ehci->caps->hcs_params);
 
 	/* force HC to halt state */
-	if ((retval = ehci_halt (ehci)) != 0)
+	if ((retval = ehci_halt (ehci)) != 0) {
+		ehci_err (ehci, "controller did not halt (%d)\n", retval);
 		return retval;
+	}
 
 	/*
 	 * hw default: 1K periodic list heads, one per frame.
 	 * periodic_size can shrink by USBCMD update if hcc_params allows.
 	 */
 	ehci->periodic_size = DEFAULT_I_TDPS;
-	if ((retval = ehci_mem_init (ehci, MEMF_KERNEL)) < 0)
+	if ((retval = ehci_mem_init (ehci, MEMF_KERNEL)) < 0) {
+		ehci_err (ehci, "memory init failed (%d)\n", retval);
 		return retval;
+	}
 
 	/* controllers may cache some of the periodic schedule ... */
 	if (HCC_ISOC_CACHE (hcc_params)) 	// full frame cache
@@ -407,6 +420,7 @@ static int ehci_start (struct usb_hcd *hcd)
 
 	/* EHCI spec section 4.1 */
 	if ((retval = ehci_reset (ehci)) != 0) {
+		ehci_err (ehci, "controller did not reset (%d)\n", retval);
 		ehci_mem_cleanup (ehci);
 		return retval;
 	}
