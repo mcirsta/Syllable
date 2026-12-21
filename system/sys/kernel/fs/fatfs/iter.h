@@ -19,6 +19,7 @@ struct csi
 int init_csi(struct _nspace *vol, uint32 cluster, uint32 sector, struct csi *csi);
 int iter_csi(struct csi *csi, int sectors);
 uint8 *csi_get_block(struct csi *csi);
+dr9_off_t csi_block(struct csi *csi);
 status_t csi_release_block(struct csi *csi);
 status_t csi_mark_block_dirty(struct csi *csi);
 status_t csi_read_block(struct csi *csi, uint8 *buffer);

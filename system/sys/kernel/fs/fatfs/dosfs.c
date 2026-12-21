@@ -895,6 +895,93 @@ static int fatfs_sync(void *_vol)
     return result;
 }
 
+/* fsync(): the file's clusters, the FAT, and the directory entry that has
+ * its size are written, and the disk writes its own cache. Other files are
+ * not written. */
+static int fatfs_fsync(void *_vol, void *_node)
+{
+	nspace *vol = (nspace *)_vol;
+	vnode *node = (vnode *)_node;
+	dr9_off_t blocks[4];
+	int nblocks = 0;
+	struct diri diri;
+	uint32 cluster;
+	uint32 left;
+	int result = 0;
+	int error;
+	int i;
+
+	LOCK_VOL(vol);
+
+	if (check_nspace_magic(vol, "fatfs_fsync") ||
+		check_vnode_magic(node, "fatfs_fsync")) {
+		UNLOCK_VOL(vol);
+		return -EINVAL;
+	}
+	if (vol->flags & FS_IS_READONLY) {
+		UNLOCK_VOL(vol);
+		return 0;
+	}
+
+	/* the data, a cluster at a time; the root directory of FAT12 and FAT16
+	 * is an area of its own */
+	if (IS_FIXED_ROOT(node->cluster)) {
+		result = flush_cache_blocks(vol->fd, vol->root_start, vol->root_sectors);
+	} else {
+		/* clusters that follow each other as one run */
+		cluster = node->cluster;
+		for (left = vol->total_clusters; IS_DATA_CLUSTER(cluster) && left > 0; ) {
+			uint32 first = cluster;
+			uint32 count = 0;
+
+			do {
+				count++;
+				left--;
+				cluster = get_nth_fat_entry(vol, cluster, 1);
+			} while (cluster == first + count && left > 0);
+			error = flush_cache_blocks(vol->fd, vol->data_start + (dr9_off_t)(first - 2) * vol->sectors_per_cluster, (dr9_off_t)count * vol->sectors_per_cluster);
+			if (error < 0 && result >= 0)
+				result = error;
+		}
+	}
+
+	/* the FATs, whose dirty sectors are the file's or other files' */
+	error = flush_cache_blocks(vol->fd, vol->reserved_sectors, (dr9_off_t)vol->sectors_per_fat * vol->fat_count);
+	if (error < 0 && result >= 0)
+		result = error;
+
+	/* the sectors of the directory entry, its long name with it: they are
+	 * noted first, as a held block would not be written */
+	if (node->vnid != vol->root_vnode.vnid && !node->deleted &&
+		diri_init(vol, VNODE_PARENT_DIR_CLUSTER(node), node->sindex, &diri) != NULL) {
+		for (;;) {
+			dr9_off_t block = csi_block(&diri.csi);
+
+			if (nblocks == 0 || blocks[nblocks - 1] != block) {
+				if (nblocks == sizeof(blocks) / sizeof(blocks[0]))
+					break;
+				blocks[nblocks++] = block;
+			}
+			if (diri.current_index >= node->eindex || diri_next_entry(&diri) == NULL)
+				break;
+		}
+		diri_free(&diri);
+	}
+	for (i = 0; i < nblocks; i++) {
+		error = flush_cache_blocks(vol->fd, blocks[i], 1);
+		if (error < 0 && result >= 0)
+			result = error;
+	}
+
+	error = flush_device_write_cache(vol->fd);
+	if (error < 0 && result >= 0)
+		result = error;
+
+	UNLOCK_VOL(vol);
+
+	return result;
+}
+
 static int fatfs_open( void* pVolume, void* pNode, int nMode, void** ppCookie )
 {
     vnode* psNode = (vnode*)pNode;
@@ -954,7 +1041,7 @@ static FSOperations_s	g_sOperations =
     NULL, 			// op_setflags
     dosfs_rstat, 		// op_rstat
     dosfs_wstat,		// op_wstat
-    NULL,			// op_fsync
+    fatfs_fsync,		// op_fsync
     fatfs_initialize,	 	// op_initialize
     fatfs_sync,			// op_sync
     dosfs_rfsstat, 		// op_rfsstat

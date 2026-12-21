@@ -99,6 +99,12 @@ int iter_csi(struct csi *csi, int sectors)
 	return -1;
 }
 
+/* the block of the device that csi is at */
+dr9_off_t csi_block(struct csi *csi)
+{
+	return _csi_to_block_(csi);
+}
+
 uint8 *csi_get_block(struct csi *csi)
 {
 	if (_validate_cs_(csi->vol, csi->cluster, csi->sector) != 0)
