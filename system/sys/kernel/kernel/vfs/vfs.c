@@ -41,6 +41,7 @@
 #include <inc/scheduler.h>
 #include <inc/sysbase.h>
 #include <inc/areas.h>
+#include <kernel/bcache.h>
 
 static const int O_OPEN_CONTROL_FLAGS = (O_CREAT|O_EXCL|O_NOCTTY|O_TRUNC|O_DIRECTORY|O_NOTRAVERSE);
 
@@ -485,6 +486,7 @@ static int cfs_create( Inode_s *psParent, const char *pzName, int nNameLen, int 
 		{
 			psFile->f_psInode = get_inode( psParent->i_psVolume->v_nDevNum, nInodeNum, true );
 			psFile->f_nType = FDT_FILE;
+			psFile->f_nWriteErrors = volume_write_errors( psParent->i_psVolume );
 			add_file_to_inode( psFile->f_psInode, psFile );
 		}
 	}
@@ -1194,10 +1196,18 @@ int new_fd( bool bKernel, int nNewFile, int nBase, File_s *psFile, bool bCloseOn
  * SEE ALSO:
  ****************************************************************************/
 
+/* How many writes of the block cache to the volume's disk failed
+ * (kernel/bcache.c get_device_write_errors()); 0 for a volume without one. */
+int volume_write_errors( Volume_s *psVol )
+{
+	return ( psVol->v_nCacheDevice < 0 ? 0 : get_device_write_errors( psVol->v_nCacheDevice ) );
+}
+
 int sys_fsync( int nFile )
 {
 	File_s *psFile;
 	int nError;
+	int nWriteErrors;
 
 	psFile = get_fd( false, nFile );
 
@@ -1228,6 +1238,19 @@ int sys_fsync( int nFile )
 	else
 	{
 		nError = 0;
+	}
+	/* As Linux: a write to the volume's disk that failed since the file was
+	 * opened or last told, also one of the cache in the background, is EIO,
+	 * once for each open file. The data of a failed write is not written
+	 * again. */
+	nWriteErrors = volume_write_errors( psInode->i_psVolume );
+	if ( nWriteErrors != psFile->f_nWriteErrors )
+	{
+		psFile->f_nWriteErrors = nWriteErrors;
+		if ( nError >= 0 )
+		{
+			nError = -EIO;
+		}
 	}
 	UNLOCK_INODE_RO( psInode );
 
@@ -1350,6 +1373,7 @@ int open_inode( bool bKernel, Inode_s *psInode, int nType, int nMode )
 	psFile->f_nMode = nMode & ~( O_OPEN_CONTROL_FLAGS );
 	psFile->f_psInode = psInode;
 	psFile->f_nType = nType;
+	psFile->f_nWriteErrors = volume_write_errors( psInode->i_psVolume );
 
 	if ( psInode->i_psOperations->open != NULL )
 	{
@@ -1434,6 +1458,7 @@ static int open_file( bool bKernel, Inode_s **ppsParent, const char *pzName, int
 			atomic_inc( &( *ppsParent )->i_nCount );
 			psFile->f_psInode = *ppsParent;
 			psFile->f_nType = FDT_DIR;
+			psFile->f_nWriteErrors = volume_write_errors( ( *ppsParent )->i_psVolume );
 		}
 		UNLOCK_INODE_RO( ( *ppsParent ) );
 		return ( nError );
@@ -1523,6 +1548,7 @@ static int open_file( bool bKernel, Inode_s **ppsParent, const char *pzName, int
 		{
 			add_file_to_inode( psInode, psFile );
 			psFile->f_psInode = psInode;
+			psFile->f_nWriteErrors = volume_write_errors( psInode->i_psVolume );
 			if ( S_ISDIR( sStat.st_mode ) )
 			{
 				psFile->f_nType = FDT_DIR;

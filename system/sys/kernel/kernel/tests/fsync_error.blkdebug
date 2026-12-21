@@ -1,0 +1,4 @@
+# For fsync_error_test: QEMU fails every write to the disk, with EIO.
+[inject-error]
+event = "write_aio"
+errno = "5"

@@ -1046,8 +1046,9 @@ int afs_sync( void *pVolume )
 {
 	AfsVolume_s * psVolume = pVolume;
 	afs_flush_journal( psVolume );
-	flush_device_cache( psVolume->av_nDevice, false );
-	return ( 0 );
+	/* the first error of the disk; the journal's own writes are counted
+	 * by the cache too (write_phys_blocks()) */
+	return ( flush_device_cache( psVolume->av_nDevice, false ) );
 }
 
 /** Read stats of an AFS file

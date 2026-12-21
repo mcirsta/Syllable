@@ -86,6 +86,7 @@ struct _Volume
 	FileSysDesc_s *v_psFSDesc;
 	char v_zDevicePath[1024];
 	atomic_t v_nOpenCount;
+	dev_t v_nCacheDevice;	/* of the block cache, or -1 (volume_write_errors()) */
 	bool v_bUnmounted;
 	bool v_bModesChange;	/* modes and owners change without cfs_wstat() */
 };
@@ -179,6 +180,7 @@ struct _File
 	int f_nMode;
 	int f_nFlags;
 	void *f_pFSCookie;
+	int f_nWriteErrors;	/* the volume's when opened or last told (sys_fsync()) */
 	File_s *f_psNext;
 	File_s *f_psPrev;
 };
@@ -196,6 +198,8 @@ struct _NodeMonitor
 };
 
 static const size_t VOLUME_MUTEX_COUNT = 1000000;
+
+int volume_write_errors( Volume_s *psVol );
 
 
 static inline status_t LOCK_INODE_RO( Inode_s *psInode )

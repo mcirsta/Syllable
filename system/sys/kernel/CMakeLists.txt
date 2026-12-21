@@ -739,6 +739,19 @@ if(SYLLABLE_USERLAND)
     # the driver unmounts (kernel/vfs/inode.c sys_unmount())
     add_musl_test(force_unmount)
     unset(MUSL_TEST_HARDWARE)
+    # fsync_error_test: fsync() and fdatasync() on a FAT disk of which QEMU
+    # fails every write (kernel/tests/fsync_error.blkdebug): EIO, once for
+    # each file open at the time, also for a write the cache did in the
+    # background (kernel/bcache.c, kernel/vfs/vfs.c sys_fsync())
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img
+        COMMAND mkfs.fat -C ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img 4096
+        VERBATIM)
+    add_custom_target(fsync_error_image ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img)
+    set(MUSL_TEST_HARDWARE -drive
+        file=blkdebug:${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/fsync_error.blkdebug:${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img,format=raw,if=ide,index=3)
+    add_musl_test(fsync_error)
+    unset(MUSL_TEST_HARDWARE)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"

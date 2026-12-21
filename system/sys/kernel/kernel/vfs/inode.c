@@ -34,6 +34,7 @@
 #include <kernel/ctype.h>
 #include <vfs/vfs.h>
 #include <inc/sysbase.h>
+#include <kernel/bcache.h>
 
 static FileSysDesc_s *load_filesystem( const char *pzName, const char *pzDevicePath );
 
@@ -1815,6 +1816,7 @@ static int do_mount( const char *pzDevName, const char *pzDirName, const char *p
 	}
 
 	psVol->v_nDevNum = nFSID;
+	psVol->v_nCacheDevice = -1;
 	psVol->v_psOperations = psDesc->fs_psOperations;
 	psVol->v_psFSDesc = psDesc;
 	psVol->v_psNext = g_psFirstVolume;
@@ -1840,6 +1842,8 @@ static int do_mount( const char *pzDevName, const char *pzDirName, const char *p
 	strncpy( psVol->v_zDevicePath, pzDevName, sizeof( psVol->v_zDevicePath ) );
 	psVol->v_zDevicePath[sizeof( psVol->v_zDevicePath ) - 1] = '\0';
 	psVol->v_bModesChange = is_shared( psVol );
+	/* before a file of the volume can be opened */
+	psVol->v_nCacheDevice = find_fs_cache_device( psVol->v_nDevNum );
 
 	psDir->i_psMount = get_inode( psVol->v_nDevNum, psVol->v_nRootInode, false );
 	psVol->v_psMountPoint = psDir;

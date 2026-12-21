@@ -845,6 +845,7 @@ bool mount_root_fs( void )
 
 	psKVolume->v_psNext = NULL;
 	psKVolume->v_nDevNum = FSID_ROOT;
+	psKVolume->v_nCacheDevice = -1;
 	psKVolume->v_pFSData = psVolume;
 	psKVolume->v_psOperations = &g_sOperations;
 	psKVolume->v_nRootInode = psRootNode->fn_nInodeNum;

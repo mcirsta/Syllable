@@ -30,6 +30,10 @@ status_t  flush_device_cache( dev_t nDevice, bool bOnlyLogBlocks );
 status_t  flush_locked_device_cache( dev_t nDevice, bool bOnlyLogBlocks );
 status_t  shutdown_device_cache( dev_t nDevice );
 
+/* For the VFS, which reports failed writes to fsync() (not for drivers) */
+dev_t find_fs_cache_device( fs_id nFS );
+int get_device_write_errors( dev_t nDevice );
+
 void* get_empty_block( dev_t nDev, off_t nBlockNum, size_t nBlockSize );
 void* get_cache_block( dev_t nDev, off_t nBlockNum, size_t nBlockSize );
 status_t mark_blocks_dirty( dev_t nDev, off_t nBlockNum, count_t nBlockCount );

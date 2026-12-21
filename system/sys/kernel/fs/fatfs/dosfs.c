@@ -876,6 +876,7 @@ static int fatfs_ioctl(void *_vol, void *_node, void *cookie, int code,
 static int fatfs_sync(void *_vol)
 {
     nspace *vol = (nspace *)_vol;
+    int result;
 	
     LOCK_VOL(vol);
 
@@ -887,11 +888,11 @@ static int fatfs_sync(void *_vol)
     DPRINTF(0, ("fatfs_sync called on volume %x\n", vol->id));
 
     update_fsinfo(vol);
-    flush_device_cache(vol->fd, false );
+    result = flush_device_cache(vol->fd, false );
 
     UNLOCK_VOL(vol);
 
-    return 0;
+    return result;
 }
 
 static int fatfs_open( void* pVolume, void* pNode, int nMode, void** ppCookie )

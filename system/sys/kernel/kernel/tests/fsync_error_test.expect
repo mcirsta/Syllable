@@ -1,0 +1,14 @@
+TEST BEGIN
+mount: 0
+write a: ok
+fsync a: I/O error
+fsync a again: ok
+fsync b: I/O error
+fsync b again: ok
+fsync c, opened after: ok
+write b: ok
+fdatasync b, written in the background: I/O error
+fdatasync b again: ok
+exit status 0
+umount: 0
+TEST END

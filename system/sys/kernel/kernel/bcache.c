@@ -50,6 +50,7 @@ typedef struct
 	off_t de_nBlockCount;
 	kdev_t de_nDeviceID;
 	ino_t de_nDeviceInode;
+	atomic_t de_nWriteErrors;	/* writes that failed (get_device_write_errors()) */
 } DeviceEntry_s;
 
 
@@ -450,6 +451,33 @@ static int cmp_blocks( const void *pBlk1, const void *pBlk2 )
  * SEE ALSO:
  ****************************************************************************/
 
+/* Writes a run of blocks of one device from the cache. A write that fails,
+ * or writes less, is counted for the device: as in Linux the blocks are not
+ * written again but stay in the cache, no longer dirty, and fsync() of a file
+ * of the volume answers EIO (get_device_write_errors()). */
+static status_t write_block_run( CacheBlock_s *psFirst, const struct iovec *pasIoVecs, int nCount )
+{
+	size_t nSize = 0;
+	ssize_t nWritten;
+	int i;
+
+	for ( i = 0; i < nCount; ++i )
+	{
+		nSize += pasIoVecs[i].iov_len;
+	}
+	nWritten = writev_pos( psFirst->cb_nDevice, psFirst->cb_nBlockNum * CB_SIZE( psFirst ), pasIoVecs, nCount );
+	if ( nWritten == nSize )
+	{
+		return ( 0 );
+	}
+	atomic_inc( &g_asDevices[psFirst->cb_nDevice].de_nWriteErrors );
+	printk( "Error: the block cache failed to write blocks %Ld to %Ld of device %d: %d\n", psFirst->cb_nBlockNum, psFirst->cb_nBlockNum + nCount - 1, psFirst->cb_nDevice, ( int )nWritten );
+	return ( nWritten < 0 ? nWritten : -EIO );
+}
+
+/* Writes the dirty blocks of the list, which is sorted, in runs of
+ * neighbouring blocks. A run that fails does not stop the others: all are
+ * tried, are no longer dirty afterwards, and the first error is returned. */
 static status_t flush_block_list( CacheBlock_s **pasBlocks, count_t nCount, bool bFlushLocked )
 {
 	struct iovec pasIoVecs[BC_FLUSH_SIZE];
@@ -457,6 +485,7 @@ static status_t flush_block_list( CacheBlock_s **pasBlocks, count_t nCount, bool
 	CacheBlock_s *psFirstBuffer;
 	CacheBlock_s *psPrevBuffer;
 	status_t nError = 0;
+	status_t nRun;
 	count_t i;
 
 	psPrevBuffer = NULL;
@@ -467,7 +496,7 @@ static status_t flush_block_list( CacheBlock_s **pasBlocks, count_t nCount, bool
 		panic( "flush_block_list() to many blocks: %d\n", nCount );
 	}
 
-	for ( i = 0; i < nCount && nError >= 0; ++i )
+	for ( i = 0; i < nCount; ++i )
 	{
 		CacheBlock_s *psBuffer = pasBlocks[i];
 
@@ -498,7 +527,11 @@ static status_t flush_block_list( CacheBlock_s **pasBlocks, count_t nCount, bool
 				}
 				panic( "flush_block_list:1() : Range %d - %d does not match with the length %d for node %d!\n", ( int )psFirstBuffer->cb_nBlockNum, ( int )psPrevBuffer->cb_nBlockNum, nIoVecCnt, i );
 			}
-			nError = writev_pos( psFirstBuffer->cb_nDevice, psFirstBuffer->cb_nBlockNum * CB_SIZE( psFirstBuffer ), pasIoVecs, nIoVecCnt );
+			nRun = write_block_run( psFirstBuffer, pasIoVecs, nIoVecCnt );
+			if ( nRun < 0 && nError >= 0 )
+			{
+				nError = nRun;
+			}
 
 			psFirstBuffer = psBuffer;
 			nIoVecCnt = 0;
@@ -525,7 +558,11 @@ static status_t flush_block_list( CacheBlock_s **pasBlocks, count_t nCount, bool
 			panic( "flush_block_list:2() : Range %d - %d does not match with the length %d for node%d!\n", ( int )psFirstBuffer->cb_nBlockNum, ( int )psPrevBuffer->cb_nBlockNum, nIoVecCnt, i );
 		}
 
-		nError = writev_pos( psFirstBuffer->cb_nDevice, psFirstBuffer->cb_nBlockNum * CB_SIZE( psFirstBuffer ), pasIoVecs, nIoVecCnt );
+		nRun = write_block_run( psFirstBuffer, pasIoVecs, nIoVecCnt );
+		if ( nRun < 0 && nError >= 0 )
+		{
+			nError = nRun;
+		}
 		nIoVecCnt = 0;
 	}
 
@@ -561,10 +598,6 @@ static status_t flush_block_list( CacheBlock_s **pasBlocks, count_t nCount, bool
 			continue;
 		}
 		printk( "Panic: flush_block_list() failed to write back block %d\n", ( int )pasBlocks[i]->cb_nBlockNum );
-	}
-	if ( nError < 0 )
-	{
-		printk( "Panic : flush_block_list() failed!!\n" );
 	}
 	return ( nError );
 }
@@ -1314,7 +1347,16 @@ ssize_t write_phys_blocks( dev_t nDev, off_t nBlockNum, const void *pBuffer,
 
 	nError = write_pos( nDev, nBlockNum * nBlockSize, pBuffer, nBlockCount * nBlockSize );
 
-	if ( nError >= 0 )
+	if ( nError != nBlockCount * nBlockSize )
+	{
+		atomic_inc( &g_asDevices[nDev].de_nWriteErrors );
+		printk( "Error: write_phys_blocks() failed to write blocks %Ld to %Ld of device %d: %d\n", nBlockNum, nBlockNum + nBlockCount - 1, nDev, ( int )nError );
+		if ( nError >= 0 )
+		{
+			nError = -EIO;
+		}
+	}
+	else
 	{
 		LOCK( g_sBlockCache.bc_hLock );
 		for ( count_t i = 0; i < nBlockCount; ++i )
@@ -1332,7 +1374,7 @@ ssize_t write_phys_blocks( dev_t nDev, off_t nBlockNum, const void *pBuffer,
 				if ( psBlock->cb_nFlags & CBF_DIRTY )
 				{
 					atomic_dec( &g_sBlockCache.bc_nDirtyCount );
-					atomic_add( &g_sSysBase.ex_nDirtyCacheSize, nBlockSize );
+					atomic_sub( &g_sSysBase.ex_nDirtyCacheSize, nBlockSize );
 					psBlock->cb_nFlags &= ~CBF_DIRTY;
 				}
 			}
@@ -1460,6 +1502,8 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
 	CacheBlock_s *pasIoList[BC_FLUSH_SIZE];
 	CacheBlock_s *psBuffer;
 	count_t i = 0;
+	status_t nError = 0;
+	status_t nList;
 
 	if ( nDevice < 0 || nDevice >= MAX_DEVICES || g_asDevices[nDevice].de_nBlockCount == 0 )
 	{
@@ -1497,7 +1541,11 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
 		{
 			qsort( pasIoList, BC_FLUSH_SIZE, sizeof( CacheBlock_s * ), cmp_blocks );
 			UNLOCK( g_sBlockCache.bc_hLock );
-			flush_block_list( pasIoList, BC_FLUSH_SIZE, bFlushLocked );
+			nList = flush_block_list( pasIoList, BC_FLUSH_SIZE, bFlushLocked );
+			if ( nList < 0 && nError >= 0 )
+			{
+				nError = nList;
+			}
 			LOCK( g_sBlockCache.bc_hLock );	// No need to restart the iteration. The BUSY flag ensure the current node is not deleted.
 			for ( count_t j = 0; j < BC_FLUSH_SIZE; ++j )
 			{
@@ -1511,7 +1559,11 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
 	{
 		qsort( pasIoList, i, sizeof( CacheBlock_s * ), cmp_blocks );
 		UNLOCK( g_sBlockCache.bc_hLock );
-		flush_block_list( pasIoList, i, bFlushLocked );
+		nList = flush_block_list( pasIoList, i, bFlushLocked );
+		if ( nList < 0 && nError >= 0 )
+		{
+			nError = nList;
+		}
 		LOCK( g_sBlockCache.bc_hLock );
 		for ( count_t j = 0; j < i; ++j )
 		{
@@ -1520,7 +1572,7 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
 
 	}
 	UNLOCK( g_sBlockCache.bc_hLock );
-	return ( 0 );
+	return ( nError );
 }
 
 /*****************************************************************************
@@ -1558,6 +1610,7 @@ status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 	CacheBlock_s *pasIoList[BC_FLUSH_SIZE];
 	CacheBlock_s *psBuffer;
 	count_t nCount = 1;
+	status_t nError = 0;
 
 	if ( nDev < 0 || nDev >= MAX_DEVICES || g_asDevices[nDev].de_nBlockCount == 0 )
 	{
@@ -1613,7 +1666,7 @@ status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 		}
 	}
 	UNLOCK( g_sBlockCache.bc_hLock );
-	flush_block_list( pasIoList, nCount, false );
+	nError = flush_block_list( pasIoList, nCount, false );
 	LOCK( g_sBlockCache.bc_hLock );
 	for ( count_t i = 0; i < nCount; ++i )
 	{
@@ -1621,7 +1674,7 @@ status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 	}
       done:
 	UNLOCK( g_sBlockCache.bc_hLock );
-	return ( 0 );
+	return ( nError );
 }
 
 status_t setup_device_cache( dev_t nDevice, fs_id nFS, off_t nBlockCount )
@@ -1665,6 +1718,38 @@ status_t setup_device_cache( dev_t nDevice, fs_id nFS, off_t nBlockCount )
       error:
 	UNLOCK( g_sBlockCache.bc_hLock );
 	return ( nError );
+}
+
+/* The device whose cache the file system nFS set up (setup_device_cache()),
+ * or -1 for none: the VFS asks once, when the volume is mounted. */
+dev_t find_fs_cache_device( fs_id nFS )
+{
+	dev_t nDevice = -1;
+
+	LOCK( g_sBlockCache.bc_hLock );
+	for ( count_t i = 0; i < MAX_DEVICES; ++i )
+	{
+		if ( g_asDevices[i].de_nBlockCount != 0 && g_asDevices[i].de_nFilesystem == nFS )
+		{
+			nDevice = i;
+			break;
+		}
+	}
+	UNLOCK( g_sBlockCache.bc_hLock );
+	return ( nDevice );
+}
+
+/* How many writes to the device failed, as the cache wrote its blocks or
+ * write_phys_blocks() was called. Only changes count: an open file keeps the
+ * number its volume had, and fsync() answers EIO once when it has grown
+ * (kernel/vfs/vfs.c sys_fsync()). */
+int get_device_write_errors( dev_t nDevice )
+{
+	if ( nDevice < 0 || nDevice >= MAX_DEVICES )
+	{
+		return ( 0 );
+	}
+	return ( atomic_read( &g_asDevices[nDevice].de_nWriteErrors ) );
 }
 
 /*****************************************************************************

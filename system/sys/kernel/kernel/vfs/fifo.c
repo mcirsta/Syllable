@@ -697,6 +697,7 @@ int init_fifo( void )
 	g_hPipeMutex = create_semaphore( "pipe_mutex", 1, 0 );
 	psKVolume->v_psNext = NULL;
 	psKVolume->v_nDevNum = FSID_PIPE;
+	psKVolume->v_nCacheDevice = -1;
 	psKVolume->v_pFSData = NULL;
 	psKVolume->v_psOperations = &g_sOperations;
 	psKVolume->v_nRootInode = 0xdeadbeef;
