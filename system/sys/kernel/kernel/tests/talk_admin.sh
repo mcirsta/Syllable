@@ -141,8 +141,9 @@ expect "syllable deleted the user anna"
 
 # with nobody asking it ends, and the next one starts it again; also when
 # the last one went while its wrong password waited for the answer
-say "$d admin syllable wrong & sleep 1; kill \$!; wait\n"
+say "$d admin syllable wrong &\n"
 expect "syllable is an administrator"
+say 'kill $!; wait\n'
 say "while $d pid admind > /dev/null; do sleep 1; done; echo ended\$((1+1))\\n"
 expect "ended2" 120
 say "$d admin root - zone Europe/Paris\\n"
