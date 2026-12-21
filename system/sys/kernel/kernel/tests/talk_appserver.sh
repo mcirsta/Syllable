@@ -83,7 +83,7 @@ then
 	[ "$n" -gt 100000 ] || failed="the console did not draw again: $n bytes lit"
 fi
 # the console has the keyboard again, and got nothing of what the server did
-monitor "sendkey ctrl-u"
+key ctrl-u
 sleep 0.5
 keys 'echo k>/boot/typed'
 say 'until [ -s /boot/typed ]; do sleep 0.2; done; cat /boot/typed; [ -e /boot/lost ] || echo kept$((1+3))\n'

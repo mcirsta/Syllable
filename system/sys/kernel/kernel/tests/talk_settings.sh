@@ -55,7 +55,7 @@ first()
 	push 530 210
 	for page in 1 2 3 4
 	do
-		monitor "sendkey pgup"
+		key pgup
 		sleep 0.3
 	done
 }
@@ -236,6 +236,7 @@ push 600 264
 apply
 shows password
 is text "505 358 250 12" "no window for the password"
+behind
 keys "wrong"
 shows wrong
 is drawn "505 398 140 10" "no word of a wrong password"
@@ -271,6 +272,7 @@ typed a.log "text/plain, Text, /usr/bin/aedit"
 push 801 573
 shows box
 is blank "505 387 260 6" "no window for a new type"
+behind
 keys "text/x-log"
 shows added
 is blank "668 282 60 60" "the new type is not shown"
@@ -381,7 +383,7 @@ push 607 555
 push 800 213
 push 830 555
 shows chosen2
-is drawn "728 203 30 4" "German is not the first language"
+is drawn "728 203 40 4" "German is not the first language"
 apply
 
 # the colours: that of the windows opened from now on

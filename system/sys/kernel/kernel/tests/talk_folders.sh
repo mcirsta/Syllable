@@ -118,12 +118,14 @@ place
 push 724 508
 shows name
 is drawn "528 373 80 10" "no window for the name"
+is front "620 348 60 10" "the window for the name has not the keys"
 keys "new"
 holds '[ -d new ]'
 entries 8
 entry 2 3
 shows name
 is drawn "528 373 20 10" "no window for the new name"
+is front "620 348 60 10" "the window for the new name has not the keys"
 keys "old"
 holds '[ -d old ]'
 point 742 270
@@ -143,6 +145,7 @@ entries 6
 open 2
 shows secret
 is text "497 363 340 10" "no window that says that it cannot be opened"
+is front "420 334 400 10" "the window that says so has not the keys"
 keys ""
 entries 6
 
@@ -158,6 +161,7 @@ run 'echo new > zz.txt; chown syllable zz.txt'
 paste
 shows replace
 is text "497 363 100 30" "no question whether to replace the file"
+is front "450 334 380 10" "the question has not the keys"
 keys ""
 shows kept
 is plain "497 363 100 30" "the question is still there"
@@ -202,7 +206,7 @@ is grey "500 402 60 12" "no details"
 style save 269
 style 1
 is plain "424 402 136 12" "no icons again"
-monitor "sendkey backspace"
+key backspace
 entries 1
 push 527 220
 shows again
@@ -217,6 +221,7 @@ entries 6
 entry 5 5
 shows delete
 is text "597 363 100 10" "no question whether to delete the file"
+is front "600 334 140 10" "the question has not the keys"
 keys ""
 shows deleted
 is plain "597 363 100 10" "the question is still there"
@@ -277,6 +282,7 @@ expect "a  c  new  new.new"
 run '(/boot/desk replace /boot/t/new /boot/t/a; echo stays$((1+1))) &'
 shows instead
 is text "497 363 100 30" "no window that says that a directory does not replace a file"
+is front "530 334 200 10" "the window that says so has not the keys"
 keys ""
 expect "stays2"
 say 'cat new new.new; rm new.new\n'
@@ -295,6 +301,7 @@ expect "644 syllable /tmp/m/b/small"
 run '(/boot/desk copy /boot/t/a/b/in /boot/t/a; echo into it$((1+1))) &'
 shows itself
 is text "497 363 100 30" "no window that says that it cannot be copied"
+is front "580 334 120 10" "the window that says so has not the keys"
 keys ""
 expect "into it2"
 run '(/boot/desk delete /boot/t/a; echo all gone$((1+1))) &'

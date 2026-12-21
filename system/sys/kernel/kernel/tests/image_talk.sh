@@ -32,13 +32,12 @@ cat "$work/com1.out" > "$out" &
 reader=$!
 # a mistake in TALK can end this shell: not without QEMU, which the test
 # would wait for
-trap 'kill $qemu $reader $monitor_reader 2> /dev/null' EXIT
+trap 'kill $qemu $reader 2> /dev/null' EXIT
 exec 3> "$work/com1.in"
 if [ -n "$QEMU_MONITOR" ]
 then
-	cat "$work/mon.out" > /dev/null &
-	monitor_reader=$!
-	exec 4> "$work/mon.in"
+	exec 4> "$work/mon.in" 5< "$work/mon.out"
+	read -r line <&5	# the monitor's greeting
 fi
 
 seen=0		# bytes of the output that expect() has dealt with
@@ -73,15 +72,29 @@ say()
 	printf "$1" >&3
 }
 
-# monitor COMMAND: gives QEMU's monitor a command
+# monitor COMMAND...: gives QEMU's monitor the commands at once, and waits until
+# QEMU has them: it ends the line that it writes back for each. On a busy machine
+# QEMU stands still at times, and without the wait it would then have what comes
+# later at the same moment. Its mouse holds four reports: when these are not read
+# yet, it forgets a button that is pressed and let go.
 monitor()
 {
 	[ -n "$failed" ] && return 1
-	echo "$1" >&4
+	printf '%s\n' "$@" >&4
+	for command
+	do
+		read -r line <&5
+	done
 }
 
-# press TEXT: types TEXT on the keyboard of the machine. A key is held for
-# a moment, and the next one comes after it is let go.
+# key NAME: presses that key, as QEMU names it, and lets it go at once: when
+# QEMU stands still while a key is held, the key comes again
+key()
+{
+	monitor "sendkey $1 1" && sleep 0.2
+}
+
+# press TEXT: types TEXT on the keyboard of the machine
 press()
 {
 	[ -n "$failed" ] && return 1
@@ -101,8 +114,7 @@ press()
 		'*') key=shift-8 ;;
 		*) failed="keys: no key for '$char'"; return 1 ;;
 		esac
-		monitor "sendkey $key" || return 1
-		sleep 0.2
+		key $key || return 1
 	done
 }
 
@@ -131,7 +143,7 @@ size()
 # keys TEXT: types TEXT and then the return key
 keys()
 {
-	press "$1" && monitor "sendkey ret"
+	press "$1" && key ret
 }
 
 expect "# " 150
@@ -167,8 +179,7 @@ wait $qemu 2> /dev/null
 kill $reader 2> /dev/null
 if [ -n "$QEMU_MONITOR" ]
 then
-	exec 4>&-
-	kill $monitor_reader 2> /dev/null
+	exec 4>&- 5<&-
 fi
 if [ -n "$failed" ]
 then

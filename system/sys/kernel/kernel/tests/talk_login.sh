@@ -20,6 +20,7 @@ terminal()
 	push 160 208
 	shows $1-window
 	is dark "300 300 100 50" "no window of the terminal"
+	is front "300 82 200 10" "the terminal has not the keys"
 }
 
 # quit BUTTON-PLACE: the dock's menu, Quit, and a button of its window
@@ -45,9 +46,11 @@ expect "noDock"
 keys "wrong"
 shows wrong
 is drawn "620 360 100 16" "no window that says that the password is wrong"
+is front "620 332 80 12" "the window that says so has not the keys"
 keys ""
 shows empty
 is plain "515 416 60 10" "the wrong password is still there"
+password
 say '/boot/desk pid Dock || echo still$((1+1))\n'
 expect "still2"
 
@@ -96,6 +99,7 @@ is drawn "640 485 60 120" "no list of keymaps"
 push 620 557
 shows keymap
 is plain "640 485 60 120" "the list of keymaps is still open"
+password
 keys "root"
 again Dock
 desktop root

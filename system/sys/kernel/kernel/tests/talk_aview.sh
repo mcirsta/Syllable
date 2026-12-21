@@ -36,13 +36,6 @@ size()
 	menu 234 $1
 }
 
-# key NAME: presses that key
-key()
-{
-	monitor "sendkey $1"
-	sleep 0.1
-}
-
 # wheel COUNT AMOUNT: turns the wheel, down if AMOUNT is -1
 wheel()
 {

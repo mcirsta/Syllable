@@ -57,20 +57,20 @@ fields()
 	for text
 	do
 		press "$text"
-		monitor "sendkey tab"
-		sleep 0.2
+		key tab
 	done
 }
 
 enter()
 {
-	monitor "sendkey ret"
+	key ret
 }
 
 # proves: gives the administrator's password in the window that asks for it
 proves()
 {
 	is drawn "505 385 50 8" "no window that asks for the password"
+	behind
 	keys "syllable"
 }
 
@@ -83,14 +83,14 @@ is blank "505 235 45 10" "a third user already"
 # a new one
 push 625 573
 is drawn "472 328 36 12" "no window for a new user"
+behind
 fields "anna" "Anna B" "secret" "other"
 enter
 is drawn "472 428 200 12" "nothing says that the passwords differ"
 push 700 400
 for i in 1 2 3 4 5
 do
-	monitor "sendkey backspace"
-	sleep 0.1
+	key backspace
 done
 press "secret"
 enter
@@ -133,6 +133,7 @@ is plain "685 567 30 12" "the new user may edit users"
 is plain "855 566 72 12" "the new user may delete users"
 push 785 573
 is drawn "510 346 45 12" "no window for the password"
+behind
 fields "wrong" "new1" "new1"
 enter
 is drawn "472 410 112 12" "nothing says that the old password is wrong"
@@ -150,7 +151,8 @@ page list
 push 700 240
 push 892 573
 is drawn "581 362 130 10" "no question before a user is deleted"
-monitor "sendkey alt-w"
+behind
+key alt-w
 is blank "581 362 130 10" "the question is still there"
 push 892 573
 is drawn "581 362 130 10" "no second question before a user is deleted"

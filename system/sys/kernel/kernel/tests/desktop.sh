@@ -42,14 +42,11 @@ point()
 	sleep 0.3
 }
 
-# twice: clicks twice with the left button
+# twice: clicks twice with the left button, at once: with time between them, a
+# busy machine could take too long for a double click
 twice()
 {
-	for state in 1 0 1 0
-	do
-		monitor "mouse_button $state"
-		sleep 0.05
-	done
+	monitor "mouse_button 1" "mouse_button 0" "mouse_button 1" "mouse_button 0"
 }
 
 # click [BUTTON]: with the left button, or with the right one, 2
@@ -138,7 +135,9 @@ all()
 # black), bright, as it was in dock.ppm (bare), or not (icon), or has black in
 # it (drawn) or none (plain), or has black writing in it (text) or grey writing
 # (grey) or none at all (blank), or is all red, green or blue, or like a window
-# with nothing in it (empty)
+# with nothing in it (empty), or like the title of the window that has the keys
+# (front) or of one that has not (back). A window that is not drawn yet is
+# black, so what is all black is dark, not drawn.
 looks()
 {
 	case $1 in
@@ -146,7 +145,7 @@ looks()
 	bright)	[ "$(part "$picture" "$2" | grep -vc "^00 00 00$")" -gt 200 ] ;;
 	bare)	[ "$(part "$picture" "$2" | cksum)" = "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
 	icon)	[ "$(part "$picture" "$2" | cksum)" != "$(part "$work/dock.ppm" "$2" | cksum)" ] ;;
-	drawn)	[ "$(part "$picture" "$2" | grep -c "^[0-3]. [0-3]. [0-3].$")" -gt 10 ] ;;
+	drawn)	part "$picture" "$2" | awk '/^[0-3]. [0-3]. [0-3].$/ { dark++ } END { exit dark <= 10 || NR - dark <= 10 }' ;;
 	plain)	all "\(^\| \)[4-9a-f]" "$2" ;;
 	text)	looks bright "$2" && looks drawn "$2" ;;
 	grey)	[ "$(part "$picture" "$2" | grep -c "^\(9[0-9a]\) \1 \1$")" -gt 10 ] ;;
@@ -155,6 +154,8 @@ looks()
 	green)	all "^0. [ef]. 0.$" "$2" ;;
 	blue)	all "^0. 0. [ef].$" "$2" ;;
 	empty)	all "^d3 d3 d3$" "$2" ;;
+	front)	all "^[2-6]. [4-9]. [89a-d].$" "$2" ;;
+	back)	all "^[b-f]. [b-f]. [b-f].$" "$2" ;;
 	esac
 }
 
@@ -201,10 +202,28 @@ again()
 	expect "${1}2" 30
 }
 
+# A window gets the keys a moment after it is drawn. What is typed before that
+# is lost, or goes to another window, so the talks wait for it with these two
+# or with front.
+
+# password: waits until the password of the login window has the cursor
+password()
+{
+	is drawn "506 413 30 14" "no cursor in the login window's password"
+}
+
+# behind: waits until the settings, in the middle of the screen, have given the
+# keys to the window in front of them
+behind()
+{
+	is back "700 152 100 10" "the settings still have the keys"
+}
+
 # asks NAME: waits until the login window is on the screen, with its users
 asks()
 {
 	shows $1
 	is plain "600 100 50 50" "no background of the login window"
 	is drawn "445 372 110 14" "no users in the login window"
+	password
 }

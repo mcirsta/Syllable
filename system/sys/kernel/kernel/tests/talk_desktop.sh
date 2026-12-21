@@ -26,6 +26,7 @@ terminal()
 	expect "aterm2" 30
 	shows $1-window
 	is dark "300 300 100 50" "no window of the terminal"
+	is front "300 82 200 10" "the terminal has not the keys"
 	keys "pwd > $1"
 	say "until [ -s /home/syllable/$1 ]; do sleep 0.2; done; echo \"$1: \$(cat /home/syllable/$1)\"\n"
 	expect "$1: /home/syllable"

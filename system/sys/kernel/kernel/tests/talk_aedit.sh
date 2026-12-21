@@ -16,13 +16,6 @@ run()
 	expect "# " 60
 }
 
-# key NAME: presses that key
-key()
-{
-	monitor "sendkey $1"
-	sleep 0.2
-}
-
 # has FILE TEXT: waits until just that is in the file; a backslash is written
 # as two
 has()
@@ -54,6 +47,7 @@ again aedit
 shows text
 is drawn "106 197 22 12" "no first line"
 is drawn "106 210 22 12" "no second line"
+is front "300 108 300 10" "the editor has not the keys"
 keys "zero"
 key ctrl-s
 has a.txt 'zero\\r\\none\\r\\ntwo\\r\\n'
@@ -77,9 +71,11 @@ has a.txt 'zero\\r\\none\\r\\ntwo\\r\\nzero\\r\\none\\r\\ntwo\\r\\n'
 key ctrl-o
 shows dialog
 is drawn "186 415 56 12" "no window for files"
+is front "460 170 80 10" "the window for files has not the keys"
 keys "b.txt"
 shows tabs
 is drawn "100 196 70 12" "no tabs"
+is front "300 108 300 10" "the editor has not the keys"
 press "new "
 key ctrl-s
 has b.txt 'new caf\\351 one, one\\n'
@@ -100,12 +96,15 @@ has b.txt 'new caf\\351 1, 1\\n'
 key ctrl-o
 shows again
 is drawn "186 415 56 12" "no window for files the second time"
+is front "460 170 80 10" "the window for files has not the keys"
 keys "c.txt"
 shows refused
 is drawn "309 286 90 12" "no window that says that it is no text"
-monitor "sendkey ret"
+is front "300 247 200 10" "the window that says so has not the keys"
+key ret
 shows still
 is drawn "100 196 70 12" "no tabs after a file was refused"
+is front "300 108 300 10" "the editor has not the keys"
 
 # a new file, which is asked for its name
 key ctrl-n
@@ -113,10 +112,13 @@ press "fresh"
 key ctrl-s
 shows name
 is drawn "186 415 56 12" "no window for the name"
+is front "460 170 80 10" "the window for the name has not the keys"
 keys "d.txt"
 has d.txt 'fresh'
 run 'stat -c "%%a %%U" d.txt'
 expect "644 syllable"
+shows named
+is front "300 108 300 10" "the editor has not the keys"
 
 # what is not saved is asked about: not ended, then ended
 press "x"
@@ -124,6 +126,8 @@ key ctrl-q
 shows asked
 is drawn "320 265 200 12" "no question whether to quit"
 push 453 383
+shows stays
+is front "300 108 300 10" "the editor has not the keys"
 key ctrl-s
 has d.txt 'freshx'
 idle 5 2 aedit

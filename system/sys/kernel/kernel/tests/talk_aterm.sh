@@ -100,10 +100,10 @@ check "letter 30 0 $black" "the line is not there"
 point 257 107
 buttons 0.06 1 0 1 0
 check "letter 24 0 $selected" "the word is not selected"
-monitor "sendkey ctrl-c"
-monitor "sendkey ret"
+key ctrl-c
+key ret
 press "echo "
-monitor "sendkey ctrl-v"
+key ctrl-v
 keys " > /boot/word"
 answer word beta
 
@@ -137,13 +137,13 @@ buttons 0.3 1
 point 600 513
 buttons 0.3 0
 check "letter 0 29 $selected" "the lines are not selected"
-monitor "sendkey ctrl-c"
+key ctrl-c
 keys "cat > /boot/pasted"
 say 'until [ -e /boot/pasted ]; do sleep 0.2; done; echo cat$((1+1))\n'
 expect "cat2"
-monitor "sendkey ctrl-v"
-monitor "sendkey ret"
-monitor "sendkey ctrl-d"
+key ctrl-v
+key ret
+key ctrl-d
 keys "echo done > /boot/done"
 answer "done" "done"
 say 'cmp /boot/lines /boot/pasted && echo same$((1+1))\n'
@@ -167,7 +167,7 @@ wait_gone closed
 say 'aterm nothing & echo next$((1+1))\n'
 expect "next2"
 check "written 0 $red" "no message in red"
-monitor "sendkey ret"
+key ret
 say 'wait $!; echo ended $?\n'
 expect "ended 0"
 

@@ -28,11 +28,10 @@ until_true()
 # empties N: takes the N characters before the cursor from a field
 empties()
 {
-	monitor "sendkey end"
+	key end
 	for i in $(seq $1)
 	do
-		monitor "sendkey backspace"
-		sleep 0.1
+		key backspace
 	done
 }
 
@@ -46,14 +45,6 @@ dim()
 is_dim()
 {
 	[ "$(part "$picture" "$1" | grep -c "^[67]. [67]. [67].$")" -gt 10 ] && looks plain "$1"
-}
-
-# behind: waits until the window of the settings has given the keys to the one
-# in front of it, which is drawn a moment before that
-behind()
-{
-	[ -n "$failed" ] && return 1
-	sees all "^[b-f]. [b-f]. [b-f].$" "700 152 100 10" || failed="the settings still have the keys in $picture"
 }
 
 apply()
@@ -105,10 +96,11 @@ shows password
 is text "505 358 250 12" "no window for the password"
 keys "syllable"
 shows wrong
-is drawn "500 370 250 30" "no word of a name that is wrong"
+# right of the window for the password, which stays until that was looked at
+is drawn "825 362 36 10" "no word of a name that is wrong"
 run 'cat /etc/hostname; uname -n'
 behind
-monitor "sendkey ret"
+key ret
 is plain "500 370 250 30" "the word of a wrong name is still there"
 push 700 207
 empties 2
@@ -129,10 +121,10 @@ apply
 shows server
 is drawn "500 370 250 30" "no word of a wrong name server"
 behind
-monitor "sendkey ret"
+key ret
 is plain "500 370 250 30" "the word of a wrong name server is still there"
 push 700 270
-monitor "sendkey end"
+key end
 press ".1"
 push 700 292
 press "10.0.2.3"
@@ -157,12 +149,12 @@ push 690 401
 press "255.255.255.0"
 push 690 423
 press "10.0.2.2"
-monitor "sendkey ret"
+key ret
 is drawn "502 440 200 14" "no word of a wrong address"
 push 690 379
 empties 1
 press "77"
-monitor "sendkey ret"
+key ret
 closed
 apply
 until_true '/boot/desk card eth0 | grep -q "10.0.2.77 255.255.255.0"'
@@ -179,7 +171,7 @@ is drawn "603 361 55 10" "the list has not the new settings"
 # turned off, and its settings stay for the next time
 modify off
 push 508 320
-monitor "sendkey ret"
+key ret
 closed
 apply
 is plain "723 361 55 10" "a card that is off has an address"
