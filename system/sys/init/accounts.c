@@ -1,8 +1,7 @@
 /*
  * The accounts, which the admin service (admind.c) keeps: /etc/passwd,
- * /etc/shadow and /etc/group. A file is written anew beside the old one and
- * renamed over it, so that there is always a whole one; the lines that a
- * change is not about stay as they are.
+ * /etc/shadow and /etc/group. The lines that a change is not about stay as
+ * they are.
  *
  * The people are the users from FIRST_USER on, as for the login window. Each
  * has a group of the same name and number. init makes the home when the user
@@ -27,6 +26,7 @@
 
 #include "accounts.h"
 #include "admin.h"
+#include "files.h"
 
 #define PASSWD		"/etc/passwd"
 #define SHADOW		"/etc/shadow"
@@ -49,70 +49,10 @@ struct change
 	int c_bFound;
 };
 
-/* Writes what is to stand for a line of the old file; pzLine is NULL at its
- * end */
-typedef void line_function( FILE *psFile, char *pzLine, struct change *psChange );
-
 static int rewrite( const char *pzPath, mode_t nMode, line_function *pWrite, struct change *psChange )
 {
-	char zNew[32];
-	char *pzLine = NULL;
-	size_t nSize = 0;
-	FILE *psOld;
-	FILE *psNew = NULL;
-	int nError = 0;
-	int nFile;
-
 	psChange->c_bFound = 0;
-	psOld = fopen( pzPath, "re" );
-	if ( psOld == NULL )
-	{
-		return( errno );
-	}
-	snprintf( zNew, sizeof( zNew ), "%s.new", pzPath );
-	unlink( zNew );
-	nFile = open( zNew, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600 );
-	if ( nFile < 0 || fchmod( nFile, nMode ) < 0 || ( psNew = fdopen( nFile, "w" ) ) == NULL )
-	{
-		nError = errno;
-		if ( nFile >= 0 )
-		{
-			close( nFile );
-			unlink( zNew );
-		}
-		fclose( psOld );
-		return( nError );
-	}
-	while ( getline( &pzLine, &nSize, psOld ) > 0 )
-	{
-		pzLine[strcspn( pzLine, "\n" )] = '\0';
-		pWrite( psNew, pzLine, psChange );
-	}
-	if ( ferror( psOld ) )
-	{
-		nError = EIO;
-	}
-	pWrite( psNew, NULL, psChange );
-	if ( fflush( psNew ) != 0 || fsync( nFile ) < 0 )
-	{
-		nError = errno;
-	}
-	else if ( ferror( psNew ) )
-	{
-		nError = EIO;
-	}
-	fclose( psNew );
-	fclose( psOld );
-	free( pzLine );
-	if ( nError == 0 && rename( zNew, pzPath ) < 0 )
-	{
-		nError = errno;
-	}
-	if ( nError != 0 )
-	{
-		unlink( zNew );
-	}
-	return( nError );
+	return( rewrite_file( pzPath, nMode, pWrite, psChange ) );
 }
 
 /* Whether the line is the entry of that name */
@@ -135,8 +75,9 @@ static char *get_field( char *pzLine, int nField )
 	return( pzLine );
 }
 
-static void write_passwd( FILE *psFile, char *pzLine, struct change *psChange )
+static void write_passwd( FILE *psFile, char *pzLine, void *pArgument )
 {
+	struct change *psChange = pArgument;
 	char *pzName;
 	char *pzRest;
 
@@ -162,8 +103,9 @@ static void write_passwd( FILE *psFile, char *pzLine, struct change *psChange )
 
 /* The password and the day of its change are new, the rest of an entry
  * stays */
-static void write_shadow( FILE *psFile, char *pzLine, struct change *psChange )
+static void write_shadow( FILE *psFile, char *pzLine, void *pArgument )
 {
+	struct change *psChange = pArgument;
 	const char *pzRest = "0:99999:7:::";
 
 	if ( pzLine != NULL && !is_entry( pzLine, psChange->c_pzUser ) )
@@ -179,8 +121,9 @@ static void write_shadow( FILE *psFile, char *pzLine, struct change *psChange )
 	}
 }
 
-static void write_group( FILE *psFile, char *pzLine, struct change *psChange )
+static void write_group( FILE *psFile, char *pzLine, void *pArgument )
 {
+	struct change *psChange = pArgument;
 	const char *pzMember;
 	const char *pzComma = "";
 	char *pzMembers;

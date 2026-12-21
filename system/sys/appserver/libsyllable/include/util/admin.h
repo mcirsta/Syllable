@@ -58,6 +58,11 @@ public:
 	status_t SetPassword( const String& cUser, const String& cPassword );
 	status_t ChangePassword( const String& cOld, const String& cNew );
 
+	status_t SetNetworkCard( const String& cCard, bool bUsed );
+	status_t SetNetworkCard( const String& cCard, bool bUsed, const String& cAddress, const String& cMask, const String& cGateway );
+	status_t SetHostName( const String& cName );
+	status_t SetNameServers( const String& cServers, const String& cDomain );
+
 private:
 	class Private;
 	Private* m;

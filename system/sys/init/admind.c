@@ -41,6 +41,8 @@
 
 #include "accounts.h"
 #include "admin.h"
+#include "files.h"
+#include "network.h"
 
 #define LISTEN_FILE	3		/* the socket, from init */
 #define MAX_CLIENTS	16
@@ -242,6 +244,7 @@ static int set_time_zone( const struct client *psClient, const char *pzZone )
 	char zPath[sizeof( ZONEINFO ) + ADMIN_TEXT];
 	char azMagic[4];
 	struct stat sStat;
+	int nError;
 	int nFile;
 	int bZone;
 
@@ -263,16 +266,12 @@ static int set_time_zone( const struct client *psClient, const char *pzZone )
 	{
 		return( EINVAL );
 	}
-	unlink( LOCALTIME ".new" );
-	if ( symlink( zPath, LOCALTIME ".new" ) < 0 || rename( LOCALTIME ".new", LOCALTIME ) < 0 )
+	nError = replace_link( zPath, LOCALTIME );
+	if ( nError == 0 )
 	{
-		int nError = errno;
-
-		unlink( LOCALTIME ".new" );
-		return( nError );
+		syslog( LOG_NOTICE, "%s set the time zone to %s", psClient->c_zUser, pzZone );
 	}
-	syslog( LOG_NOTICE, "%s set the time zone to %s", psClient->c_zUser, pzZone );
-	return( 0 );
+	return( nError );
 }
 
 static void answer( struct client *psClient, int nError )
@@ -339,6 +338,38 @@ static int do_account( const struct client *psClient, const char *pzUser )
 	return( nError );
 }
 
+/* A task for the network: does it, and has the log say so */
+static int do_network( const struct client *psClient )
+{
+	const struct admin_request *psRequest = &psClient->c_sRequest;
+	const char *pzName = psRequest->ar_zText;
+	const char *pzDone;
+	int nError;
+
+	switch ( psRequest->ar_nTask )
+	{
+	case ADMIN_SET_CARD:
+		pzDone = "changed the network card";
+		pzName = psRequest->ar_zName;
+		nError = set_card( pzName, psRequest->ar_nValue, psRequest->ar_zText );
+		break;
+	case ADMIN_SET_HOST_NAME:
+		pzDone = "set the name of the computer to";
+		nError = set_host_name( pzName );
+		break;
+	default:
+		pzDone = "set the name servers to";
+		nError = set_name_servers( pzName, psRequest->ar_zNew );
+		pzName = ( pzName[0] == '\0' ) ? "those of the network" : pzName;
+		break;
+	}
+	if ( nError == 0 )
+	{
+		syslog( LOG_NOTICE, "%s %s %s", psClient->c_zUser, pzDone, pzName );
+	}
+	return( nError );
+}
+
 /* Does the task that psClient asked for, and answers, or says when */
 static void do_task( struct client *psClient )
 {
@@ -398,6 +429,11 @@ static void do_task( struct client *psClient )
 		case ADMIN_SET_PASSWORD:
 			nError = do_account( psClient, psRequest->ar_zName );
 			break;
+		case ADMIN_SET_CARD:
+		case ADMIN_SET_HOST_NAME:
+		case ADMIN_SET_NAME_SERVERS:
+			nError = do_network( psClient );
+			break;
 		default:
 			nError = ENOSYS;
 			break;
@@ -442,6 +478,8 @@ int main( void )
 		fprintf( stderr, "admind: init starts it, with its socket as file %d\n", LISTEN_FILE );
 		return( 1 );
 	}
+	/* the programs that it starts do not get the socket */
+	fcntl( LISTEN_FILE, F_SETFD, FD_CLOEXEC );
 	signal( SIGPIPE, SIG_IGN );
 	openlog( "admind", 0, LOG_AUTHPRIV );
 	for ( i = 0; i < MAX_CLIENTS; ++i )

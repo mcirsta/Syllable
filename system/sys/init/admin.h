@@ -37,8 +37,23 @@ enum
 	ADMIN_SET_PASSWORD,
 	/* The user's own password, for everyone, without a proof before it.
 	 * ar_zText: the one they have; ar_zNew: the new one */
-	ADMIN_CHANGE_PASSWORD
+	ADMIN_CHANGE_PASSWORD,
+	/* A network card gets new settings, which it uses at once. ar_zName:
+	 * the card, such as "eth0"; ar_nValue: ADMIN_CARD_*; ar_zText, without
+	 * ADMIN_CARD_DHCP: its address, network mask and, if there is one,
+	 * gateway, divided by blanks */
+	ADMIN_SET_CARD,
+	/* ar_zText: the name of the computer */
+	ADMIN_SET_HOST_NAME,
+	/* ar_zText: up to 3 addresses of name servers, divided by blanks;
+	 * ar_zNew: the domain in which names without a dot are looked for, or
+	 * nothing. Without both: as the network says. */
+	ADMIN_SET_NAME_SERVERS
 };
+
+/* ar_nValue of ADMIN_SET_CARD */
+#define ADMIN_CARD_USED	1		/* from now on and after each start */
+#define ADMIN_CARD_DHCP	2		/* it gets its address from the network */
 
 struct admin_request
 {
@@ -54,7 +69,8 @@ struct admin_request
  * user is no administrator, EACCES for a wrong password or a task without
  * the proof, EINVAL for an argument that is not right; for the users also
  * EEXIST, ENOENT, and EBUSY for the user who asks and for the last
- * administrator. */
+ * administrator; for a card also ENODEV when it is not there, and EIO when it
+ * has the settings but could not use them. */
 struct admin_reply
 {
 	int32_t ar_nError;

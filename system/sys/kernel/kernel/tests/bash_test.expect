@@ -23,7 +23,7 @@ trap: USR1
 killed: 143
 umask: 0022
 type: builtin function file
-user: set localhost
+user: set syllable
 clock: yes
 trap: exit
 exit status 0

@@ -11,9 +11,10 @@
  * /proc is the kernel's proc file system.
  * The system log, toybox's syslogd, is started first
  * and waited for until programs can log; see start_log(). The start-up
- * script /etc/rc is run if there is one. When there is a network card, the DHCP client is
- * started on the first, eth0, as Syllable's own start did, and not waited
- * for.
+ * script /etc/rc is run if there is one. The system has its name from
+ * /etc/hostname. The network cards that /etc/network/interfaces says are
+ * used get their addresses (ifup.c); one that comes from the network is not
+ * waited for.
  *
  * The socket of the admin service, /run/admin, is listened on: when a
  * program connects to it, the service, /usr/libexec/admind, is started as
@@ -42,7 +43,6 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <limits.h>
-#include <net/if.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdio.h>
@@ -63,13 +63,13 @@
 
 #define SHELL	"/bin/bash"
 #define SCRIPT	"/etc/rc"
-#define DHCPC	"/sbin/dhcpc"
+#define IFUP	"/sbin/ifup"
+#define HOST_NAME	"/etc/hostname"
 #define SYSLOGD	"/bin/syslogd"
 #define KLOGD	"/bin/klogd"
 /* The socket of the system log. syslog() sends to /dev/log, which is made
  * a link to it: the device file system holds links but no sockets. */
 #define LOG_SOCKET	"/run/syslog"
-#define NETWORK_CARD	"eth0"
 #define HOME	"/root"
 /* The screen that the boot loader left in a graphics mode, for one program */
 #define FRAMEBUFFER	"/dev/graphics/framebuffer"
@@ -288,17 +288,36 @@ static void start_kernel_log( void )
 	start_service( apzArgs );
 }
 
-/* Starts the DHCP client on the first network card, if there is one. It
- * keeps the address, and logs to the system log.
+/* Gives the system the name in /etc/hostname, or leaves it "localhost".
+ */
+static void set_name( void )
+{
+	char zName[HOST_NAME_MAX + 2];
+	FILE *psFile = fopen( HOST_NAME, "re" );
+
+	if ( psFile == NULL )
+	{
+		return;
+	}
+	if ( fgets( zName, sizeof( zName ), psFile ) != NULL )
+	{
+		zName[strcspn( zName, " \t\r\n" )] = '\0';
+		if ( zName[0] != '\0' && sethostname( zName, strlen( zName ) ) < 0 )
+		{
+			printf( "init: the name %s: %s\n", zName, strerror( errno ) );
+		}
+	}
+	fclose( psFile );
+}
+
+/* Puts the network cards in use. The program does not wait for an address
+ * that comes from the network.
  */
 static void start_network( void )
 {
-	char *apzArgs[] = { DHCPC, "-d", NETWORK_CARD, NULL };
+	char *apzArgs[] = { IFUP, "-a", NULL };
 
-	if ( if_nametoindex( NETWORK_CARD ) != 0 )
-	{
-		start_service( apzArgs );
-	}
+	start_service( apzArgs );
 }
 
 /* Makes pzConsole the terminal of the calling process, with the modes
@@ -749,6 +768,7 @@ int main( int argc, char **argv )
 	setenv( "LOGNAME", "root", 1 );
 	setenv( "SHELL", SHELL, 1 );
 	chdir( "/" );
+	set_name();
 	start_log();
 	start_kernel_log();
 	run_script();

@@ -1,5 +1,5 @@
 TEST BEGIN
-node name: localhost
+node name: syllable
 sethostname syllable-pc: ok
 node name: syllable-pc
 gethostname: syllable-pc

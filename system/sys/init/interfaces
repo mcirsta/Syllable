@@ -1,0 +1,7 @@
+# The network cards: which are used, and how they get their addresses. The
+# page Network of the settings writes it; "ifup CARD" puts a change that was
+# made by hand in force. The syntax is that of Debian's interfaces(5), of
+# which "auto" and the methods "dhcp" and "static" are known.
+
+auto eth0
+iface eth0 inet dhcp

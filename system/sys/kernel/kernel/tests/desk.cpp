@@ -35,7 +35,9 @@
  *	then, with "refused" when the graphics driver does not have it
  *   desk admin USER PASSWORD|- [zone NAME|time SECONDS|
  *              add LOGIN NAME PASSWORD admin|user|edit LOGIN NAME admin|user|
- *              delete LOGIN|password LOGIN NEW|change OLD NEW]...
+ *              delete LOGIN|password LOGIN NEW|change OLD NEW|
+ *              card NAME dhcp|off|"[off] ADDRESS MASK GATEWAY"|host NAME|
+ *              servers "ADDRESS..." DOMAIN]...
  *	asks the admin service as the user, from root: proves who it is with
  *	the password, unless it is -, then asks for the tasks in turn, a time
  *	zone or a time in seconds since 1970; prints each answer, and whether
@@ -44,13 +46,18 @@
  *	connects to the admin service as the user, from root, and asks
  *	nothing; says when it is connected, and how soon the service closed
  *	the connection
+ *   desk card NAME
+ *	prints the address and the network mask of a network card, or "off"
  *   desk picture FILE.png|FILE.jpg WIDTH HEIGHT [BLOCK [ROWS]]
  *	writes a picture with blocks of BLOCK x BLOCK pixels, 100 if it is not
  *	given, red, green and blue in turn; a PNG file ends after about
  *	ROWS rows
  */
+#include <arpa/inet.h>
 #include <errno.h>
 #include <grp.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <sys/socket.h>
@@ -471,6 +478,35 @@ static int hold( const char *pzUser )
 	return ( 0 );
 }
 
+static int card( const char *pzName )
+{
+	struct ifaddrs *psFirst = NULL;
+
+	if ( getifaddrs( &psFirst ) < 0 )
+	{
+		perror( "getifaddrs" );
+		return ( 1 );
+	}
+	for ( struct ifaddrs *psCard = psFirst; psCard != NULL; psCard = psCard->ifa_next )
+	{
+		char zAddress[INET_ADDRSTRLEN], zMask[INET_ADDRSTRLEN];
+
+		if ( strcmp( psCard->ifa_name, pzName ) != 0 || psCard->ifa_addr == NULL || psCard->ifa_addr->sa_family != AF_INET )
+		{
+			continue;
+		}
+		if ( psCard->ifa_flags & IFF_UP )
+		{
+			printf( "%s has %s %s\n", pzName,
+				inet_ntop( AF_INET, &( ( struct sockaddr_in * )psCard->ifa_addr )->sin_addr, zAddress, sizeof( zAddress ) ),
+				inet_ntop( AF_INET, &( ( struct sockaddr_in * )psCard->ifa_netmask )->sin_addr, zMask, sizeof( zMask ) ) );
+			return ( 0 );
+		}
+	}
+	printf( "%s is off\n", pzName );
+	return ( 0 );
+}
+
 static int admin( const char *pzUser, const char *pzPassword, char **apzTasks )
 {
 	if ( !become( pzUser ) )
@@ -503,7 +539,8 @@ static int admin( const char *pzUser, const char *pzPassword, char **apzTasks )
 		{
 			const char *pzName;
 			int nCount;
-		} asTasks[] = { { "zone", 1 }, { "time", 1 }, { "add", 4 }, { "edit", 3 }, { "delete", 1 }, { "password", 2 }, { "change", 2 } };
+		} asTasks[] = { { "zone", 1 }, { "time", 1 }, { "add", 4 }, { "edit", 3 }, { "delete", 1 }, { "password", 2 }, { "change", 2 },
+			{ "card", 2 }, { "host", 1 }, { "servers", 2 } };
 		const char *pzTask = apzTasks[0];
 		char **a = apzTasks + 1;
 		int nCount = -1;
@@ -545,6 +582,27 @@ static int admin( const char *pzUser, const char *pzPassword, char **apzTasks )
 		else if ( strcmp( pzTask, "password" ) == 0 )
 		{
 			nResult = cAdmin.SetPassword( a[0], a[1] );
+		}
+		else if ( strcmp( pzTask, "card" ) == 0 && ( strcmp( a[1], "dhcp" ) == 0 || strcmp( a[1], "off" ) == 0 ) )
+		{
+			nResult = cAdmin.SetNetworkCard( a[0], strcmp( a[1], "dhcp" ) == 0 );
+		}
+		else if ( strcmp( pzTask, "card" ) == 0 )
+		{
+			char zAddress[32] = "", zMask[32] = "", zGateway[32] = "";
+
+			const bool bUsed = strncmp( a[1], "off ", 4 ) != 0;
+
+			sscanf( a[1] + ( bUsed ? 0 : 4 ), "%31s %31s %31s", zAddress, zMask, zGateway );
+			nResult = cAdmin.SetNetworkCard( a[0], bUsed, zAddress, zMask, zGateway );
+		}
+		else if ( strcmp( pzTask, "host" ) == 0 )
+		{
+			nResult = cAdmin.SetHostName( a[0] );
+		}
+		else if ( strcmp( pzTask, "servers" ) == 0 )
+		{
+			nResult = cAdmin.SetNameServers( a[0], a[1] );
 		}
 		else
 		{
@@ -608,6 +666,10 @@ int main( int argc, char **argv )
 	{
 		return ( close_windows( 0 ) );
 	}
+	if ( argc == 3 && strcmp( argv[1], "card" ) == 0 )
+	{
+		return ( card( argv[2] ) );
+	}
 	if ( argc == 3 && strcmp( argv[1], "hold" ) == 0 )
 	{
 		return ( hold( argv[2] ) );
@@ -624,8 +686,9 @@ int main( int argc, char **argv )
 	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off |\n"
 		"       copy|move|replace|keep NEW OLD | delete PATH |\n"
 		"       admin USER PASSWORD|- [zone NAME|time SECONDS|add LOGIN NAME PASSWORD admin|user|\n"
-		"             edit LOGIN NAME admin|user|delete LOGIN|password LOGIN NEW|change OLD NEW]... |\n"
-		"       hold USER |\n"
+		"             edit LOGIN NAME admin|user|delete LOGIN|password LOGIN NEW|change OLD NEW|\n"
+		"             card NAME dhcp|off|\"[off] ADDRESS MASK GATEWAY\"|host NAME|servers \"ADDRESS...\" DOMAIN]... |\n"
+		"       hold USER | card NAME |\n"
 		"       picture FILE WIDTH HEIGHT [BLOCK [ROWS]]\n" );
 	return ( 2 );
 }

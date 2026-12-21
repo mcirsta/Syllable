@@ -108,7 +108,7 @@ public:
 		String cText;
 		String cName;
 		String cNew;
-		bool bValue = false;
+		int nValue = 0;
 	};
 
 	/* One request at a time on the connection, whichever thread asks */
@@ -136,7 +136,7 @@ public:
 		}
 		memset( &sRequest, 0, sizeof( sRequest ) );
 		sRequest.ar_nTask = cRequest.nTask;
-		sRequest.ar_nValue = cRequest.bValue;
+		sRequest.ar_nValue = cRequest.nValue;
 		sRequest.ar_nTime = cRequest.nTime;
 		memcpy( sRequest.ar_zText, cRequest.cText.c_str(), cRequest.cText.size() );
 		memcpy( sRequest.ar_zName, cRequest.cName.c_str(), cRequest.cName.size() );
@@ -293,7 +293,7 @@ status_t Admin::SetTimeZone( const String& cZone )
  *****************************************************************************/
 status_t Admin::AddUser( const String& cUser, const String& cName, const String& cPassword, bool bAdministrator )
 {
-	return( m->Task( { .nTask = ADMIN_ADD_USER, .cText = cName, .cName = cUser, .cNew = cPassword, .bValue = bAdministrator } ) );
+	return( m->Task( { .nTask = ADMIN_ADD_USER, .cText = cName, .cName = cUser, .cNew = cPassword, .nValue = bAdministrator } ) );
 }
 
 /** Changes the full name of a user, and whether they are an administrator.
@@ -302,7 +302,7 @@ status_t Admin::AddUser( const String& cUser, const String& cName, const String&
  *****************************************************************************/
 status_t Admin::EditUser( const String& cUser, const String& cName, bool bAdministrator )
 {
-	return( m->Task( { .nTask = ADMIN_EDIT_USER, .cText = cName, .cName = cUser, .bValue = bAdministrator } ) );
+	return( m->Task( { .nTask = ADMIN_EDIT_USER, .cText = cName, .cName = cUser, .nValue = bAdministrator } ) );
 }
 
 /** Deletes a user, whose files stay.
@@ -330,4 +330,55 @@ status_t Admin::SetPassword( const String& cUser, const String& cPassword )
 status_t Admin::ChangePassword( const String& cOld, const String& cNew )
 {
 	return( m->Ask( { .nTask = ADMIN_CHANGE_PASSWORD, .cText = cOld, .cNew = cNew } ) );
+}
+
+/** Has a network card get its address from the network.
+ * \par Description:
+ *	The card uses the new settings at once, and after each start of the
+ *	system. The answer does not wait for the address, which can take a while.
+ *	It fails with ENODEV when there is no such card, and with EIO when the
+ *	card has the settings but could not use them.
+ * \param cCard the name of the card, such as "eth0".
+ * \param bUsed whether the card is used at all.
+ *****************************************************************************/
+status_t Admin::SetNetworkCard( const String& cCard, bool bUsed )
+{
+	return( m->Task( { .nTask = ADMIN_SET_CARD, .cName = cCard, .nValue = ADMIN_CARD_DHCP | ( bUsed ? ADMIN_CARD_USED : 0 ) } ) );
+}
+
+/** Gives a network card a fixed address.
+ * \par Description:
+ *	It fails as the function above does, and with EINVAL when the address
+ *	or the gateway is not one of a computer in the network of the mask.
+ * \param cAddress the address, such as "192.168.1.5". It and the mask may be
+ *	"" for a card that is not used.
+ * \param cMask the mask of its network, such as "255.255.255.0".
+ * \param cGateway the way out of that network, or "" when there is none.
+ *****************************************************************************/
+status_t Admin::SetNetworkCard( const String& cCard, bool bUsed, const String& cAddress, const String& cMask, const String& cGateway )
+{
+	const String cNone( "0.0.0.0" );
+
+	return( m->Task( { .nTask = ADMIN_SET_CARD,
+			   .cText = ( cAddress == "" ? cNone : cAddress ) + " " + ( cMask == "" ? cNone : cMask ) + " " + cGateway, .cName = cCard,
+			   .nValue = bUsed ? ADMIN_CARD_USED : 0 } ) );
+}
+
+/** Gives the computer another name.
+ * \param cName letters, digits and "-", 63 at most.
+ *****************************************************************************/
+status_t Admin::SetHostName( const String& cName )
+{
+	return( m->Task( { .nTask = ADMIN_SET_HOST_NAME, .cText = cName } ) );
+}
+
+/** Sets which servers are asked for the addresses of names.
+ * \param cServers up to 3 addresses, divided by blanks.
+ * \param cDomain the domain in which names without a dot are looked for, or
+ *	"". When both are "", the servers and the domain are those that the
+ *	network says.
+ *****************************************************************************/
+status_t Admin::SetNameServers( const String& cServers, const String& cDomain )
+{
+	return( m->Task( { .nTask = ADMIN_SET_NAME_SERVERS, .cText = cServers, .cNew = cDomain } ) );
 }

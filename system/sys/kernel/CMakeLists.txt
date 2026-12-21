@@ -1230,7 +1230,9 @@ if(SYLLABLE_USERLAND)
                 ${image_dir}/root/root ${image_dir}/root/home ${image_dir}/root/var/lib
                 ${image_dir}/root/usr/libexec
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
-        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/usr/libexec/admind ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/usr/libexec/admind ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/network.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/files.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/ifup ${CMAKE_CURRENT_SOURCE_DIR}/../init/ifup.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/files.c
+        COMMAND ${CMAKE_COMMAND} -E create_symlink ifup ${image_dir}/root/sbin/ifdown
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/dhcpc ${dhcpc_source}
         # Limine's installer, which the install library runs
@@ -1260,6 +1262,9 @@ if(SYLLABLE_USERLAND)
         ${app_commands}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hostname ${image_dir}/root/etc/hostname
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/etc/network
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces ${image_dir}/root/etc/network/interfaces
         # The accounts: root, and the user syllable, each with the name for a
         # password (owner), until an installer asks for them. Only root may
         # read the passwords, and only root enters its home.
@@ -1291,7 +1296,9 @@ if(SYLLABLE_USERLAND)
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
         DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
-                ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
+                ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${CMAKE_CURRENT_SOURCE_DIR}/../init/hostname
+                ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/../init/ifup.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/files.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/files.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/network.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/network.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/passwd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/group
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/shadow
@@ -1526,7 +1533,7 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(sysinfo_test desk sysinfo -DDESKTOP=ON)
         # the admin service, which init starts for a program that asks it for
         # a task of root's, as an administrator or not
-        add_disk_program_test(admin_test desk admin)
+        add_disk_program_test(admin_test desk admin "-DQEMU_ARGS=-nic user,model=rtl8139,domainname=example.org")
         # the mice that the application server reads, moved by QEMU: the
         # PS/2 one, and a USB one on UHCI
         add_disk_program_test(mouse_ps2_test mouse mouse -DTALK_ENV=MOUSE=ps2)
