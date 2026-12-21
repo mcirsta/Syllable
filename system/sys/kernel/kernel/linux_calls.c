@@ -2940,6 +2940,7 @@ static const void *const g_apLinuxCalls[] = {
 	[145] = sys_readv,
 	[146] = sys_writev,
 	[147] = sys_getsid,
+	[148] = sys_fsync,	// fdatasync: the file systems write all of a volume
 	[158] = sys_sched_yield,
 	[162] = sys_linux_nanosleep,
 	[168] = sys_linux_poll,

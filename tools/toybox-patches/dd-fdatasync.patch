@@ -1,0 +1,32 @@
+dd conv=fdatasync, as GNU dd has it: the tests write a file with
+fdatasync() from the shell (power_cut_test, fsync_test).
+
+--- a/toys/posix/dd.c
++++ b/toys/posix/dd.c
+@@ -39,7 +39,7 @@
+       notrunc  Don't truncate output    noerror  Continue after read errors
+       sync     Zero pad short reads     fsync    Flush output to disk at end
+       sparse   Seek past zeroed output  excl     Fail if output file exists
+-      nocreat  Fail if of=FILE missing
++      nocreat  Fail if of=FILE missing  fdatasync Flush output data at end
+ */
+ 
+ #define FOR_dd
+@@ -56,7 +56,7 @@
+ };
+ 
+ static const struct dd_flag dd_conv[] = TAGGED_ARRAY(DD_conv,
+-  {"fsync"}, {"noerror"}, {"notrunc"}, {"sync"}, {"nocreat"}, // TODO sparse excl
++  {"fsync"}, {"noerror"}, {"notrunc"}, {"sync"}, {"nocreat"}, {"fdatasync"}, // TODO sparse excl
+ );
+ 
+ static const struct dd_flag dd_iflag[] = TAGGED_ARRAY(DD_iflag,
+@@ -283,6 +283,8 @@
+     count -= minof(len, count);
+   }
+   if ((conv & _DD_conv_fsync) && fsync(ofd)) perror_exit("%s: fsync", oname);
++  if ((conv & _DD_conv_fdatasync) && fdatasync(ofd))
++    perror_exit("%s: fdatasync", oname);
+ 
+   if (CFG_TOYBOX_FREE) {
+     close(ifd);
