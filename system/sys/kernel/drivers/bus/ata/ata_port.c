@@ -243,6 +243,7 @@ status_t ata_port_start_dma( ATA_port_s* psPort )
 	
 	ATA_READ_DMA_REG( psPort, ATA_REG_DMA_CONTROL, nControl )
 	psPort->bIRQError = false;
+	psPort->bDeviceError = false;
 	reset_semaphore( psPort->hIRQWait, 0 );
 	ATA_WRITE_DMA_REG( psPort, ATA_REG_DMA_CONTROL, nControl | ATA_DMA_CONTROL_START )
 	
@@ -277,6 +278,10 @@ status_t ata_port_start_dma( ATA_port_s* psPort )
 	
 	printk( "Finished DMA Control %x DMA Status %x Dev %x\n", (uint)nControl, (uint)nStatus, (uint)nDevControl );	
 #endif	
+	/* -EIO: the drive refused the command, which is not tried again and
+	 * leaves DMA on; -1: the transfer failed */
+	if( psPort->bDeviceError )
+		return( -EIO );
 	return( psPort->bIRQError ? -1 : 0 );
 }
 

@@ -270,6 +270,8 @@ dma_again:
 				/* Start transfer */
 				nReturn = psPort->sOps.start_dma( psPort );
 				
+				if( nReturn == -EIO )
+					goto err;
 				if( nReturn != 0 )
 					goto pio;
 					
@@ -683,6 +685,11 @@ dma_again:
 		/* Start transfer */
 		nReturn = psPort->sOps.start_dma( psPort );
 		
+		/* the drive refused it, a write to a bad sector among them */
+		if( nReturn == -EIO ) {
+			printk( "Error: the drive refused the DMA command %i\n", nCommand );
+			goto err;
+		}
 		if( nReturn != 0 && nRetry++ >= 3 ) {
 			kerndbg( KERN_FATAL, "Failed to execute the dma command\n" );
 			goto pio;
@@ -743,6 +750,24 @@ dma_again:
 		if( nRetry >= 3 ) {
 			kerndbg( KERN_FATAL, "Packet with command %i timed out\n", psCmd->nCmd[ATA_REG_COMMAND] );
 			goto err;
+		}
+		/* A write is done when the drive has written the last sector:
+		 * it may refuse it then. */
+		if( bWrite )
+		{
+			uint8 nStatus;
+
+			if( ata_io_wait( psPort, ATA_STATUS_BUSY, 0 ) != 0 )
+			{
+				kerndbg( KERN_FATAL, "Error: Device still busy after write request\n" );
+				goto err;
+			}
+			ATA_READ_REG( psPort, ATA_REG_STATUS, nStatus )
+			if( nStatus & ( ATA_STATUS_ERROR | ATA_STATUS_DF ) )
+			{
+				printk( "Error: the drive refused the write (status 0x%x)\n", (uint)nStatus );
+				goto err;
+			}
 		}
 		psCmd->nStatus = psCmd->nError = 0;
 		goto end;

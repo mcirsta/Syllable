@@ -291,6 +291,7 @@ struct ATA_port_t
 	sem_id hPortLock; /* Port lock (controller) */
 	sem_id hIRQWait; /* Interrupt wait (controller) */
 	bool bIRQError; /* Interrupt error (controller) */
+	bool bDeviceError; /* the drive refused the DMA command: ERR or DF (controller) */
 	uint8* pDMATable; /* DMA table buffer (controller) */
 	
 	ATA_cmd_buf_s* psCmdBuf; /* Command buffer */

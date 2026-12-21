@@ -159,6 +159,27 @@ status_t ata_pci_wait( ATA_port_s* psPort, int nMask, int nValue )
 	return( -1 );
 }
 
+/* The interrupt is the channel's, registered with its first port, but the
+ * command it ends may be the other port's: both are told, and only the one
+ * that waits for it looks (a channel does one command at a time). */
+static void ata_pci_channel_error( ATA_port_s* psPort, bool bDevice )
+{
+	ATA_controller_s* psCtrl = psPort->psCtrl;
+	int i;
+
+	for( i = 0; i < psCtrl->nPortsPerChannel; i++ )
+	{
+		ATA_port_s* psTmp = psCtrl->psPort[psPort->nChannel * psCtrl->nPortsPerChannel + i];
+
+		if( psTmp == NULL )
+			continue;
+		if( bDevice )
+			psTmp->bDeviceError = true;
+		else
+			psTmp->bIRQError = true;
+	}
+}
+
 int ata_pci_interrupt( int nIrq, void *pPort, SysCallRegs_s* psRegs )
 {
 	ATA_port_s* psPort = pPort;
@@ -194,13 +215,17 @@ int ata_pci_interrupt( int nIrq, void *pPort, SysCallRegs_s* psRegs )
 	ATA_READ_REG( psPort, ATA_REG_STATUS, nDevStatus )
 	if( nDevStatus & ATA_STATUS_BUSY )
 		kerndbg( KERN_WARNING, "Warning: Drive status still busy after DMA transfer\n" );
+	/* The drive did not do the command, a write it could not do among
+	 * them: the transfer itself may have gone well. */
+	if( nDevStatus & ( ATA_STATUS_ERROR | ATA_STATUS_DF ) )
+		ata_pci_channel_error( psPort, true );
 
 	/* Clear status */	
 	ATA_WRITE_DMA_REG( psPort, ATA_REG_DMA_STATUS, nStatus )
 	if( nStatus & ATA_DMA_STATUS_ERROR )
 	{
 		kerndbg( KERN_FATAL, "Error: ATA/ATAPI DMA transfer failed\n" );
-		psPort->bIRQError = true;
+		ata_pci_channel_error( psPort, false );
 	}
 	unlock_semaphore( psPort->hIRQWait );
 	
