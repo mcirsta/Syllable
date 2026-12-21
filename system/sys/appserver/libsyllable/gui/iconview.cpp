@@ -334,7 +334,7 @@ public:
 			m_vLastYPos = ( nCurrent >= m_nIconsPerRow ? m_cIcons[m_nIconsPerRow-1]->m_cPosition.y : vY) + m_vIconHeight;
 		} else if( m_eType == VIEW_DETAILS ) {
 			m_vLastXPos = cViewFrame.left + 5 + m_vIconWidth;
-			m_vLastYPos = vY + m_vIconHeight;
+			m_vLastYPos = vY - 3;	/* vY is after the last row, which is 3 larger than its icon all around */
 		} else {   /* VIEW_ICONS or VIEW_ICONS_DESKTOP */
 			m_vLastYPos = vY + ( nCurrent % m_nIconsPerRow == 0 ? 0 : m_vIconHeight );
 			m_vLastXPos = ( nCurrent >= m_nIconsPerRow ? m_cIcons[m_nIconsPerRow-1]->m_cPosition.x : vX ) + m_vIconWidth;
