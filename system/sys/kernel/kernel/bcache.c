@@ -647,6 +647,10 @@ void release_cache_blocks( int nBlockSize )
 		flush_block_list( apsBlockList, nCount, false );
 		LOCK( g_sBlockCache.bc_hLock );
 	}
+	if ( nCount > 0 )
+	{
+		wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
+	}
 	for ( count_t i = 0; i < nCount; ++i )
 	{
 		psBlock = apsBlockList[i];
@@ -1497,6 +1501,23 @@ status_t maybe_cached_write( dev_t nDev, off_t nBlockNum, const void *pBuffer,
 	return nError;
 }
 
+/* Whether another thread writes a dirty block of the device at this
+ * moment (the cache flusher, or a flush of its own), with bc_hLock held. */
+static bool is_device_being_flushed( dev_t nDevice, bool bOnlyLoggedBlocks, bool bFlushLocked )
+{
+	CacheBlock_s *psBuffer;
+
+	for ( psBuffer = ( bFlushLocked ? g_sBlockCache.bc_sLocked.cl_psLRU : g_sBlockCache.bc_sNormal.cl_psLRU ); NULL != psBuffer; psBuffer = psBuffer->cb_psNext )
+	{
+		if ( psBuffer->cb_nDevice == nDevice && ( psBuffer->cb_nFlags & ( CBF_BUSY | CBF_DIRTY ) ) == ( CBF_BUSY | CBF_DIRTY ) &&
+		     ( !bOnlyLoggedBlocks || psBuffer->cb_pFunc != NULL ) )
+		{
+			return ( true );
+		}
+	}
+	return ( false );
+}
+
 static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bool bFlushLocked )
 {
 	CacheBlock_s *pasIoList[BC_FLUSH_SIZE];
@@ -1551,6 +1572,7 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
 			{
 				pasIoList[j]->cb_nFlags &= ~CBF_BUSY;
 			}
+			wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
 			i = 0;
 		}
 		pasIoList[i++] = psBuffer;
@@ -1569,7 +1591,17 @@ static status_t do_flush_device_cache( dev_t nDevice, bool bOnlyLoggedBlocks, bo
 		{
 			pasIoList[j]->cb_nFlags &= ~CBF_BUSY;
 		}
-
+		wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
+	}
+	/* A dirty block that another thread writes at this moment was left
+	 * out above: it is waited for, so that it too is on the disk, or has
+	 * failed (get_device_write_errors()), once this returns (fsync()). The
+	 * wait is short: one write, and nothing that thread does needs what the
+	 * caller holds. */
+	while ( is_device_being_flushed( nDevice, bOnlyLoggedBlocks, bFlushLocked ) )
+	{
+		unlock_and_suspend_ex( g_sBlockCache.bc_hFlushDone, g_sBlockCache.bc_hLock, SEM_NOSIG, INFINITE_TIMEOUT );
+		LOCK( g_sBlockCache.bc_hLock );
 	}
 	UNLOCK( g_sBlockCache.bc_hLock );
 	return ( nError );
@@ -1672,6 +1704,7 @@ status_t flush_cache_block( dev_t nDev, off_t nBlockNum )
 	{
 		pasIoList[i]->cb_nFlags &= ~CBF_BUSY;
 	}
+	wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
       done:
 	UNLOCK( g_sBlockCache.bc_hLock );
 	return ( nError );
@@ -1868,6 +1901,7 @@ void flush_block_cache( void )
 			{
 				pasIoList[j]->cb_nFlags &= ~CBF_BUSY;
 			}
+			wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
 
 			i = 0;
 		}
@@ -1884,6 +1918,7 @@ void flush_block_cache( void )
 		{
 			pasIoList[j]->cb_nFlags &= ~CBF_BUSY;
 		}
+		wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
 	}
 	UNLOCK( g_sBlockCache.bc_hLock );
 }
@@ -1967,6 +2002,7 @@ static status_t cache_flusher( void *pData  __attribute__ ((unused)) )
 			{
 				pasIoList[j]->cb_nFlags &= ~CBF_BUSY;
 			}
+			wakeup_sem( g_sBlockCache.bc_hFlushDone, true );
 		}
 		if ( atomic_read( &g_sSysBase.ex_nFreePageCount ) < 4096 )
 		{
@@ -2013,6 +2049,7 @@ void init_block_cache( void )
 	init_hash_table( &g_sBlockCache.bc_sHashTab );
 
 	g_sBlockCache.bc_hLock = create_semaphore( "bcache_lock", 1, SEM_WARN_DBL_LOCK );
+	g_sBlockCache.bc_hFlushDone = create_semaphore( "bcache_flush_done", 0, 0 );
 
 	hFlusherThread = spawn_kernel_thread( "bcache_flusher", cache_flusher, 0, DEFAULT_KERNEL_STACK, NULL );
 	if ( hFlusherThread >= 0 )
