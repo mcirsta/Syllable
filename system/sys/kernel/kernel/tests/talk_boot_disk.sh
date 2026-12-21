@@ -39,8 +39,7 @@ expect "typed2"
 # does not make up for repeats it missed, as Linux does not: the test wants
 # at least 3, which a key that did not repeat cannot give.
 press 'echo '
-monitor "sendkey x 1500"
-sleep 2
+hold x 1500
 keys '>/boot/held'
 say 'while [ ! -f /boot/held ]; do sleep 1; done; read held < /boot/held; if [ ${#held} -ge 3 ] && [ ${#held} -le 60 ]; then echo repeated$((1+1)); else echo "held ${#held}: $held"; fi\n'
 expect "repeated2"

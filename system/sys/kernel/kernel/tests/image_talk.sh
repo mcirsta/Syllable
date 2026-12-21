@@ -41,6 +41,7 @@ then
 fi
 
 seen=0		# bytes of the output that expect() has dealt with
+busy=0		# when QEMU is done with the last hold(), in seconds
 failed=""
 
 # expect TEXT [SECONDS]: waits until TEXT comes, after what was seen before;
@@ -91,7 +92,18 @@ monitor()
 # QEMU stands still while a key is held, the key comes again
 key()
 {
+	now=$(date +%s)
+	[ $busy -gt $now ] && sleep $((busy - now))
 	monitor "sendkey $1 1" && sleep 0.2
+}
+
+# hold NAME TIME: holds that key, or keys (ctrl-x), for TIME ms or longer. QEMU
+# waits so long each time that one goes down or up, and does what comes later
+# only then, all at once: that is more than its keyboards hold, so key() waits.
+hold()
+{
+	ends=$(echo "$1" | tr - '\n' | wc -l)
+	monitor "sendkey $1 $2" && busy=$(($(date +%s) + ends * 2 * $2 / 1000 + 1))
 }
 
 # press TEXT: types TEXT on the keyboard of the machine

@@ -15,8 +15,7 @@ keys 'echo k>/boot/usbtyped'
 say 'while [ ! -f /boot/usbtyped ]; do sleep 1; done; echo typed$((1+1))\n'
 expect "typed2"
 press 'echo '
-monitor "sendkey x 1500"
-sleep 2
+hold x 1500
 keys '>/boot/usbheld'
 say 'while [ ! -f /boot/usbheld ]; do sleep 1; done; read held < /boot/usbheld; if [ ${#held} -ge 3 ] && [ ${#held} -le 60 ]; then echo repeated$((1+1)); else echo "held ${#held}: $held"; fi\n'
 expect "repeated2"

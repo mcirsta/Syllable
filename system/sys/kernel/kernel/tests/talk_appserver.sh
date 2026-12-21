@@ -28,7 +28,7 @@ corner()
 
 # a key that is down on the console when the server takes the keyboards:
 # the server gets its release, and the console must not repeat it for ever
-monitor "sendkey x $((5000 * ${SYLLABLE_TEST_TIME_SCALE:-1}))"
+hold x $((5000 * ${SYLLABLE_TEST_TIME_SCALE:-1}))
 say '/usr/bin/appserver > /boot/appserver.log 2>&1 &\n'
 expect "# "
 # it has drawn the screen once it looks for its input drivers, the last
@@ -71,7 +71,7 @@ fi
 say 'stty size < /dev/tty1; echo size$((2+3))\n'
 expect "size5"
 keys 'echo l>/boot/lost'
-monitor "sendkey ctrl-alt-backspace 1500"
+hold ctrl-alt-backspace 1500
 say 'loads() { grep -c "^Load config" /boot/appserver.log; }; until [ $(loads) -ge 5 ]; do sleep 0.2; done; sleep 2; n=$(loads); sleep 1; m=$(loads); echo loads $n $m; [ $n = $m ] && echo loaded$((1+1))\n'
 expect "loaded2" 40
 
