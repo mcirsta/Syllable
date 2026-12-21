@@ -194,6 +194,9 @@ int do_exit( int nErrorCode )
 	}
 	futex_thread_exit( psThread );
 	timer_thread_exit( psThread->tr_hThreadID );
+	/* as Linux, the locks go when the thread ends, not when its parent
+	   reaps it: a parent may wait for a lock of its child (F_SETLKW) */
+	flock_thread_died( psThread );
 
 	psThread->tr_nExitCode = nErrorCode;
 

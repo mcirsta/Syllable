@@ -111,7 +111,6 @@ struct _FileLockRec
 {
 	FileLockRec_s *fl_psNextWaiter;
 	FileLockRec_s *fl_psPrevWaiter;
-	sem_id fl_hLockQueue;
 	thread_id fl_hOwner;
 	int fl_nMode;
 	off_t fl_nStart;

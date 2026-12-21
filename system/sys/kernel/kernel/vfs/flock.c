@@ -33,6 +33,16 @@
 
 static FileLockRec_s *g_psFirstFileLock = NULL;
 static sem_id g_hFileLockMutex = -1;
+/* The threads that wait for a lock (F_SETLKW) wait here, all of them: a lock
+ * that goes away or changes wakes them all, and each looks again with
+ * g_hFileLockMutex locked. A queue of each lock was deleted with it under
+ * its waiters, and a lock that changed woke none. */
+static sem_id g_hFileLockQueue = -1;
+
+static void wake_lock_waiters( void )
+{
+	wakeup_sem( g_hFileLockQueue, true );
+}
 
 /*****************************************************************************
  * NAME:
@@ -140,20 +150,9 @@ static void adjust_lock( FileLockRec_s *psNewLock, FileLockRec_s *psOldLock )
 
 static void restart_waiters( Inode_s *psInode, FileLockRec_s *psNewLock )
 {
-	FileLockRec_s *psLock;
-
-	for ( psLock = psInode->i_psFirstLock; psLock != NULL; psLock = psLock->fl_psNextInInode )
-	{
-		if( locks_overlap( psLock, psNewLock ) )
-		{
-			/* Unlock the wait queue for the overlapping lock. This will cause the thread
-			   to wakeup and re-start the process of acquiring its lock. Note that because
-			   we currently hold g_hFileLockMutex, any threads we wake here wont restart
-			   until we're done and the new lock has been added. */
-
-			wakeup_sem( psLock->fl_hLockQueue, true );
-		}
-	}
+	/* The waiters look again. Because we hold g_hFileLockMutex they do
+	   not run until we're done and the new lock has been added. */
+	wake_lock_waiters();
 }
 
 static void add_lock_global( FileLockRec_s *psLock )
@@ -255,12 +254,6 @@ FileLockRec_s *create_file_lock( Inode_s *psInode, thread_id hOwner, int nMode )
 	{
 		return ( NULL );
 	}
-	psLock->fl_hLockQueue = create_semaphore( "flock_queue", 0, 0 );
-	if ( psLock->fl_hLockQueue < 0 )
-	{
-		kfree( psLock );
-		return ( NULL );
-	}
 	psLock->fl_psInode = psInode;
 	psLock->fl_hOwner = hOwner;
 	psLock->fl_nMode = nMode;
@@ -307,9 +300,8 @@ void delete_file_lock( FileLockRec_s *psLock )
 		{
 			rem_lock_waiter( psLock, psLock->fl_psNextWaiter );
 		}
-		wakeup_sem( psLock->fl_hLockQueue, true );
+		wake_lock_waiters();
 	}
-	delete_semaphore( psLock->fl_hLockQueue );
 	put_inode( psLock->fl_psInode );
 	kfree( psLock );
 }
@@ -326,12 +318,13 @@ static int insert_lock( Inode_s *psInode, FileLockRec_s *psLock, bool bInsert )
 	// If the list is empty we just insert the node and return
 	if ( psInode->i_psFirstLock == NULL )
 	{
+		/* unlocking passes a lock of its stack, which is never listed */
 		if ( bInsert )
 		{
 			psInode->i_psFirstLock = psLock;
 			psLock->fl_psNextInInode = NULL;
+			add_lock_global( psLock );
 		}
-		add_lock_global( psLock );
 		return ( 0 );
 	}
 	// Locks are sorted on owner firts and then range, so we must fine the first lock belonging to us.
@@ -393,9 +386,13 @@ static int insert_lock( Inode_s *psInode, FileLockRec_s *psLock, bool bInsert )
 			psIter->fl_psNextInInode = psExtraLock;
 
 			add_lock_global( psExtraLock );
+			/* what was between is free, or of another mode */
+			wake_lock_waiters();
 			break;
 		}
-		// Ok, we have a partial overlapping lock.
+		// Ok, we have a partial overlapping lock. What it no longer covers
+		// is free, or of another mode.
+		wake_lock_waiters();
 		if ( psIter->fl_nStart < psLock->fl_nStart )
 		{
 			// Truncate the old lock in the end
@@ -494,7 +491,8 @@ int lock_inode_record( Inode_s *psInode, off_t nStart, off_t nEnd, int nMode, bo
 		}
 
 		add_lock_waiter( psLock, psNewLock );
-		nError = unlock_and_suspend( psLock->fl_hLockQueue, g_hFileLockMutex );
+		/* only a signal ends the wait, with -EINTR */
+		nError = unlock_and_suspend( g_hFileLockQueue, g_hFileLockMutex );
 		LOCK( g_hFileLockMutex );
 		// Not that psLock might have been deleted at this stage!
 		// This is detected by rem_lock_waiter() but be sure to not
@@ -600,4 +598,5 @@ void flock_thread_died( Thread_s *psThread )
 void init_flock( void )
 {
 	g_hFileLockMutex = create_semaphore( "flock_mutex", 1, 0 );
+	g_hFileLockQueue = create_semaphore( "flock_queue", 0, 0 );
 }

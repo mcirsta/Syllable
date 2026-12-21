@@ -787,6 +787,8 @@ if(SYLLABLE_USERLAND)
         -netdev hubport,id=card1,hubid=0 -device pcnet,netdev=card1)
     add_musl_test(udp_cards)
     unset(MUSL_TEST_HARDWARE)
+    # fcntl() locks that wait (kernel/vfs/flock.c)
+    add_musl_test(file_locks)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"

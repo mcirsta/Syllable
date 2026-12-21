@@ -1,0 +1,13 @@
+TEST BEGIN
+unlock with no locks: ok
+write lock, open for reading: Bad file descriptor
+read lock, open for reading: ok
+read lock, open for writing: Bad file descriptor
+lock of type 7: Invalid argument
+F_SETLK while another holds it: ok
+F_SETLKW, the holder ends: ok
+F_SETLKW of a part that the holder unlocks: ok
+the holder still lives: yes
+F_SETLKW ended by a signal: Interrupted system call
+exit status 0
+TEST END

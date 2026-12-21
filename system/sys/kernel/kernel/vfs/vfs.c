@@ -4629,6 +4629,16 @@ static int lock_file( File_s *psFile, bool bWait, struct flock *psLock )
 	off_t nStart;
 	off_t nEnd;
 
+	/* as Linux: a write lock wants the file open for writing, a read lock
+	 * open for reading */
+	if ( psLock->l_type != F_RDLCK && psLock->l_type != F_WRLCK )
+	{
+		return ( -EINVAL );
+	}
+	if ( is_open_for( psFile, psLock->l_type == F_WRLCK ? O_WRONLY : O_RDONLY ) == false )
+	{
+		return ( -EBADF );
+	}
 	nStart = get_real_position( psFile, psLock->l_whence, psLock->l_start );
 	if ( nStart < 0 )
 	{
