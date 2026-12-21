@@ -1051,6 +1051,44 @@ int afs_sync( void *pVolume )
 	return ( flush_device_cache( psVolume->av_nDevice, false ) );
 }
 
+/** Write a file of an AFS volume to the disk (fsync(), fdatasync())
+ * \par Description:
+ * A write changes the file's size only in memory, and the inode is written
+ * when the file is closed: it is written here first, in a transaction of
+ * its own, and then the volume is written as afs_sync() does.
+ * \param pVolume	AFS filesystem pointer
+ * \param pNode	AFS vnode of the file
+ * \return 0, or the first error of the disk
+ * \sa afs_sync()
+ *****************************************************************************/
+static int afs_fsync( void *pVolume, void *pNode )
+{
+	AfsVolume_s * psVolume = pVolume;
+	AfsInode_s * psInode = ( ( AfsVNode_s * )pNode )->vn_psInode;
+	int nError;
+
+	if( ( psVolume->av_nFlags & FS_IS_READONLY ) == 0 && ( psInode->ai_nFlags & INF_WAS_WRITTEN ) )
+	{
+		/* the transaction first, as afs_expand_file() */
+		nError = afs_begin_transaction( psVolume );
+		if( nError < 0 )
+		{
+			printk( "Error: afs_fsync() failed to start a transaction: %d\n", nError );
+			return ( nError );
+		}
+		AFS_LOCK( psInode->ai_psVNode );
+		nError = afs_do_write_inode( psVolume, psInode );
+		AFS_UNLOCK( psInode->ai_psVNode );
+		afs_end_transaction( psVolume, nError >= 0 );
+		if( nError < 0 )
+		{
+			printk( "Error: afs_fsync() failed to write the inode: %d\n", nError );
+			return ( nError );
+		}
+	}
+	return ( afs_sync( pVolume ) );
+}
+
 /** Read stats of an AFS file
  * \par Description:
  * Read the stat information (owner, modification time, etc.) of the given
@@ -3194,7 +3232,7 @@ static FSOperations_s g_sOperations =
 	NULL,			// op_setflags
 	afs_rstat,		// op_rstat
 	afs_wstat,		// op_wstat
-	NULL,			// op_fsync
+	afs_fsync,		// op_fsync
 	afs_initialize,		// op_initialize
 	afs_sync,		// op_sync
 	afs_rfsstat,		// op_rfsstat

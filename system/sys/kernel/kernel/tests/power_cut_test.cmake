@@ -2,6 +2,9 @@
 # at a moment when the journal holds entries that do not start at its first
 # block (talk_power_cut.sh).
 #
+# The files that the last round said it had written with fsync() and
+# fdatasync() are there after the cut.
+#
 # The disk is then sound once the journal is written back, in both ways that
 # is done: by fsck.afs -r on a copy, and by the driver when the system is
 # started from the disk again. After that start the disk must be sound as it
@@ -58,6 +61,19 @@ check(repaired.img 1 -r)
 check(repaired.img 0)
 
 start(after talk_power_cut_after.sh)
+# the last round that the shell said before the cut: its files of fsync()
+# and fdatasync()
+file(READ ${WORK}/cut/test.out text)
+string(REGEX MATCHALL "round[0-9]+" rounds "${text}")
+list(POP_BACK rounds said)
+string(REPLACE "round" "" said "${said}")
+file(READ ${WORK}/after/test.out text)
+foreach(f f d)
+    if(NOT text MATCHES "\n${f}${said}=r${said}\r?\n")
+        message(FATAL_ERROR "Round ${said} was said before the cut, but /boot/s/${f}${said} does not hold r${said}:\n${text}")
+    endif()
+endforeach()
+message(STATUS "round ${said} said before the cut, and its files are there")
 if(NOT log MATCHES "afs_replay_log\\(\\) [0-9]+ log blocks")
     message(FATAL_ERROR "The driver did not write the journal back:\n${log}")
 endif()
