@@ -827,8 +827,7 @@ static int bdd_do_write( BddInode_s* psInode, off_t nPos, void* pBuffer, int nLe
 	nPos       += nCurSize;
 	nBytesLeft -= nCurSize;
     }
-    return( (nLen < 0) ? nLen : (nLen * 512) );
-    
+    return( nLen );
 }
 
 static int bdd_writev( void* pNode, void* pCookie, off_t nPos, const struct iovec* psVector, size_t nCount )

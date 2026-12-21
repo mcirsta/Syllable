@@ -753,6 +753,16 @@ if(SYLLABLE_USERLAND)
     set(MUSL_TEST_HARDWARE -drive
         file=blkdebug:${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/fsync_error.blkdebug:${CMAKE_CURRENT_BINARY_DIR}/fsync_error.img,format=raw,if=ide,index=3,cache.writeback=off)
     add_musl_test(fsync_error)
+    # bios_writev_test: the BIOS disk driver writes a writev() of more than
+    # its buffer whole (drivers/disk/bios/bdd.c), on an empty floppy.
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/bios_writev.img
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_CURRENT_BINARY_DIR}/bios_writev.img
+        COMMAND truncate -s 1440K ${CMAKE_CURRENT_BINARY_DIR}/bios_writev.img
+        VERBATIM)
+    add_custom_target(bios_writev_image ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/bios_writev.img)
+    set(MUSL_TEST_HARDWARE -drive
+        file=${CMAKE_CURRENT_BINARY_DIR}/bios_writev.img,format=raw,if=floppy,index=0)
+    add_musl_test(bios_writev)
     # fsync_flush_error_test: fsync() tells the disk to write its own cache,
     # and answers EIO when that fails (kernel/tests/fsync_flush_error.blkdebug,
     # kernel/bcache.c flush_device_cache(), the IDE driver's FLUSH CACHE)

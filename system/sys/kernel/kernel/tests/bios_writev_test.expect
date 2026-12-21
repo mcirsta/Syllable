@@ -1,0 +1,7 @@
+TEST BEGIN
+write of zeros: 163840 of 163840
+writev: 163840 of 163840
+read: 163840 of 163840
+read back: as written
+exit status 0
+TEST END
