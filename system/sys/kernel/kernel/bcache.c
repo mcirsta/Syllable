@@ -1895,6 +1895,12 @@ dev_t find_fs_cache_device( fs_id nFS )
 {
 	dev_t nDevice = -1;
 
+	/* the volumes of the kernel's own, /dev among them, are mounted before
+	 * the cache is set up, and have no device */
+	if ( g_sBlockCache.bc_hLock == 0 )
+	{
+		return ( -1 );
+	}
 	LOCK( g_sBlockCache.bc_hLock );
 	for ( count_t i = 0; i < MAX_DEVICES; ++i )
 	{
