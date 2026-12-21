@@ -123,6 +123,16 @@ struct FileNode
 	thread_id fn_hScanner;	/* loads the drivers of the directory; -1 for none */
 };
 
+/* The driver's operations of a node, read once. delete_device_node() and
+ * unload_device() set them to NULL with g_hMutex, while reads, writes and
+ * the rest use the node without it: a second read could find NULL. The
+ * table stays, for an open counts in d_nOpenCount and keeps the driver
+ * loaded (dfs_Open()). */
+static inline const DeviceOperations_s *dfs_ops( FileNode_s *psNode )
+{
+	return ( __atomic_load_n( &psNode->fn_psOps, __ATOMIC_RELAXED ) );
+}
+
 typedef struct
 {
 	kdev_t nDevNum;
@@ -365,7 +375,7 @@ static void unload_device( Device_s *psDevice )
 
 			psNode->fn_psParent = NULL;
 			psNode->fn_nLinkCount--;
-			psNode->fn_psOps = NULL;
+			__atomic_store_n( &psNode->fn_psOps, NULL, __ATOMIC_RELAXED );
 			psNode->fn_psTty = NULL;
 			dfs_unhash_node( psNode );
 
@@ -1060,7 +1070,7 @@ static int dfs_lookup( void *pVolume, void *pParent, const char *pzName, int nNa
  * step with the read before it: two programs writing parts of one sector at
  * once can lose one of the writes.
  */
-static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
+static int dfs_sector_size( FileNode_s *psNode, const DeviceOperations_s *psOps, void *pCookie )
 {
 	device_geometry sGeo;
 	FileNode_s *psTop;
@@ -1070,7 +1080,7 @@ static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
 		return ( ( psNode->fn_nSectorSize > 0 ) ? psNode->fn_nSectorSize : 0 );
 	}
 	psNode->fn_nSectorSize = -1;
-	if ( psNode->fn_psTty != NULL || psNode->fn_psOps == NULL || psNode->fn_psOps->ioctl == NULL )
+	if ( psNode->fn_psTty != NULL || psOps == NULL || psOps->ioctl == NULL )
 	{
 		return ( 0 );
 	}
@@ -1083,7 +1093,7 @@ static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
 	{
 		return ( 0 );
 	}
-	if ( psNode->fn_psOps->ioctl( psNode->fn_pDevNode, pCookie, IOCTL_GET_DEVICE_GEOMETRY, &sGeo, true ) < 0 )
+	if ( psOps->ioctl( psNode->fn_pDevNode, pCookie, IOCTL_GET_DEVICE_GEOMETRY, &sGeo, true ) < 0 )
 	{
 		return ( 0 );
 	}
@@ -1095,7 +1105,7 @@ static int dfs_sector_size( FileNode_s *psNode, void *pCookie )
 	return ( sGeo.bytes_per_sector );
 }
 
-static int dfs_partial_read( FileNode_s *psNode, void *pCookie, int nSector, off_t nPos, void *pBuf, size_t nLen )
+static int dfs_partial_read( FileNode_s *psNode, const DeviceOperations_s *psOps, void *pCookie, int nSector, off_t nPos, void *pBuf, size_t nLen )
 {
 	uint8 *pnSector;
 	size_t nDone = 0;
@@ -1116,7 +1126,7 @@ static int dfs_partial_read( FileNode_s *psNode, void *pCookie, int nSector, off
 		{
 			/* the whole sectors in the middle */
 			nNow = ( nLen - nDone ) & ~( size_t )( nSector - 1 );
-			nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos, ( uint8 * )pBuf + nDone, nNow );
+			nGot = psOps->read( psNode->fn_pDevNode, pCookie, nPos, ( uint8 * )pBuf + nDone, nNow );
 			if ( nGot < 0 )
 			{
 				nError = nGot;
@@ -1135,7 +1145,7 @@ static int dfs_partial_read( FileNode_s *psNode, void *pCookie, int nSector, off
 		{
 			nNow = nLen - nDone;
 		}
-		nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
+		nGot = psOps->read( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
 		if ( nGot < 0 )
 		{
 			nError = nGot;
@@ -1161,13 +1171,13 @@ static int dfs_partial_read( FileNode_s *psNode, void *pCookie, int nSector, off
 	return ( nDone > 0 ? nDone : nError );
 }
 
-static int dfs_partial_write( FileNode_s *psNode, void *pCookie, int nSector, off_t nPos, const void *pBuf, size_t nLen )
+static int dfs_partial_write( FileNode_s *psNode, const DeviceOperations_s *psOps, void *pCookie, int nSector, off_t nPos, const void *pBuf, size_t nLen )
 {
 	uint8 *pnSector;
 	size_t nDone = 0;
 	int nError = 0;
 
-	if ( psNode->fn_psOps->read == NULL )
+	if ( psOps->read == NULL )
 	{
 		return ( -EINVAL );
 	}
@@ -1185,7 +1195,7 @@ static int dfs_partial_write( FileNode_s *psNode, void *pCookie, int nSector, of
 		if ( nOffset == 0 && nLen - nDone >= nSector )
 		{
 			nNow = ( nLen - nDone ) & ~( size_t )( nSector - 1 );
-			nGot = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos, ( const uint8 * )pBuf + nDone, nNow );
+			nGot = psOps->write( psNode->fn_pDevNode, pCookie, nPos, ( const uint8 * )pBuf + nDone, nNow );
 			if ( nGot < 0 )
 			{
 				nError = nGot;
@@ -1204,7 +1214,7 @@ static int dfs_partial_write( FileNode_s *psNode, void *pCookie, int nSector, of
 		{
 			nNow = nLen - nDone;
 		}
-		nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
+		nGot = psOps->read( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
 		if ( nGot < 0 )
 		{
 			nError = nGot;
@@ -1216,7 +1226,7 @@ static int dfs_partial_write( FileNode_s *psNode, void *pCookie, int nSector, of
 			break;
 		}
 		memcpy( pnSector + nOffset, ( const uint8 * )pBuf + nDone, nNow );
-		nGot = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
+		nGot = psOps->write( psNode->fn_pDevNode, pCookie, nPos - nOffset, pnSector, nSector );
 		if ( nGot < 0 )
 		{
 			nError = nGot;
@@ -1257,7 +1267,7 @@ static int dfs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
  */
 #define DFS_VECTOR_BOUNCE	( 64 * 1024 )
 
-static int dfs_vector_partial( FileNode_s *psNode, void *pCookie, int nSector, off_t nPos, const struct iovec *psVector, size_t nCount, bool bWrite )
+static int dfs_vector_partial( FileNode_s *psNode, const DeviceOperations_s *psOps, void *pCookie, int nSector, off_t nPos, const struct iovec *psVector, size_t nCount, bool bWrite )
 {
 	size_t nLen = dfs_vector_length( psVector, nCount );
 	off_t nStart = nPos & ~( off_t )( nSector - 1 );
@@ -1268,7 +1278,7 @@ static int dfs_vector_partial( FileNode_s *psNode, void *pCookie, int nSector, o
 	size_t i;
 	int nGot;
 
-	if ( nLen == 0 || nSpan > DFS_VECTOR_BOUNCE || psNode->fn_psOps->read == NULL )
+	if ( nLen == 0 || nSpan > DFS_VECTOR_BOUNCE || psOps->read == NULL )
 	{
 		return ( -ENOEXEC );
 	}
@@ -1277,7 +1287,7 @@ static int dfs_vector_partial( FileNode_s *psNode, void *pCookie, int nSector, o
 	{
 		return ( -ENOEXEC );
 	}
-	nGot = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nStart, pnBuf, nSpan );
+	nGot = psOps->read( psNode->fn_pDevNode, pCookie, nStart, pnBuf, nSpan );
 	if ( nGot < 0 || ( bWrite && nGot != nSpan ) )
 	{
 		kfree( pnBuf );
@@ -1307,7 +1317,7 @@ static int dfs_vector_partial( FileNode_s *psNode, void *pCookie, int nSector, o
 		memcpy( pnBuf + nOffset + nDone, psVector[i].iov_base, psVector[i].iov_len );
 		nDone += psVector[i].iov_len;
 	}
-	nGot = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nStart, pnBuf, nSpan );
+	nGot = psOps->write( psNode->fn_pDevNode, pCookie, nStart, pnBuf, nSpan );
 	kfree( pnBuf );
 	if ( nGot < 0 )
 	{
@@ -1317,7 +1327,7 @@ static int dfs_vector_partial( FileNode_s *psNode, void *pCookie, int nSector, o
 }
 
 /* the sector size, if the read or write of nLen at nPos is not of whole sectors of a disk */
-static int dfs_unaligned( FileNode_s *psNode, void *pCookie, off_t nPos, size_t nLen )
+static int dfs_unaligned( FileNode_s *psNode, const DeviceOperations_s *psOps, void *pCookie, off_t nPos, size_t nLen )
 {
 	int nSector;
 
@@ -1325,7 +1335,7 @@ static int dfs_unaligned( FileNode_s *psNode, void *pCookie, off_t nPos, size_t 
 	{
 		return ( 0 );	/* whole sectors of every size a disk of ours has */
 	}
-	nSector = dfs_sector_size( psNode, pCookie );
+	nSector = dfs_sector_size( psNode, psOps, pCookie );
 	if ( nSector == 0 || ( ( nPos | nLen ) & ( nSector - 1 ) ) == 0 )
 	{
 		return ( 0 );
@@ -1343,6 +1353,7 @@ static int dfs_unaligned( FileNode_s *psNode, void *pCookie, off_t nPos, size_t 
 static int dfs_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void *pBuf, size_t nLen )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = 0;
 
 	if ( psNode->fn_nInodeNum == DEVFS_DEVNULL )
@@ -1354,15 +1365,15 @@ static int dfs_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void
 		memset( pBuf, 0, nLen );
 		return ( nLen );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->read != NULL )
+	else if ( psOps != NULL && psOps->read != NULL )
 	{
-		int nSector = dfs_unaligned( psNode, pCookie, nPos, nLen );
+		int nSector = dfs_unaligned( psNode, psOps, pCookie, nPos, nLen );
 
 		if ( nSector != 0 )
 		{
-			return ( dfs_partial_read( psNode, pCookie, nSector, nPos, pBuf, nLen ) );
+			return ( dfs_partial_read( psNode, psOps, pCookie, nSector, nPos, pBuf, nLen ) );
 		}
-		nError = psNode->fn_psOps->read( psNode->fn_pDevNode, pCookie, nPos, pBuf, nLen );
+		nError = psOps->read( psNode->fn_pDevNode, pCookie, nPos, pBuf, nLen );
 	}
 	return ( nError );
 }
@@ -1370,6 +1381,7 @@ static int dfs_read( void *pVolume, void *pNode, void *pCookie, off_t nPos, void
 static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, const struct iovec *psVector, size_t nCount )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = 0;
 	int nSector = 0;
 
@@ -1389,17 +1401,17 @@ static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 		}
 		return ( nLen );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->readv != NULL && ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) == 0 )
+	else if ( psOps != NULL && psOps->readv != NULL && ( nSector = dfs_unaligned( psNode, psOps, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) == 0 )
 	{
-		nError = psNode->fn_psOps->readv( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
+		nError = psOps->readv( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->read != NULL &&
-		  ( nSector != 0 || ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) != 0 ) &&
-		  ( nError = dfs_vector_partial( psNode, pCookie, nSector, nPos, psVector, nCount, false ) ) != -ENOEXEC )
+	else if ( psOps != NULL && psOps->read != NULL &&
+		  ( nSector != 0 || ( nSector = dfs_unaligned( psNode, psOps, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) != 0 ) &&
+		  ( nError = dfs_vector_partial( psNode, psOps, pCookie, nSector, nPos, psVector, nCount, false ) ) != -ENOEXEC )
 	{
 		/* done in one buffer */
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->read != NULL )
+	else if ( psOps != NULL && psOps->read != NULL )
 	{
 		nError = 0;
 		/* The driver has no readv, or the vector is not of whole sectors:
@@ -1424,7 +1436,7 @@ static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 				break;
 			}
 			/* a device that gave something is not waited for again */
-			if ( nError > 0 && psNode->fn_psOps->add_select_req != NULL )
+			if ( nError > 0 && psOps->add_select_req != NULL )
 			{
 				break;
 			}
@@ -1447,21 +1459,22 @@ static int dfs_readv( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 static int dfs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, const void *pBuf, size_t nLen )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = 0;
 
 	if ( psNode->fn_nInodeNum == DEVFS_DEVNULL || psNode->fn_nInodeNum == DEVFS_DEVZERO )
 	{
 		return ( nLen );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->write != NULL )
+	else if ( psOps != NULL && psOps->write != NULL )
 	{
-		int nSector = dfs_unaligned( psNode, pCookie, nPos, nLen );
+		int nSector = dfs_unaligned( psNode, psOps, pCookie, nPos, nLen );
 
 		if ( nSector != 0 )
 		{
-			return ( dfs_partial_write( psNode, pCookie, nSector, nPos, pBuf, nLen ) );
+			return ( dfs_partial_write( psNode, psOps, pCookie, nSector, nPos, pBuf, nLen ) );
 		}
-		nError = psNode->fn_psOps->write( psNode->fn_pDevNode, pCookie, nPos, pBuf, nLen );
+		nError = psOps->write( psNode->fn_pDevNode, pCookie, nPos, pBuf, nLen );
 	}
 	else
 	{
@@ -1473,6 +1486,7 @@ static int dfs_write( void *pVolume, void *pNode, void *pCookie, off_t nPos, con
 static int dfs_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, const struct iovec *psVector, size_t nCount )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = 0;
 	int nSector = 0;
 
@@ -1487,17 +1501,17 @@ static int dfs_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, co
 		}
 		return ( nLen );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->writev != NULL && ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) == 0 )
+	else if ( psOps != NULL && psOps->writev != NULL && ( nSector = dfs_unaligned( psNode, psOps, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) == 0 )
 	{
-		nError = psNode->fn_psOps->writev( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
+		nError = psOps->writev( psNode->fn_pDevNode, pCookie, nPos, psVector, nCount );
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->write != NULL &&
-		  ( nSector != 0 || ( nSector = dfs_unaligned( psNode, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) != 0 ) &&
-		  ( nError = dfs_vector_partial( psNode, pCookie, nSector, nPos, psVector, nCount, true ) ) != -ENOEXEC )
+	else if ( psOps != NULL && psOps->write != NULL &&
+		  ( nSector != 0 || ( nSector = dfs_unaligned( psNode, psOps, pCookie, nPos, dfs_vector_length( psVector, nCount ) ) ) != 0 ) &&
+		  ( nError = dfs_vector_partial( psNode, psOps, pCookie, nSector, nPos, psVector, nCount, true ) ) != -ENOEXEC )
 	{
 		/* done in one buffer */
 	}
-	else if ( psNode->fn_psOps != NULL && psNode->fn_psOps->write != NULL )
+	else if ( psOps != NULL && psOps->write != NULL )
 	{
 		nError = 0;
 		/* The driver has no writev, or the vector is not of whole sectors:
@@ -1540,6 +1554,7 @@ static int dfs_writev( void *pVolume, void *pNode, void *pCookie, off_t nPos, co
 static int dfs_ioctl( void *pVolume, void *pNode, void *pCookie, int nCmd, void *pBuf, bool bFromKernel )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = -ENOTTY;
 
 	switch ( nCmd )
@@ -1602,9 +1617,9 @@ static int dfs_ioctl( void *pVolume, void *pNode, void *pCookie, int nCmd, void 
 			break;
 		}
 	default:
-		if ( psNode->fn_psOps != NULL && psNode->fn_psOps->ioctl != NULL )
+		if ( psOps != NULL && psOps->ioctl != NULL )
 		{
-			nError = psNode->fn_psOps->ioctl( psNode->fn_pDevNode, pCookie, nCmd, pBuf, bFromKernel );
+			nError = psOps->ioctl( psNode->fn_pDevNode, pCookie, nCmd, pBuf, bFromKernel );
 		}
 		break;
 	}
@@ -1698,9 +1713,19 @@ static int dfs_open( void *pVolume, void *pNode, int nMode, void **ppCookie )
 		nError = wait_for_loader( &psDevice->d_hLoader );
 	}
 	psOps = psNode->fn_psOps;
-	if ( nError >= 0 && psOps != NULL && psOps->open != NULL && psDevice != NULL )
+	/* Every open of a driver's node counts, whether the driver has an open
+	 * or not, and dfs_Close() takes it back: also for a node deleted
+	 * meanwhile, which cannot be opened any more. */
+	if ( nError >= 0 && psDevice != NULL )
 	{
-		atomic_inc( &psDevice->d_nOpenCount );
+		if ( psOps == NULL )
+		{
+			nError = -ENOENT;	/* its name went with it */
+		}
+		else
+		{
+			atomic_inc( &psDevice->d_nOpenCount );
+		}
 	}
 	UNLOCK( g_hMutex );
 	if ( nError < 0 )
@@ -1735,15 +1760,16 @@ static int dfs_open( void *pVolume, void *pNode, int nMode, void **ppCookie )
 static int dfs_Close( void *pVolume, void *pNode, void *pCookie )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = 0;
 
-	if ( psNode->fn_psOps != NULL && psNode->fn_psOps->close != NULL )
+	if ( psOps != NULL && psOps->close != NULL )
 	{
-		nError = psNode->fn_psOps->close( psNode->fn_pDevNode, pCookie );
-		if ( psNode->fn_psDevice != NULL )
-		{
-			atomic_dec( &psNode->fn_psDevice->d_nOpenCount );
-		}
+		nError = psOps->close( psNode->fn_pDevNode, pCookie );
+	}
+	if ( psNode->fn_psDevice != NULL )
+	{
+		atomic_dec( &psNode->fn_psDevice->d_nOpenCount );
 	}
 	return ( nError );
 }
@@ -2027,11 +2053,12 @@ static int dfs_readlink( void *pVolume, void *pNode, char *pzBuf, size_t nBufSiz
 int dfs_add_select_req( void *pVolume, void *pNode, void *pCookie, SelectRequest_s *psRequest )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = 0;
 
 	kerndbg( KERN_DEBUG, "dfs_add_select_req( 0x%8.8lX, 0x%8.8lX, 0x%8.8lX, 0x%8.8lX )\n", ( uint32 )pVolume, ( uint32 )pNode, ( uint32 )pCookie, ( uint32 )psRequest );
 
-	if ( psNode->fn_nInodeNum == DEVFS_DEVNULL || psNode->fn_nInodeNum == DEVFS_DEVZERO || psNode->fn_psOps == NULL || psNode->fn_psOps->add_select_req == NULL )
+	if ( psNode->fn_nInodeNum == DEVFS_DEVNULL || psNode->fn_nInodeNum == DEVFS_DEVZERO || psOps == NULL || psOps->add_select_req == NULL )
 	{
 		kerndbg( KERN_DEBUG, "dfs_add_select_req(): Handling add_select_req internally.\n" );
 
@@ -2049,7 +2076,7 @@ int dfs_add_select_req( void *pVolume, void *pNode, void *pCookie, SelectRequest
 	{
 		kerndbg( KERN_DEBUG, "dfs_add_select_req(): Passing add_select_req to node.\n" );
 
-		nError = psNode->fn_psOps->add_select_req( psNode->fn_pDevNode, pCookie, psRequest );
+		nError = psOps->add_select_req( psNode->fn_pDevNode, pCookie, psRequest );
 	}
 
 	return ( nError );
@@ -2063,15 +2090,16 @@ int dfs_add_select_req( void *pVolume, void *pNode, void *pCookie, SelectRequest
 int dfs_rem_select_req( void *pVolume, void *pNode, void *pCookie, SelectRequest_s *psRequest )
 {
 	FileNode_s *psNode = pNode;
+	const DeviceOperations_s *psOps = dfs_ops( psNode );
 	int nError = 0;
 
 	kerndbg( KERN_INFO, "dfs_rem_select_req( 0x%8.8lX, 0x%8.8lX, 0x%8.8lX, 0x%8.8lX )\n", ( uint32 )pVolume, ( uint32 )pNode, ( uint32 )pCookie, ( uint32 )psRequest );
 
-	if ( psNode->fn_nInodeNum != DEVFS_DEVNULL && psNode->fn_nInodeNum != DEVFS_DEVZERO && psNode->fn_psOps != NULL && psNode->fn_psOps->rem_select_req != NULL )
+	if ( psNode->fn_nInodeNum != DEVFS_DEVNULL && psNode->fn_nInodeNum != DEVFS_DEVZERO && psOps != NULL && psOps->rem_select_req != NULL )
 	{
 		kerndbg( KERN_DEBUG, "dfs_rem_select_req(): Passing rem_select_req to node.\n" );
 
-		nError = psNode->fn_psOps->rem_select_req( psNode->fn_pDevNode, pCookie, psRequest );
+		nError = psOps->rem_select_req( psNode->fn_pDevNode, pCookie, psRequest );
 	}
 
 	return ( nError );
@@ -2583,7 +2611,7 @@ int delete_device_node( int nHandle )
 		}
 	}
 	psNode->fn_nLinkCount--;
-	psNode->fn_psOps = NULL;
+	__atomic_store_n( &psNode->fn_psOps, NULL, __ATOMIC_RELAXED );
 	psNode->fn_psTty = NULL;
 
 	kassertw( 0 == psNode->fn_nLinkCount );
