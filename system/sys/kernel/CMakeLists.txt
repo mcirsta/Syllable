@@ -779,6 +779,8 @@ if(SYLLABLE_USERLAND)
         -device usb-storage,bus=ehci.0,drive=stick)
     add_musl_program_test(fsync_flush_error ${SYLLABLE_IMAGE_ROOT}/bin/ls)
     unset(MUSL_TEST_HARDWARE)
+    # sethostname() and the node name of uname()
+    add_musl_test(hostname)
     # with a network card; QEMU answers for the web server
     set(MUSL_TEST_HARDWARE -netdev
         "user,id=net0,guestfwd=tcp:10.0.2.100:80-cmd:sh ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/internet_http.sh"

@@ -1,0 +1,14 @@
+TEST BEGIN
+node name: localhost
+sethostname syllable-pc: ok
+node name: syllable-pc
+gethostname: syllable-pc
+sethostname of 65 bytes: Invalid argument
+sethostname of 64 bytes: ok
+node name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sethostname pc2: ok
+setuid 1000: ok
+sethostname by a user: Operation not permitted
+node name: pc2
+exit status 0
+TEST END

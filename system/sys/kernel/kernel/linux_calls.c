@@ -42,6 +42,7 @@
 #include <kernel/time.h>
 #include <kernel/semaphore.h>
 #include <kernel/string.h>
+#include <kernel/spinlock.h>
 #include <kernel/sysinfo.h>
 #include <kernel/device.h>
 #include <posix/resource.h>
@@ -1283,9 +1284,40 @@ struct linux_utsname
 	char domainname[65];
 };
 
+/* The host name, "localhost" until sethostname() sets it: init sets it from
+ * /etc/hostname, and the admin service when the user changes it. */
+static SPIN_LOCK( g_sHostNameLock, "hostname_slock" );
+static char g_zHostName[65] = "localhost";
+
 /**
- * uname(). The kernel keeps no host name, so the node name is always
- * "localhost".
+ * sethostname(): up to 64 bytes, by the super user only, as Linux.
+ */
+static int sys_sethostname( const char *pzUserName, int nLen )
+{
+	char zName[65];
+	uint32 nFlags;
+
+	if ( is_root( false ) == false )
+	{
+		return ( -EPERM );
+	}
+	if ( nLen < 0 || nLen > 64 )
+	{
+		return ( -EINVAL );
+	}
+	if ( memcpy_from_user( zName, pzUserName, nLen ) < 0 )
+	{
+		return ( -EFAULT );
+	}
+	zName[nLen] = 0;
+	spinlock_cli( &g_sHostNameLock, nFlags );
+	memcpy( g_zHostName, zName, nLen + 1 );
+	spinunlock_restore( &g_sHostNameLock, nFlags );
+	return ( 0 );
+}
+
+/**
+ * uname(). The node name is the host name (sethostname()).
  */
 static int sys_uname( struct linux_utsname *psUserName )
 {
@@ -1297,7 +1329,11 @@ static int sys_uname( struct linux_utsname *psUserName )
 	{
 		get_system_info( psInfo, SYS_INFO_VERSION );
 		strcpy( psName->sysname, "Syllable" );
-		strcpy( psName->nodename, "localhost" );
+		uint32 nFlags;
+
+		spinlock_cli( &g_sHostNameLock, nFlags );
+		strcpy( psName->nodename, g_zHostName );
+		spinunlock_restore( &g_sHostNameLock, nFlags );
 		sprintf( psName->release, "%d.%d.%d", ( int )( ( psInfo->nKernelVersion >> 32 ) & 0xffff ), ( int )( ( psInfo->nKernelVersion >> 16 ) & 0xffff ), ( int )( psInfo->nKernelVersion & 0xffff ) );
 		strncpy( psName->version, psInfo->zKernelBuildDate, sizeof( psName->version ) - 1 );
 		strcpy( psName->machine, "i686" );
@@ -2915,6 +2951,7 @@ static const void *const g_apLinuxCalls[] = {
 	[64] = sys_getppid,
 	[65] = sys_getpgrp,
 	[66] = sys_setsid,
+	[74] = sys_sethostname,
 	[77] = sys_getrusage,
 	[83] = sys_symlink,
 	[85] = sys_readlink,
