@@ -20,6 +20,9 @@ public:
 	virtual void Apply() = 0;
 	/* The page is shown again, or hidden while another one is */
 	virtual void Shown( bool bVisible ) {}
+	/* Whether the buttons below the page are for it. They are not when each of
+	   its changes is made at once. */
+	virtual bool HasButtons() const { return( true ); }
 
 protected:
 	/* Asks the dock or the desktop, whose answer comes as a message with that
@@ -38,5 +41,6 @@ Page* CreateKeyboardPage();
 Page* CreateLanguagePage();
 Page* CreateMousePage();
 Page* CreateScreenPage();
+Page* CreateUsersPage();
 
 #endif

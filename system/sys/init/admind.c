@@ -11,9 +11,10 @@
  * wheel and prove with their own password who they are, once for the
  * connection. A wrong password is answered after two seconds. Each task
  * done goes to the system log with the user's name. A user who is no
- * administrator may do nothing: such a user has one connection at a time,
- * which is closed after its answer, or after a few seconds without a
- * request, so that the places are left to the administrators.
+ * administrator may only change their own password, with the one they have:
+ * such a user has one connection at a time, which is closed after its answer,
+ * or after a few seconds without a request, so that the places are left to
+ * the administrators.
  *
  * The connections are served one request at a time, in this one thread.
  */
@@ -38,6 +39,7 @@
 #include <unistd.h>
 #include <linux/rtc.h>
 
+#include "accounts.h"
 #include "admin.h"
 
 #define LISTEN_FILE	3		/* the socket, from init */
@@ -56,7 +58,6 @@ static struct client
 	int c_nFile;			/* -1 when the place is free */
 	char c_zUser[LOGIN_NAME_MAX];
 	uid_t c_nUser;
-	gid_t c_nGroup;			/* the user's own group */
 	int c_bRoot;
 	int c_bAdmin;			/* when the connection was made */
 	int64_t c_nCloseAt;		/* ms; 0 for an administrator */
@@ -118,13 +119,11 @@ static void accept_client( void )
 	if ( psUser != NULL )
 	{
 		snprintf( psClient->c_zUser, sizeof( psClient->c_zUser ), "%s", psUser->pw_name );
-		psClient->c_nGroup = psUser->pw_gid;
 	}
 	else
 	{
 		/* a user without a name is no administrator */
 		snprintf( psClient->c_zUser, sizeof( psClient->c_zUser ), "%u", ( unsigned )sCred.uid );
-		psClient->c_nGroup = ( gid_t )-1;
 	}
 	psClient->c_bAdmin = is_admin( psClient );
 	if ( !psClient->c_bAdmin )
@@ -150,15 +149,7 @@ static int is_admin( const struct client *psClient )
 	{
 		return( 1 );
 	}
-	if ( psGroup == NULL || psClient->c_nGroup == ( gid_t )-1 )
-	{
-		return( 0 );
-	}
-	if ( psGroup->gr_gid == psClient->c_nGroup )
-	{
-		return( 1 );
-	}
-	for ( ppzMember = psGroup->gr_mem; *ppzMember != NULL; ++ppzMember )
+	for ( ppzMember = ( psGroup == NULL ) ? NULL : psGroup->gr_mem; ppzMember != NULL && *ppzMember != NULL; ++ppzMember )
 	{
 		if ( strcmp( *ppzMember, psClient->c_zUser ) == 0 )
 		{
@@ -294,15 +285,82 @@ static void answer( struct client *psClient, int nError )
 	}
 }
 
+/* The last thing for one who is no administrator */
+static void finish_task( struct client *psClient, int nError )
+{
+	answer( psClient, nError );
+	if ( psClient->c_nFile >= 0 && !psClient->c_bAdmin )
+	{
+		close_client( psClient );
+	}
+}
+
+static void delay_wrong( struct client *psClient )
+{
+	syslog( LOG_WARNING, "a wrong password of %s", psClient->c_zUser );
+	psClient->c_nAnswerAt = get_ms() + WRONG_DELAY;
+	psClient->c_nAnswer = EACCES;
+	if ( psClient->c_nCloseAt != 0 )
+	{
+		psClient->c_nCloseAt = psClient->c_nAnswerAt + OTHER_TIME;
+	}
+}
+
+/* A task for the account pzUser: does it, and has the log say so */
+static int do_account( const struct client *psClient, const char *pzUser )
+{
+	const struct admin_request *psRequest = &psClient->c_sRequest;
+	const char *pzDone;
+	int nError;
+
+	switch ( psRequest->ar_nTask )
+	{
+	case ADMIN_ADD_USER:
+		pzDone = "added the user";
+		nError = add_account( pzUser, psRequest->ar_zText, psRequest->ar_zNew, psRequest->ar_nValue != 0 );
+		break;
+	case ADMIN_EDIT_USER:
+		pzDone = psRequest->ar_nValue ? "changed the administrator" : "changed the user";
+		nError = edit_account( pzUser, psRequest->ar_zText, psRequest->ar_nValue != 0 );
+		break;
+	case ADMIN_DELETE_USER:
+		pzDone = "deleted the user";
+		nError = ( strcmp( pzUser, psClient->c_zUser ) == 0 ) ? EBUSY : delete_account( pzUser );
+		break;
+	default:
+		pzDone = "changed the password of";
+		nError = set_password( pzUser, psRequest->ar_zNew );
+		break;
+	}
+	if ( nError == 0 )
+	{
+		syslog( LOG_NOTICE, "%s %s %s", psClient->c_zUser, pzDone, pzUser );
+	}
+	return( nError );
+}
+
 /* Does the task that psClient asked for, and answers, or says when */
 static void do_task( struct client *psClient )
 {
 	struct admin_request *psRequest = &psClient->c_sRequest;
 	int nError = 0;
 
-	if ( memchr( psRequest->ar_zText, '\0', sizeof( psRequest->ar_zText ) ) == NULL )
+	if ( memchr( psRequest->ar_zText, '\0', sizeof( psRequest->ar_zText ) ) == NULL ||
+	     memchr( psRequest->ar_zName, '\0', sizeof( psRequest->ar_zName ) ) == NULL ||
+	     memchr( psRequest->ar_zNew, '\0', sizeof( psRequest->ar_zNew ) ) == NULL )
 	{
 		nError = EINVAL;
+	}
+	else if ( psRequest->ar_nTask == ADMIN_CHANGE_PASSWORD )
+	{
+		if ( psClient->c_bRoot || is_password( psClient->c_zUser, psRequest->ar_zText ) )
+		{
+			nError = do_account( psClient, psClient->c_zUser );
+		}
+		else
+		{
+			delay_wrong( psClient );
+		}
 	}
 	else if ( psRequest->ar_nTask == ADMIN_PROVE )
 	{
@@ -317,9 +375,7 @@ static void do_task( struct client *psClient )
 		}
 		else
 		{
-			syslog( LOG_WARNING, "a wrong password of %s", psClient->c_zUser );
-			psClient->c_nAnswerAt = get_ms() + WRONG_DELAY;
-			psClient->c_nAnswer = EACCES;
+			delay_wrong( psClient );
 		}
 	}
 	else if ( !psClient->c_bProven || !is_admin( psClient ) )
@@ -336,6 +392,12 @@ static void do_task( struct client *psClient )
 		case ADMIN_SET_TIME_ZONE:
 			nError = set_time_zone( psClient, psRequest->ar_zText );
 			break;
+		case ADMIN_ADD_USER:
+		case ADMIN_EDIT_USER:
+		case ADMIN_DELETE_USER:
+		case ADMIN_SET_PASSWORD:
+			nError = do_account( psClient, psRequest->ar_zName );
+			break;
 		default:
 			nError = ENOSYS;
 			break;
@@ -345,12 +407,7 @@ static void do_task( struct client *psClient )
 	psClient->c_nRead = 0;
 	if ( psClient->c_nAnswerAt == 0 )
 	{
-		answer( psClient, nError );
-		/* one who may do nothing has nothing more to ask */
-		if ( !psClient->c_bAdmin && psClient->c_nFile >= 0 )
-		{
-			close_client( psClient );
-		}
+		finish_task( psClient, nError );
 	}
 }
 
@@ -413,7 +470,7 @@ int main( void )
 			{
 				psClient->c_nAnswerAt = 0;
 				/* closes the connection when the program has gone */
-				answer( psClient, psClient->c_nAnswer );
+				finish_task( psClient, psClient->c_nAnswer );
 			}
 			if ( psClient->c_nFile < 0 )
 			{

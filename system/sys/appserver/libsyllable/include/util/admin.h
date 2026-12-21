@@ -26,7 +26,7 @@ namespace os
  *	A program of a user asks the admin service for a task of the system,
  *	such as setting the clock. Only an administrator may ask: root, or a
  *	user in the group wheel, who first proves with their own password
- *	who they are. The proof holds for the connection to the service, which
+ *	who they are; only ChangePassword() is for everyone. The proof holds for the connection to the service, which
  *	the object keeps; a copy of it shares the connection, and the
  *	connection is closed when the last copy goes. os::AdminDialog asks for
  *	the password.
@@ -45,11 +45,18 @@ public:
 	Admin& operator=( const Admin& cAdmin );
 
 	static bool IsAdministrator();
+	static bool IsAdministrator( const String& cUser );
 	bool HasProof() const;
 	status_t Prove( const String& cPassword );
 
 	status_t SetTime( bigtime_t nTime );
 	status_t SetTimeZone( const String& cZone );
+
+	status_t AddUser( const String& cUser, const String& cName, const String& cPassword, bool bAdministrator );
+	status_t EditUser( const String& cUser, const String& cName, bool bAdministrator );
+	status_t DeleteUser( const String& cUser );
+	status_t SetPassword( const String& cUser, const String& cPassword );
+	status_t ChangePassword( const String& cOld, const String& cNew );
 
 private:
 	class Private;

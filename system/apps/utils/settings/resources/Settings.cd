@@ -141,3 +141,27 @@ MSG_DATETIME_FR							Fr
 MSG_DATETIME_SA							Sa
 MSG_DATETIME_FAILED						The change could not be made: %s
 MSG_DATETIME_OK							Ok
+
+MSG_USERS=1200							Users
+MSG_USERS_NAME							Name
+MSG_USERS_LOGIN							Login
+MSG_USERS_ADMINISTRATOR					Administrator
+MSG_USERS_ADD							_Add User...
+MSG_USERS_EDIT							_Edit...
+MSG_USERS_SET_PASSWORD					Set _Password...
+MSG_USERS_DELETE						_Delete User
+MSG_USERS_NEW_TITLE						New user
+MSG_USERS_EDIT_TITLE					Edit user
+MSG_USERS_PASSWORD_TITLE				Change Password
+MSG_USERS_NAME_LABEL					Name:
+MSG_USERS_LOGIN_LABEL					Login:
+MSG_USERS_OLD_PASSWORD					Old Password:
+MSG_USERS_NEW_PASSWORD					New Password:
+MSG_USERS_CONFIRM_PASSWORD				Confirm Password:
+MSG_USERS_WRONG							Incorrect Password
+MSG_USERS_DIFFERENT						The new passwords you have entered\ndo not match. Please check and\nre-try.
+MSG_USERS_EMPTY							The password may not be empty.
+MSG_USERS_TAKEN							This login is in use already.
+MSG_USERS_NAMES							A login has only small letters, digits, - and _,\nand begins with a letter. A name has no colon.
+MSG_USERS_LAST							One administrator has to stay.
+MSG_USERS_DELETE_TEXT					Delete the user %s?\n\nTheir files in %s stay.

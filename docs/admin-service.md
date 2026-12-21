@@ -1,8 +1,8 @@
 # The admin service
 
 Decided by the owner on 2026-12-20. Built on 2026-12-21, with the tasks of
-the page Date & Time of the settings; what is left is item 187 of the
-[open items](open-items.md).
+the pages Date & Time and Users of the settings; what is left is item 187 of
+the [open items](open-items.md).
 
 ## Why
 
@@ -34,13 +34,13 @@ everyone may connect to, and listens on it, in the same wait as for its
 programs, without polling. At the first connection it starts
 `/usr/libexec/admind` as root, with the socket as its file 3. The service
 takes all connections, 16 at a time, until it has had none for a minute, and
-then ends; `init` listens again. A user who is no administrator, who may do
-nothing, has one connection at a time, closed after its answer or after five
-seconds without a request, so that such a user cannot take the places of the
-administrators' programs. Nothing runs while nobody asks. When the
-service fails three times within seconds of its start, `init` closes the
-socket and says so in the log, so that it does not start it again and
-again.
+then ends; `init` listens again. A user who is no administrator, who may only
+change their own password, has one connection at a time, closed after its
+answer or after five seconds without a request, so that such a user cannot
+take the places of the administrators' programs. Nothing runs while nobody
+asks. When the service fails three times within seconds of its start, `init`
+closes the socket and says so in the log, so that it does not start it again
+and again.
 
 **Who asks.** Message ports cannot be used: any program can send to any port,
 and a message does not say who sent it (item 167). A local socket does: the
@@ -55,7 +55,7 @@ so it asks once. A wrong password is answered after a pause of two seconds.
 **The tasks.** Each one is a fixed request with arguments that the service
 checks: no shell commands, and no paths that the caller chooses where the task
 is not about a path. Each task done goes to the system log, with the name of
-the user. The first tasks are those of the page Date & Time:
+the user. The tasks are those of two pages. Date & Time:
 
 - the date and the time, in microseconds since 1970, which the service gives
   the kernel (`clock_settime`) and the battery-backed clock
@@ -67,14 +67,39 @@ the user. The first tasks are those of the page Date & Time:
   file, without `..` and with at most one directory, to which a new link
   `/etc/localtime` is made and renamed over the old one.
 
-Others come with the pages and programs that need them: users and groups,
-passwords, the network, mounting disks, the installer and the packages.
+Users (`system/sys/init/accounts.c`):
+
+- a new user, with a login, a name, a password and whether they are an
+  administrator; a user's name and whether they are an administrator; a user's
+  password; deleting a user;
+- one's own password, with the old one. This is the one task that everybody
+  may do, and that needs no proof before it.
+
+A login has up to 31 small letters, digits, `-` and `_` and begins with a
+letter; a name has no colon and no control characters; a password is not
+empty. An administrator is who is in the list of the group `wheel`. One whose
+password works always stays, and nobody deletes themselves. Of root and the
+system's own users only the password can be changed, and only root's: the
+others have none. A new user has a number and a group of their own, from 1000
+on. Their home, which `init` makes at their first login, stays when they are
+deleted, and its number is not given to anybody else: only a new user with the
+same login has it again, with the files. Each of `/etc/passwd`, `/etc/shadow`
+and `/etc/group` is written anew beside the old one, to the disk, and renamed
+over it, with the other lines as they were, so that a power cut leaves the old
+file or the new one. A user is there with the entry in `/etc/passwd`, which is
+written last, so a change that was cut off between the files can be done
+again.
+
+Others come with the pages and programs that need them: the network, mounting
+disks, the installer and the packages.
 
 **The requests** are fixed structures in C, of one size for every task
-(`system/sys/init/admin.h`): the task, a time and a text of 256 bytes. The
-answer is 0 or an error number: `EPERM` for a user who is no administrator,
-`EACCES` for a wrong password or a task without the proof, `EINVAL` for an
-argument that is not right. The design first had `os::Message`s, flattened as
+(`system/sys/init/admin.h`): the task, a number, a time, a login of 32 bytes
+and two texts of 256. The answer is 0 or an error number: `EPERM` for a user
+who is no administrator, `EACCES` for a wrong password or a task without the
+proof, `EINVAL` for an argument that is not right, and for the users `EEXIST`
+for a login that is in use, `ENOENT` for one that is not there and `EBUSY`
+when no administrator would stay. The design first had `os::Message`s, flattened as
 between the programs and the application server; but `Message::Unflatten()`
 believes the sizes that the data gives (item 188), which a service of root's
 must not. So the service is a small program in C (`system/sys/init/admind.c`),
@@ -89,15 +114,20 @@ and, when it closes, sends a message that says whether the user proved who
 they are, so a page opens one dialog at a time.
 
 **What the user sees.** A page for the system shows its values to everyone.
-Apply asks for the password once for each window. A user who is not in
-`wheel` is told that only an administrator may change it.
+Apply, or in Users the button of the window for one user, asks for the password
+once for each window of the settings. A user who is not in `wheel` is told that
+only an administrator may change it, or finds the buttons disabled.
 
 **Tests.** `admin_test` asks the service as `syllable`, with a wrong password,
 without a proof and with the right one, as a user who is not in `wheel` and as
 root, with names of zones that are none and times that the clock cannot keep;
 it holds a connection as a user who is not in `wheel`, and leaves while a wrong
-password waits for its answer; and it has the service end and start again. `settings_test` uses the page, its window for
-the password and the page's Default. `time_test` has the kernel set the time
+password waits for its answer; it adds, changes and deletes users, with logins
+and names that cannot be used, and looks at the three files; and it has the
+service end and start again. `settings_test` uses the page Date & Time, its
+window for the password and the page's Default. `users_test` adds a user on the
+page Users, who logs in and changes their password, and deletes them.
+`time_test` has the kernel set the time
 and the battery-backed clock.
 
 ## Not part of it

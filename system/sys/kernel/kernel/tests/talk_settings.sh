@@ -147,7 +147,7 @@ dated()
 opened()
 {
 	shows $1
-	holds "no window of the settings" all "^ff ff ff$" "340 560 140 60"
+	holds "no window of the settings" all "^ff ff ff$" "340 595 140 30"
 }
 
 # window NAME PAGE: opens the settings from the shell

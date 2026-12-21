@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <gui/button.h>
 #include <gui/image.h>
 #include <util/application.h>
 #include <util/resources.h>
@@ -26,6 +25,7 @@ static const struct
 	{ "language", "icons/language.png", ID_MSG_LANGUAGE, CreateLanguagePage },
 	{ "mouse", "icons/mouse.png", ID_MSG_MOUSE, CreateMousePage },
 	{ "screen", "icons/screen.png", ID_MSG_SCREEN, CreateScreenPage },
+	{ "users", "icons/users.png", ID_MSG_USERS, CreateUsersPage },
 };
 static const int NUM_ENTRIES = sizeof( g_asEntries ) / sizeof( g_asEntries[0] );
 
@@ -77,19 +77,19 @@ MainWindow::MainWindow( const os::String& zPage ) : os::Window( os::Rect( 0, 0, 
 									os::CF_FOLLOW_LEFT | os::CF_FOLLOW_RIGHT | os::CF_FOLLOW_BOTTOM );
 	os::HLayoutNode* pcNode = new os::HLayoutNode( "buttons_node" );
 	pcNode->SetBorders( os::Rect( 10, 5, 10, 10 ) );
-	os::Button* pcApply = new os::Button( os::Rect(), "apply", MSG_BUTTON_APPLY, new os::Message( M_APPLY ) );
-	os::Button* pcUndo = new os::Button( os::Rect(), "undo", MSG_BUTTON_UNDO, new os::Message( M_UNDO ) );
-	os::Button* pcDefault = new os::Button( os::Rect(), "default", MSG_BUTTON_DEFAULT, new os::Message( M_DEFAULT ) );
+	m_pcApply = new os::Button( os::Rect(), "apply", MSG_BUTTON_APPLY, new os::Message( M_APPLY ) );
+	m_pcUndo = new os::Button( os::Rect(), "undo", MSG_BUTTON_UNDO, new os::Message( M_UNDO ) );
+	m_pcDefault = new os::Button( os::Rect(), "default", MSG_BUTTON_DEFAULT, new os::Message( M_DEFAULT ) );
 	pcNode->AddChild( new os::HLayoutSpacer( "" ) );
-	pcNode->AddChild( pcApply, 0.0f );
+	pcNode->AddChild( m_pcApply, 0.0f );
 	pcNode->AddChild( new os::HLayoutSpacer( "", 5.0f, 5.0f ) );
-	pcNode->AddChild( pcUndo, 0.0f );
+	pcNode->AddChild( m_pcUndo, 0.0f );
 	pcNode->AddChild( new os::HLayoutSpacer( "", 5.0f, 5.0f ) );
-	pcNode->AddChild( pcDefault, 0.0f );
+	pcNode->AddChild( m_pcDefault, 0.0f );
 	pcNode->SameWidth( "default", "undo", "apply", NULL );
 	pcButtons->SetRoot( pcNode );
 	AddChild( pcButtons );
-	SetDefaultButton( pcApply );
+	SetDefaultButton( m_pcApply );
 
 	/* The page */
 	cFrame.bottom = cFrame.top - 1;
@@ -99,9 +99,9 @@ MainWindow::MainWindow( const os::String& zPage ) : os::Window( os::Rect( 0, 0, 
 
 	/* With the keyboard: the entries, the page, the buttons */
 	m_pcEntries->SetTabOrder( 0 );
-	pcDefault->SetTabOrder( 1000 );
-	pcUndo->SetTabOrder( 1001 );
-	pcApply->SetTabOrder( 1002 );
+	m_pcDefault->SetTabOrder( 1000 );
+	m_pcUndo->SetTabOrder( 1001 );
+	m_pcApply->SetTabOrder( 1002 );
 
 	os::BitmapImage cIcon;
 	os::ResStream* pcStream = cResources.GetResourceStream( "icon48x48.png" );
@@ -140,6 +140,8 @@ void MainWindow::ShowPage( int nPage )
 		m_pcPlace->AddChild( m_apcPages[nPage] );
 		m_apcPages[nPage]->Undo();
 	}
+	for( os::Button* pcButton : { m_pcApply, m_pcUndo, m_pcDefault } )
+		pcButton->SetEnable( m_apcPages[nPage]->HasButtons() );
 	SetTitle( EntryTitle( nPage ) + " - " + MSG_TITLE );
 }
 

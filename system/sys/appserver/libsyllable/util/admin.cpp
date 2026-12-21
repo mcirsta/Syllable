@@ -100,11 +100,22 @@ public:
 		return( 0 );
 	}
 
+	/* What a task is about; what it does not need is empty */
+	struct Request
+	{
+		int nTask;
+		bigtime_t nTime = 0;
+		String cText;
+		String cName;
+		String cNew;
+		bool bValue = false;
+	};
+
 	/* One request at a time on the connection, whichever thread asks */
-	status_t Ask( int nTask, bigtime_t nTime, const String& cText )
+	status_t Ask( const Request& cRequest )
 	{
 		pthread_mutex_lock( &m_hLock );
-		status_t nResult = DoAsk( nTask, nTime, cText );
+		status_t nResult = DoAsk( cRequest );
 		int nError = errno;
 
 		pthread_mutex_unlock( &m_hLock );
@@ -112,21 +123,24 @@ public:
 		return( nResult );
 	}
 
-	status_t DoAsk( int nTask, bigtime_t nTime, const String& cText )
+	status_t DoAsk( const Request& cRequest )
 	{
 		struct admin_request sRequest;
 		struct admin_reply sReply;
 		int nError = 0;
 
-		if( cText.size() >= ADMIN_TEXT )
+		if( cRequest.cText.size() >= ADMIN_TEXT || cRequest.cName.size() >= ADMIN_NAME || cRequest.cNew.size() >= ADMIN_TEXT )
 		{
 			errno = EINVAL;
 			return( -1 );
 		}
 		memset( &sRequest, 0, sizeof( sRequest ) );
-		sRequest.ar_nTask = nTask;
-		sRequest.ar_nTime = nTime;
-		memcpy( sRequest.ar_zText, cText.c_str(), cText.size() );
+		sRequest.ar_nTask = cRequest.nTask;
+		sRequest.ar_nValue = cRequest.bValue;
+		sRequest.ar_nTime = cRequest.nTime;
+		memcpy( sRequest.ar_zText, cRequest.cText.c_str(), cRequest.cText.size() );
+		memcpy( sRequest.ar_zName, cRequest.cName.c_str(), cRequest.cName.size() );
+		memcpy( sRequest.ar_zNew, cRequest.cNew.c_str(), cRequest.cNew.size() );
 		/* on a new connection once more, should the service have ended
 		   with the old one: a task then asks for the proof again */
 		for( int nTry = 0; nTry < 2; ++nTry )
@@ -158,9 +172,9 @@ public:
 
 	/* A task: when the service asks for the proof, it has none, as after a
 	   new start */
-	status_t Task( int nTask, bigtime_t nTime, const String& cText )
+	status_t Task( const Request& cRequest )
 	{
-		status_t nResult = Ask( nTask, nTime, cText );
+		status_t nResult = Ask( cRequest );
 
 		if( nResult < 0 && errno == EACCES )
 			m_bProven = false;
@@ -207,14 +221,22 @@ Admin& Admin::operator=( const Admin& cAdmin )
 bool Admin::IsAdministrator()
 {
 	struct passwd* psUser = getpwuid( getuid() );
+
+	return( getuid() == 0 || ( psUser != NULL && IsAdministrator( psUser->pw_name ) ) );
+}
+
+/** Whether another user is an administrator.
+ * \param cUser the login name of the user.
+ *****************************************************************************/
+bool Admin::IsAdministrator( const String& cUser )
+{
+	struct passwd* psUser = getpwnam( cUser.c_str() );
 	struct group* psGroup = getgrnam( ADMIN_GROUP );
 
-	if( getuid() == 0 )
+	if( psUser != NULL && psUser->pw_uid == 0 )
 		return( true );
 	if( psUser == NULL || psGroup == NULL )
 		return( false );
-	if( psUser->pw_gid == psGroup->gr_gid )
-		return( true );
 	for( char** ppzMember = psGroup->gr_mem; *ppzMember != NULL; ++ppzMember )
 	{
 		if( strcmp( *ppzMember, psUser->pw_name ) == 0 )
@@ -236,7 +258,7 @@ bool Admin::HasProof() const
  *****************************************************************************/
 status_t Admin::Prove( const String& cPassword )
 {
-	if( m->Ask( ADMIN_PROVE, 0, cPassword ) < 0 )
+	if( m->Ask( { .nTask = ADMIN_PROVE, .cText = cPassword } ) < 0 )
 		return( -1 );
 	m->m_bProven = true;
 	return( 0 );
@@ -247,7 +269,7 @@ status_t Admin::Prove( const String& cPassword )
  *****************************************************************************/
 status_t Admin::SetTime( bigtime_t nTime )
 {
-	return( m->Task( ADMIN_SET_TIME, nTime, "" ) );
+	return( m->Task( { .nTask = ADMIN_SET_TIME, .nTime = nTime } ) );
 }
 
 /** Sets the time zone of the system.
@@ -256,5 +278,56 @@ status_t Admin::SetTime( bigtime_t nTime )
  *****************************************************************************/
 status_t Admin::SetTimeZone( const String& cZone )
 {
-	return( m->Task( ADMIN_SET_TIME_ZONE, 0, cZone ) );
+	return( m->Task( { .nTask = ADMIN_SET_TIME_ZONE, .cText = cZone } ) );
+}
+
+/** Adds a user.
+ * \par Description:
+ *	The home is made when they log in for the first time. It fails with
+ *	EEXIST when there is a user or a group of that name.
+ * \param cUser the login name: a small letter, then small letters, digits,
+ *	"_" and "-", 31 at most.
+ * \param cName the full name, without ":".
+ * \param cPassword the password, which may not be empty.
+ * \param bAdministrator whether they are an administrator.
+ *****************************************************************************/
+status_t Admin::AddUser( const String& cUser, const String& cName, const String& cPassword, bool bAdministrator )
+{
+	return( m->Task( { .nTask = ADMIN_ADD_USER, .cText = cName, .cName = cUser, .cNew = cPassword, .bValue = bAdministrator } ) );
+}
+
+/** Changes the full name of a user, and whether they are an administrator.
+ * \par Description:
+ *	It fails with EBUSY when no administrator would be left.
+ *****************************************************************************/
+status_t Admin::EditUser( const String& cUser, const String& cName, bool bAdministrator )
+{
+	return( m->Task( { .nTask = ADMIN_EDIT_USER, .cText = cName, .cName = cUser, .bValue = bAdministrator } ) );
+}
+
+/** Deletes a user, whose files stay.
+ * \par Description:
+ *	It fails with EBUSY for the user of the program and for the last
+ *	administrator. A new user of the same name gets the files.
+ *****************************************************************************/
+status_t Admin::DeleteUser( const String& cUser )
+{
+	return( m->Task( { .nTask = ADMIN_DELETE_USER, .cName = cUser } ) );
+}
+
+/** Gives a user, or root, a new password.
+ *****************************************************************************/
+status_t Admin::SetPassword( const String& cUser, const String& cPassword )
+{
+	return( m->Task( { .nTask = ADMIN_SET_PASSWORD, .cName = cUser, .cNew = cPassword } ) );
+}
+
+/** Changes the password of the user of the program.
+ * \par Description:
+ *	Everyone may do so, without a proof before it. When cOld is not the
+ *	password, it fails with EACCES after two seconds.
+ *****************************************************************************/
+status_t Admin::ChangePassword( const String& cOld, const String& cNew )
+{
+	return( m->Ask( { .nTask = ADMIN_CHANGE_PASSWORD, .cText = cOld, .cNew = cNew } ) );
 }

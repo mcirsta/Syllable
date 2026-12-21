@@ -2,6 +2,7 @@
 #define _MAINWINDOW_H_
 
 #include <vector>
+#include <gui/button.h>
 #include <gui/iconview.h>
 #include <gui/window.h>
 
@@ -24,6 +25,9 @@ private:
 
 	os::IconView* m_pcEntries;
 	os::View* m_pcPlace;
+	os::Button* m_pcApply;
+	os::Button* m_pcUndo;
+	os::Button* m_pcDefault;
 	std::vector<Page*> m_apcPages;	/* NULL: not made yet */
 	int m_nPage;
 };

@@ -1171,7 +1171,7 @@ if(SYLLABLE_USERLAND)
                 ${image_dir}/root/root ${image_dir}/root/home ${image_dir}/root/var/lib
                 ${image_dir}/root/usr/libexec
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/init ${init_source}
-        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/usr/libexec/admind ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c
+        COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/usr/libexec/admind ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -o ${image_dir}/root/sbin/format ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c
         COMMAND ${MUSL_CC} ${SYLLABLE_OPT} -Wall -DENABLE_DEBUG -DDEBUG_LEVEL=0 -I${dhcpc_dir} -o ${image_dir}/root/sbin/dhcpc ${dhcpc_sources}
         # Limine's installer, which the install library runs
@@ -1230,7 +1230,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpapers_dir}/CREDITS ${image_dir}/root/usr/share/doc/wallpapers/CREDITS
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_sources} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/passwd
@@ -1456,6 +1456,8 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(aview_test desk aview -DDESKTOP=ON)
         # the settings
         add_disk_program_test(settings_test desk settings -DDESKTOP=ON)
+        # their page for the users: one is added, logs in and is deleted
+        add_disk_program_test(users_test desk users -DDESKTOP=ON)
         # the text editor
         add_disk_program_test(aedit_test desk aedit -DDESKTOP=ON)
         # the system monitor

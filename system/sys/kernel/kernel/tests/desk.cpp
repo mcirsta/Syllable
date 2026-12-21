@@ -33,7 +33,9 @@
  *   desk mode WIDTH HEIGHT
  *	asks for that resolution of the screen and prints the one that it has
  *	then, with "refused" when the graphics driver does not have it
- *   desk admin USER PASSWORD|- [zone NAME|time SECONDS]...
+ *   desk admin USER PASSWORD|- [zone NAME|time SECONDS|
+ *              add LOGIN NAME PASSWORD admin|user|edit LOGIN NAME admin|user|
+ *              delete LOGIN|password LOGIN NEW|change OLD NEW]...
  *	asks the admin service as the user, from root: proves who it is with
  *	the password, unless it is -, then asks for the tasks in turn, a time
  *	zone or a time in seconds since 1970; prints each answer, and whether
@@ -494,25 +496,63 @@ static int admin( const char *pzUser, const char *pzPassword, char **apzTasks )
 			nTime >= 2000 ? "after 2 s or more" : "sooner" );
 		nFailures += ( nResult != 0 );
 	}
-	for ( ; apzTasks[0] != NULL && apzTasks[1] != NULL; apzTasks += 2 )
+	while ( apzTasks[0] != NULL )
 	{
+		/* the task and how many words it takes */
+		static const struct
+		{
+			const char *pzName;
+			int nCount;
+		} asTasks[] = { { "zone", 1 }, { "time", 1 }, { "add", 4 }, { "edit", 3 }, { "delete", 1 }, { "password", 2 }, { "change", 2 } };
+		const char *pzTask = apzTasks[0];
+		char **a = apzTasks + 1;
+		int nCount = -1;
 		int nResult;
 
-		if ( strcmp( apzTasks[0], "zone" ) == 0 )
+		for ( const auto &sTask : asTasks )
 		{
-			nResult = cAdmin.SetTimeZone( apzTasks[1] );
+			nCount = ( strcmp( pzTask, sTask.pzName ) == 0 ) ? sTask.nCount : nCount;
 		}
-		else if ( strcmp( apzTasks[0], "time" ) == 0 )
+		for ( int i = 0; i < nCount; ++i )
 		{
-			nResult = cAdmin.SetTime( strtoll( apzTasks[1], NULL, 10 ) * 1000000LL );
+			nCount = ( a[i] == NULL ) ? -1 : nCount;
+		}
+		if ( nCount < 0 )
+		{
+			printf( "no task %s\n", pzTask );
+			return ( 2 );
+		}
+		if ( strcmp( pzTask, "zone" ) == 0 )
+		{
+			nResult = cAdmin.SetTimeZone( a[0] );
+		}
+		else if ( strcmp( pzTask, "time" ) == 0 )
+		{
+			nResult = cAdmin.SetTime( strtoll( a[0], NULL, 10 ) * 1000000LL );
+		}
+		else if ( strcmp( pzTask, "add" ) == 0 )
+		{
+			nResult = cAdmin.AddUser( a[0], a[1], a[2], strcmp( a[3], "admin" ) == 0 );
+		}
+		else if ( strcmp( pzTask, "edit" ) == 0 )
+		{
+			nResult = cAdmin.EditUser( a[0], a[1], strcmp( a[2], "admin" ) == 0 );
+		}
+		else if ( strcmp( pzTask, "delete" ) == 0 )
+		{
+			nResult = cAdmin.DeleteUser( a[0] );
+		}
+		else if ( strcmp( pzTask, "password" ) == 0 )
+		{
+			nResult = cAdmin.SetPassword( a[0], a[1] );
 		}
 		else
 		{
-			printf( "no task %s\n", apzTasks[0] );
-			return ( 2 );
+			nResult = cAdmin.ChangePassword( a[0], a[1] );
 		}
-		printf( "%s %s of %s: %s\n", apzTasks[0], apzTasks[1], pzUser, nResult == 0 ? "done" : strerror( errno ) );
+		printf( "%s %s of %s: %s\n", pzTask, a[0], pzUser, nResult == 0 ? "done" : strerror( errno ) );
 		nFailures += ( nResult != 0 );
+		apzTasks = a + nCount;
 	}
 	return ( nFailures != 0 );
 }
@@ -583,7 +623,9 @@ int main( int argc, char **argv )
 	}
 	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off |\n"
 		"       copy|move|replace|keep NEW OLD | delete PATH |\n"
-		"       admin USER PASSWORD|- [zone NAME|time SECONDS]... | hold USER |\n"
+		"       admin USER PASSWORD|- [zone NAME|time SECONDS|add LOGIN NAME PASSWORD admin|user|\n"
+		"             edit LOGIN NAME admin|user|delete LOGIN|password LOGIN NEW|change OLD NEW]... |\n"
+		"       hold USER |\n"
 		"       picture FILE WIDTH HEIGHT [BLOCK [ROWS]]\n" );
 	return ( 2 );
 }

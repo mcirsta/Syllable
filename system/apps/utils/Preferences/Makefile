@@ -1,3 +1,3 @@
-SUBDIRS= Login Media Network UsersAndGroups
+SUBDIRS= Login Media Network
 include $(ATHEOS_SRC)/recurse.rules
 

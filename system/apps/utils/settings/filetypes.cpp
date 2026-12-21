@@ -208,8 +208,8 @@ FileTypesPage::FileTypesPage() : Page( "filetypes" )
 	pcFrame = new os::FrameView( os::Rect(), "programs_frame", MSG_FILETYPES_PROGRAMS );
 	pcNode = new os::VLayoutNode( "programs_node" );
 	pcNode->SetBorders( os::Rect( 5, 5, 5, 5 ) );
-	m_pcPrograms = new os::TreeView( os::Rect(), "programs", os::ListView::F_RENDER_BORDER | os::ListView::F_NO_AUTO_SORT, 0,
-									os::WID_FULL_UPDATE_ON_RESIZE );
+	m_pcPrograms = new os::TreeView( os::Rect(), "programs", os::ListView::F_RENDER_BORDER | os::ListView::F_NO_AUTO_SORT |
+									os::ListView::F_NO_SORT, 0, os::WID_FULL_UPDATE_ON_RESIZE );
 	m_pcPrograms->InsertColumn( MSG_FILETYPES_DEFAULT_PROGRAM.c_str(), 1 );
 	m_pcPrograms->SetSelChangeMsg( new os::Message( M_PROGRAM ) );
 	m_pcPrograms->SetTabOrder();
