@@ -7,6 +7,8 @@ fsync b: I/O error
 fsync b again: ok
 fsync c, opened after: ok
 write b: ok
+fsync d, opened after an error not told: I/O error
+fsync d again: ok
 fdatasync b, written in the background: I/O error
 fdatasync b again: ok
 exit status 0

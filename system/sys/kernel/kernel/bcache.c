@@ -53,6 +53,7 @@ typedef struct
 	kdev_t de_nDeviceID;
 	ino_t de_nDeviceInode;
 	atomic_t de_nWriteErrors;	/* writes that failed (get_device_write_errors()) */
+	atomic_t de_nSeenWriteErrors;	/* of them, what somebody was told of */
 } DeviceEntry_s;
 
 
@@ -1804,6 +1805,26 @@ int get_device_write_errors( dev_t nDevice )
 		return ( 0 );
 	}
 	return ( atomic_read( &g_asDevices[nDevice].de_nWriteErrors ) );
+}
+
+/* The count of failed writes that somebody was told of: a file opened now
+ * starts from it, so that it is told of a failure that nobody was told of
+ * yet, as in Linux. */
+int get_device_seen_write_errors( dev_t nDevice )
+{
+	if ( nDevice < 0 || nDevice >= MAX_DEVICES )
+	{
+		return ( 0 );
+	}
+	return ( atomic_read( &g_asDevices[nDevice].de_nSeenWriteErrors ) );
+}
+
+void set_device_seen_write_errors( dev_t nDevice, int nErrors )
+{
+	if ( nDevice >= 0 && nDevice < MAX_DEVICES )
+	{
+		atomic_set( &g_asDevices[nDevice].de_nSeenWriteErrors, nErrors );
+	}
 }
 
 /*****************************************************************************

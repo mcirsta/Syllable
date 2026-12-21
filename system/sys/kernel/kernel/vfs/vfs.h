@@ -180,7 +180,7 @@ struct _File
 	int f_nMode;
 	int f_nFlags;
 	void *f_pFSCookie;
-	int f_nWriteErrors;	/* the volume's when opened or last told (sys_fsync()) */
+	int f_nWriteErrors;	/* the volume's told count when opened, or what it was last told (sys_fsync()) */
 	File_s *f_psNext;
 	File_s *f_psPrev;
 };
@@ -200,6 +200,7 @@ struct _NodeMonitor
 static const size_t VOLUME_MUTEX_COUNT = 1000000;
 
 int volume_write_errors( Volume_s *psVol );
+int volume_seen_write_errors( Volume_s *psVol );
 
 
 static inline status_t LOCK_INODE_RO( Inode_s *psInode )

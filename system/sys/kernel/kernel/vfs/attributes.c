@@ -92,7 +92,7 @@ int sys_open_attrdir( int nFile )
 
 	psFile->f_psInode = psInode;
 	psFile->f_nType = FDT_ATTR_DIR;
-	psFile->f_nWriteErrors = volume_write_errors( psInode->i_psVolume );
+	psFile->f_nWriteErrors = volume_seen_write_errors( psInode->i_psVolume );
 
 	nAttrDir = new_fd( false, -1, 0, psFile, false );
 	if ( nAttrDir < 0 )
@@ -519,7 +519,7 @@ int sys_open_indexdir( const char *pzVolume )
 
 	psFile->f_psInode = psInode;
 	psFile->f_nType = FDT_INDEX_DIR;
-	psFile->f_nWriteErrors = volume_write_errors( psInode->i_psVolume );
+	psFile->f_nWriteErrors = volume_seen_write_errors( psInode->i_psVolume );
 	nFile = new_fd( false, -1, 0, psFile, false );
 	if ( nFile < 0 )
 	{

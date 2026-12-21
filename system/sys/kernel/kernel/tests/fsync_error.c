@@ -3,8 +3,8 @@
  * write (blkdebug). As in Linux, a write of the cache that fails is not done
  * again, and fsync() and fdatasync() answer EIO for it: also for one the
  * cache did in the background, and once for each file that was open at the
- * time, not for one opened later (kernel/bcache.c, kernel/vfs/vfs.c
- * sys_fsync()).
+ * time, not for one opened later unless nobody was told of it yet
+ * (kernel/bcache.c, kernel/vfs/vfs.c sys_fsync()).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -26,7 +26,7 @@ int main( void )
 {
 	int a = open( "/run/f/a", O_WRONLY | O_CREAT | O_TRUNC, 0644 );
 	int b = open( "/run/f/b", O_WRONLY | O_CREAT | O_TRUNC, 0644 );
-	int c;
+	int c, d;
 
 	if ( a < 0 || b < 0 )
 	{
@@ -45,10 +45,15 @@ int main( void )
 	/* the cache writes b's data in the background, within two seconds */
 	report( "write b", put( b, "two\n" ) );
 	sleep( 4 );
+	/* d is opened after that failure, which nobody was told of yet */
+	d = open( "/run/f/a", O_RDONLY );
+	report( "fsync d, opened after an error not told", fsync( d ) );
+	report( "fsync d again", fsync( d ) );
 	report( "fdatasync b, written in the background", fdatasync( b ) );
 	report( "fdatasync b again", fdatasync( b ) );
 	close( a );
 	close( b );
 	close( c );
+	close( d );
 	return ( 0 );
 }
