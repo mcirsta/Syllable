@@ -24,6 +24,7 @@ static const struct
 	{ "keyboard", "icons/keyboard.png", ID_MSG_KEYBOARD, CreateKeyboardPage },
 	{ "language", "icons/language.png", ID_MSG_LANGUAGE, CreateLanguagePage },
 	{ "mouse", "icons/mouse.png", ID_MSG_MOUSE, CreateMousePage },
+	{ "network", "icons/network.png", ID_MSG_NETWORK, CreateNetworkPage },
 	{ "screen", "icons/screen.png", ID_MSG_SCREEN, CreateScreenPage },
 	{ "users", "icons/users.png", ID_MSG_USERS, CreateUsersPage },
 };

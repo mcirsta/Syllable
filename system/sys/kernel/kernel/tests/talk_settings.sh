@@ -143,11 +143,11 @@ dated()
 	expect "dated2" 30
 }
 
-# opened NAME: waits for the window, whose list of entries is white at its end
+# opened NAME: waits for the window, whose list of entries is bright at its end
 opened()
 {
 	shows $1
-	holds "no window of the settings" all "^ff ff ff$" "340 595 140 30"
+	holds "no window of the settings" looks blank "430 595 50 30"
 }
 
 # window NAME PAGE: opens the settings from the shell

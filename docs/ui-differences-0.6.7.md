@@ -23,6 +23,7 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **Terminal.** Copy and paste are in its menu.
 - **Date and time.** The page sets the date and the time, which the release only showed, and they go to the battery-backed clock too; the release's Apply changed the time zone alone. Nine of its 71 zones were wrong and 16 had no place on the map; they are right now. The user's own password is asked once for the window, through the admin service; the release's program could change the zone only for root.
 - **Users.** A check box makes a user an administrator, where the release had a page for the groups that could make them but put nobody in them. Each change is made at once, and asks for the user's own password the first time; the release's program could change something only for root. Everybody can change their own password there. The login and the number of a user cannot be changed, the system's own users are not shown, and nobody is logged in without a password (owner).
+- **Network.** The list also shows the address that each card has now, or that it still asks for one, and follows it by itself. The domain and the name servers are those that the network says until a box is cleared; in the release the user typed them in. A card is turned on and off with a box instead of a button that changes its name, and its window says at once when an address cannot be right; the release checked only that it was one. The gateway may be left out. A change needs the user's own password; the release's program could change something only for root, and asked root after a start when the cards had changed.
 - **Settings.** One program in place of 16 (owner). The colours are chosen with the colour wheel of the library instead of three sliders with numbers; the sliders of the mouse and the keyboard show their values.
 - **Screen.** When the resolution gets smaller, every window comes in as far as it fits, where the release moved only those that were almost gone, and a maximized one stays as large as the screen. The settings ask once, after the change, whether it can be seen; the release also warned before it.
 - **File types.** The programs that say themselves that they open a type are in its list too, so that one of them can be chosen. A type that the system knows cannot be removed, and Default gives it back as it was.
@@ -35,7 +36,7 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 - **One click.** The release was delivered with "Use single-click interface" switched on for its one user, though the program's own default is off; a double click then opened two windows. Ours needs a double click; the setting is in Settings, Desktop.
 - **Icons on the desktop:** Applications and Disks, with which disks were mounted (item 171), and Documentation, Audio Player, Media Player, Media Settings, Volume, Web Browser and the Welcome pages, whose programs and files are not on the image.
 - **Dock:** 12 of its 13 plugins, of which the release showed the camera, the meters of processor, memory and disk, the battery and the field for an address (item 161).
-- **Settings:** the entries for Login, Media, Mixer, Network and Printers, the choice of the window frame, and saved schemes of colours (item 177).
+- **Settings:** the entries for Login, Media, Mixer and Printers, the choice of the window frame, and saved schemes of colours (item 177).
 - **Screen:** all desktops have the same resolution (owner, 2026-12-17), where the release could give each one its own. The colour depth and the refresh rate cannot be chosen, as our drivers have one of each (item 177).
 - **Home directory:** Bookmarks is not made, as there is no browser (item 178).
 - **System monitor:** the temperatures, fans and voltages, and the name of what a thread waits for (item 184).
@@ -45,4 +46,4 @@ The frame of the windows and its buttons, all colours, the fonts and every width
 
 ## Not compared
 
-The windows for printers, networks and disks, whose programs are not ported; the texts in other languages; a screen of 16 bits on ours; the dock at the other three edges of the screen.
+The windows for printers and disks, whose programs are not ported; the texts in other languages; a screen of 16 bits on ours; the dock at the other three edges of the screen.

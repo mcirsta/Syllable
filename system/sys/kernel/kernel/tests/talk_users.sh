@@ -46,8 +46,8 @@ page()
 	is icon "5 201 80 25" "no menu with three categories and the settings"
 	push 60 110
 	shows $1
-	is blank "340 600 140 20" "no window of the settings"
-	push 400 571
+	is blank "430 595 50 30" "no window of the settings"
+	push 400 609
 	is drawn "806 185 78 12" "no page with the users"
 }
 

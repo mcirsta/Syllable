@@ -165,3 +165,31 @@ MSG_USERS_TAKEN							This login is in use already.
 MSG_USERS_NAMES							A login has only small letters, digits, - and _,\nand begins with a letter. A name has no colon.
 MSG_USERS_LAST							One administrator has to stay.
 MSG_USERS_DELETE_TEXT					Delete the user %s?\n\nTheir files in %s stay.
+
+MSG_NETWORK=1300						Network
+MSG_NETWORK_NAMES						Names
+MSG_NETWORK_HOST						Host:
+MSG_NETWORK_DOMAIN						Domain:
+MSG_NETWORK_PRIMARY						Primary DNS:
+MSG_NETWORK_SECONDARY					Secondary DNS:
+MSG_NETWORK_AUTOMATIC					Use the name servers of the network
+MSG_NETWORK_CARDS						Network Interfaces
+MSG_NETWORK_CARD						Interface
+MSG_NETWORK_SETTINGS					Settings
+MSG_NETWORK_ADDRESS						IP Address
+MSG_NETWORK_ENABLED						Enabled
+MSG_NETWORK_DISABLED					Disabled
+MSG_NETWORK_ASKING						Asking for an address
+MSG_NETWORK_SILENT						No answer
+MSG_NETWORK_MODIFY						_Modify...
+MSG_NETWORK_MODIFY_TITLE				Modify - Network
+MSG_NETWORK_USE_DHCP					_Use DHCP
+MSG_NETWORK_ADDRESS_LABEL				IP Address:
+MSG_NETWORK_MASK_LABEL					Subnet Mask:
+MSG_NETWORK_GATEWAY_LABEL				Gateway Address:
+MSG_NETWORK_WRONG_ADDRESS				The value entered in IP Address is invalid
+MSG_NETWORK_WRONG_MASK					The value entered in Subnet Mask is invalid
+MSG_NETWORK_WRONG_GATEWAY				The value entered in Gateway is invalid
+MSG_NETWORK_WRONG_PRIMARY				The value entered in Primary DNS is invalid
+MSG_NETWORK_WRONG_SECONDARY				The value entered in Secondary DNS is invalid
+MSG_NETWORK_WRONG_NAME					The names of the computer and of the domain have only letters,\ndigits and -, and the domain dots.

@@ -1,8 +1,8 @@
 # The admin service
 
-Decided by the owner on 2026-12-20. Built on 2026-12-21, with the tasks of
-the pages Date & Time and Users of the settings; what is left is item 187 of
-the [open items](open-items.md).
+Decided by the owner on 2026-12-20. Built on 2026-12-21, with the tasks of the
+pages Date & Time, Users and Network of the settings; what is left is item 187
+of the [open items](open-items.md).
 
 ## Why
 
@@ -55,7 +55,7 @@ so it asks once. A wrong password is answered after a pause of two seconds.
 **The tasks.** Each one is a fixed request with arguments that the service
 checks: no shell commands, and no paths that the caller chooses where the task
 is not about a path. Each task done goes to the system log, with the name of
-the user. The tasks are those of two pages. Date & Time:
+the user. The tasks are those of three pages. Date & Time:
 
 - the date and the time, in microseconds since 1970, which the service gives
   the kernel (`clock_settime`) and the battery-backed clock
@@ -90,8 +90,24 @@ file or the new one. A user is there with the entry in `/etc/passwd`, which is
 written last, so a change that was cut off between the files can be done
 again.
 
-Others come with the pages and programs that need them: the network, mounting
-disks, the installer and the packages.
+Network (`system/sys/init/network.c`):
+
+- a network card: whether it is used, and whether it gets its address from the
+  network or has a fixed one, with its network mask and gateway. The service
+  takes the card out of use with `ifdown`, writes its part of
+  `/etc/network/interfaces`, and puts it in use with `ifup`; when the file
+  cannot be written the card goes on with what it had. An address, a mask or a
+  gateway that a computer cannot have is refused before that, and so is the
+  loopback interface;
+- the name of the computer, up to 63 letters, digits and `-`: in
+  `/etc/hostname`, on the line of `127.0.0.1` in `/etc/hosts`, and in the
+  kernel at once;
+- up to three name servers and a domain, which become `/etc/resolv.conf`; or
+  none, and then that is a link to `/run/resolv.conf` again, which the DHCP
+  client writes.
+
+Others come with the programs that need them: mounting disks, the installer
+and the packages.
 
 **The requests** are fixed structures in C, of one size for every task
 (`system/sys/init/admin.h`): the task, a number, a time, a login of 32 bytes
@@ -121,14 +137,15 @@ only an administrator may change it, or finds the buttons disabled.
 **Tests.** `admin_test` asks the service as `syllable`, with a wrong password,
 without a proof and with the right one, as a user who is not in `wheel` and as
 root, with names of zones that are none and times that the clock cannot keep;
-it holds a connection as a user who is not in `wheel`, and leaves while a wrong
-password waits for its answer; it adds, changes and deletes users, with logins
-and names that cannot be used, and looks at the three files; and it has the
-service end and start again. `settings_test` uses the page Date & Time, its
-window for the password and the page's Default. `users_test` adds a user on the
-page Users, who logs in and changes their password, and deletes them.
-`time_test` has the kernel set the time
-and the battery-backed clock.
+it holds a connection as a user who is not in `wheel`, and leaves while a
+wrong password waits for its answer; it adds, changes and deletes users, with
+logins and names that cannot be used, and looks at the three files; and it has
+the service end and start again. `settings_test` uses the page Date & Time,
+its window for the password and the page's Default. `users_test` adds a user
+on the page Users, who logs in and changes their password, and deletes them.
+`network_test` gives the computer and its card other names and addresses on
+the page Network, and `admin_test` tries what the service has to refuse there.
+`time_test` has the kernel set the time and the battery-backed clock.
 
 ## Not part of it
 

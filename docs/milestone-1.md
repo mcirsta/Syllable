@@ -628,6 +628,26 @@ It showed these faults, from 0.6.7 unless it says otherwise:
 
 What it costs, in Release: `/usr/bin/Settings` grows by 48 KB, 12%, to 445 KB: 28 KB of code, 9 KB for the icon and 9 KB of texts in 11 languages (owner: the image may grow when it is accounted for). The page is made when its entry is first chosen, and does nothing until a button is pressed. `admind` grows from 169 KB to 187 KB. libsyllable is 29 KB larger, 1.8%, than before the admin service, with all its tasks and the window for the password.
 
+**The network (2026-12-21).** The settings have the entry Network, in the place of 0.6.7's program: the name of the computer, the name servers, which are those of the network until the user gives others, and the network cards with the address that each has now. A window for a card turns it on or off and gives it an address from the network (DHCP) or a fixed one. Apply puts all of it in force at once, through the admin service, after the user's own password. The settings of the cards are in `/etc/network/interfaces`, in the form that Debian has it, and `ifup` and `ifdown` put them in force, also by hand; `init` runs `ifup -a` where it started the DHCP client on the first card. The computer has the name in `/etc/hostname`, at first `syllable`. The page follows the cards without asking again and again: the DHCP client writes a file in `/run/network` when something changes, and the page watches that directory.
+
+The DHCP client is new, one file of 900 lines in place of 0.6.7's 3,600 in 14. What was wrong with the old one was in how it was made, not in a few places:
+
+- It took the times of a lease in the wrong byte order: 12 hours were 102 years. So it never renewed a lease, and the server could give the address to another computer.
+- When the server did not answer for a minute at the start it ended, and the card had no address until the next start of the system.
+- The name that it gave itself for the server was made from bytes of a pointer instead of the card's own address, so that it could be another one after each start.
+- It believed the lengths in an answer, and read past its end when they were wrong.
+- It waited up to 4 seconds before its first question. An address now comes within a second of the start.
+- It asked an NTP server for the time through a program that was not there. Nothing sets the clock from the network yet (item 187).
+
+`dhcp_lease_test` has a server of its own, which loses a question, offers what no card can have, refuses, and leaves a lease to run out. `admin_test` tries what the service has to refuse and gives a card its addresses in a file that has more than this card; `network_test` uses the page.
+
+The work showed these faults as well, from 0.6.7:
+
+- A list with details, as the entries of the settings and a folder can have it, ended one empty line after the last one, and had a scroll bar for that line although everything fitted.
+- In the kernel: `fcntl(F_SETLKW)` failed when the lock that it waited for became free; two programs could not use one UDP port on two cards; an ARP answer that came while a card was turned off could stop the system; the computer had no name but `localhost`.
+
+What it costs, in Release: `/usr/bin/Settings` grows by 58 KB, 13%, to 503 KB: 37 KB of code for the page, 7 KB that it shares with `ifup` and the service, 9 KB for the icon and the rest texts in 10 languages (owner: the image may grow when it is accounted for). The page is made when its entry is first chosen, and sleeps while no card changes. `ifup` is 132 KB and `admind` grows from 187 KB to 202 KB; both are linked statically, as `init` is. The DHCP client is 55 KB smaller, 123 KB. While a card has an address it sleeps until half of the lease is over; `ifup` runs for a moment at the start.
+
 **What the threads of the application server share (2026-12-21).** In CI a login once ended without the desktop: a black screen with only the dock. Two users who logged in by turns, on many machines at a time, showed it about once in 80 logins, and about once in 130 the server crashed instead. The server has a thread for each program and one for each window, and these used some things without the lock that is for them. All of it is from 0.6.7; with several processors the threads really run at the same time.
 
 - A window that was shown, moved or given a shape changed the list of all windows while others could read it, and change it too. When two were shown at the same moment, as the dock's and the desktop's are at a login, one could be lost: it existed, but was not on the screen.

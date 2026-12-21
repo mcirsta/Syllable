@@ -1527,6 +1527,9 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(settings_test desk settings -DDESKTOP=ON)
         # their page for the users: one is added, logs in and is deleted
         add_disk_program_test(users_test desk users -DDESKTOP=ON)
+        # their page for the network, with QEMU's DHCP server
+        add_disk_program_test(network_test desk network -DDESKTOP=ON
+            "-DQEMU_ARGS=-nic user,model=rtl8139,domainname=example.org")
         # the text editor
         add_disk_program_test(aedit_test desk aedit -DDESKTOP=ON)
         # the system monitor

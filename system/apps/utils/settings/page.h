@@ -40,6 +40,7 @@ Page* CreateFontPage();
 Page* CreateKeyboardPage();
 Page* CreateLanguagePage();
 Page* CreateMousePage();
+Page* CreateNetworkPage();
 Page* CreateScreenPage();
 Page* CreateUsersPage();
 

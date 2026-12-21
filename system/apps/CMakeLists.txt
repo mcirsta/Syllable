@@ -6,7 +6,7 @@
 # the tools of the build host that make them (utils/catalog/catcomp.cpp,
 # utils/rescopy/mkres.cpp).
 cmake_minimum_required(VERSION 3.20)
-project(apps CXX)
+project(apps C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_EXTENSIONS ON)
@@ -105,11 +105,16 @@ add_app(aedit utils/aedit SOURCES main.cpp appwindow.cpp buffer.cpp editview.cpp
     pixmaps/stock_undo_24.png
     DESKTOP aedit.desktop)
 add_app(Settings utils/settings SOURCES main.cpp mainwindow.cpp page.cpp appearance.cpp datetime.cpp desktop.cpp dock.cpp
-    filetypes.cpp font.cpp keyboard.cpp language.cpp mouse.cpp screen.cpp users.cpp ICON ../../../other/icons/settings.png
+    filetypes.cpp font.cpp keyboard.cpp language.cpp mouse.cpp network.cpp screen.cpp users.cpp ICON ../../../other/icons/settings.png
     PICTURES icons/appearance.png icons/datetime.png icons/desktop.png icons/dock.png icons/filetypes.png icons/font.png icons/keyboard.png
-    icons/language.png icons/mouse.png icons/screen.png icons/users.png timezone.png flags/da.png flags/de.png flags/en.png flags/es.png flags/fr.png flags/hu.png
+    icons/language.png icons/mouse.png icons/network.png icons/screen.png icons/users.png timezone.png flags/da.png flags/de.png flags/en.png flags/es.png flags/fr.png flags/hu.png
     flags/nl.png flags/pl.png flags/pt-br.png flags/sv.png
     DESKTOP Settings.desktop)
+# the file with the settings of the network cards, which ifup and the admin
+# service use too
+set(init ${CMAKE_CURRENT_SOURCE_DIR}/../sys/init)
+target_sources(Settings PRIVATE ${init}/interfaces.c ${init}/files.c)
+target_include_directories(Settings PRIVATE ${init})
 add_app(SysInfo utils/slbmgr SOURCES main.cpp panel.cpp sysinfopanel.cpp drivespanel.cpp devicespanel.cpp
     processpanel.cpp performancepanel.cpp meter.cpp ICON icons/icon48x48.png PICTURES icons/icon24x24.png
     DESKTOP SysInfo.desktop)
