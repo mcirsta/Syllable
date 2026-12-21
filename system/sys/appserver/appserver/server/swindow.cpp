@@ -69,14 +69,14 @@ extern WinSelect *g_pcWinSelector;
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32_t nFlags, uint32_t nDesktopMask, const Rect & cRect, SrvApplication * pcApp, port_id hEventPort ):m_cTitle( pzTitle ), m_cMutex( "swindow_lock" )
+SrvWindow::SrvWindow( const char *pzTitle, void *pTopView, uint32_t nFlags, uint32_t nDesktopMask, const Rect & cRect, SrvApplication * pcApp, port_id hEventPort ):m_cTitle( pzTitle ), m_cMutex( "swindow_lock" ), m_cAppTarget( hEventPort, -1, -1 )
 {
 	m_pcApp = pcApp;
 	m_hEventPort = hEventPort;
 
 	m_hMsgPort = create_port( "swindow_port", DEFAULT_PORT_SIZE );
 
-	m_pcAppTarget = new Messenger( hEventPort, -1, -1 );
+	m_pcAppTarget = &m_cAppTarget;
 
 	m_nFlags = nFlags;
 	m_bOffscreen = false;
@@ -284,8 +284,6 @@ SrvWindow::~SrvWindow()
 	{
 		delete m_pcTopView;
 	}
-	delete m_pcAppTarget;
-	
 	m_pcTopView = NULL;
 
 	if( m_hMsgPort != -1 )
@@ -338,6 +336,16 @@ void SrvWindow::ScreenModeChanged( const IPoint cNewRes, color_space eColorSpace
 			fprintf( stderr, "Error: SrvWindow::ScreenModeChanged() failed to send message to target %s\n", m_cTitle.c_str() );
 		}
 	}
+}
+
+/* The program is not told anything more. The other threads look at the target
+ * with the gate locked. It is deleted with the window: the fonts of the views
+ * have it too, until the views are gone. */
+void SrvWindow::ForgetApp()
+{
+	g_cLayerGate.Close();
+	m_pcAppTarget = NULL;
+	g_cLayerGate.Open();
 }
 
 void SrvWindow::PostUsrMessage( Message * pcMsg )
@@ -626,7 +634,17 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 		{
 			continue;
 		}
-		
+
+		/* What moves, shows or shapes the window itself changes the list of
+		 * the windows and marks its neighbours */
+		bool bDesktopChanges = m_pcWndBorder != NULL && pcView == m_pcTopView
+			&& ( psHdr->nCmd == DRC_SET_FRAME || psHdr->nCmd == DRC_SHOW_VIEW || psHdr->nCmd == DRC_SET_SHAPE_REGION );
+
+		if( bDesktopChanges )
+		{
+			g_cLayerGate.Unlock();
+			g_cLayerGate.Close();
+		}
 	
 		switch ( psHdr->nCmd )
 		{
@@ -727,7 +745,13 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 
 				g_cLayerGate.Unlock();
 				g_cLayerGate.Close();
-				pcView->SetFont( m_pcApp->GetFont( psMsg->hFontID ) );
+				FontNode *pcFont = m_pcApp->GetFont( psMsg->hFontID );
+
+				pcView->SetFont( pcFont );
+				if( pcFont != NULL )
+				{
+					pcFont->Release();
+				}
 				g_cLayerGate.Open();
 				g_cLayerGate.Lock();
 				break;
@@ -997,6 +1021,12 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 			}
 		}
 		
+		if( bDesktopChanges )
+		{
+			g_cLayerGate.Open();
+			g_cLayerGate.Lock();
+		}
+
 		/* Mark the layer for redrawing if we use backbuffered rendering */
 		if( m_pcWndBorder && m_pcWndBorder->m_pcBackbuffer != NULL ) {
 			pcView->m_bNeedsRedraw = true;
@@ -1795,39 +1825,37 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 		}
 	case WR_ACTIVATE:
 		{
+			g_cLayerGate.Close();
 			if( ( GetTopView()->IsVisible() || ( GetTopView()->m_nHideCount == 1 && IsMinimized() ) )
 				&& !GetTopView()->IsBackdrop() && GetTopView()->GetParent() )
 				{
-					g_cLayerGate.Close();
 					MakeFocus( true );
 					GetTopView()->MoveToFront();
 					GetTopView()->GetParent()->UpdateRegions( false );
 
 					SrvWindow::HandleMouseTransaction();
-					g_cLayerGate.Open();
 				}
+			g_cLayerGate.Open();
 			break;
 		}
 	case WR_MINIMIZE:
 		{
+			g_cLayerGate.Close();
 			if( GetTopView()->IsVisible() && !IsMinimized()
 				&& !GetTopView()->IsBackdrop() && GetTopView()->GetParent() )
 				{
-					g_cLayerGate.Close();
 					SetMinimized( true );
 					Show( false );
 					remove_from_focusstack( this );
 					GetTopView()->GetParent()->UpdateRegions( false );
 					SrvWindow::HandleMouseTransaction();
-					g_cLayerGate.Open();
 				}
+			g_cLayerGate.Open();
 			break;
 		}
 	case AR_CLOSE_WINDOW:
 		{
-			delete m_pcAppTarget;
-
-			m_pcAppTarget = NULL;
+			ForgetApp();
 			if( pcReq->IsSourceWaiting() )
 				pcReq->SendReply( M_REPLY );
 			return( false );
@@ -1943,9 +1971,7 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 	case M_QUIT:
 		{
 			bDoLoop = false;
-			delete m_pcAppTarget;
-
-			m_pcAppTarget = NULL;
+			ForgetApp();
 			break;
 		}
 	

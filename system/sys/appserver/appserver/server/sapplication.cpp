@@ -92,15 +92,16 @@ SrvApplication::SrvApplication( const char *pzName, proc_id hOwner, port_id hEve
 	m_hOwner = hOwner;
 	m_bClosing = false;
 
+	m_pcAppTarget = new Messenger( hEventPort, -1, -1 );
+
+	m_hReqPort = create_port( "srvapp", DEFAULT_PORT_SIZE );
+
+	/* Whoever finds it in the list uses both */
 	s_cAppListLock.Lock();
 	m_pcNext = s_pcFirstApp;
 	s_pcFirstApp = this;
 	s_cAppListLock.Unlock();
 	app_list_changed();
-
-	m_pcAppTarget = new Messenger( hEventPort, -1, -1 );
-
-	m_hReqPort = create_port( "srvapp", DEFAULT_PORT_SIZE );
 
 	start_thread( "app_thread", DISPLAY_PRIORITY, Entry, this );
 }
@@ -138,6 +139,8 @@ SrvApplication::~SrvApplication()
 		pcNode->Release();
 		m_cFonts.erase( i );
 	}
+	/* The pictures are in a list that all programs share */
+	g_cLayerGate.Close();
 	while( m_cBitmaps.empty() == false )
 	{
 		std::set < SrvBitmap * >::iterator i = m_cBitmaps.begin();
@@ -154,6 +157,7 @@ SrvApplication::~SrvApplication()
 
 		m_cSprites.erase( i );
 	}
+	g_cLayerGate.Open();
 
 	s_cAppListLock.Lock();
 	for( ppcTmp = &s_pcFirstApp; *ppcTmp != NULL; ppcTmp = &( *ppcTmp )->m_pcNext )
@@ -343,6 +347,8 @@ SrvApplication *SrvApplication::FindApp( proc_id hProc )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
+/* The caller gets a reference of its own, and releases it. Without it the
+ * program could delete the font before the caller has used it. */
 FontNode *SrvApplication::GetFont( uint32_t nID )
 {
 	FontNode *pcInst = NULL;
@@ -354,6 +360,7 @@ FontNode *SrvApplication::GetFont( uint32_t nID )
 		if( i != m_cFonts.end() )
 		{
 			pcInst = *i;
+			pcInst->AddRef();
 		}
 		else
 		{

@@ -20,10 +20,15 @@
 #ifndef	_GUI_RESOURCE_HPP
 #define	_GUI_RESOURCE_HPP
 
+#include <atomic>
+
 /** 
  * \ingroup util
  * \par Description:
- *
+ *	Something that lives as long as anyone has a reference to it. Any
+ *	thread may add and release references, but only one that has a
+ *	reference, or the lock of the list that it finds the object in and
+ *	that keeps one, may add another.
  * \sa
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
@@ -40,7 +45,7 @@ public:
 protected:
     virtual	~Resource()	{}
 private:
-    int	m_nRefCount;
+    std::atomic<int>	m_nRefCount;
 };
 
 

@@ -627,3 +627,12 @@ It showed these faults, from 0.6.7 unless it says otherwise:
 - Ours: in File Types, a click on the head of the list of programs sorted it, and the buttons then took another program than the one that was chosen.
 
 What it costs, in Release: `/usr/bin/Settings` grows by 48 KB, 12%, to 445 KB: 28 KB of code, 9 KB for the icon and 9 KB of texts in 11 languages (owner: the image may grow when it is accounted for). The page is made when its entry is first chosen, and does nothing until a button is pressed. `admind` grows from 169 KB to 187 KB. libsyllable is 29 KB larger, 1.8%, than before the admin service, with all its tasks and the window for the password.
+
+**What the threads of the application server share (2026-12-21).** In CI a login once ended without the desktop: a black screen with only the dock. Two users who logged in by turns, on many machines at a time, showed it about once in 80 logins, and about once in 130 the server crashed instead. The server has a thread for each program and one for each window, and these used some things without the lock that is for them. All of it is from 0.6.7; with several processors the threads really run at the same time.
+
+- A window that was shown, moved or given a shape changed the list of all windows while others could read it, and change it too. When two were shown at the same moment, as the dock's and the desktop's are at a login, one could be lost: it existed, but was not on the screen.
+- When a program ended, each of its windows deleted the messenger to the program by itself, while the thread that gives the focus to the next window was using it.
+- A program could delete a font while the thread of a window was giving it to a view, and the references to fonts and pictures were counted without regard to other threads.
+- An ending program took its pictures out of the list that all share without the lock; the last message of an event, and the fonts of the settings, were changed without theirs.
+
+`crowd_test` has eight programs at a time that open, show and hide six windows each, change their fonts, titles, icons and the focus, and end without a goodbye. It wants every window drawn, the server alive and an empty screen at the end. The server from before failed it in five of six runs, three of them with a window that was not drawn; the new one passed all of them, and 280 logins by turns in Release and 160 in Debug ended with the desktop. The server is 4 KB larger, 476 KB.

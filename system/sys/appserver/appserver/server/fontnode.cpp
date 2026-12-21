@@ -52,10 +52,14 @@ FontNode::FontNode():m_cDependenciesMutex( "fnode_dep_mutex" )
 
 FontNode::~FontNode()
 {
+	/* The font finds its instances by their properties: none may be found
+	 * that is about to go */
+	g_cFontLock.Lock();
 	if( m_pcInstance != NULL )
 	{
 		m_pcInstance->Release();
 	}
+	g_cFontLock.Unlock();
 }
 
 Glyph *FontNode::GetGlyph( int nChar )

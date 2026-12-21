@@ -251,12 +251,21 @@ void AppServer::ResetEventTime()
  *****************************************************************************/
 void AppServer::R_ClientDied( thread_id hClient )
 {
+	port_id hAppPort = -1;
+
+	SrvApplication::LockAppList();
 	SrvApplication *pcApp = SrvApplication::FindApp( hClient );
 
-	/* Tell the application thread to quit */
 	if( NULL != pcApp )
 	{
-		send_msg( pcApp->GetReqPort(), M_QUIT, NULL, 0 );
+		hAppPort = pcApp->GetReqPort();
+	}
+	SrvApplication::UnlockAppList();
+
+	/* Tell the application thread to quit */
+	if( hAppPort != -1 )
+	{
+		send_msg( hAppPort, M_QUIT, NULL, 0 );
 	}
 	
 	/* Tell the registrar that the application has died

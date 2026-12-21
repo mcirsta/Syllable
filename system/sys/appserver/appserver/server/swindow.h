@@ -25,6 +25,7 @@
 #include <util/array.h>
 #include <util/locker.h>
 #include <util/message.h>
+#include <util/messenger.h>
 
 #include <string>
 
@@ -53,6 +54,7 @@ public:
 
 	os::String	BuildEventIDString();
 	void	PostEvent( bool bIconChanged = false );
+    void	ForgetApp();
     void	PostUsrMessage( os::Message* pcMsg );
 	os::WindowDecorator*	GetDecorator() const;
 	WndBorder*	GetWndBorder() const;
@@ -151,7 +153,8 @@ private:
     port_id			m_hMsgPort;	// Requests from application
     port_id			m_hEventPort;	// Events to application
     os::Locker		m_cMutex;
-    os::Messenger*	m_pcAppTarget;
+    os::Messenger	m_cAppTarget;
+    os::Messenger*	m_pcAppTarget;	// NULL once the program is not to be told anything
     SrvBitmap*		m_pcIcon;
     bool			m_bMinimized;
 };

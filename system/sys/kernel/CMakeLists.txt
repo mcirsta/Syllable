@@ -1425,7 +1425,7 @@ if(SYLLABLE_USERLAND)
             -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
         # programs in C++, linked with the image's libsyllable.so.8
-        foreach(name window desk)
+        foreach(name window desk crowd)
             set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             add_custom_command(OUTPUT ${program}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
@@ -1439,6 +1439,9 @@ if(SYLLABLE_USERLAND)
         endforeach()
         # a program with a window on that server
         add_disk_program_test(window_test window window)
+        # many programs with windows at the same time: the threads of the
+        # server share the focus, the fonts, the pictures and the events
+        add_disk_program_test(crowd_test crowd crowd)
         # the clock, the first application; desk counts how often it and the
         # server wake up
         add_disk_program_test(aclock_test desk aclock)

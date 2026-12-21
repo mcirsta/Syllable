@@ -1659,25 +1659,23 @@ void Layer::SetFont( FontNode * pcFont )
 
 font_height Layer::GetFontHeight() const
 {
-	if( m_pcFont != NULL )
-	{
-		SFontInstance *pcFontInst = m_pcFont->GetInstance();
-
-		if( pcFontInst != NULL )
-		{
-			font_height sHeight;
-
-			sHeight.ascender = pcFontInst->GetAscender();
-			sHeight.descender = -pcFontInst->GetDescender();
-			sHeight.line_gap = pcFontInst->GetLineGap();
-			return ( sHeight );
-		}
-	}
 	font_height sHeight;
 
 	sHeight.ascender = 0;
 	sHeight.descender = 0;
 	sHeight.line_gap = 0;
+	if( m_pcFont != NULL && FontServer::Lock() )
+	{
+		SFontInstance *pcFontInst = m_pcFont->GetInstance();
+
+		if( pcFontInst != NULL )
+		{
+			sHeight.ascender = pcFontInst->GetAscender();
+			sHeight.descender = -pcFontInst->GetDescender();
+			sHeight.line_gap = pcFontInst->GetLineGap();
+		}
+		FontServer::Unlock();
+	}
 	return ( sHeight );
 }
 

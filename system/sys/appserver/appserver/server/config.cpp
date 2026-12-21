@@ -385,6 +385,7 @@ const os::font_properties * AppserverConfig::GetFontConfig( const std::string & 
 
 status_t AppserverConfig::SetFontConfig( const std::string & cName, const font_properties & cProps )
 {
+	AutoLocker cLock( &g_cFontLock );
 	std::map <std::string, os::font_properties >::iterator i = m_cFontSettings.find( cName );
 
 	if( i == m_cFontSettings.end() )
@@ -400,6 +401,7 @@ status_t AppserverConfig::SetFontConfig( const std::string & cName, const font_p
 }
 status_t AppserverConfig::AddFontConfig( const std::string & cName, const font_properties & cProps )
 {
+	AutoLocker cLock( &g_cFontLock );
 	std::map <std::string, os::font_properties >::iterator i = m_cFontSettings.find( cName );
 
 	if( i == m_cFontSettings.end() )
@@ -416,6 +418,7 @@ status_t AppserverConfig::AddFontConfig( const std::string & cName, const font_p
 }
 status_t AppserverConfig::DeleteFontConfig( const std::string & cName )
 {
+	AutoLocker cLock( &g_cFontLock );
 	std::map <std::string, os::font_properties >::iterator i = m_cFontSettings.find( cName );
 
 	if( i == m_cFontSettings.end() )

@@ -469,12 +469,12 @@ void SrvEvents::RemoveMonitor( os::Message* pcMessage )
 /* Send a notification */
 void SrvEvents::PostEvent( SrvEvent_s* psEvent, os::Message* pcData )
 {
+	m_cLock.Lock();
+
 	/* Save message */
 	pcData->AddString( "id", psEvent->m_psNode->m_zID );
 	psEvent->m_cLastMessage = *pcData;
-	
-	
-	m_cLock.Lock();
+
 	SrvEventNode_s* psParent = psEvent->m_psNode;
 	while( psParent != NULL )
 	{
