@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/time.h>
@@ -23,7 +24,16 @@ static void next_server( int nSignal )
 	set_app_server_port( g_hNextServer );
 }
 
-int main( void )
+static int denied( area_id hArea )
+{
+	AreaInfo_s sInfo;
+
+	return get_area_info( hArea, &sInfo ) < 0 && errno == EACCES &&
+		clone_area( "private", NULL, AREA_READ, AREA_NO_LOCK, hArea ) < 0 && errno == EACCES &&
+		grant_area( hArea, getpid() ) < 0 && errno == EACCES;
+}
+
+int main( int argc, char **argv )
 {
 	struct itimerval sSoon = { { 0, 0 }, { 0, 100000 } };
 	port_id hPort, hReply;
@@ -36,6 +46,9 @@ int main( void )
 	int nStatus;
 	pid_t hChild;
 	void **ppShared;
+
+	if ( argc == 2 )
+		return !denied( atoi( argv[1] ) );
 
 	/* a port, a message to it and back */
 	hPort = create_port( "test port", DEFAULT_PORT_SIZE );
@@ -66,6 +79,8 @@ int main( void )
 		return 1;
 	}
 	printf( "port \"%s\" holds %d, has %d\n", sPort.pi_name, sPort.pi_max_count, sPort.pi_cur_count );
+	if ( sPort.pi_owner != getpid() )
+		return 1;
 	if ( find_port( "test port" ) < 0 )
 	{
 		printf( "private port not found: %s\n", errno == ENOENT ? "ENOENT" : strerror( errno ) );
@@ -98,6 +113,12 @@ int main( void )
 	printf( "area reads \"%s\"\n", pBase );
 	delete_area( hClone );
 
+	/* init_areas() installs the kernel's first megabyte as area 0. */
+	if ( !denied( 0 ) || clone_area( "kernel", NULL, 0x08, AREA_NO_LOCK, hArea ) >= 0 ||
+	     errno != EINVAL || grant_area( hArea, -1 ) >= 0 || errno != ESRCH )
+		return 1;
+	printf( "kernel area and invalid recipient refused\n" );
+
 	/* another process finds the port, clones the area and answers */
 	hReply = create_port( "test reply", DEFAULT_PORT_SIZE );
 	hChild = fork();
@@ -107,26 +128,49 @@ int main( void )
 		char *pChild = NULL;
 		area_id hChildArea;
 
+		if ( geteuid() != 0 || !denied( hArea ) || delete_area( hArea ) >= 0 ||
+		     remap_area( hArea, NULL ) >= 0 || errno != EACCES || setuid( 1000 ) != 0 ||
+		     geteuid() != 1000 || !denied( hArea ) )
+			_exit( 1 );
+		send_msg( hFound, 2, NULL, 0 );
 		if ( get_msg( hReply, &nCode, &hArea, sizeof( hArea ) ) < 0 )
 		{
 			_exit( 2 );
 		}
 		hChildArea = clone_area( "child clone", ( void ** )&pChild, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea );
-		if ( hFound < 0 || hChildArea < 0 )
+		if ( hChildArea < 0 || get_area_info( hArea, &sArea ) < 0 || sArea.nSize != 3 * PAGE ||
+		     grant_area( hArea, getppid() ) >= 0 || errno != EACCES ||
+		     grant_area( hChildArea, getppid() ) >= 0 || errno != EACCES )
 		{
 			_exit( 3 );
 		}
 		strcpy( pChild + PAGE, "from the child" );
 		send_msg( hFound, 7, pChild + 2 * PAGE, strlen( pChild + 2 * PAGE ) + 1 );
-		_exit( 0 );
+		pid_t hOther = fork();
+		if ( hOther == 0 )
+			_exit( !denied( hArea ) );
+		if ( hOther < 0 || waitpid( hOther, &nStatus, 0 ) < 0 || nStatus != 0 )
+			_exit( 4 );
+		snprintf( zBuffer, sizeof( zBuffer ), "%d", hArea );
+		execl( "/test/ports", "ports", zBuffer, ( char * )NULL );
+		_exit( 5 );
 	}
+	if ( hChild < 0 || get_msg_x( hPort, &nCode, NULL, 0, 5000000 ) < 0 || nCode != 2 ||
+	     grant_area( hArea, hChild ) < 0 || grant_area( hArea, hChild ) < 0 )
+		return 1;
+	printf( "private area refused for root and user, granted twice\n" );
 	send_msg( hReply, 1, &hArea, sizeof( hArea ) );
-	if ( get_msg( hPort, &nCode, zBuffer, sizeof( zBuffer ) ) < 0 )
+	if ( get_msg_x( hPort, &nCode, zBuffer, sizeof( zBuffer ), 5000000 ) < 0 )
 	{
 		printf( "get_msg from the child: %s\n", strerror( errno ) );
 		return 1;
 	}
-	waitpid( hChild, &nStatus, 0 );
+	if ( waitpid( hChild, &nStatus, 0 ) < 0 || nStatus != 0 ||
+	     grant_area( hArea, hChild ) >= 0 || errno != ESRCH )
+	{
+		printf( "grant lifetime failed, status %d\n", nStatus );
+		return 1;
+	}
 	printf( "child sent %u \"%s\", wrote \"%s\", exit %d\n", nCode, zBuffer, pBase + PAGE, WEXITSTATUS( nStatus ) );
 
 	/* the address of a clone goes to a page that is shared with a child
@@ -149,7 +193,26 @@ int main( void )
 		printf( "clone with a bad pointer: %s\n", errno == EFAULT ? "EFAULT" : strerror( errno ) );
 	}
 
-	delete_area( hArea );
+	/* Leave one grant for exit to remove and delete another at its source. */
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		area_id hGone;
+
+		if ( get_msg( hReply, &nCode, &hGone, sizeof( hGone ) ) < 0 ||
+		     get_area_info( hGone, &sArea ) >= 0 || errno != EINVAL ||
+		     get_area_info( hArea, &sArea ) < 0 )
+			_exit( 6 );
+		_exit( 0 );
+	}
+	area_id hGone = create_area( "short lived", NULL, PAGE, AREA_READ, AREA_NO_LOCK );
+	if ( hChild < 0 || hGone < 0 || grant_area( hArea, hChild ) < 0 ||
+	     grant_area( hGone, hChild ) < 0 || delete_area( hGone ) < 0 ||
+	     send_msg( hReply, 3, &hGone, sizeof( hGone ) ) < 0 ||
+	     waitpid( hChild, &nStatus, 0 ) < 0 || nStatus != 0 ||
+	     delete_area( hArea ) < 0 || get_area_info( hArea, &sArea ) >= 0 || errno != EINVAL )
+		return 1;
+	printf( "grants cleaned up on deletion and exit\n" );
 	delete_port( hReply );
 	delete_port( hPort );
 	if ( send_msg( hPort, 1, NULL, 0 ) < 0 )

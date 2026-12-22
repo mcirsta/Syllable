@@ -107,6 +107,7 @@ private:
 
     Bitmap& operator=( const Bitmap& );
     Bitmap( const Bitmap& );
+    void MapRaster( area_id hArea );
   
     Window* 	m_pcWindow;
     int	  	m_hHandle;

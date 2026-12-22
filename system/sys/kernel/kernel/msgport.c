@@ -64,7 +64,7 @@ MsgPort_s *get_port_from_handle( port_id hPort )
 
 static void link_port( Process_s *psProc, MsgPort_s *psPort )
 {
-	psPort->mp_hOwner = psProc->tc_hProcID;
+	psPort->mp_psOwner = psProc;
 
 	if ( psProc->pr_psLastPort != NULL )
 	{
@@ -82,8 +82,8 @@ static void link_port( Process_s *psProc, MsgPort_s *psPort )
 
 static void unlink_port( Process_s *psProc, MsgPort_s *psPort )
 {
-	kassertw( psProc->tc_hProcID == psPort->mp_hOwner );
-	psPort->mp_hOwner = -1;
+	kassertw( psProc == psPort->mp_psOwner );
+	psPort->mp_psOwner = NULL;
 
 	if ( NULL != psPort->mp_psNext )
 	{
@@ -238,9 +238,9 @@ status_t sys_delete_port( port_id hPort )
 		goto error;
 	}
 
-	if ( psPort->mp_hOwner != psProc->tc_hProcID )
+	if ( psPort->mp_psOwner != psProc )
 	{
-		printk( "Warning: Attempt to delete message port not owned by us(%d) but by %d\n", psProc->tc_hProcID, psPort->mp_hOwner );
+		printk( "Warning: Attempt to delete message port not owned by us(%d) but by %d\n", psProc->pr_hFirstThread, psPort->mp_psOwner->pr_hFirstThread );
 		nError = -EACCES;
 		goto error;
 	}
@@ -508,7 +508,7 @@ static void do_get_port_info( MsgPort_s *psPort, port_info * psInfo )
 	psInfo->pi_flags = psPort->mp_nFlags;
 	psInfo->pi_max_count = psPort->mp_nMaxCount;
 	psInfo->pi_cur_count = psPort->mp_nCount;
-	psInfo->pi_owner = psPort->mp_hOwner;
+	psInfo->pi_owner = psPort->mp_psOwner->pr_hFirstThread;
 	strcpy( psInfo->pi_name, psPort->mp_zName );
 }
 

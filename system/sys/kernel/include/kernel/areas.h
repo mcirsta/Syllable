@@ -51,6 +51,7 @@
 area_id create_area( const char* pzName, void** ppAddress, size_t nSize, size_t nMaxSize, flags_t nProtection, flags_t nLockMode );
 area_id sys_create_area( const char* pzName, void** ppAddress, size_t nSize, flags_t nProtection, flags_t nLockMode );
 area_id sys_clone_area( const char *pzName, void **ppAddress, flags_t nProtection, flags_t nLockMode, area_id hSrcArea );
+status_t sys_grant_area( area_id hArea, proc_id hPid );
 status_t sys_delete_area( area_id hArea );
 status_t sys_remap_area( area_id hArea, void *pPhysAddress );
 status_t sys_get_area_info( area_id hArea, AreaInfo_s * psInfo );

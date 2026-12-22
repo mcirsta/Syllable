@@ -72,7 +72,6 @@ Application::Application( const char *pzName ):Looper( pzName )
 
 	m->m_hServerPort = get_app_server_port();
 
-	cReq.AddInt32( "process_id", getpid() );
 	cReq.AddInt32( "event_port", GetMsgPort() );
 	cReq.AddString( "app_name", pzName );
 

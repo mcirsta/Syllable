@@ -172,6 +172,7 @@ public:
     bool	IsSourceWaiting( void ) const;
     bool	IsSourceRemote( void ) const;
     Messenger	ReturnAddress( void ) const;
+    port_id	GetReplyPort() const { return m_hReplyPort; }
     bool	IsReply( void ) const;
 
     status_t	SendReply( int nCode, Handler* pcReplyHandler = NULL );

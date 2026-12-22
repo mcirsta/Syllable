@@ -141,9 +141,11 @@ SrvApplication::~SrvApplication()
 	}
 	/* The pictures are in a list that all programs share */
 	g_cLayerGate.Close();
+	if( m_hOverlay >= 0 )
+		g_pcDispDrv->DeleteVideoOverlay( &m_hOverlay );
 	while( m_cBitmaps.empty() == false )
 	{
-		std::set < SrvBitmap * >::iterator i = m_cBitmaps.begin();
+		auto i = m_cBitmaps.begin();
 		SrvBitmap *pcNode = ( *i );
 		pcNode->Release();
 
@@ -378,6 +380,15 @@ FontNode *SrvApplication::GetFont( uint32_t nID )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
+status_t SrvApplication::GrantArea( area_id hArea, port_id hReply )
+{
+	port_info sInfo;
+
+	if( get_port_info( hReply, &sInfo ) < 0 || sInfo.pi_owner != m_hOwner )
+		return -EACCES;
+	return grant_area( hArea, m_hOwner ) < 0 ? -errno : 0;
+}
+
 void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags )
 {
 	void *pRaster = NULL;
@@ -391,7 +402,18 @@ void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, colo
 	if( nSize >= 0 && nSize <= INT_MAX )
 	{
 		if( nFlags & Bitmap::SHARE_FRAMEBUFFER )
+		{
 			hArea = create_area( "bitmap_area", &pRaster, nSize, AREA_FULL_ACCESS, AREA_NO_LOCK );
+			int nError = hArea < 0 ? -errno : GrantArea( hArea, hReply );
+			if( nError < 0 )
+			{
+				if( hArea >= 0 )
+					delete_area( hArea );
+				AR_CreateBitmapReply_s sReply( nError, -1 );
+				send_msg( hReply, 0, &sReply, sizeof( sReply ) );
+				return;
+			}
+		}
 		if( hArea >= 0 || ( nFlags & Bitmap::SHARE_FRAMEBUFFER ) == 0 )
 			pcBitmap = new SrvBitmap( nWidth, nHeight, eColorSpc, ( uint8_t * )pRaster );
 		if( pcBitmap != NULL && pcBitmap->m_pRaster == NULL && nSize > 0 )
@@ -430,9 +452,10 @@ void SrvApplication::CloneBitmap( port_id hReply, int hHandle )
 {
 	SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( hHandle );
 	
-	if( pcBitmap == NULL )
+	/* A bitmap token from another application is not a grant. */
+	if( pcBitmap == NULL || m_cBitmaps.find( pcBitmap ) == m_cBitmaps.end() )
 	{
-		AR_CreateBitmapReply_s sReply;
+		AR_CloneBitmapReply_s sReply = {};
 		sReply.m_hHandle = -EINVAL;
 		send_msg( hReply, 0, &sReply, sizeof( sReply ) );
 		return;
@@ -468,12 +491,13 @@ void SrvApplication::DeleteBitmap( int hHandle )
 {
 	SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( hHandle );
 
-	if( pcBitmap == NULL )
+	auto i = m_cBitmaps.find( pcBitmap );
+	if( i == m_cBitmaps.end() )
 	{
 		fprintf( stderr, "Error: Attempt to delete invalid bitmap %d\n", hHandle );
 		return;
 	}
-	m_cBitmaps.erase( pcBitmap );
+	m_cBitmaps.erase( i );
 	pcBitmap->Release();
 }
 
@@ -982,7 +1006,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 				cReply.AddInt32( "bytes_per_line", sMode.m_nBytesPerLine );
 				cReply.AddInt32( "color_space", sMode.m_eColorSpace );
 				cReply.AddFloat( "refresh_rate", sMode.m_vRefreshRate );
-				if( nDesktop == get_active_desktop() )
+				if( nDesktop == get_active_desktop() && GrantArea( g_pcScreenBitmap->m_hArea, pcReq->GetReplyPort() ) == 0 )
 				{
 					cReply.AddInt32( "screen_area", g_pcScreenBitmap->m_hArea );
 				}
@@ -1135,107 +1159,49 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			break;
 		}
 	case WR_CREATE_VIDEO_OVERLAY:
-		{
-			IPoint cSize;
-			IRect cDst;
-			int32_t nFormat;
-			color_space eFormat;
-			Message cReply;
-			Color32_s sColorKey;
-			area_id hArea;
-
-			if( pcReq->FindIPoint( "size", &cSize ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-			if( pcReq->FindIRect( "dst", &cDst ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-			if( pcReq->FindInt32( "format", &nFormat ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-
-			if( pcReq->FindColor32( "color_key", &sColorKey ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-
-			eFormat = static_cast < color_space > ( nFormat );
-
-			g_cLayerGate.Close();
-			if( g_pcDispDrv->CreateVideoOverlay( cSize, cDst, eFormat, sColorKey, &hArea ) )
-			{
-				cReply.AddInt32( "error", 0 );
-				cReply.AddInt32( "area", hArea );
-				pcReq->SendReply( &cReply );
-			}
-			else
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-			}
-			g_cLayerGate.Open();
-			break;
-		}
 	case WR_RECREATE_VIDEO_OVERLAY:
 		{
 			IPoint cSize;
 			IRect cDst;
 			int32_t nFormat;
-			color_space eFormat;
 			Message cReply;
-			area_id hArea;
+			Color32_s sColorKey;
+			area_id hArea = -1;
+			bool bReplace = pcReq->GetCode() == WR_RECREATE_VIDEO_OVERLAY;
 
-			if( pcReq->FindIPoint( "size", &cSize ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-			if( pcReq->FindIRect( "dst", &cDst ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-			if( pcReq->FindInt32( "format", &nFormat ) != 0 )
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
-				break;
-			}
-			if( pcReq->FindInt32( "area", ( int32_t * )&hArea ) != 0 )
+			if( pcReq->FindIPoint( "size", &cSize ) != 0 ||
+			    pcReq->FindIRect( "dst", &cDst ) != 0 ||
+			    pcReq->FindInt32( "format", &nFormat ) != 0 ||
+			    ( bReplace && ( pcReq->FindInt32( "area", &hArea ) != 0 || hArea < 0 || hArea != m_hOverlay ) ) ||
+			    ( !bReplace && ( m_hOverlay >= 0 || pcReq->FindColor32( "color_key", &sColorKey ) != 0 ) ) )
 			{
 				cReply.AddInt32( "error", EINVAL );
 				pcReq->SendReply( &cReply );
 				break;
 			}
 
-			eFormat = static_cast < color_space > ( nFormat );
-
+			color_space eFormat = static_cast < color_space > ( nFormat );
 			g_cLayerGate.Close();
-			if( g_pcDispDrv->RecreateVideoOverlay( cSize, cDst, eFormat, &hArea ) )
+			bool bCreated = bReplace ? g_pcDispDrv->RecreateVideoOverlay( cSize, cDst, eFormat, &hArea )
+			                         : g_pcDispDrv->CreateVideoOverlay( cSize, cDst, eFormat, sColorKey, &hArea );
+			int nError = -EINVAL;
+			if( bCreated )
 			{
-				cReply.AddInt32( "error", 0 );
-				cReply.AddInt32( "area", hArea );
-				pcReq->SendReply( &cReply );
-			}
-			else
-			{
-				cReply.AddInt32( "error", EINVAL );
-				pcReq->SendReply( &cReply );
+				nError = GrantArea( hArea, pcReq->GetReplyPort() );
+				if( nError < 0 )
+				{
+					g_pcDispDrv->DeleteVideoOverlay( &hArea );
+					m_hOverlay = -1;
+				}
+				else
+				{
+					m_hOverlay = hArea;
+					cReply.AddInt32( "area", hArea );
+				}
 			}
 			g_cLayerGate.Open();
+			cReply.AddInt32( "error", -nError );
+			pcReq->SendReply( &cReply );
 			break;
 		}
 	case WR_UPDATE_VIDEO_OVERLAY:
@@ -1247,12 +1213,13 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 		{
 			area_id hArea;
 
-			if( pcReq->FindInt32( "area", ( int32_t * )&hArea ) != 0 )
+			if( pcReq->FindInt32( "area", &hArea ) != 0 || hArea < 0 || hArea != m_hOverlay )
 			{
 				break;
 			}
 			g_cLayerGate.Close();
 			g_pcDispDrv->DeleteVideoOverlay( &hArea );
+			m_hOverlay = -1;
 			g_cLayerGate.Open();
 			break;
 		}

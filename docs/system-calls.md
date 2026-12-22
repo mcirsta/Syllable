@@ -59,13 +59,23 @@ The headers have:
 |---|---|
 | `<syllable/filesystem.h>` | `initialize_fs`, `stat_attr`, `write_attr`, `create_index`, `remove_index`, `stat_index`, `list_indexes`, `query`, `get_directory_path`, `get_mount_point_count`, `get_mount_point`, `get_fs_info`, `watch_node`, `delete_node_monitor` |
 | `<syllable/msgport.h>` | `create_port`, `delete_port`, `send_msg`, `get_msg`, `send_msg_x`, `get_msg_x`, `raw_send_msg_x`, `raw_get_msg_x`, `get_msg_size`, `get_port_info`, `get_next_port_info`, `make_port_public`, `make_port_private`, `find_port`, `set_app_server_port`, `get_app_server_port` |
-| `<syllable/areas.h>` | `create_area`, `clone_area`, `delete_area`, `remap_area`, `get_area_info` |
+| `<syllable/areas.h>` | `create_area`, `grant_area`, `clone_area`, `delete_area`, `remap_area`, `get_area_info` |
 | `<syllable/sysinfo.h>` | `get_system_info` |
 | `<syllable/threads.h>` | `get_thread_info`, `get_next_thread_info` |
 | `<syllable/pci.h>` | `get_pci_info` |
 
-`remap_area()` maps any physical memory into an area, the kernel's
-included, so it is for the super user only, as Linux's `/dev/mem` is.
+Only the owning process can inspect or clone a user area until it calls
+`grant_area(area, pid)` (4133). The PID is the one returned by `getpid()`
+and by `get_port_info()` in `pi_owner`. The kernel records the recipient's
+address space. Repeating the grant is harmless. It permits `get_area_info()`
+and `clone_area()`, including for a client of a server running as root.
+Root follows the same rule. Kernel areas are excluded.
+
+The grant ends when the owner deletes the area or the recipient exits or
+executes another program. A child inherits mappings through `fork()` but
+does not inherit grants. A clone cannot be granted to a third process.
+Only root can use `remap_area()`, and only on its own user areas. It can
+map any physical memory, including the kernel's, as Linux's `/dev/mem` can.
 
 `<syllable/messages.h>` has the codes of the messages, `M_NODE_MONITOR`
 for one, which libsyllable uses too. `<syllable/types.h>` has the types they share (`port_id`, `area_id`,

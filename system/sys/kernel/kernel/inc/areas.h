@@ -23,6 +23,7 @@
 #include <kernel/types.h>
 #include <kernel/areas.h>
 #include <kernel/semaphore.h>
+#include <kernel/dlist.h>
 
 #include <vfs/vfs.h>
 #include <inc/mman.h>
@@ -43,12 +44,14 @@ extern MultiArray_s g_sAreas;
 static const size_t AREA_MUTEX_COUNT = 100000;	/* Maximum simultanous read-only area table locks */
 
 
+typedef DLIST_HEAD(, AreaGrant) AreaGrants_s;
+
 struct _MemContext
 {
 	sem_id mc_hSema;
 	pgd_t *mc_pPageDir;
 	MemContext_s *mc_psNext;
-	Process_s *mc_psOwner;
+	AreaGrants_s mc_sGrants;
 
 	MemArea_s **mc_apsAreas;
 	int mc_nAreaCount;
@@ -78,6 +81,8 @@ struct _MemArea
 	atomic_t a_nRefCount;
 	WaitQueue_s *a_psIOThreads;	/* Threads waiting for all IO to . */
 	atomic_t a_nIOPages;		/* Number of pages currently being loaded/swapped in or out. */
+	AreaGrants_s a_sGrants;
+	bool a_bBorrowed;
 	bool a_bDeleted;	/* True while waiting for pending IO on a deleted area */
 };
 

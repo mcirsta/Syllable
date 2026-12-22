@@ -29,6 +29,17 @@
 
 using namespace os;
 
+void Bitmap::MapRaster( area_id hArea )
+{
+	m_hArea = clone_area( "bm_clone", ( void ** )&m_pRaster, AREA_FULL_ACCESS, AREA_NO_LOCK, hArea );
+	if( m_hArea < 0 )
+	{
+		int nError = errno;
+		Application::GetInstance()->DeleteBitmap( m_hHandle );
+		throw( GeneralFailure( "Failed to map bitmap", nError ) );
+	}
+}
+
 /**
  * Bitmap constructor.
  * \par Description:
@@ -60,12 +71,7 @@ Bitmap::Bitmap( int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags 
 
 	if( nFlags & SHARE_FRAMEBUFFER )
 	{
-		m_hArea = clone_area( "bm_clone", ( void ** )&m_pRaster, AREA_FULL_ACCESS, AREA_NO_LOCK, hArea );
-		if( m_hArea < 0 )
-		{
-			Application::GetInstance()->DeleteBitmap( m_hHandle );
-			throw( GeneralFailure( "Failed to map bitmap", ENOMEM ) );
-		}
+		MapRaster( hArea );
 	}
 	else
 	{
@@ -85,9 +91,7 @@ Bitmap::Bitmap( int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags 
 /**
  * Create a bitmap from a handle.
  * \par Description:
- * This constructor will create a handle from the appserver bitmap handle.
- * This is only useful in special cases, e.g. to share bitmaps between two
- * applications.
+ * The handle must name a shared bitmap of this application.
  * \param hHandle - The appserver handle of the bitmap.
  * \par Note:
  * An exception will be thrown if the bitmap could not be created. 	
@@ -120,14 +124,13 @@ Bitmap::Bitmap( int hHandle )
 	
 	if( nFlags & SHARE_FRAMEBUFFER )
 	{
-		m_hArea = clone_area( "bm_clone", ( void ** )&m_pRaster, AREA_FULL_ACCESS, AREA_NO_LOCK, hArea );
+		MapRaster( hArea );
 	}
 	else
 	{
-		throw( GeneralFailure( "Tried to clone bitmap without SHARE_FRAMEBUFFER flags", -nError ) );
+		Application::GetInstance()->DeleteBitmap( m_hHandle );
+		throw( GeneralFailure( "Bitmap has no shared raster", EINVAL ) );
 	}
-	
-//	printf("Remapped bitmap to %i\n", hNewHandle );
 }
 
 Bitmap::~Bitmap()

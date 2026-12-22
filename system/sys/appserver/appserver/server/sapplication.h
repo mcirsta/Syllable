@@ -66,6 +66,7 @@ public:
     static void RestoreCursor();
     
 private:
+    status_t GrantArea( area_id hArea, port_id hReply );
     void CreateBitmap( port_id hReply, int nWidth, int nHeight, os::color_space eColorSpc, uint32_t nFlags );
     void CloneBitmap( port_id hReply, int hHandle );
     void DeleteBitmap( int hHandle );
@@ -87,6 +88,7 @@ private:
     proc_id				m_hOwner;
     os::Locker			m_cLocker;
     os::Locker			m_cFontLock;
+    area_id             m_hOverlay = -1;
     port_id				m_hReqPort;
     os::Messenger*		m_pcAppTarget;
 	bool				m_bClosing;
@@ -102,7 +104,7 @@ private:
 
     static std::vector<Cursor*> s_cCursorStack;
     static bool			s_bBorderCursor;
-    std::set<SrvBitmap*> m_cBitmaps;
+    std::multiset<SrvBitmap*> m_cBitmaps;
     std::set<SrvWindow*>  m_cWindows;
     std::set<FontNode*>   m_cFonts;
     std::set<SrvSprite*>  m_cSprites;

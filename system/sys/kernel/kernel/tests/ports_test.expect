@@ -8,9 +8,12 @@ public port found 1
 area of 12288 bytes, at its address 1
 clone elsewhere 1, reads "in the third page"
 area reads "written in the clone"
+kernel area and invalid recipient refused
+private area refused for root and user, granted twice
 child sent 7 "in the third page", wrote "from the child", exit 0
 clone after a fork reads "written in the clone", exit 0
 clone with a bad pointer: EFAULT
+grants cleaned up on deletion and exit
 deleted port: EINVAL
 server found 1
 next server found 1

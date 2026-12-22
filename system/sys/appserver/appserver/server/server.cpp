@@ -466,10 +466,9 @@ void AppServer::DispatchMessage( Message * pcReq )
 	case DR_CREATE_APP:
 		{
 			const char *pzName;
-			proc_id hOwner = -1;
+			port_info sPort;
 			port_id hEventPort = -1;
 
-			pcReq->FindInt( "process_id", &hOwner );
 			pcReq->FindInt( "event_port", &hEventPort );
 			pcReq->FindString( "app_name", &pzName );
 
@@ -477,7 +476,9 @@ void AppServer::DispatchMessage( Message * pcReq )
 
 			try
 			{
-				pcApp = new SrvApplication( pzName, hOwner, hEventPort );
+				if( get_port_info( hEventPort, &sPort ) < 0 )
+					throw std::runtime_error( "Invalid application port" );
+				pcApp = new SrvApplication( pzName, sPort.pi_owner, hEventPort );
 			} catch( ... )
 			{
 				Message cReply;

@@ -4,8 +4,12 @@
  * it: the content of the field each time the button is pressed, the window's
  * new place when it is moved, and the end when it is closed.
  */
+#include <errno.h>
 #include <stdio.h>
 
+#include <gui/bitmap.h>
+#include <gui/desktop.h>
+#include <gui/exceptions.h>
 #include <gui/button.h>
 #include <gui/stringview.h>
 #include <gui/textview.h>
@@ -90,6 +94,31 @@ int main()
 	setvbuf( stdout, NULL, _IOLBF, 0 );
 
 	Application *pcApp = new Application( "application/x-vnd.syllable-window_test" );
+	{
+		Desktop cDesktop;
+		Bitmap cBitmap( 8, 8, CS_RGB32 );
+		Bitmap cClone( cBitmap.GetHandle() );
+
+		if ( cDesktop.GetFrameBuffer() == NULL || cClone.LockRaster() == NULL )
+			return 1;
+		cBitmap.LockRaster()[0] = 42;
+		if ( cClone.LockRaster()[0] != 42 )
+			return 1;
+		cBitmap.UnlockRaster();
+		cClone.UnlockRaster();
+
+		Bitmap cPrivate( 8, 8, CS_RGB32, 0 );
+		try
+		{
+			Bitmap cInvalid( cPrivate.GetHandle() );
+			return 1;
+		}
+		catch ( const GeneralFailure &cError )
+		{
+			if ( cError.code() != EINVAL )
+				return 1;
+		}
+	}
 	TestWindow *pcWindow = new TestWindow();
 
 	pcWindow->Show();

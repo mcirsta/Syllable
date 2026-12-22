@@ -20,6 +20,8 @@
 #include "mediaserver.h" 
 #include "mediacontrols.h"
 #include <cassert>
+#include <syllable/areas.h>
+#include <syllable/msgport.h>
 
 using namespace os;
 
@@ -591,7 +593,7 @@ void MediaServer::CreateAudioStream( Message* pcMessage )
 {
 	/* Look for a free stream */
 	int32 nHandle = -1;
-	int64 hProc = -1;
+	port_info sPort;
 	Message cReply( MEDIA_SERVER_OK );
 	
 	
@@ -616,10 +618,11 @@ void MediaServer::CreateAudioStream( Message* pcMessage )
 	
 	const char* pzName;
 	if( pcMessage->FindString( "name", &pzName ) != 0 ||
-		pcMessage->FindInt64( "process", &hProc ) != 0 ||
+		get_port_info( pcMessage->GetReplyPort(), &sPort ) < 0 ||
 		pcMessage->FindInt32( "channels", &m_sAudioStream[nHandle].nChannels ) != 0 ||
 		pcMessage->FindInt32( "sample_rate", &m_sAudioStream[nHandle].nSampleRate ) != 0 ) {
 		/* Message not complete */
+		m_sAudioStream[nHandle].bUsed = false;
 		pcMessage->SendReply( MEDIA_SERVER_ERROR );
 		return;
 	}
@@ -637,13 +640,15 @@ void MediaServer::CreateAudioStream( Message* pcMessage )
 	
 	
 	/* Create area */
-	m_sAudioStream[nHandle].hProc = hProc;
+	m_sAudioStream[nHandle].hProc = sPort.pi_owner;
 	m_sAudioStream[nHandle].nBufferSize = ( 32 * PAGE_SIZE );
 	m_sAudioStream[nHandle].nBufferSize -= m_sAudioStream[nHandle].nBufferSize % ( m_sCardFormat.nChannels * 2 );
 	printf( "Buffer size %i\n", m_sAudioStream[nHandle].nBufferSize );
 	m_sAudioStream[nHandle].hArea = create_area( "media_server_audio", (void**)&m_sAudioStream[nHandle].pnHWDelay,
 										PAGE_ALIGN( m_sAudioStream[nHandle].nBufferSize + 12 ), AREA_FULL_ACCESS, AREA_NO_LOCK );
-	if( m_sAudioStream[nHandle].hArea < 0 ) {
+	if( m_sAudioStream[nHandle].hArea < 0 || grant_area( m_sAudioStream[nHandle].hArea, sPort.pi_owner ) < 0 ) {
+		if( m_sAudioStream[nHandle].hArea >= 0 )
+			delete_area( m_sAudioStream[nHandle].hArea );
 		if( m_nActiveStreamCount == 0 )
 			CloseSoundCard();
 		/* Area could not be created */

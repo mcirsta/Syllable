@@ -7,7 +7,7 @@
 
 /* Areas: Syllable's own calls, which Linux does not have. An area is a
  * named range of pages that other processes can map too (clone_area()),
- * by its number; the application server shares bitmaps so. Like every call
+ * with a grant from its owner; the application server shares bitmaps so. Like every call
  * in the C library, they return -1 and set errno when they fail. */
 
 #ifdef __cplusplus
@@ -54,6 +54,9 @@ typedef struct {
 #ifndef __KERNEL__
 area_id create_area(const char *__name, void **__address, size_t __size, flags_t __protection, flags_t __lock);
 area_id clone_area(const char *__name, void **__address, flags_t __protection, flags_t __lock, area_id __source);
+/* Authorize a process (getpid) to inspect and clone this area until exec
+ * or exit. A clone carries no right to grant it again. */
+status_t grant_area(area_id __area, proc_id __pid);
 status_t delete_area(area_id __area);
 #endif
 /* Maps the area onto physical memory, for drivers' frame buffers */

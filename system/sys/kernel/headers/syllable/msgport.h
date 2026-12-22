@@ -32,7 +32,7 @@ typedef struct {
 	uint32_t pi_flags;
 	int pi_max_count;
 	int pi_cur_count;
-	proc_id pi_owner;
+	proc_id pi_owner;	/* as getpid() gives it */
 	char pi_name[OS_NAME_LENGTH];
 } port_info;
 

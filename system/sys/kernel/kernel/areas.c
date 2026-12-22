@@ -70,6 +70,92 @@ MultiArray_s g_sAreas;
 /** A semaphore to control access to g_sAreas. */
 sem_id g_hAreaTableSema = -1;
 
+/* Both links are protected by the area table semaphore. */
+typedef struct AreaGrant
+{
+	MemContext_s *ag_psRecipient;
+	DLIST_ENTRY(AreaGrant) ag_sArea;
+	DLIST_ENTRY(AreaGrant) ag_sContext;
+} AreaGrant_s;
+
+static void remove_grant( AreaGrant_s *psGrant )
+{
+	DLIST_REMOVE( psGrant, ag_sArea );
+	DLIST_REMOVE( psGrant, ag_sContext );
+	kfree( psGrant );
+}
+
+static bool can_clone_area( MemArea_s *psArea, MemContext_s *psCtx )
+{
+	AreaGrant_s *psGrant;
+
+	if ( psArea->a_bDeleted || ( psArea->a_nProtection & AREA_KERNEL ) || psArea->a_psContext == g_psKernelSeg )
+		return ( false );
+	if ( psArea->a_psContext == psCtx )
+		return ( true );
+	for ( psGrant = DLIST_FIRST( &psArea->a_sGrants ); psGrant != NULL; psGrant = DLIST_NEXT( psGrant, ag_sArea ) )
+	{
+		if ( psGrant->ag_psRecipient == psCtx )
+			return ( true );
+	}
+	return ( false );
+}
+
+status_t sys_grant_area( area_id hArea, proc_id hPid )
+{
+	MemArea_s *psArea;
+	MemContext_s *psRecipient = NULL;
+	Thread_s *psThread;
+	AreaGrant_s *psGrant;
+	status_t nError = 0;
+	int nFlags;
+
+	LOCK( g_hAreaTableSema );
+	psArea = MArray_GetObj( &g_sAreas, hArea );
+	if ( psArea == NULL || psArea->a_bDeleted )
+	{
+		nError = -EINVAL;
+		goto out;
+	}
+	if ( psArea->a_psContext != CURRENT_PROC->tc_psMemSeg || psArea->a_bBorrowed ||
+	     ( psArea->a_nProtection & AREA_KERNEL ) || psArea->a_psContext == g_psKernelSeg )
+	{
+		nError = -EACCES;
+		goto out;
+	}
+
+	/* getpid() names the first thread. The area lock keeps its context
+	 * alive after the scheduler lock is released, even on exit. */
+	nFlags = cli();
+	sched_lock();
+	psThread = hPid > 0 ? get_thread_by_handle( hPid ) : NULL;
+	if ( psThread != NULL && psThread->tr_nState != TS_ZOMBIE && psThread->tr_psProcess->pr_hFirstThread == hPid )
+		psRecipient = psThread->tr_psProcess->tc_psMemSeg;
+	sched_unlock();
+	put_cpu_flags( nFlags );
+
+	if ( psRecipient == NULL || psRecipient == g_psKernelSeg )
+	{
+		nError = -ESRCH;
+		goto out;
+	}
+	if ( can_clone_area( psArea, psRecipient ) )
+		goto out;
+
+	psGrant = kmalloc( sizeof( AreaGrant_s ), MEMF_KERNEL | MEMF_NOBLOCK );
+	if ( psGrant == NULL )
+	{
+		nError = -ENOMEM;
+		goto out;
+	}
+	psGrant->ag_psRecipient = psRecipient;
+	DLIST_ADDHEAD( &psArea->a_sGrants, psGrant, ag_sArea );
+	DLIST_ADDHEAD( &psRecipient->mc_sGrants, psGrant, ag_sContext );
+      out:
+	UNLOCK( g_hAreaTableSema );
+	return ( nError );
+}
+
 /** The table of memory area operations. */
 static MemAreaOps_s sMemMapOps = {
 	NULL,			/* open */
@@ -395,6 +481,8 @@ static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 	psArea->a_psPrevShared->a_psNextShared = psArea->a_psNextShared;
 	psArea->a_psNextShared->a_psPrevShared = psArea->a_psPrevShared;
 
+	while ( DLIST_FIRST( &psArea->a_sGrants ) != NULL )
+		remove_grant( DLIST_FIRST( &psArea->a_sGrants ) );
 	psArea->a_bDeleted = true;	// Make sure nobody maps in pages while we wait for IO
 
 	while ( atomic_read( &psArea->a_nIOPages ) > 0 )
@@ -1131,6 +1219,9 @@ static void delete_all_areas( MemContext_s *psCtx )
 {
 	kassertw( is_semaphore_locked( g_hAreaTableSema ) );
 
+	while ( DLIST_FIRST( &psCtx->mc_sGrants ) != NULL )
+		remove_grant( DLIST_FIRST( &psCtx->mc_sGrants ) );
+
 	while ( psCtx->mc_nAreaCount > 0 )
 	{
 		lock_area( psCtx->mc_apsAreas[0], LOCK_AREA_WRITE );
@@ -1389,6 +1480,7 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 			goto error3;
 		}
 		memcpy( psNewArea->a_zName, psOldArea->a_zName, sizeof( psNewArea->a_zName ) );
+		psNewArea->a_bBorrowed = psOldArea->a_bBorrowed || ( psOldArea->a_nProtection & AREA_SHARED );
 		psNewArea->a_psFile = psOldArea->a_psFile;
 		psNewArea->a_nFileOffset = psOldArea->a_nFileOffset;
 		psNewArea->a_nFileLength = psOldArea->a_nFileLength;
@@ -1695,15 +1787,25 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 		goto again;
 	}
 
-	psSrcArea = get_area_from_handle( hSrcArea );
+	if ( nProtection & AREA_KERNEL )
+	{
+		nError = -EINVAL;
+		goto error;
+	}
+	psSrcArea = MArray_GetObj( &g_sAreas, hSrcArea );
 
 	if ( NULL == psSrcArea )
 	{
 		nError = -EINVAL;
 		goto error;
 	}
+	if ( !can_clone_area( psSrcArea, psProc->tc_psMemSeg ) )
+	{
+		nError = -EACCES;
+		goto error;
+	}
+	atomic_inc( &psSrcArea->a_nRefCount );
 	lock_area( psSrcArea, LOCK_AREA_READ );
-
 
 	nError = alloc_area( zName, psProc->tc_psMemSeg, nProtection, nLockMode, nAddress, psSrcArea->a_nEnd - psSrcArea->a_nStart + 1, psSrcArea->a_nMaxEnd - psSrcArea->a_nStart + 1, &nNewArea );
 	if ( nError < 0 )
@@ -1737,6 +1839,7 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 
 	}
 	psSrcArea->a_nProtection |= AREA_SHARED;
+	psNewArea->a_bBorrowed = true;
 	psNewArea->a_nProtection |= AREA_SHARED;
 	if ( psSrcArea->a_nProtection & AREA_REMAPPED )
 	{
@@ -1963,7 +2066,7 @@ status_t sys_delete_area( area_id hArea )
 		}
 		else
 		{
-			printk( "Error: sys_delete_area() attempt to delete area %d not belonging to us\n", hArea );
+			put_area( psArea );
 		}
 		nError = -EINVAL;
 		goto error;
@@ -2146,12 +2249,19 @@ status_t get_area_info( area_id hArea, AreaInfo_s * psInfo )
  */
 status_t sys_get_area_info( area_id hArea, AreaInfo_s * psInfo )
 {
-	AreaInfo_s sInfo;
+	AreaInfo_s sInfo = { 0 };
+	MemArea_s *psArea;
 	status_t nError;
 
 	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
 	LOCK( g_hAreaTableSema );
-	nError = do_get_area_info( hArea, &sInfo );
+	psArea = MArray_GetObj( &g_sAreas, hArea );
+	if ( psArea == NULL )
+		nError = -EINVAL;
+	else if ( !can_clone_area( psArea, CURRENT_PROC->tc_psMemSeg ) )
+		nError = -EACCES;
+	else
+		nError = do_get_area_info( hArea, &sInfo );
 	UNLOCK( g_hAreaTableSema );
 	if ( nError >= 0 )
 	{
@@ -2307,6 +2417,12 @@ status_t sys_remap_area( area_id hArea, void *pPhysAddress )
 	if ( NULL == psArea )
 	{
 		nError = -EINVAL;
+		goto error;
+	}
+	if ( psArea->a_psContext != CURRENT_PROC->tc_psMemSeg || ( psArea->a_nProtection & AREA_KERNEL ) )
+	{
+		put_area( psArea );
+		nError = -EACCES;
 		goto error;
 	}
 	lock_area( psArea, LOCK_AREA_WRITE );
@@ -2862,6 +2978,7 @@ static status_t split_area_at( MemContext_s *psCtx, uintptr_t nAddress )
 		return ( -ENOMEM );
 	}
 	*psNew = *psArea;
+	psNew->a_sGrants = ( AreaGrants_s ){ 0 };
 	psNew->a_nStart = nAddress;
 	psNew->a_psNext = NULL;
 	psNew->a_psPrev = NULL;

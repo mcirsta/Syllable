@@ -55,7 +55,7 @@ struct _MsgPort
 	sem_id mp_hSyncSema;
 	MsgPort_s *mp_psNext;
 	MsgPort_s *mp_psPrev;
-	proc_id mp_hOwner;
+	Process_s *mp_psOwner;
 };
 
 typedef struct _PublicPort PublicPort_s;
