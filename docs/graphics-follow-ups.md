@@ -1,0 +1,79 @@
+# Graphics follow-ups after framebuffer protection
+
+Starting point is [the private framebuffer and its measurements](framebuffer.md)
+at `20465433c`. This is a list to revisit. The order below is a suggestion.
+[Open items](open-items.md) tracks known gaps in the current system.
+
+Keep the live display in the application server. Programs can write their own
+shared bitmaps. Keep command batching, clipping, direct drawing of opaque
+windows and the software fallback. Avoid extra full-screen copies, polling and
+per-pixel permission checks. Add a new interface when its first user needs it.
+
+## Access and lifetime
+
+- [ ] **Message ports** (item 167). Authenticate the sender in the kernel and
+  restrict who can receive. Check application, window and reply ports. The
+  current handle checks establish ownership within the receiving application.
+  They do not prove who sent a request. Test two programs under the same UID.
+- [ ] **Physical display memory** (items 102 and 167). Review root's ability to
+  map arbitrary physical memory via `remap_area()`. Consider a mapping scoped
+  to the open device and its permitted range. Preserve exclusive display
+  ownership, console handoff and recovery after a server crash.
+- [ ] **Grant lifetime** (item 167). Narrowing a grant leaves existing mappings
+  intact, and fork can pass them on. Before lending reusable device buffers,
+  define when access ends and how buffers are retired or cleared. Test fork,
+  exec, client death, PID reuse, allocation failure and server restart. A
+  temporary grant of the live screen would not provide temporary access.
+- [ ] **Published icons**. The Dock receives a 24 by 24 snapshot for RGB32
+  and RGBA32. Check other formats, scaling quality and replacement while the
+  Dock is running before broadening support. Keep the client's raster private.
+
+## Programs and presentation
+
+- [ ] **High-performance video player** (item 150). Port the media server
+  and `system/sys/media/drivers/screen/screen.cpp`. First play through its
+  shared bitmap path. Measure conversion, scaling, frame drops, CPU time
+  and audio sync. Reuse buffers. Try direct YUV overlays where supported.
+  Exercise resize, overlapping windows, seek, fullscreen and shutdown.
+- [ ] **Games**. Use a small native game or graphics demo to exercise rapid
+  full-window redraws, input latency, resizing and switching desktops.
+  Start with software rendering into shared memory. Measure frame times
+  and input-to-display latency in windowed and fullscreen modes.
+- [ ] **Presenting frames**. If measurements justify it, let a program submit
+  a completed buffer and wait for a completion event before reusing it.
+  Compare double buffering with drawing only changed regions. Bound queued
+  frames and memory. Avoid waiting for a round trip on every drawing command.
+- [ ] **Fullscreen page flipping**. On capable hardware the server can select
+  an eligible program buffer for direct scanout. Check format, pitch, size,
+  visibility, cursor and synchronization first. Fall back to normal drawing
+  when a menu appears, focus changes, capture starts or the display mode
+  changes. Test client crashes and prevent stale pixels crossing sessions.
+- [ ] **Screenshots and magnification** (item 150). Restore Print Screen and
+  port the Camera dock plugin and bzoom. Both old callers still reference
+  the removed `Desktop::GetFrameBuffer()`. Authorize a one-shot snapshot
+  or a clipped region. A magnifier only needs pixels around the pointer.
+- [ ] **Recording and screen sharing**. Define explicit user authorization,
+  visible session state and stop behaviour. Use reusable capture buffers
+  and change notifications. Stop on logout or session change. Verify that
+  no capture work runs when idle and that overlays follow the capture policy.
+
+## Display drivers and measurements
+
+- [ ] **Framebuffer and Hyper-V** (items 89, 102 and 180). Verify that
+  `AREA_WRCOMB` takes effect and investigate the MTRR release warning.
+  Check mode changes, pitch, offsets, console restoration and repeated opens.
+  Exercise Hyper-V and real hardware, including supported non-32-bit modes.
+- [ ] **Overlays**. Test create, update, resize, replacement and teardown with
+  a real driver. Grant only the separate video surface. Verify bounds,
+  clipping, color keys, failed grants and cleanup when the client disappears.
+- [ ] **Acceleration and new drivers**. Evaluate virtio-gpu and the hardware
+  actually needed. The 14 legacy hardware drivers are unported reference
+  code. Start with mode setting and measured blit or scaling bottlenecks.
+  Add page flipping or GPU rendering only with a real workload and a working
+  software fallback. Keep device management out of individual applications.
+- [ ] **Repeatable measurements**. Run `sh tools/benchmark-drawing.sh` on
+  comparable Release builds. Keep the [5% budget](lightweight-policy.md).
+  Add video, game, overlay and capture measurements as they become available.
+  Record median and slow frames, CPU, bandwidth, resident memory and idle
+  wakeups. The current RAM figure is system-wide. QEMU software drawing does
+  not establish hardware performance.

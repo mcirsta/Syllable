@@ -11,6 +11,8 @@ This protects the display through the graphics API. The kernel still lets
 root map physical memory, and ports still lack sender authentication. See
 [open items 150 and 167](open-items.md) for limitations and unported users.
 
+See [graphics follow-ups](graphics-follow-ups.md) for deferred work and test plans.
+
 ## Drawing measurements
 
 Run `sh tools/benchmark-drawing.sh ~/build-kernel 6` after building Release.
