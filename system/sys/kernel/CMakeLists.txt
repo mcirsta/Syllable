@@ -1473,6 +1473,14 @@ if(SYLLABLE_USERLAND)
                 -DTALK=talk_${talk}.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${test} ${ARGN}
                 -P ${tests}/disk_program_test.cmake)
         endfunction()
+        # Exercise paging on a disposable disk. Only an explicit test build
+        # can evict a chosen page or simulate a disk error.
+        add_disk_program_test(swap_test swap swap -DSWAP=ON -DRAM=96)
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/swap
+            APPEND DEPENDS ${tests}/access_fault.h)
+        if(SYLLABLE_SWAP_TEST)
+            add_disk_program_test(swap_fault_test swap swap -DSWAP=ON -DTALK_ENV=SWAP_FAULTS=1)
+        endif()
         # /dev/graphics/framebuffer, on the screen that Limine left: the
         # program takes it, draws, and gives it back
         add_disk_program_test(framebuffer_test framebuffer framebuffer)

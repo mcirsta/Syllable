@@ -1,0 +1,148 @@
+/* Run on a disposable disk. Only SYLLABLE_SWAP_TEST adds call 4135. */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <syllable/areas.h>
+#include <syllable/sysinfo.h>
+#include "access_fault.h"
+
+#define PAGE 4096
+#define CHECK(expr) do { if ( !( expr ) ) { printf( "swap test failed at %d, errno %d\n", __LINE__, errno ); exit( 1 ); } } while ( 0 )
+
+static void pressure( void )
+{
+	system_info sInfo;
+	CHECK( get_system_info( &sInfo ) == 0 );
+	int nPages = sInfo.nFreePages - 128;
+	printf( "touching %d pages with %d free\n", nPages, sInfo.nFreePages );
+	CHECK( nPages > 512 );
+	volatile uint32_t *p = mmap( NULL, nPages * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	CHECK( p != MAP_FAILED );
+	/* Check the entire page, including each of its four disk blocks. */
+	int nWords = nPages * ( PAGE / sizeof( *p ) );
+	for ( int i = 0; i < nWords; ++i )
+		p[i] = 0x9e3779b9U * i;
+	for ( int i = nWords - 1; i >= 0; --i )
+		CHECK( p[i] == 0x9e3779b9U * i );
+	CHECK( munmap( ( void * )p, nPages * PAGE ) == 0 );
+}
+
+enum { USED, EVICT, FAIL_WRITE, FAIL_READ };
+#define TEST(addr, op) syscall( 4135, addr, op )
+
+static pthread_barrier_t g_sStart;
+static volatile unsigned char *g_pPage;
+
+static void *reader( void *p )
+{
+	pthread_barrier_wait( &g_sStart );
+	CHECK( *g_pPage == 73 );
+	return NULL;
+}
+
+/* Only this thread changes the word. Losing even a single store across
+ * the other CPU's invalidation and writeback changes the final count. */
+static void *writer( void *p )
+{
+	volatile uint32_t *pCount = p;
+	for ( int i = 0; i < 32; ++i )
+	{
+		pthread_barrier_wait( &g_sStart );
+		for ( int j = 0; j < 65536; ++j )
+			++*pCount;
+		pthread_barrier_wait( &g_sStart );
+	}
+	return NULL;
+}
+
+static void faults( void )
+{
+	int nStatus;
+	unsigned char *p = mmap( NULL, 3 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	CHECK( p != MAP_FAILED );
+	p += PAGE;
+	g_pPage = p;
+	*g_pPage = 73;
+	CHECK( TEST( NULL, USED ) == 0 );
+	CHECK( TEST( p, FAIL_WRITE ) == -1 && errno == EIO );
+	CHECK( TEST( NULL, USED ) == 0 && *g_pPage == 73 );
+	CHECK( TEST( p, EVICT ) == 0 );
+	CHECK( TEST( p, FAIL_READ ) == -1 && errno == EIO && TEST( NULL, USED ) == 1 );
+	/* Change the permissions while absent, splitting twice. */
+	CHECK( mprotect( p, PAGE, PROT_READ ) == 0 && access_denied( p, 1 ) );
+	CHECK( *g_pPage == 73 && TEST( NULL, USED ) == 0 && access_denied( p, 1 ) );
+	CHECK( TEST( p, EVICT ) == 0 && mprotect( p, PAGE, PROT_NONE ) == 0 );
+	CHECK( access_denied( p, 0 ) && access_denied( p, 1 ) && TEST( NULL, USED ) == 1 );
+	CHECK( mprotect( p, PAGE, PROT_READ | PROT_WRITE ) == 0 );
+	pid_t hChild = fork();
+	CHECK( hChild >= 0 );
+	if ( hChild == 0 )
+	{
+		CHECK( *g_pPage == 73 );
+		*g_pPage = 12;
+		_exit( *g_pPage != 12 );
+	}
+	CHECK( waitpid( hChild, &nStatus, 0 ) == hChild && nStatus == 0 && TEST( NULL, USED ) == 1 );
+	pthread_t ahReaders[4];
+	CHECK( pthread_barrier_init( &g_sStart, NULL, 4 ) == 0 );
+	for ( int i = 0; i < 4; ++i )
+		CHECK( pthread_create( &ahReaders[i], NULL, reader, NULL ) == 0 );
+	for ( int i = 0; i < 4; ++i )
+		CHECK( pthread_join( ahReaders[i], NULL ) == 0 );
+	pthread_barrier_destroy( &g_sStart );
+	CHECK( TEST( NULL, USED ) == 0 );
+	pthread_t hWriter;
+	volatile uint32_t *pCount = ( volatile uint32_t * )p;
+	*pCount = 0;
+	CHECK( pthread_barrier_init( &g_sStart, NULL, 2 ) == 0 );
+	CHECK( pthread_create( &hWriter, NULL, writer, p ) == 0 );
+	for ( int i = 0; i < 32; ++i )
+	{
+		pthread_barrier_wait( &g_sStart );
+		CHECK( TEST( p, EVICT ) == 0 );
+		pthread_barrier_wait( &g_sStart );
+		CHECK( *pCount == ( i + 1 ) * 65536U );
+	}
+	CHECK( pthread_join( hWriter, NULL ) == 0 );
+	pthread_barrier_destroy( &g_sStart );
+	CHECK( TEST( p, EVICT ) == 0 );
+	CHECK( munmap( p - PAGE, 3 * PAGE ) == 0 && TEST( NULL, USED ) == 0 );
+
+	char *pBase = NULL, *pAlias = NULL;
+	area_id hArea = create_area( "private", ( void ** )&pBase, PAGE, AREA_READ | AREA_WRITE, AREA_NO_LOCK );
+	CHECK( hArea >= 0 );
+	*pBase = 11;
+	CHECK( TEST( pBase, EVICT ) == 0 );
+	area_id hAlias = clone_area( "alias", ( void ** )&pAlias, AREA_READ, AREA_NO_LOCK, hArea );
+	CHECK( hAlias >= 0 && *pAlias == 11 && TEST( NULL, USED ) == 0 );
+	*pBase = 22;
+	CHECK( *pAlias == 22 && access_denied( pAlias, 1 ) );
+	CHECK( TEST( pBase, EVICT ) == -1 && errno == EBUSY );
+	CHECK( delete_area( hAlias ) == 0 && delete_area( hArea ) == 0 );
+	hArea = create_area( "locked", ( void ** )&pBase, PAGE, AREA_READ | AREA_WRITE, AREA_FULL_LOCK );
+	CHECK( hArea >= 0 && TEST( pBase, EVICT ) == -1 && errno == EBUSY );
+	CHECK( delete_area( hArea ) == 0 );
+	int nFile = open( "/boot/swap", O_RDONLY );
+	CHECK( nFile >= 0 );
+	p = mmap( NULL, PAGE, PROT_READ, MAP_PRIVATE, nFile, 0 );
+	CHECK( p != MAP_FAILED && *p == 0x7f && TEST( p, EVICT ) == -1 && errno == EBUSY );
+	CHECK( munmap( p, PAGE ) == 0 && close( nFile ) == 0 );
+}
+
+int main( int argc, char **argv )
+{
+	setvbuf( stdout, NULL, _IOLBF, 0 );
+	if ( argc == 2 && !strcmp( argv[1], "faults" ) )
+		faults();
+	else
+		pressure();
+	puts( "swap test passed" );
+	return 0;
+}

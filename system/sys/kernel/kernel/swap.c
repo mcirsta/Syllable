@@ -99,6 +99,10 @@ void free_swap_page( uint32_t nEntry )
 		g_sSwap.si_nFreeSize += PAGE_SIZE;
 }
 
+#ifdef SYLLABLE_SWAP_TEST
+static Thread_s *g_psFailIO;
+#endif
+
 /* The file is unlinked and held open. Its extents cannot be changed by
  * another program. Never publish a short read or discard a failed write. */
 static int transfer_page( uint32_t nEntry, uint32_t nPage, bool bWrite )
@@ -119,6 +123,11 @@ static int transfer_page( uint32_t nEntry, uint32_t nPage, bool bWrite )
 		off_t nStart = psRun->nStart + nOffset;
 		ssize_t nBytes = bWrite ? write_phys_blocks( g_nDevice, nStart, pData, nCount, SWAP_BLOCK )
 		                         : read_phys_blocks( g_nDevice, nStart, pData, nCount, SWAP_BLOCK );
+#ifdef SYLLABLE_SWAP_TEST
+		/* Treat the transfer as short, even on a working test disk. */
+		if ( g_psFailIO == CURRENT_THREAD )
+			return -EIO;
+#endif
 		if ( nBytes != nCount * SWAP_BLOCK )
 			return -EIO;
 		nLeft -= nCount;
@@ -296,6 +305,46 @@ static int evict_page( MemArea_s *psArea, uintptr_t nAddress )
 	finish_io( psArea );
 	return nError;
 }
+
+#ifdef SYLLABLE_SWAP_TEST
+/* Only for the test image. Target a page of the calling process and run
+ * the ordinary I/O path. Operation 0 reports the number of used slots. */
+int sys_swap_test( uintptr_t nAddress, int nOperation )
+{
+	MemContext_s *psCtx = CURRENT_PROC->tc_psMemSeg;
+	int nError = -EBUSY;
+
+	LOCK( g_hAreaTableSema );
+	if ( !g_bSwapReady || g_psFailIO != NULL )
+		goto out;
+	if ( nOperation == 0 )
+	{
+		nError = ( g_sSwap.si_nTotSize - g_sSwap.si_nFreeSize ) / PAGE_SIZE;
+		goto out;
+	}
+	int i = find_area( psCtx, nAddress );
+	if ( i < 0 )
+		goto out;
+	MemArea_s *psArea = psCtx->mc_apsAreas[i];
+	if ( nAddress > psArea->a_nEnd || !can_evict( psArea ) )
+		goto out;
+	if ( nOperation == 2 || nOperation == 3 )
+		g_psFailIO = CURRENT_THREAD;
+	if ( nOperation == 1 || nOperation == 2 )
+		nError = evict_page( psArea, nAddress );
+	else if ( nOperation == 3 )
+	{
+		pte_t sEntry = *area_entry( psArea, nAddress );
+		if ( !PTE_ISPRESENT( sEntry ) && ( PTE_PAGE( sEntry ) & SWAP_TAG ) )
+			nError = swap_in( psArea, nAddress );
+	}
+	if ( g_psFailIO == CURRENT_THREAD )
+		g_psFailIO = NULL;
+out:
+	UNLOCK( g_hAreaTableSema );
+	return nError;
+}
+#endif
 
 /* Start the next search where this one stopped. Keep only the handle and
  * address between searches, never a pointer into an unlocked page table. */

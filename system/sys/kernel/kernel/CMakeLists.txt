@@ -7,6 +7,11 @@ set(GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 file(MAKE_DIRECTORY ${GEN_DIR}/objs)
 
 # Settings for code that is part of the kernel itself.
+option(SYLLABLE_SWAP_TEST "Enable test-only eviction and disk error injection" OFF)
+if(SYLLABLE_SWAP_TEST)
+    set_property(SOURCE swap.c syllable_calls.c linux_calls.c APPEND PROPERTY COMPILE_DEFINITIONS SYLLABLE_SWAP_TEST)
+endif()
+
 add_library(kernel_flags INTERFACE)
 target_link_libraries(kernel_flags INTERFACE kernel_cflags)
 target_compile_definitions(kernel_flags INTERFACE __BUILD_KERNEL__)

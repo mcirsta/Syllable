@@ -6,7 +6,7 @@ set -e
 export MTOOLS_SKIP_CHECK=1
 boot=$1@@1M
 mcopy -o -i "$boot" ::/limine.conf "$1.conf"
-sed -i 's/^ *cmdline: .*/& bootmode=text/' "$1.conf"
+sed -i "s/^ *cmdline: .*/&${2:+ $2} bootmode=text/" "$1.conf"
 grep -q 'bootmode=text$' "$1.conf"
 mcopy -o -i "$boot" "$1.conf" ::/limine.conf
 rm "$1.conf"

@@ -16,8 +16,14 @@ execute_process(COMMAND cp --sparse=always ${DISK} ${WORK}/disk.img RESULT_VARIA
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "Could not copy ${DISK}")
 endif()
+if(NOT RAM)
+    set(RAM 512)
+endif()
+if(SWAP)
+    set(boot_option enable_swap=true)
+endif()
 if(NOT DESKTOP)
-    execute_process(COMMAND sh ${tests}/text_mode.sh ${WORK}/disk.img RESULT_VARIABLE result ERROR_VARIABLE error)
+    execute_process(COMMAND sh ${tests}/text_mode.sh ${WORK}/disk.img ${boot_option} RESULT_VARIABLE result ERROR_VARIABLE error)
     if(NOT result EQUAL 0)
         message(FATAL_ERROR "Could not set the text mode on the disk:\n${error}")
     endif()
@@ -36,13 +42,16 @@ execute_process(
     COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1 ${TALK_ENV}
             sh ${tests}/image_talk.sh ${WORK}/run ${tests}/${TALK}
             ${QEMU} -drive file=${WORK}/disk.img,format=raw,if=ide,index=0
-            -display none -vga std -no-reboot -m 512 ${qemu_args}
+            -display none -vga std -no-reboot -m ${RAM} ${qemu_args}
     RESULT_VARIABLE result ERROR_VARIABLE error)
 file(READ ${WORK}/run/test.out text)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "${error}\nThe shell wrote:\n${text}")
 endif()
 file(READ ${WORK}/run/kernel.log text)
+if(SWAP AND (NOT text MATCHES "swap: [1-9][0-9]* pages out, [1-9][0-9]* pages in" OR text MATCHES "from unmounted file-system|TLB flush timeout"))
+    message(FATAL_ERROR "Swap setup, TLB flush or teardown failed. See ${WORK}/run/kernel.log")
+endif()
 if(text MATCHES "${failure}")
     message(FATAL_ERROR "The kernel log reports a failure:\n${text}")
 endif()

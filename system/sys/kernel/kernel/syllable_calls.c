@@ -114,6 +114,10 @@ static int sys_syllable_stat_index( const char *pzVolume, const char *pzName, st
 	return ( 0 );
 }
 
+#ifdef SYLLABLE_SWAP_TEST
+extern int sys_swap_test( uintptr_t nAddress, int nOperation );
+#endif
+
 const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT] = {
 	/* file systems, attributes and indexes */
 	[0] = sys_initialize_fs,	/* 4096 */
@@ -158,4 +162,7 @@ const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT] = {
 	[36] = sys_get_next_thread_info,
 	/* 4133 was grant_area without an access mask. */
 	[38] = sys_grant_area,		/* 4134 */
+#ifdef SYLLABLE_SWAP_TEST
+	[39] = sys_swap_test,
+#endif
 };
