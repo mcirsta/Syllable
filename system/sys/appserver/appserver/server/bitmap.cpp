@@ -72,7 +72,7 @@ SrvBitmap::SrvBitmap( int nWidth, int nHeight, color_space eColorSpc, uint8_t *p
 		m_bFreeRaster = true;
 		m_pRaster = ( uint8_t * )calloc( m_nHeight, m_nBytesPerLine );
 	}
-	m_hHandle = g_pcBitmaps->Insert( this );
+	m_hHandle = -1;
 }
 
 //----------------------------------------------------------------------------
@@ -84,7 +84,6 @@ SrvBitmap::SrvBitmap( int nWidth, int nHeight, color_space eColorSpc, uint8_t *p
 
 SrvBitmap::~SrvBitmap()
 {
-	g_pcBitmaps->Remove( m_hHandle );
 	if( m_bFreeRaster )
 	{
 		if( m_bVideoMem )

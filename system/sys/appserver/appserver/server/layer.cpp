@@ -1812,5 +1812,5 @@ Layer *FindLayer( int nToken )
 {
 	Layer *pcLayer = g_pcLayers->GetObj( nToken );
 
-	return ( pcLayer );
+	return ( pcLayer != NULL && pcLayer->GetHandle() == nToken ? pcLayer : NULL );
 }

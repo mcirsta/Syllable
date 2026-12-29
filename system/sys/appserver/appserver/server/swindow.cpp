@@ -237,6 +237,8 @@ SrvWindow::SrvWindow( SrvApplication * pcApp, SrvBitmap * pcBitmap ):m_cMutex( "
 	m_pcWndBorder = NULL;
 	m_pcDecorator = NULL;
 
+	/* The bitmap may be closed before its drawing window. */
+	pcBitmap->AddRef();
 	SetBitmap( pcBitmap );
 	m_pcEvent = NULL;
 }
@@ -282,7 +284,9 @@ SrvWindow::~SrvWindow()
 	}
 	else
 	{
+		SrvBitmap *pcBitmap = m_pcTopView->GetBitmap();
 		delete m_pcTopView;
+		pcBitmap->Release();
 	}
 	m_pcTopView = NULL;
 
@@ -586,6 +590,14 @@ void SrvWindow::WindowActivated( bool bFocus )
 //----------------------------------------------------------------------------
 
 
+/* A client can draw in its views, never the border or another window.
+ * The layer gate protects the lookup and the use of the view. */
+Layer *SrvWindow::FindView( int hView ) const
+{
+	Layer *pcView = FindLayer( hView );
+	return pcView != NULL && pcView->GetWindow() == this && pcView != m_pcWndBorder ? pcView : NULL;
+}
+
 void SrvWindow::R_Render( WR_Render_s * psPkt )
 {
 	bool bViewsMoved = false;
@@ -593,6 +605,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 	g_cLayerGate.Lock();
 	int nLowest = INT_MAX;
 	Layer *pcLowestLayer = NULL;
+	Layer *pcView = NULL;
 	uint nBufPos = 0;
 	
 	for( int i = 0; i < psPkt->nCount; ++i )
@@ -628,11 +641,13 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 			bViewsMoved = false;
 		}
 		
-		Layer *pcView = FindLayer( psHdr->hViewToken );
-
-		if( pcView == NULL )
+		/* Only this window's dispatch thread can delete its views. Reuse
+		 * the checked target for consecutive commands in this packet. */
+		if( pcView == NULL || ( uint32_t )pcView->GetHandle() != psHdr->hViewToken )
 		{
-			continue;
+			pcView = FindView( psHdr->hViewToken );
+			if( pcView == NULL )
+				continue;
 		}
 
 		/* What moves, shows or shapes the window itself changes the list of
@@ -699,7 +714,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 			{
 				GRndDrawBitmap_s *psReq = ( GRndDrawBitmap_s * ) psHdr;
 
-				SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( psReq->hBitmapToken );
+				SrvBitmap *pcBitmap = m_pcApp->GetBitmap( psReq->hBitmapToken );
 
 				if( NULL != pcBitmap )
 				{
@@ -1472,7 +1487,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 			pcReq->FindInt32( "parent_view", &hParentView );
 
 			g_cLayerGate.Close();
-			pcParent = FindLayer( hParentView );
+			pcParent = FindView( hParentView );
 
 			if( pcParent != NULL )
 			{
@@ -1530,15 +1545,9 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 			SrvSprite::Hide();
 			if( m_pcTopView->GetHandle() != hView )
 			{
-				pcView = FindLayer( hView );
+				pcView = FindView( hView );
 				if( pcView != NULL )
 				{
-					if( pcView->GetWindow() != this )
-					{
-						fprintf( stderr, "Error : Attempt to delete widget not belonging to this window!\n" );
-						g_cLayerGate.Open();
-						break;
-					}
 					Layer *pcParent = pcView->GetParent();
 
 					pcView->RemoveThis();
@@ -1684,7 +1693,7 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 			pcReq->FindInt( "view", &hView );
 
 			g_cLayerGate.Close();
-			pcView = FindLayer( hView );
+			pcView = FindView( hView );
 
 			if( pcView != NULL )
 			{
@@ -1726,25 +1735,22 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 				break;
 			}
 
-			if( hBitmap != -1 )
-			{
-				pcBitmap = g_pcBitmaps->GetObj( hBitmap );
-				if( pcBitmap == NULL )
-				{
-					fprintf( stderr, "Error: Attempt to start drag operation with invalid bitmap %d\n", hBitmap );
-					break;
-				}
-			}
-			else
-			{
-				if( pcReq->FindRect( "bounds", &cBounds ) < 0 )
-				{
-					fprintf( stderr, "No 'bounds' field in WR_BEGIN_DRAG message\n" );
-					break;
-				}
-			}
+			if( hBitmap == -1 && pcReq->FindRect( "bounds", &cBounds ) < 0 )
+				break;
 
 			g_cLayerGate.Close();
+			if( hBitmap != -1 )
+			{
+				pcBitmap = m_pcApp->GetBitmap( hBitmap );
+				if( pcBitmap == NULL )
+				{
+					g_cLayerGate.Open();
+					Message cReply;
+					cReply.AddInt32( "error", -EINVAL );
+					pcReq->SendReply( &cReply );
+					break;
+				}
+			}
 			if( s_bIsDragging == false )
 			{
 				s_pcDragSprite = new SrvSprite( static_cast < IRect > ( cBounds ), static_cast < IPoint > ( InputNode::GetMousePos() ), static_cast < IPoint > ( cHotSpot ), g_pcTopView->GetBitmap(  ), pcBitmap );
@@ -1780,47 +1786,52 @@ bool SrvWindow::DispatchMessage( Message * pcReq )
 	case WR_SET_ICON:
 		{
 			int hHandle = -1;
-
+			bool bChanged = false;
 			if( pcReq->FindInt( "handle", &hHandle ) == 0 )
 			{
-				if( hHandle == -1 )
+				g_cLayerGate.Close();
+				SrvBitmap *pcBitmap = hHandle == -1 ? NULL : m_pcApp->GetBitmap( hHandle );
+				if( hHandle == -1 || ( pcBitmap != NULL && ( pcBitmap->m_nFlags & Bitmap::SHARE_FRAMEBUFFER ) ) )
 				{
-					g_cLayerGate.Close();
-					/* Remove icon */
-					if( m_pcIcon )
-					{
-						m_pcIcon->Release();
-					}
-					m_pcIcon = NULL;
-					g_cLayerGate.Open();
-				}
-				else
-				{
-					/* Get bitmap object */
-					SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( hHandle );
-
 					if( pcBitmap != NULL )
-					{
-						g_cLayerGate.Close();
-
-						/* Set icon only if it shares the framebuffer with the application */
-						if( pcBitmap->m_nFlags & Bitmap::SHARE_FRAMEBUFFER )
-						{
-							if( m_pcIcon )
-							{
-								m_pcIcon->Release();
-							}
-							m_pcIcon = pcBitmap;
-							m_pcIcon->AddRef();
-						}
-						g_cLayerGate.Open();
-						PostEvent( true );
-					} else
-						fprintf( stderr, "Error: Tried to set invalid icon!\n");
+						pcBitmap->AddRef();
+					if( m_pcIcon != NULL )
+						m_pcIcon->Release();
+					m_pcIcon = pcBitmap;
+					bChanged = true;
 				}
+				g_cLayerGate.Open();
 			}
+			if( bChanged )
+				PostEvent( true );
 			if( pcReq->IsSourceWaiting() )
-				pcReq->SendReply( M_REPLY );
+			{
+				Message cReply( M_REPLY );
+				cReply.AddInt32( "error", bChanged ? 0 : -EINVAL );
+				pcReq->SendReply( &cReply );
+			}
+			break;
+		}
+	case WR_GET_ICON:
+		{
+			/* Publish only the Dock-sized image, never the application's
+			 * raster. This window holds a reference even after the client
+			 * has deleted the bitmap. */
+			Message cReply;
+			if( m_pcEvent != NULL && m_pcIcon != NULL && m_pcIcon->m_nWidth > 0 && m_pcIcon->m_nHeight > 0 &&
+				( m_pcIcon->m_eColorSpc == CS_RGB32 || m_pcIcon->m_eColorSpc == CS_RGBA32 ) )
+			{
+				uint32_t anIcon[24][24];
+				for( int y = 0; y < 24; ++y )
+				{
+					int nRow = ( int64_t )y * m_pcIcon->m_nHeight / 24;
+					const uint32_t *pRow = ( const uint32_t * )( m_pcIcon->m_pRaster + nRow * m_pcIcon->m_nBytesPerLine );
+					for( int x = 0; x < 24; ++x )
+						anIcon[y][x] = pRow[( int64_t )x * m_pcIcon->m_nWidth / 24];
+				}
+				cReply.AddData( "pixels", T_RAW, anIcon, sizeof( anIcon ) );
+			}
+			pcReq->SendReply( &cReply );
 			break;
 		}
 	case WR_ACTIVATE:
@@ -1889,6 +1900,7 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 	case WR_GET_MOUSE:
 	case WR_SET_MOUSE_POS:
 	case WR_SET_ICON:
+	case WR_GET_ICON:
 	case WR_ACTIVATE:
 	case WR_MINIMIZE:
 	case AR_CLOSE_WINDOW:
@@ -1939,9 +1951,10 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 	case WR_GET_PEN_POSITION:
 		{
 			const WR_GetPenPosition_s *psReq = static_cast < const WR_GetPenPosition_s * >( psMsg );
-			WR_GetPenPositionReply_s sReply;
+			WR_GetPenPositionReply_s sReply = {};
 
-			Layer *pcView = FindLayer( psReq->m_hViewHandle );
+			g_cLayerGate.Lock();
+			Layer *pcView = FindView( psReq->m_hViewHandle );
 
 			if( pcView != NULL )
 			{
@@ -1951,6 +1964,7 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 			{
 				fprintf( stderr, "Error: SrvWindow::DispatchMessage() request for pen position in invalid view %08x\n", psReq->m_hViewHandle );
 			}
+			g_cLayerGate.Unlock();
 			send_msg( psReq->m_hReply, 0, &sReply, sizeof( sReply ) );
 			break;
 		}

@@ -57,6 +57,7 @@ public:
 	void		 SetClosing( bool bClosing ) { m_bClosing = bClosing; }
     port_id		 GetReqPort() const { return( m_hReqPort ); }
     proc_id		 GetOwner() const { return( m_hOwner ); }
+    SrvBitmap*  GetBitmap( int hHandle ) const;
     FontNode*	 GetFont( uint32_t nID );
     void	PostUsrMessage( os::Message* pcMsg );
     static void ReplaceDecorators();
@@ -66,6 +67,7 @@ public:
     static void RestoreCursor();
     
 private:
+    SrvWindow* GetBitmapWindow( int hTopView ) const;
     status_t GrantArea( area_id hArea, port_id hReply );
     void CreateBitmap( port_id hReply, int nWidth, int nHeight, os::color_space eColorSpc, uint32_t nFlags );
     void CloneBitmap( port_id hReply, int hHandle );

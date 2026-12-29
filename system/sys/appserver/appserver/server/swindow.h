@@ -118,6 +118,7 @@ public:
     
   
 private:
+    Layer*      FindView( int hView ) const;
     void		R_Render( os::WR_Render_s* psPkt );
     void		MouseMoved( os::Message* pcEvent, int nTransit );
     void		MouseDown( os::Message* pcEvent );

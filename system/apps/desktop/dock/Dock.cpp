@@ -998,29 +998,24 @@ void DockWin::UpdateWindows( os::Message* pcMessage )
 	bool bDefaultIcon = true;
 	if( pcMessage->FindInt64( "icon_handle", &nHandle ) == 0 )
 	{
-		/* Map icon */
+		/* Fetch a copy only when the published icon changes. */
 		bool bIconChanged = false;
 		pcMessage->FindBool( "icon_changed", &bIconChanged );
 		
 		bDefaultIcon = false;
 		if( nHandle != pcIcon->GetHandle() || bIconChanged )
 		{
-//			printf( "Icon Handle %x %i\n", (uint)nHandle, bIconChanged );
-			os::Bitmap* pcBitmap = NULL;
-			try
+			os::Message cRequest( os::WR_GET_ICON ), cReply;
+			const void *pPixels;
+			size_t nSize;
+			if( os::Messenger( pcIcon->GetMsgPort() ).SendMessage( &cRequest, &cReply, 500000, 500000 ) == 0 &&
+				cReply.FindData( "pixels", os::T_RAW, &pPixels, &nSize ) == 0 && nSize == 24 * 24 * sizeof( uint32_t ) )
 			{
-				pcBitmap = new os::Bitmap( nHandle );
-				os::Point cSize = pcBitmap->GetBounds().Size();
-				pcIcon->GetBitmap()->SetBitmapData( pcBitmap->LockRaster(), os::IPoint( (int)cSize.x + 1, (int)cSize.y + 1 ), os::CS_RGB32 );
-				if( pcIcon->GetBitmap()->GetSize() != os::Point( 24, 24 ) )
-					pcIcon->GetBitmap()->SetSize( os::Point( 24, 24 ) );
-				delete( pcBitmap );
+				pcIcon->GetBitmap()->SetBitmapData( static_cast<const uint8_t *>( pPixels ), os::IPoint( 24, 24 ), os::CS_RGB32 );
 				pcIcon->SetHandle( nHandle );
-			} catch( ... )
-			{
-				bDefaultIcon = true;
-				fprintf( stderr, "Exception when creating bitmap!\n" );
 			}
+			else
+				bDefaultIcon = true;
 		}
 	}
 	

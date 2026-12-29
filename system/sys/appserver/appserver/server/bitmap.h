@@ -27,6 +27,7 @@
 
 struct	ModeInfo_s;
 class	DisplayDriver;
+class SrvApplication;
 
 
 class SrvBitmap : public Resource
@@ -41,6 +42,7 @@ public:
 	}
 	int	GetToken( void ) const	{ return( m_hHandle ); }
 
+    SrvApplication* m_pcOwner = NULL;
     area_id	    m_hArea;
     uint32_t	    m_nFlags;
     bool	    m_bFreeRaster;	// true if the raster memory is allocated by the constructor

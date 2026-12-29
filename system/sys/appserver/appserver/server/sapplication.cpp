@@ -145,11 +145,7 @@ SrvApplication::~SrvApplication()
 		g_pcDispDrv->DeleteVideoOverlay( &m_hOverlay );
 	while( m_cBitmaps.empty() == false )
 	{
-		auto i = m_cBitmaps.begin();
-		SrvBitmap *pcNode = ( *i );
-		pcNode->Release();
-
-		m_cBitmaps.erase( i );
+		DeleteBitmap( ( *m_cBitmaps.begin() )->GetToken() );
 	}
 	while( m_cSprites.empty() == false )
 	{
@@ -433,6 +429,10 @@ void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, colo
 		return;
 	}
 
+	/* Only client pictures get handles. Neither the screen nor a window's
+	 * backbuffer is ever in the table. */
+	pcBitmap->m_pcOwner = this;
+	pcBitmap->m_hHandle = g_pcBitmaps->Insert( pcBitmap );
 	pcBitmap->m_hArea = hArea;
 	pcBitmap->m_nFlags = nFlags;
 	pcBitmap->m_pcDriver = g_pcDispDrv;
@@ -453,10 +453,10 @@ void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, colo
 
 void SrvApplication::CloneBitmap( port_id hReply, int hHandle )
 {
-	SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( hHandle );
+	SrvBitmap *pcBitmap = GetBitmap( hHandle );
 	
 	/* A bitmap token from another application is not a grant. */
-	if( pcBitmap == NULL || m_cBitmaps.find( pcBitmap ) == m_cBitmaps.end() )
+	if( pcBitmap == NULL )
 	{
 		AR_CloneBitmapReply_s sReply = {};
 		sReply.m_hHandle = -EINVAL;
@@ -478,7 +478,7 @@ void SrvApplication::CloneBitmap( port_id hReply, int hHandle )
 
 	send_msg( hReply, 0, &sReply, sizeof( sReply ) );
 	
-	__assertw( g_pcBitmaps->GetObj( hHandle ) );
+	__assertw( GetBitmap( hHandle ) );
 	
 	//fprintf( stderr, "Bitmap %i cloned\n", pcBitmap->GetToken() );
 }
@@ -492,7 +492,7 @@ void SrvApplication::CloneBitmap( port_id hReply, int hHandle )
 
 void SrvApplication::DeleteBitmap( int hHandle )
 {
-	SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( hHandle );
+	SrvBitmap *pcBitmap = GetBitmap( hHandle );
 
 	auto i = m_cBitmaps.find( pcBitmap );
 	if( i == m_cBitmaps.end() )
@@ -501,7 +501,30 @@ void SrvApplication::DeleteBitmap( int hHandle )
 		return;
 	}
 	m_cBitmaps.erase( i );
+	/* A sprite or window icon can outlive the last client reference. */
+	if( m_cBitmaps.find( pcBitmap ) == m_cBitmaps.end() )
+	{
+		g_pcBitmaps->Remove( hHandle );
+		pcBitmap->m_pcOwner = NULL;
+	}
 	pcBitmap->Release();
+}
+
+/* Called with the layer gate held. Look up a bitmap once per command. */
+SrvBitmap *SrvApplication::GetBitmap( int hHandle ) const
+{
+	SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( hHandle );
+	return pcBitmap != NULL && pcBitmap->m_pcOwner == this && pcBitmap->GetToken() == hHandle ? pcBitmap : NULL;
+}
+
+/* Only offscreen windows use the application's port. */
+SrvWindow *SrvApplication::GetBitmapWindow( int hTopView ) const
+{
+	Layer *pcView = FindLayer( hTopView );
+	SrvWindow *pcWindow = pcView != NULL ? pcView->GetWindow() : NULL;
+	if( pcWindow == NULL || pcWindow->GetApp() != this || !pcWindow->IsOffScreen() || pcWindow->GetClientView() != pcView )
+		return NULL;
+	return pcWindow;
 }
 
 void SrvApplication::DispatchMessage( Message * pcReq )
@@ -559,7 +582,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			pcReq->FindPointer( "user_obj", &pUserObj );
 
 			g_cLayerGate.Close();
-			SrvBitmap *pcBitmap = g_pcBitmaps->GetObj( hBitmapHandle );
+			SrvBitmap *pcBitmap = GetBitmap( hBitmapHandle );
 
 			if( pcBitmap == NULL )
 			{
@@ -599,20 +622,12 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 
 			g_cLayerGate.Close();
 
-			Layer *pcTopLayer = FindLayer( hTopView );
-
-			if( pcTopLayer == NULL )
-			{
-				fprintf( stderr, "Error: SrvApplication::DispatchMessage() attempt to close invalid window %d\n", hTopView );
-				g_cLayerGate.Open();
-				break;
-			}
-			SrvWindow *pcWindow = pcTopLayer->GetWindow();
-
+			SrvWindow *pcWindow = GetBitmapWindow( hTopView );
 			if( pcWindow == NULL )
 			{
-				fprintf( stderr, "Error: SrvApplication::DispatchMessage() top-view has no window! Can't close\n" );
 				g_cLayerGate.Open();
+				if( pcReq->IsSourceWaiting() )
+					pcReq->SendReply( M_REPLY );
 				break;
 			}
 			m_cWindows.erase( pcWindow );
@@ -1277,8 +1292,8 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 			g_cLayerGate.Close();
 			SrvWindow *pcWindow = ( ( AR_DeleteWindow_s * ) pMsg )->pcWindow;
 
-			m_cWindows.erase( pcWindow );
-			delete pcWindow;
+			if( m_cWindows.erase( pcWindow ) != 0 )
+				delete pcWindow;
 
 			g_cLayerGate.Open();
 			return ( true );
@@ -1498,16 +1513,18 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 
 
+			g_cLayerGate.Close();
 			if( psReq->m_nBitmap != -1 )
 			{
-				pcBitmap = g_pcBitmaps->GetObj( psReq->m_nBitmap );
-
+				pcBitmap = GetBitmap( psReq->m_nBitmap );
 				if( pcBitmap == NULL )
 				{
-					fprintf( stderr, "Error: Attempt to create sprite with invalid bitmap %d\n", psReq->m_nBitmap );
+					g_cLayerGate.Open();
+					AR_CreateSpriteReply_s sReply( 0, -EINVAL );
+					send_msg( psReq->m_hReply, 0, &sReply, sizeof( sReply ) );
+					return ( true );
 				}
 			}
-			g_cLayerGate.Close();
 			SrvSprite *pcSprite = new SrvSprite( static_cast < IRect > ( psReq->m_cFrame ), IPoint( 0, 0 ), IPoint( 0, 0 ),
 				g_pcTopView->GetBitmap(),
 				pcBitmap );
@@ -1588,23 +1605,18 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 			g_cLayerGate.Lock();
 
-			Layer *pcTopLayer = FindLayer( hTopView );
-
-			if( pcTopLayer == NULL )
-			{
-				fprintf( stderr, "Error: SrvApplication::DispatchMessage() message to invalid window %d\n", hTopView );
-				g_cLayerGate.Unlock();
-				return ( true );
-			}
-			SrvWindow *pcWindow = pcTopLayer->GetWindow();
-
+			SrvWindow *pcWindow = GetBitmapWindow( hTopView );
+			g_cLayerGate.Unlock();
 			if( pcWindow == NULL )
 			{
-				fprintf( stderr, "Error: SrvApplication::DispatchMessage() top-view has no window! Can't forward message\n" );
-				g_cLayerGate.Unlock();
+				if( cReq.IsSourceWaiting() )
+				{
+					Message cReply;
+					cReply.AddInt32( "error", -EINVAL );
+					cReq.SendReply( &cReply );
+				}
 				return ( true );
 			}
-			g_cLayerGate.Unlock();
 			pcWindow->DispatchMessage( &cReq );
 			return ( true );
 		}
@@ -1617,23 +1629,23 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 
 			g_cLayerGate.Lock();
 
-			Layer *pcTopLayer = FindLayer( psReq->m_hTopView );
-
-			if( pcTopLayer == NULL )
-			{
-				fprintf( stderr, "Error: SrvApplication::DispatchMessage() message to invalid window %d\n", psReq->m_hTopView );
-				g_cLayerGate.Unlock();
-				return ( true );
-			}
-			SrvWindow *pcWindow = pcTopLayer->GetWindow();
-
+			SrvWindow *pcWindow = GetBitmapWindow( psReq->m_hTopView );
+			g_cLayerGate.Unlock();
 			if( pcWindow == NULL )
 			{
-				fprintf( stderr, "Error: SrvApplication::DispatchMessage() top-view has no window! Can't forward message\n" );
-				g_cLayerGate.Unlock();
+				if( nCode == WR_RENDER )
+				{
+					port_id hReply = static_cast<const WR_Render_s *>( pMsg )->hReply;
+					if( hReply >= 0 )
+						send_msg( hReply, 0, NULL, 0 );
+				}
+				else if( nCode == WR_GET_PEN_POSITION )
+				{
+					WR_GetPenPositionReply_s sReply = {};
+					send_msg( static_cast<const WR_GetPenPosition_s *>( pMsg )->m_hReply, 0, &sReply, sizeof( sReply ) );
+				}
 				return ( true );
 			}
-			g_cLayerGate.Unlock();
 			pcWindow->DispatchMessage( pMsg, nCode );
 			return ( true );
 		}
