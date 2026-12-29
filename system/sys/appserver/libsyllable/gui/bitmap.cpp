@@ -31,7 +31,7 @@ using namespace os;
 
 void Bitmap::MapRaster( area_id hArea )
 {
-	m_hArea = clone_area( "bm_clone", ( void ** )&m_pRaster, AREA_FULL_ACCESS, AREA_NO_LOCK, hArea );
+	m_hArea = clone_area( "bm_clone", ( void ** )&m_pRaster, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea );
 	if( m_hArea < 0 )
 	{
 		int nError = errno;

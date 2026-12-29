@@ -87,6 +87,19 @@ struct _MemArea
 };
 
 
+/* Only remove rights. A writable area may still be copy-on-write. */
+static inline pte_t restrict_area_page( const MemArea_s *psArea, pte_t sEntry )
+{
+	if ( PTE_ISPRESENT( sEntry ) )
+	{
+		if ( ( psArea->a_nProtection & AREA_WRITE ) == 0 )
+			PTE_VALUE( sEntry ) &= ~PTE_WRITE;
+		if ( ( psArea->a_nProtection & AREA_READ ) == 0 )
+			PTE_VALUE( sEntry ) &= ~PTE_USER;
+	}
+	return ( sEntry );
+}
+
 static inline int lock_area( MemArea_s *psArea, area_lock_mode eMode )
 {
 

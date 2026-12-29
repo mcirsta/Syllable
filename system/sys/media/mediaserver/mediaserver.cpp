@@ -645,8 +645,8 @@ void MediaServer::CreateAudioStream( Message* pcMessage )
 	m_sAudioStream[nHandle].nBufferSize -= m_sAudioStream[nHandle].nBufferSize % ( m_sCardFormat.nChannels * 2 );
 	printf( "Buffer size %i\n", m_sAudioStream[nHandle].nBufferSize );
 	m_sAudioStream[nHandle].hArea = create_area( "media_server_audio", (void**)&m_sAudioStream[nHandle].pnHWDelay,
-										PAGE_ALIGN( m_sAudioStream[nHandle].nBufferSize + 12 ), AREA_FULL_ACCESS, AREA_NO_LOCK );
-	if( m_sAudioStream[nHandle].hArea < 0 || grant_area( m_sAudioStream[nHandle].hArea, sPort.pi_owner ) < 0 ) {
+										PAGE_ALIGN( m_sAudioStream[nHandle].nBufferSize + 12 ), AREA_READ | AREA_WRITE, AREA_NO_LOCK );
+	if( m_sAudioStream[nHandle].hArea < 0 || grant_area( m_sAudioStream[nHandle].hArea, sPort.pi_owner, AREA_READ | AREA_WRITE ) < 0 ) {
 		if( m_sAudioStream[nHandle].hArea >= 0 )
 			delete_area( m_sAudioStream[nHandle].hArea );
 		if( m_nActiveStreamCount == 0 )

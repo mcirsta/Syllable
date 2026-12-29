@@ -386,7 +386,7 @@ status_t SrvApplication::GrantArea( area_id hArea, port_id hReply )
 
 	if( get_port_info( hReply, &sInfo ) < 0 || sInfo.pi_owner != m_hOwner )
 		return -EACCES;
-	return grant_area( hArea, m_hOwner ) < 0 ? -errno : 0;
+	return grant_area( hArea, m_hOwner, AREA_READ | AREA_WRITE ) < 0 ? -errno : 0;
 }
 
 void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags )
@@ -403,7 +403,7 @@ void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, colo
 	{
 		if( nFlags & Bitmap::SHARE_FRAMEBUFFER )
 		{
-			hArea = create_area( "bitmap_area", &pRaster, nSize, AREA_FULL_ACCESS, AREA_NO_LOCK );
+			hArea = create_area( "bitmap_area", &pRaster, nSize, AREA_READ | AREA_WRITE, AREA_NO_LOCK );
 			int nError = hArea < 0 ? -errno : GrantArea( hArea, hReply );
 			if( nError < 0 )
 			{

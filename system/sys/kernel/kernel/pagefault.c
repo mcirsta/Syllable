@@ -266,86 +266,58 @@ uint32 memmap_no_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess 
  * SEE ALSO:
  ****************************************************************************/
 
-int handle_copy_on_write( MemArea_s *psArea, pte_t * pPte, uintptr_t nVirtualAddress )
+int handle_copy_on_write( MemArea_s *psArea, pte_t *pPte, uintptr_t nVirtualAddress )
 {
-	int nPageAddr = PTE_PAGE( *pPte );
-	Page_s *psPage = &g_psFirstPage[nPageAddr >> PAGE_SHIFT];
+	uintptr_t nOldPage = PTE_PAGE( *pPte );
+	bool bZero = nOldPage == ( uintptr_t )g_sSysBase.ex_pNullPage;
+	Page_s *psOld = &g_psFirstPage[PAGE_NR( nOldPage )];
+	MemArea_s *psTmp;
 	uintptr_t nNewPage;
+	int nCopies = 1;
 
-	// COW of the global NULL page is very common, so we handle it specially.
-	if ( nPageAddr == ( uintptr_t )g_sSysBase.ex_pNullPage )
+	/* After a private fork, several clones may share one side of the copy. */
+	if ( !bZero )
 	{
-		Page_s *psNewPage;
-
-		nNewPage = get_free_page( MEMF_CLEAR );
-		psNewPage = &g_psFirstPage[nNewPage >> PAGE_SHIFT];
-
-		if ( nNewPage == 0 )
-		{
-			return ( -ENOMEM );
-		}
-
-		set_pte_address( pPte, nNewPage );
-		PTE_VALUE( *pPte ) |= PTE_WRITE;
-
 		if ( psArea->a_nProtection & AREA_SHARED )
 		{
-			MemArea_s *psTmp;
-			uint32 nOffset = nVirtualAddress - psArea->a_nStart;
-
 			for ( psTmp = psArea->a_psNextShared; psTmp != psArea; psTmp = psTmp->a_psNextShared )
-			{
-				uintptr_t nAddr = psTmp->a_nStart + nOffset;
-				pgd_t *pClPgd = pgd_offset( psTmp->a_psContext, nAddr );
-				pte_t *pClPte = pte_offset( pClPgd, nAddr );
-
-				kassertw( PTE_ISWRITE( *pClPte ) == false );
-				*pClPte = *pPte;
-				atomic_inc( &psNewPage->p_nCount );
-			}
+				++nCopies;
 		}
-
-		flush_tlb_global();
-		register_swap_page( nNewPage );
-		return ( 0 );
+		kassertw( atomic_read( &psOld->p_nCount ) >= nCopies );
+		if ( atomic_read( &psOld->p_nCount ) == nCopies )
+		{
+			pte_set_bits( pPte, PTE_WRITE );
+			return ( 0 );
+		}
 	}
 
-	if ( atomic_read( &psPage->p_nCount ) < 0 )
-	{
-		printk( "PANIC: handle_copy_on_write()  Page at %08x got ref count of %d!\n", nPageAddr, atomic_read( &psPage->p_nCount ) );
-		atomic_set( &psPage->p_nCount, 100 );
-	}
-
-	kassertw( ( psArea->a_nProtection & AREA_SHARED ) == 0 );
-
-//  nFlags = cli();
-//  lock_pagelist();
-	if ( atomic_read( &psPage->p_nCount ) == 1 )
-	{
-		PTE_VALUE( *pPte ) |= PTE_WRITE;
-//    unlock_pagelist();
-//    put_cpu_flags( nFlags );
-		return ( 0 );
-	}
-//  unlock_pagelist();
-//  put_cpu_flags( nFlags );
-
-	nNewPage = get_free_page( 0 );
-
+	nNewPage = get_free_page( bZero ? MEMF_CLEAR : 0 );
 	if ( nNewPage == 0 )
-	{
 		return ( -ENOMEM );
-	}
+	if ( !bZero )
+		memcpy( ( void * )nNewPage, ( void * )nOldPage, PAGE_SIZE );
 
 	register_swap_page( nNewPage );
-	memcpy( ( void * )nNewPage, ( void * )nPageAddr, PAGE_SIZE );
-
 	set_pte_address( pPte, nNewPage );
-	PTE_VALUE( *pPte ) |= PTE_WRITE;
+	pte_set_bits( pPte, PTE_WRITE );
 
-	atomic_dec( &psPage->p_nCount );
+	if ( psArea->a_nProtection & AREA_SHARED )
+	{
+		uint32 nOffset = nVirtualAddress - psArea->a_nStart;
 
-//  flush_tlb_page( nVirtualAddress );
+		for ( psTmp = psArea->a_psNextShared; psTmp != psArea; psTmp = psTmp->a_psNextShared )
+		{
+			uintptr_t nAddr = psTmp->a_nStart + nOffset;
+			pgd_t *pClPgd = pgd_offset( psTmp->a_psContext, nAddr );
+			pte_t *pClPte = pte_offset( pClPgd, nAddr );
+
+			kassertw( PTE_PAGE( *pClPte ) == nOldPage );
+			*pClPte = restrict_area_page( psTmp, *pPte );
+			atomic_inc( &g_psFirstPage[PAGE_NR( nNewPage )].p_nCount );
+		}
+	}
+	if ( !bZero )
+		atomic_sub( &psOld->p_nCount, nCopies );
 	flush_tlb_global();
 	return ( 0 );
 }

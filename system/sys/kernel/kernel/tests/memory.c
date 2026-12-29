@@ -2,8 +2,8 @@
  * Run by memory_test: mmap, munmap and mprotect of the Linux system
  * calls on parts of a mapping, MAP_FIXED, and a mapped file.
  *
- * Whether a page can be read or written is asked of the kernel, by giving
- * the page to write() and read(): a fault would end the test.
+ * Check permissions both through the kernel (write and read) and by
+ * touching a protected page with a SIGSEGV handler installed.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -15,6 +15,8 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <syllable/areas.h>
+#include "access_fault.h"
 
 #define PAGE 4096
 
@@ -116,6 +118,55 @@ static const char *compare( int nFile, const char *pPage, off_t nOffset )
 	return ( memcmp( pPage, acFile, PAGE ) == 0 ) ? "same" : "different";
 }
 
+/* A private fork keeps the old page. Later clones share the new page,
+ * but only the writer may change it. */
+static int shared_pages( void )
+{
+	char *pBase = NULL, *pRead = NULL, *pWrite = NULL;
+	int nStatus, anWait[2];
+	area_id hRead, hWrite;
+	area_id hArea = create_area( "shared", ( void ** )&pBase, 2 * PAGE, AREA_READ | AREA_WRITE, AREA_NO_LOCK );
+
+	if ( hArea < 0 || pipe( anWait ) < 0 )
+		return 0;
+	pBase[0] = 'a';
+	pid_t hChild = fork();
+	if ( hChild == 0 )
+	{
+		char nByte;
+
+		close( anWait[1] );
+		_exit( read( anWait[0], &nByte, 1 ) != 1 || pBase[0] != 'a' || pBase[PAGE] != 0 );
+	}
+	close( anWait[0] );
+	hRead = clone_area( "reader", ( void ** )&pRead, AREA_READ, AREA_NO_LOCK, hArea );
+	hWrite = clone_area( "writer", ( void ** )&pWrite, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea );
+	if ( hChild < 0 || hRead < 0 || hWrite < 0 || !access_denied( pRead, 1 ) )
+		return 0;
+	pWrite[0] = 'b';
+	pBase[PAGE] = 'c';
+	if ( pBase[0] != 'b' || pRead[0] != 'b' || pRead[PAGE] != 'c' || pWrite[PAGE] != 'c' ||
+	     writable( pRead ) != '-' || !access_denied( pRead, 1 ) || !access_denied( pRead + PAGE, 1 ) ||
+	     write( anWait[1], "x", 1 ) != 1 || waitpid( hChild, &nStatus, 0 ) < 0 || nStatus != 0 )
+		return 0;
+	close( anWait[1] );
+	if ( delete_area( hArea ) < 0 || delete_area( hWrite ) < 0 || pRead[0] != 'b' ||
+	     !access_denied( pRead, 1 ) || delete_area( hRead ) < 0 )
+		return 0;
+
+	for ( int i = AREA_NO_LOCK; i <= AREA_CONTIGUOUS; ++i )
+	{
+		pBase = NULL;
+		hArea = create_area( "read only", ( void ** )&pBase, PAGE, AREA_READ, i );
+		if ( hArea < 0 || *pBase != 0 || !access_denied( pBase, 1 ) ||
+		     grant_area( hArea, getpid(), AREA_READ | AREA_WRITE ) >= 0 || errno != EACCES ||
+		     clone_area( "upgrade", NULL, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea ) >= 0 ||
+		     errno != EACCES || delete_area( hArea ) < 0 )
+			return 0;
+	}
+	return 1;
+}
+
 /* a file, here the program itself, mapped into memory */
 static void mapped_file( const char *pzPath )
 {
@@ -133,13 +184,32 @@ static void mapped_file( const char *pzPath )
 		printf( "  open failed: %s\n", strerror( errno ) );
 		return;
 	}
+	/* mmap returns an address. Bound the search for our own handle by
+	 * two areas allocated on either side of the mapping. */
+	area_id hBefore = create_area( "before", NULL, PAGE, AREA_READ, AREA_NO_LOCK );
 	pFile = mmap( NULL, 4 * PAGE, PROT_READ, MAP_PRIVATE, nFile, 0 );
 	if ( pFile == MAP_FAILED )
 	{
 		printf( "  mmap failed: %s\n", strerror( errno ) );
 		return;
 	}
+	area_id hAfter = create_area( "after", NULL, PAGE, AREA_READ, AREA_NO_LOCK );
+	AreaInfo_s sInfo;
+	area_id hFile;
+
+	for ( hFile = hBefore + 1; hFile < hAfter; ++hFile )
+		if ( get_area_info( hFile, &sInfo ) == 0 && sInfo.pAddress == pFile )
+			break;
+	if ( hBefore < 0 || hFile >= hAfter ||
+	     grant_area( hFile, getpid(), AREA_READ ) >= 0 || errno != EOPNOTSUPP ||
+	     clone_area( "file", NULL, AREA_READ, AREA_NO_LOCK, hFile ) >= 0 || errno != EOPNOTSUPP )
+		return;
+	delete_area( hBefore );
+	delete_area( hAfter );
+	printf( "  file grants and clones refused\n" );
 	show( "mapped for reading", pFile, 4 );
+	if ( !access_denied( pFile, 1 ) )
+		return;
 	printf( "  starts with: %c%c%c\n", pFile[1], pFile[2], pFile[3] );
 	printf( "  pages 0 and 2: %s, %s\n", compare( nFile, pFile, 0 ), compare( nFile, pFile + 2 * PAGE, 2 * PAGE ) );
 	printf( "  page 1 read and write: %s\n", result( mprotect( pFile + PAGE, PAGE, PROT_READ | PROT_WRITE ) ) );
@@ -222,6 +292,8 @@ int main( int argc, char **argv )
 	printf( "protection\n" );
 	printf( "  page 5 read only: %s\n", result( mprotect( pMemory + 5 * PAGE, PAGE, PROT_READ ) ) );
 	printf( "  page 6 no access: %s\n", result( mprotect( pMemory + 6 * PAGE, PAGE, PROT_NONE ) ) );
+	if ( !access_denied( pMemory + 5 * PAGE, 1 ) || !access_denied( pMemory + 6 * PAGE, 0 ) )
+		return 1;
 	show( "then", pMemory, 8 );
 	contents( "holds", pMemory, 8 );
 	printf( "  pages 4 to 7 read and write: %s\n", result( mprotect( pMemory + 4 * PAGE, 4 * PAGE, PROT_READ | PROT_WRITE ) ) );
@@ -292,6 +364,9 @@ int main( int argc, char **argv )
 	printf( "  the first mapping: %s\n", result( munmap( pMemory, 8 * PAGE ) ) );
 	show( "then", pMemory, 8 );
 
+	if ( !shared_pages() )
+		return 1;
+	printf( "private fork and shared pages keep their permissions\n" );
 	mapped_file( argv[0] );
 
 	printf( "the allocator\n" );

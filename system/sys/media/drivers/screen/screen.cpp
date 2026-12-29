@@ -166,7 +166,7 @@ public:
 		cReply.FindInt32( "area", ( int32 * )&hArea );
 
 		m_sOverlay.m_hPhysArea = hArea;
-		m_sOverlay.m_hArea = clone_area( "video_overlay", &pAddress, AREA_FULL_ACCESS, AREA_NO_LOCK, hArea );
+		m_sOverlay.m_hArea = clone_area( "video_overlay", &pAddress, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea );
 		m_sOverlay.m_pAddress = ( uint8 * )pAddress;
 	}
 
@@ -248,7 +248,7 @@ public:
 		cReply.FindInt32( "area", ( int32 * )&hArea );
 
 		m_sOverlay.m_hPhysArea = hArea;
-		m_sOverlay.m_hArea = clone_area( "video_overlay", &pAddress, AREA_FULL_ACCESS, AREA_NO_LOCK, hArea );
+		m_sOverlay.m_hArea = clone_area( "video_overlay", &pAddress, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea );
 		m_sOverlay.m_pAddress = ( uint8 * )pAddress;
 	}
 

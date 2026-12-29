@@ -18,6 +18,7 @@ say '/boot/framebuffer\n'
 expect 'driver "framebuffer"'
 expect "second open: EBUSY"
 expect "remap_area by another user: EPERM"
+expect "read-only remap refused a write"
 expect "drawn"
 if [ -z "$failed" ]
 then

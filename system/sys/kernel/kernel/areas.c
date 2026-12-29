@@ -74,6 +74,7 @@ sem_id g_hAreaTableSema = -1;
 typedef struct AreaGrant
 {
 	MemContext_s *ag_psRecipient;
+	flags_t ag_nAccess;
 	DLIST_ENTRY(AreaGrant) ag_sArea;
 	DLIST_ENTRY(AreaGrant) ag_sContext;
 } AreaGrant_s;
@@ -85,23 +86,33 @@ static void remove_grant( AreaGrant_s *psGrant )
 	kfree( psGrant );
 }
 
-static bool can_clone_area( MemArea_s *psArea, MemContext_s *psCtx )
+static AreaGrant_s *find_grant( MemArea_s *psArea, MemContext_s *psCtx )
 {
 	AreaGrant_s *psGrant;
 
-	if ( psArea->a_bDeleted || ( psArea->a_nProtection & AREA_KERNEL ) || psArea->a_psContext == g_psKernelSeg )
-		return ( false );
-	if ( psArea->a_psContext == psCtx )
-		return ( true );
 	for ( psGrant = DLIST_FIRST( &psArea->a_sGrants ); psGrant != NULL; psGrant = DLIST_NEXT( psGrant, ag_sArea ) )
 	{
 		if ( psGrant->ag_psRecipient == psCtx )
-			return ( true );
+			return ( psGrant );
 	}
-	return ( false );
+	return ( NULL );
 }
 
-status_t sys_grant_area( area_id hArea, proc_id hPid )
+static bool can_access_area( MemArea_s *psArea, flags_t nAccess )
+{
+	MemContext_s *psCtx = CURRENT_PROC->tc_psMemSeg;
+	AreaGrant_s *psGrant;
+
+	if ( psArea->a_bDeleted || ( psArea->a_nProtection & AREA_KERNEL ) || psArea->a_psContext == g_psKernelSeg ||
+	     ( nAccess & ~psArea->a_nProtection ) )
+		return ( false );
+	if ( psArea->a_psContext == psCtx )
+		return ( true );
+	psGrant = find_grant( psArea, psCtx );
+	return ( psGrant != NULL && ( nAccess & ~psGrant->ag_nAccess ) == 0 );
+}
+
+status_t sys_grant_area( area_id hArea, proc_id hPid, flags_t nAccess )
 {
 	MemArea_s *psArea;
 	MemContext_s *psRecipient = NULL;
@@ -110,6 +121,9 @@ status_t sys_grant_area( area_id hArea, proc_id hPid )
 	status_t nError = 0;
 	int nFlags;
 
+	if ( ( nAccess & ~AREA_FULL_ACCESS ) || ( nAccess & AREA_READ ) == 0 )
+		return ( -EINVAL );
+
 	LOCK( g_hAreaTableSema );
 	psArea = MArray_GetObj( &g_sAreas, hArea );
 	if ( psArea == NULL || psArea->a_bDeleted )
@@ -117,10 +131,15 @@ status_t sys_grant_area( area_id hArea, proc_id hPid )
 		nError = -EINVAL;
 		goto out;
 	}
-	if ( psArea->a_psContext != CURRENT_PROC->tc_psMemSeg || psArea->a_bBorrowed ||
-	     ( psArea->a_nProtection & AREA_KERNEL ) || psArea->a_psContext == g_psKernelSeg )
+	if ( psArea->a_psContext != CURRENT_PROC->tc_psMemSeg || psArea->a_bBorrowed || !can_access_area( psArea, nAccess ) )
 	{
 		nError = -EACCES;
+		goto out;
+	}
+
+	if ( psArea->a_psFile != NULL )
+	{
+		nError = -EOPNOTSUPP;
 		goto out;
 	}
 
@@ -139,8 +158,14 @@ status_t sys_grant_area( area_id hArea, proc_id hPid )
 		nError = -ESRCH;
 		goto out;
 	}
-	if ( can_clone_area( psArea, psRecipient ) )
+	if ( psRecipient == psArea->a_psContext )
 		goto out;
+	psGrant = find_grant( psArea, psRecipient );
+	if ( psGrant != NULL )
+	{
+		psGrant->ag_nAccess = nAccess;
+		goto out;
+	}
 
 	psGrant = kmalloc( sizeof( AreaGrant_s ), MEMF_KERNEL | MEMF_NOBLOCK );
 	if ( psGrant == NULL )
@@ -149,6 +174,7 @@ status_t sys_grant_area( area_id hArea, proc_id hPid )
 		goto out;
 	}
 	psGrant->ag_psRecipient = psRecipient;
+	psGrant->ag_nAccess = nAccess;
 	DLIST_ADDHEAD( &psArea->a_sGrants, psGrant, ag_sArea );
 	DLIST_ADDHEAD( &psRecipient->mc_sGrants, psGrant, ag_sContext );
       out:
@@ -626,7 +652,9 @@ static int alloc_area_page_tables( MemArea_s *psArea, uintptr_t nStart, uintptr_
 			}
 		}
 		kassertw( pDir != NULL );
-		pDir[i % 1024] = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT | PTE_USER;
+		pDir[i % 1024] = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT;
+		if ( ( psArea->a_nProtection & ( AREA_KERNEL | AREA_READ ) ) == AREA_READ )
+			pDir[i % 1024] |= PTE_USER;
 	}
 
 	flush_tlb_global();
@@ -689,54 +717,43 @@ static status_t alloc_area_pages( MemArea_s *psArea, uintptr_t nStart,
 }
 
 
-/**
- * Allocates contiguous pages in <i>psArea</i> for the virtual memory region from
- *  <code>nStart</code> to <code>nEnd</code>.
- * \internal
- * \ingroup Areas
- * \param psArea a pointer to the <code>MemArea_s</code> to allocate pages for.
- * \param nStart the first virtual memory address of the region to allocate.
- * \param nEnd the last virtual memory address of the region to allocate.
- * \param bWriteAccess <code>true</code> if writable pages are required;
- *     <code>false</code> otherwise.
- * \return The error code from load_area_page() on failure; <code>0</code>
- *     otherwise.
- * \sa load_area_page()
- * \author Kurt Skauen (kurt@atheos.cx)
- */
-static status_t alloc_area_pages_contiguous( MemArea_s *psArea, uintptr_t nStart,
-				  uintptr_t nEnd, bool bWriteAccess )
+/* Allocate locked pages with their final permissions. A read-only
+ * area cannot be populated by simulating a write fault. */
+static status_t alloc_locked_pages( MemArea_s *psArea )
 {
-	MemContext_s *psSeg = psArea->a_psContext;
+	bool bContiguous = psArea->a_nLockMode == AREA_CONTIGUOUS;
+	size_t nPages = ( psArea->a_nEnd - psArea->a_nStart + 1 ) >> PAGE_SHIFT;
+	uintptr_t nPhysAddr = 0;
+	uintptr_t nAddr = psArea->a_nStart;
 	flags_t nFlags = PTE_PRESENT;
-	status_t nError = 0;
-	uintptr_t nAddr;
-	size_t nPages = ( nEnd - nStart + 1 ) >> PAGE_SHIFT;
-	uintptr_t nPhysAddr = get_free_pages( nPages, MEMF_CLEAR );
-	
-	if( nPhysAddr == 0 )
-	{
-		return ( -ENOMEM );
-	}
-	
 
-	if ( psArea->a_nProtection & AREA_WRITE )
+	if ( bContiguous )
 	{
+		nPhysAddr = get_free_pages( nPages, MEMF_CLEAR );
+		if ( nPhysAddr == 0 )
+			return ( -ENOMEM );
+	}
+	if ( psArea->a_nProtection & ( AREA_WRITE | AREA_KERNEL ) )
 		nFlags |= PTE_WRITE;
-	}
-	if ( ( psArea->a_nProtection & AREA_KERNEL ) == 0 )
-	{
+	if ( ( psArea->a_nProtection & ( AREA_KERNEL | AREA_READ ) ) == AREA_READ )
 		nFlags |= PTE_USER;
-	}
-	for ( nAddr = nStart; nAddr < nEnd; nAddr += PAGE_SIZE, nPhysAddr += PAGE_SIZE )
+
+	for ( ; nPages > 0; --nPages, nAddr += PAGE_SIZE, nPhysAddr += PAGE_SIZE )
 	{
-		pgd_t *pPgd = pgd_offset( psSeg, nAddr );
+		pgd_t *pPgd = pgd_offset( psArea->a_psContext, nAddr );
 		pte_t *pPte = pte_offset( pPgd, nAddr );
-		
+
+		if ( !bContiguous )
+		{
+			nPhysAddr = get_free_page( MEMF_CLEAR );
+			if ( nPhysAddr == 0 )
+				return ( -ENOMEM );
+			register_swap_page( nPhysAddr );
+		}
 		PTE_VALUE( *pPte ) = nPhysAddr | nFlags;
 	}
 	flush_tlb_global();
-	return ( nError );
+	return ( 0 );
 }
 
 /**
@@ -805,15 +822,9 @@ static MemArea_s *do_create_area( MemContext_s *psCtx, uintptr_t nAddress,
 		{
 			goto error3;
 		}
-		if( nLockMode == AREA_CONTIGUOUS )
+		if ( nLockMode == AREA_CONTIGUOUS || nLockMode == AREA_FULL_LOCK )
 		{
-			nError = alloc_area_pages_contiguous( psArea, psArea->a_nStart, psArea->a_nEnd, true );
-			if ( nError < 0 )
-				goto error4;
-		}
-		else if( nLockMode == AREA_FULL_LOCK )
-		{		
-			nError = alloc_area_pages( psArea, psArea->a_nStart, psArea->a_nEnd, true );
+			nError = alloc_locked_pages( psArea );
 			if ( nError < 0 )
 				goto error4;
 		}
@@ -1314,8 +1325,8 @@ void delete_mem_context( MemContext_s *psCtx )
 status_t clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow )
 {
 	pte_t nPte;
-	int nPageNr;
-	int nPageAddress = PTE_PAGE( *pSrc );
+	uint32_t nPageNr;
+	uintptr_t nPageAddress = PTE_PAGE( *pSrc );
 
 	if ( bCow )
 	{
@@ -1328,7 +1339,7 @@ status_t clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow )
 
 	if ( PTE_ISPRESENT( nPte ) )
 	{
-		if( nPageNr < g_sSysBase.ex_nTotalPageCount )
+		if( nPageNr < g_sSysBase.ex_nTotalPageCount && nPageAddress != ( uintptr_t )g_sSysBase.ex_pNullPage )
 		{
 			atomic_inc( &g_psFirstPage[nPageNr].p_nCount );
 		}
@@ -1357,7 +1368,7 @@ static void do_clone_area( MemContext_s *psDstSeg, MemContext_s *psSrcSeg, MemAr
 	bool bCow, bCopy;
 
 	bCow = ( psArea->a_nProtection & ( AREA_REMAPPED | AREA_SHARED | AREA_WRITE ) ) == AREA_WRITE;
-	bCopy = ( psArea->a_nLockMode & ( AREA_FULL_LOCK | AREA_CONTIGUOUS ) );
+	bCopy = !( psArea->a_nProtection & AREA_SHARED ) && ( psArea->a_nLockMode & ( AREA_FULL_LOCK | AREA_CONTIGUOUS ) );
 
 	if( bCopy )
 	{
@@ -1471,7 +1482,8 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 
 		lock_area( psOldArea, LOCK_AREA_READ );
 
-		psNewArea = do_create_area( psNewSeg, psOldArea->a_nStart, psOldArea->a_nEnd - psOldArea->a_nStart + 1, psOldArea->a_nMaxEnd - psOldArea->a_nStart + 1, true, psOldArea->a_nProtection, psOldArea->a_nLockMode );
+		psNewArea = do_create_area( psNewSeg, psOldArea->a_nStart, psOldArea->a_nEnd - psOldArea->a_nStart + 1, psOldArea->a_nMaxEnd - psOldArea->a_nStart + 1, true, psOldArea->a_nProtection,
+					     ( psOldArea->a_nProtection & AREA_SHARED ) ? AREA_NO_LOCK : psOldArea->a_nLockMode );
 		if ( psNewArea == NULL )
 		{
 			printk( "clone_mem_context() failed to alloc area\n" );
@@ -1480,6 +1492,7 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 			goto error3;
 		}
 		memcpy( psNewArea->a_zName, psOldArea->a_zName, sizeof( psNewArea->a_zName ) );
+		psNewArea->a_nLockMode = psOldArea->a_nLockMode;
 		psNewArea->a_bBorrowed = psOldArea->a_bBorrowed || ( psOldArea->a_nProtection & AREA_SHARED );
 		psNewArea->a_psFile = psOldArea->a_psFile;
 		psNewArea->a_nFileOffset = psOldArea->a_nFileOffset;
@@ -1488,15 +1501,17 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 
 		do_clone_area( psNewSeg, psOrig, psNewArea );
 
-		// If the source area is mapped to a file the new better be to.
-		if ( psOldArea->a_psFile != NULL )
+		/* Keep inherited shared mappings together on the first write. */
+		if ( psOldArea->a_psFile != NULL || ( psOldArea->a_nProtection & AREA_SHARED ) )
 		{
-			MemArea_s *psTmp;
-
 			psNewArea->a_psNextShared = psOldArea->a_psNextShared;
 			psNewArea->a_psNextShared->a_psPrevShared = psNewArea;
 			psOldArea->a_psNextShared = psNewArea;
 			psNewArea->a_psPrevShared = psOldArea;
+		}
+		if ( psOldArea->a_psFile != NULL )
+		{
+			MemArea_s *psTmp;
 
 			for ( psTmp = psNewArea->a_psNextShared; psTmp != psNewArea; psTmp = psTmp->a_psNextShared )
 			{
@@ -1787,11 +1802,13 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 		goto again;
 	}
 
-	if ( nProtection & AREA_KERNEL )
+	if ( nProtection & ~( AREA_FULL_ACCESS | AREA_ADDR_SPEC_MASK | AREA_TOP_DOWN | AREA_WRCOMB ) )
 	{
 		nError = -EINVAL;
 		goto error;
 	}
+	if ( nProtection & AREA_WRITE )
+		nProtection |= AREA_READ;
 	psSrcArea = MArray_GetObj( &g_sAreas, hSrcArea );
 
 	if ( NULL == psSrcArea )
@@ -1799,15 +1816,22 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 		nError = -EINVAL;
 		goto error;
 	}
-	if ( !can_clone_area( psSrcArea, psProc->tc_psMemSeg ) )
+	if ( !can_access_area( psSrcArea, nProtection & AREA_FULL_ACCESS ) )
 	{
 		nError = -EACCES;
+		goto error;
+	}
+	/* A clone has no file or offset to fault missing pages from. */
+	if ( psSrcArea->a_psFile != NULL )
+	{
+		nError = -EOPNOTSUPP;
 		goto error;
 	}
 	atomic_inc( &psSrcArea->a_nRefCount );
 	lock_area( psSrcArea, LOCK_AREA_READ );
 
-	nError = alloc_area( zName, psProc->tc_psMemSeg, nProtection, nLockMode, nAddress, psSrcArea->a_nEnd - psSrcArea->a_nStart + 1, psSrcArea->a_nMaxEnd - psSrcArea->a_nStart + 1, &nNewArea );
+	/* The source supplies the pages, including any locked ones. */
+	nError = alloc_area( zName, psProc->tc_psMemSeg, nProtection | AREA_SHARED, AREA_NO_LOCK, nAddress, psSrcArea->a_nEnd - psSrcArea->a_nStart + 1, psSrcArea->a_nMaxEnd - psSrcArea->a_nStart + 1, &nNewArea );
 	if ( nError < 0 )
 	{
 		unlock_area( psSrcArea, LOCK_AREA_READ );
@@ -1835,12 +1859,14 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 		pgd_t *pDstPgd = pgd_offset( psDstSeg, nDstAddr );
 		pte_t *pDstPte = pte_offset( pDstPgd, nDstAddr );
 		
-		clone_page_pte( pDstPte, pSrcPte, false );
+		pte_t sEntry;
 
+		clone_page_pte( &sEntry, pSrcPte, false );
+		*pDstPte = restrict_area_page( psNewArea, sEntry );
 	}
 	psSrcArea->a_nProtection |= AREA_SHARED;
+	psNewArea->a_nLockMode = nLockMode;
 	psNewArea->a_bBorrowed = true;
-	psNewArea->a_nProtection |= AREA_SHARED;
 	if ( psSrcArea->a_nProtection & AREA_REMAPPED )
 	{
 		psNewArea->a_nProtection |= AREA_REMAPPED;
@@ -1986,11 +2012,10 @@ area_id sys_create_area( const char *pzName, void **ppAddress, size_t nSize,
 	area_id hArea;
 	void *pAddress;
 
-	if ( nProtection & AREA_KERNEL )
-	{
-		printk( "Error: sys_create_area() attempt to create kernel area from user-space\n" );
+	if ( nProtection & ~( AREA_FULL_ACCESS | AREA_ADDR_SPEC_MASK | AREA_TOP_DOWN | AREA_WRCOMB ) )
 		return ( -EINVAL );
-	}
+	if ( nProtection & AREA_WRITE )
+		nProtection |= AREA_READ;
 
 	if ( pzName != NULL )
 	{
@@ -2258,7 +2283,7 @@ status_t sys_get_area_info( area_id hArea, AreaInfo_s * psInfo )
 	psArea = MArray_GetObj( &g_sAreas, hArea );
 	if ( psArea == NULL )
 		nError = -EINVAL;
-	else if ( !can_clone_area( psArea, CURRENT_PROC->tc_psMemSeg ) )
+	else if ( !can_access_area( psArea, 0 ) )
 		nError = -EACCES;
 	else
 		nError = do_get_area_info( hArea, &sInfo );
@@ -2288,7 +2313,7 @@ status_t sys_get_area_info( area_id hArea, AreaInfo_s * psInfo )
  * \author Kurt Skauen (kurt@atheos.cx)
  */
 static status_t remap_pagedir( pgd_t * pPgd, uintptr_t nAddress, size_t nSize,
-			       uintptr_t nPhysAddress, bool bFreeOldPages )
+			       uintptr_t nPhysAddress, bool bFreeOldPages, flags_t nFlags )
 {
 	uintptr_t nEnd;
 	pte_t *pPte = pte_offset( pPgd, nAddress );
@@ -2324,7 +2349,7 @@ static status_t remap_pagedir( pgd_t * pPgd, uintptr_t nAddress, size_t nSize,
 				free_swap_page( PTE_PAGE( *pPte ) );
 			}
 		}
-		PTE_VALUE( *pPte ) = nPhysAddress | PTE_PRESENT | PTE_WRITE | PTE_USER;
+		PTE_VALUE( *pPte ) = nPhysAddress | nFlags;
 		pPte++;
 
 		nPhysAddress += PAGE_SIZE;
@@ -2351,6 +2376,7 @@ static status_t do_remap_area( MemArea_s *psArea, uintptr_t nPhysAddress )
 	uintptr_t nAddress = psArea->a_nStart;
 	uintptr_t nEnd = psArea->a_nEnd;
 	uintptr_t nPhys = nPhysAddress;
+	flags_t nFlags = PTE_PRESENT;
 	pgd_t *pPgd;
 	status_t nError = 0;
 	bool bFreeOldPages = ( psArea->a_nProtection & AREA_REMAPPED ) == 0;
@@ -2361,13 +2387,19 @@ static status_t do_remap_area( MemArea_s *psArea, uintptr_t nPhysAddress )
 		return ( -EINVAL );
 	}
 
+	/* Kernel drivers map their registers with AREA_KERNEL alone. */
+	if ( psArea->a_nProtection & ( AREA_KERNEL | AREA_WRITE ) )
+		nFlags |= PTE_WRITE;
+	if ( ( psArea->a_nProtection & ( AREA_KERNEL | AREA_READ ) ) == AREA_READ )
+		nFlags |= PTE_USER;
+
 	pPgd = pgd_offset( psArea->a_psContext, nAddress );
 
 	while ( nAddress - 1 < nEnd )
 	{
 		intptr_t nOffset;
 
-		nError = remap_pagedir( pPgd++, nAddress, nEnd - nAddress, nPhysAddress, bFreeOldPages );
+		nError = remap_pagedir( pPgd++, nAddress, nEnd - nAddress, nPhysAddress, bFreeOldPages, nFlags );
 		if ( 0 != nError )
 		{
 			break;
@@ -2423,6 +2455,13 @@ status_t sys_remap_area( area_id hArea, void *pPhysAddress )
 	{
 		put_area( psArea );
 		nError = -EACCES;
+		goto error;
+	}
+	/* A single remap must not replace the backing of one alias. */
+	if ( psArea->a_psNextShared != psArea || psArea->a_psFile != NULL )
+	{
+		put_area( psArea );
+		nError = -EBUSY;
 		goto error;
 	}
 	lock_area( psArea, LOCK_AREA_WRITE );

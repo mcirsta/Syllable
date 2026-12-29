@@ -711,6 +711,10 @@ if(SYLLABLE_USERLAND)
     add_musl_test(locals)
     # Syllable's own calls: message ports and areas
     add_musl_test(ports)
+    foreach(name memory ports)
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}_test/${name}
+            APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/access_fault.h)
+    endforeach()
     # node monitors, volumes, the system, threads and PCI
     add_musl_test(syllable_info)
     # the names and priorities of threads, with Linux's calls
@@ -1472,6 +1476,8 @@ if(SYLLABLE_USERLAND)
         # /dev/graphics/framebuffer, on the screen that Limine left: the
         # program takes it, draws, and gives it back
         add_disk_program_test(framebuffer_test framebuffer framebuffer)
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/framebuffer
+            APPEND DEPENDS ${tests}/access_fault.h)
         # the time of day and the battery-backed clock, /dev/misc/rtc, which
         # QEMU starts at a time of the test's
         add_disk_program_test(time_test time time "-DQEMU_ARGS=-rtc base=2031-02-03T04:05:06")

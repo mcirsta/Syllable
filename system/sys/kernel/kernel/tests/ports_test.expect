@@ -10,6 +10,7 @@ clone elsewhere 1, reads "in the third page"
 area reads "written in the clone"
 kernel area and invalid recipient refused
 private area refused for root and user, granted twice
+read-only grant checked before granting write access
 child sent 7 "in the third page", wrote "from the child", exit 0
 clone after a fork reads "written in the clone", exit 0
 clone with a bad pointer: EFAULT

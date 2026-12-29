@@ -64,18 +64,27 @@ The headers have:
 | `<syllable/threads.h>` | `get_thread_info`, `get_next_thread_info` |
 | `<syllable/pci.h>` | `get_pci_info` |
 
-Only the owning process can inspect or clone a user area until it calls
-`grant_area(area, pid)` (4133). The PID is the one returned by `getpid()`
-and by `get_port_info()` in `pi_owner`. The kernel records the recipient's
-address space. Repeating the grant is harmless. It permits `get_area_info()`
-and `clone_area()`, including for a client of a server running as root.
-Root follows the same rule. Kernel areas are excluded.
+The owner of a user area can authorize a process to inspect and clone it
+with `grant_area(area, pid, access)` (4134). The PID is the one returned by
+`getpid()` and by `get_port_info()` in `pi_owner`. The two-argument call
+4133 is retired. Rebuild the program and musl together.
 
-The grant ends when the owner deletes the area or the recipient exits or
-executes another program. A child inherits mappings through `fork()` but
-does not inherit grants. A clone cannot be granted to a third process.
+A grant needs `AREA_READ` and may include `AREA_WRITE` and `AREA_EXEC`.
+An invalid mask gives `EINVAL`. The grant cannot exceed the source's
+access. `clone_area()` checks the requested rights against the current
+source and, for another process, its grant. Excess rights give `EACCES`.
+Root follows the same rules. Kernel areas are excluded. Granting or
+cloning a file mapping is unsupported (`EOPNOTSUPP`).
+
+Repeating the grant replaces the limit for future clones. Existing
+mappings keep their rights. The kernel records the recipient's address
+space and drops the grant on exec, exit or deletion of the source.
+A child inherits mappings through `fork()` but does not inherit grants.
+A clone cannot be granted to a third process.
+
 Only root can use `remap_area()`, and only on its own user areas. It can
 map any physical memory, including the kernel's, as Linux's `/dev/mem` can.
+A file mapping or an area with other mappings still attached gives `EBUSY`.
 
 `<syllable/messages.h>` has the codes of the messages, `M_NODE_MONITOR`
 for one, which libsyllable uses too. `<syllable/types.h>` has the types they share (`port_id`, `area_id`,

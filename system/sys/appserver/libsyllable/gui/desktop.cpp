@@ -125,7 +125,7 @@ void *Desktop::GetFrameBuffer()
 	}
 	if( m->m_hServerAreaID != -1 )
 	{
-		m->m_hLocalAreaID = clone_area( "fb_clone", ( void ** )&m->m_pFrameBuffer, AREA_FULL_ACCESS, AREA_NO_LOCK, m->m_hServerAreaID );
+		m->m_hLocalAreaID = clone_area( "fb_clone", ( void ** )&m->m_pFrameBuffer, AREA_READ | AREA_WRITE, AREA_NO_LOCK, m->m_hServerAreaID );
 	}
 	return ( m->m_pFrameBuffer );
 }

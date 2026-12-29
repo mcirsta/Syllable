@@ -54,9 +54,10 @@ typedef struct {
 #ifndef __KERNEL__
 area_id create_area(const char *__name, void **__address, size_t __size, flags_t __protection, flags_t __lock);
 area_id clone_area(const char *__name, void **__address, flags_t __protection, flags_t __lock, area_id __source);
-/* Authorize a process (getpid) to inspect and clone this area until exec
- * or exit. A clone carries no right to grant it again. */
-status_t grant_area(area_id __area, proc_id __pid);
+/* Set the access allowed on future clones by this process (getpid).
+ * Pass AREA_READ and optionally AREA_WRITE and AREA_EXEC. A clone
+ * carries no right to grant it again. Grants end at exec or exit. */
+status_t grant_area(area_id __area, proc_id __pid, flags_t __access);
 status_t delete_area(area_id __area);
 #endif
 /* Maps the area onto physical memory, for drivers' frame buffers */

@@ -16,6 +16,7 @@
 
 #include <syllable/areas.h>
 #include <syllable/framebuffer.h>
+#include "access_fault.h"
 
 #define DEVICE "/dev/graphics/framebuffer"
 
@@ -96,11 +97,23 @@ int main( void )
 	}
 	waitpid( hChild, &nStatus, 0 );
 	printf( "remap_area by another user: %s\n", WEXITSTATUS( nStatus ) == 0 ? "EPERM" : "allowed" );
+	uint8_t *pRead = NULL;
+	area_id hRead = create_area( "screen reader", ( void ** )&pRead, 4096, AREA_READ, AREA_NO_LOCK );
+	if ( hRead < 0 || remap_area( hRead, ( void * )( uintptr_t )sMode.fm_nAddress ) < 0 ||
+	     !access_denied( pRead, 1 ) || delete_area( hRead ) < 0 )
+		return 1;
+	printf( "read-only remap refused a write\n" );
 	if ( remap_area( hArea, ( void * )( uintptr_t )sMode.fm_nAddress ) < 0 )
 	{
 		printf( "remap_area: %s\n", strerror( errno ) );
 		return 1;
 	}
+	pRead = NULL;
+	hRead = clone_area( "screen clone", ( void ** )&pRead, AREA_READ, AREA_NO_LOCK, hArea );
+	if ( hRead < 0 || !access_denied( pRead, 1 ) ||
+	     remap_area( hArea, ( void * )( uintptr_t )sMode.fm_nAddress ) >= 0 || errno != EBUSY ||
+	     delete_area( hRead ) < 0 )
+		return 1;
 	fill( &sMode, pScreen, colour( &sMode, 255, 0, 0 ) );
 	printf( "drawn\n" );
 	fflush( stdout );

@@ -14,6 +14,7 @@
 
 #include <syllable/areas.h>
 #include <syllable/msgport.h>
+#include "access_fault.h"
 
 #define PAGE 4096
 
@@ -30,7 +31,7 @@ static int denied( area_id hArea )
 
 	return get_area_info( hArea, &sInfo ) < 0 && errno == EACCES &&
 		clone_area( "private", NULL, AREA_READ, AREA_NO_LOCK, hArea ) < 0 && errno == EACCES &&
-		grant_area( hArea, getpid() ) < 0 && errno == EACCES;
+		grant_area( hArea, getpid(), AREA_READ ) < 0 && errno == EACCES;
 }
 
 int main( int argc, char **argv )
@@ -115,7 +116,7 @@ int main( int argc, char **argv )
 
 	/* init_areas() installs the kernel's first megabyte as area 0. */
 	if ( !denied( 0 ) || clone_area( "kernel", NULL, 0x08, AREA_NO_LOCK, hArea ) >= 0 ||
-	     errno != EINVAL || grant_area( hArea, -1 ) >= 0 || errno != ESRCH )
+	     errno != EINVAL || grant_area( hArea, -1, AREA_READ ) >= 0 || errno != ESRCH )
 		return 1;
 	printf( "kernel area and invalid recipient refused\n" );
 
@@ -137,14 +138,39 @@ int main( int argc, char **argv )
 		{
 			_exit( 2 );
 		}
+		/* Read permission alone, then a wider grant from the owner. */
+		if ( clone_area( "too much", NULL, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea ) >= 0 || errno != EACCES ||
+		     clone_area( "execute", NULL, AREA_READ | AREA_EXEC, AREA_NO_LOCK, hArea ) >= 0 || errno != EACCES )
+			_exit( 7 );
+		char *pRead = NULL;
+		area_id hRead = clone_area( "reader", ( void ** )&pRead, AREA_READ, AREA_NO_LOCK, hArea );
+		if ( hRead < 0 || strcmp( pRead, "written in the clone" ) != 0 ||
+		     !access_denied( pRead, 1 ) || !access_denied( pRead + PAGE, 1 ) ||
+		     get_area_info( hRead, &sArea ) < 0 || ( sArea.nProtection & AREA_FULL_ACCESS ) != AREA_READ ||
+		     clone_area( "upgrade", NULL, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hRead ) >= 0 || errno != EACCES )
+			_exit( 8 );
+		send_msg( hFound, 3, NULL, 0 );
+		if ( get_msg( hReply, &nCode, NULL, 0 ) < 0 )
+			_exit( 9 );
 		hChildArea = clone_area( "child clone", ( void ** )&pChild, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea );
 		if ( hChildArea < 0 || get_area_info( hArea, &sArea ) < 0 || sArea.nSize != 3 * PAGE ||
-		     grant_area( hArea, getppid() ) >= 0 || errno != EACCES ||
-		     grant_area( hChildArea, getppid() ) >= 0 || errno != EACCES )
+		     grant_area( hArea, getppid(), AREA_READ ) >= 0 || errno != EACCES ||
+		     grant_area( hChildArea, getppid(), AREA_READ ) >= 0 || errno != EACCES )
 		{
 			_exit( 3 );
 		}
+		char *pSecond = NULL;
+		if ( clone_area( "second reader", ( void ** )&pSecond, AREA_READ, AREA_NO_LOCK, hArea ) < 0 ||
+		     !access_denied( pSecond, 1 ) )
+			_exit( 11 );
+		send_msg( hFound, 5, NULL, 0 );
+		if ( get_msg( hReply, &nCode, NULL, 0 ) < 0 ||
+		     clone_area( "after narrowing", NULL, AREA_READ | AREA_WRITE, AREA_NO_LOCK, hArea ) >= 0 || errno != EACCES )
+			_exit( 12 );
 		strcpy( pChild + PAGE, "from the child" );
+		if ( strcmp( pRead + PAGE, "from the child" ) != 0 || !access_denied( pRead + PAGE, 1 ) ||
+		     get_area_info( hRead, &sArea ) < 0 || ( sArea.nProtection & AREA_WRITE ) )
+			_exit( 10 );
 		send_msg( hFound, 7, pChild + 2 * PAGE, strlen( pChild + 2 * PAGE ) + 1 );
 		pid_t hOther = fork();
 		if ( hOther == 0 )
@@ -156,17 +182,28 @@ int main( int argc, char **argv )
 		_exit( 5 );
 	}
 	if ( hChild < 0 || get_msg_x( hPort, &nCode, NULL, 0, 5000000 ) < 0 || nCode != 2 ||
-	     grant_area( hArea, hChild ) < 0 || grant_area( hArea, hChild ) < 0 )
+	     grant_area( hArea, hChild, AREA_FULL_ACCESS ) >= 0 || errno != EACCES ||
+	     grant_area( hArea, hChild, AREA_NONE ) >= 0 || errno != EINVAL ||
+	     grant_area( hArea, hChild, AREA_READ ) < 0 || grant_area( hArea, hChild, AREA_READ ) < 0 )
 		return 1;
 	printf( "private area refused for root and user, granted twice\n" );
 	send_msg( hReply, 1, &hArea, sizeof( hArea ) );
+	if ( get_msg_x( hPort, &nCode, NULL, 0, 5000000 ) < 0 || nCode != 3 ||
+	     grant_area( hArea, hChild, AREA_READ | AREA_WRITE ) < 0 )
+		return 1;
+	printf( "read-only grant checked before granting write access\n" );
+	send_msg( hReply, 4, NULL, 0 );
+	if ( get_msg_x( hPort, &nCode, NULL, 0, 5000000 ) < 0 || nCode != 5 ||
+	     grant_area( hArea, hChild, AREA_READ ) < 0 )
+		return 1;
+	send_msg( hReply, 6, NULL, 0 );
 	if ( get_msg_x( hPort, &nCode, zBuffer, sizeof( zBuffer ), 5000000 ) < 0 )
 	{
 		printf( "get_msg from the child: %s\n", strerror( errno ) );
 		return 1;
 	}
 	if ( waitpid( hChild, &nStatus, 0 ) < 0 || nStatus != 0 ||
-	     grant_area( hArea, hChild ) >= 0 || errno != ESRCH )
+	     grant_area( hArea, hChild, AREA_READ | AREA_WRITE ) >= 0 || errno != ESRCH )
 	{
 		printf( "grant lifetime failed, status %d\n", nStatus );
 		return 1;
@@ -206,8 +243,8 @@ int main( int argc, char **argv )
 		_exit( 0 );
 	}
 	area_id hGone = create_area( "short lived", NULL, PAGE, AREA_READ, AREA_NO_LOCK );
-	if ( hChild < 0 || hGone < 0 || grant_area( hArea, hChild ) < 0 ||
-	     grant_area( hGone, hChild ) < 0 || delete_area( hGone ) < 0 ||
+	if ( hChild < 0 || hGone < 0 || grant_area( hArea, hChild, AREA_READ | AREA_WRITE ) < 0 ||
+	     grant_area( hGone, hChild, AREA_READ ) < 0 || delete_area( hGone ) < 0 ||
 	     send_msg( hReply, 3, &hGone, sizeof( hGone ) ) < 0 ||
 	     waitpid( hChild, &nStatus, 0 ) < 0 || nStatus != 0 ||
 	     delete_area( hArea ) < 0 || get_area_info( hArea, &sArea ) >= 0 || errno != EINVAL )

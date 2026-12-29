@@ -265,7 +265,7 @@ status_t ServerOutput::AddStream( os::String zName, os::MediaFormat_s sFormat )
 	
 	/* Clone area */
 	m_pnHWDelay = NULL;
-	m_hArea = clone_area( "media_server_output", (void**)&m_pnHWDelay, AREA_FULL_ACCESS, AREA_NO_LOCK,
+	m_hArea = clone_area( "media_server_output", (void**)&m_pnHWDelay, AREA_READ | AREA_WRITE, AREA_NO_LOCK,
 						m_hServerArea );
 	if( m_hArea < 0 )
 		return( -1 );

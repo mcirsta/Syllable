@@ -156,5 +156,6 @@ const void *const g_apSyllableCalls[SYLLABLE_CALL_COUNT] = {
 	[34] = sys_get_pci_info,
 	[35] = sys_get_directory_path,	/* 4131 */
 	[36] = sys_get_next_thread_info,
-	[37] = sys_grant_area,		/* 4133 */
+	/* 4133 was grant_area without an access mask. */
+	[38] = sys_grant_area,		/* 4134 */
 };

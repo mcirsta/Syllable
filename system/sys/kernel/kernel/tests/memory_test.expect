@@ -41,7 +41,9 @@ several mappings at once
   then: -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
   the first mapping: ok
   then: -- -- -- -- -- -- -- --
+private fork and shared pages keep their permissions
 a mapped file
+  file grants and clones refused
   mapped for reading: r- r- r- r-
   starts with: ELF
   pages 0 and 2: same, same
