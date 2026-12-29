@@ -33,6 +33,6 @@ static inline void flush_tlb_page( uint32 nVirtualAddress )
 	__asm__ __volatile__( "invlpg %0" : : "m" ( *( char * ) nVirtualAddress ) );
 }
 
-void flush_tlb_global( void );	/* Invalidate page table on all processors	*/
+bool flush_tlb_global( void );	/* Invalidate page table on all processors	*/
 
 #endif	/* __F_KERNEL_TLB_H__ */

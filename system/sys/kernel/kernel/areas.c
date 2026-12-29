@@ -323,10 +323,6 @@ static int clear_pagedir( MemArea_s *psArea, pgd_t * pPgd, uintptr_t nAddress, s
 				nAddress += PAGE_SIZE;
 				continue;
 			}
-			if ( atomic_read( &g_psFirstPage[nPageNr].p_nCount ) == 1 )
-			{
-				unregister_swap_page( nPage );
-			}
 			if ( atomic_read( &g_psFirstPage[nPageNr].p_nCount ) < 1 )
 			{
 				printk( "panic: clear_pagedir() page %08x got ref count of %d\n", nPage, atomic_read( &g_psFirstPage[nPageNr].p_nCount ) - 1 );
@@ -336,7 +332,7 @@ static int clear_pagedir( MemArea_s *psArea, pgd_t * pPgd, uintptr_t nAddress, s
 		}
 		else
 		{
-			if ( PTE_PAGE( *pPte ) != 0 )
+			if ( PTE_PAGE( *pPte ) & SWAP_TAG )
 			{
 				free_swap_page( PTE_PAGE( *pPte ) );
 			}
@@ -513,6 +509,11 @@ static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 
 	while ( atomic_read( &psArea->a_nIOPages ) > 0 )
 	{
+		if ( psArea->a_psFile == NULL )
+		{
+			wait_for_swap();
+			continue;
+		}
 		UNLOCK( g_hAreaTableSema );
 		printk( "do_delete_area() wait for IO to finish\n" );
 		snooze( 20000 );
@@ -748,7 +749,6 @@ static status_t alloc_locked_pages( MemArea_s *psArea )
 			nPhysAddr = get_free_page( MEMF_CLEAR );
 			if ( nPhysAddr == 0 )
 				return ( -ENOMEM );
-			register_swap_page( nPhysAddr );
 		}
 		PTE_VALUE( *pPte ) = nPhysAddr | nFlags;
 	}
@@ -1144,6 +1144,13 @@ status_t resize_area( area_id hArea, size_t nNewSize, bool bAtomic )
 
 		if ( atomic_read( &psArea->a_nIOPages ) > 0 )
 		{
+			atomic_dec( &psArea->a_nRefCount );
+			if ( psArea->a_psFile == NULL )
+			{
+				wait_for_swap();
+				UNLOCK( g_hAreaTableSema );
+				goto again;
+			}
 			UNLOCK( g_hAreaTableSema );
 			printk( "resize_area() wait for IO to finish\n" );
 			snooze( 20000 );
@@ -1344,7 +1351,7 @@ status_t clone_page_pte( pte_t * pDst, pte_t * pSrc, bool bCow )
 			atomic_inc( &g_psFirstPage[nPageNr].p_nCount );
 		}
 	}
-	else if ( PTE_PAGE( nPte ) != 0 )
+	else if ( PTE_PAGE( nPte ) & SWAP_TAG )
 	{
 		dup_swap_page( PTE_PAGE( nPte ) );
 	}
@@ -1581,18 +1588,13 @@ static status_t unmap_pagedir( pgd_t * pPgd, uintptr_t nAddress, count_t nSize,
 			if ( PTE_ISPRESENT( *pPte ) )
 			{
 				uintptr_t nOldPage = PTE_PAGE( *pPte );
-				count_t nPageNr = PAGE_NR( nOldPage );
 
 				if ( 0 != nOldPage && nOldPage != ( uintptr_t )( g_sSysBase.ex_pNullPage ) )
 				{
-					if ( atomic_read( &g_psFirstPage[nPageNr].p_nCount ) == 1 )
-					{
-						unregister_swap_page( nOldPage );
-					}
 					do_free_pages( nOldPage, 1 );
 				}
 			}
-			else if ( PTE_PAGE( *pPte ) != 0 )
+			else if ( PTE_PAGE( *pPte ) & SWAP_TAG )
 			{
 				free_swap_page( PTE_PAGE( *pPte ) );
 			}
@@ -1648,6 +1650,12 @@ status_t map_area_to_file( area_id hArea, File_s *psFile,
 		printk( "Error: map_area_to_file() called with invalid area %d\n", hArea );
 		UNLOCK( g_hAreaTableSema );
 		return ( -EINVAL );
+	}
+	if ( atomic_read( &psArea->a_nIOPages ) != 0 )
+	{
+		put_area( psArea );
+		UNLOCK( g_hAreaTableSema );
+		return -EBUSY;
 	}
 	psCtx = psArea->a_psContext;
 
@@ -1826,6 +1834,17 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 	{
 		nError = -EOPNOTSUPP;
 		goto error;
+	}
+	if ( g_bSwapReady && !( psSrcArea->a_nProtection & ( AREA_SHARED | AREA_REMAPPED ) ) )
+	{
+		nError = prepare_swap_clone( psSrcArea );
+		if ( nError == -EAGAIN )
+		{
+			UNLOCK( g_hAreaTableSema );
+			goto again;
+		}
+		if ( nError < 0 )
+			goto error;
 	}
 	atomic_inc( &psSrcArea->a_nRefCount );
 	lock_area( psSrcArea, LOCK_AREA_READ );
@@ -2333,18 +2352,13 @@ static status_t remap_pagedir( pgd_t * pPgd, uintptr_t nAddress, size_t nSize,
 			if ( PTE_ISPRESENT( *pPte ) )
 			{
 				uint32_t nOldPage = PTE_PAGE( *pPte );
-				int nPageNr = PAGE_NR( nOldPage );
 
 				if ( 0 != nOldPage && nOldPage != ( uint32_t )g_sSysBase.ex_pNullPage )
 				{
-					if ( atomic_read( &g_psFirstPage[nPageNr].p_nCount ) == 1 )
-					{
-						unregister_swap_page( nOldPage );
-					}
 					do_free_pages( nOldPage, 1 );
 				}
 			}
-			else if ( PTE_PAGE( *pPte ) != 0 )
+			else if ( PTE_PAGE( *pPte ) & SWAP_TAG )
 			{
 				free_swap_page( PTE_PAGE( *pPte ) );
 			}
@@ -2373,6 +2387,9 @@ static status_t remap_pagedir( pgd_t * pPgd, uintptr_t nAddress, size_t nSize,
  */
 static status_t do_remap_area( MemArea_s *psArea, uintptr_t nPhysAddress )
 {
+	if ( atomic_read( &psArea->a_nIOPages ) != 0 )
+		return -EBUSY;
+
 	uintptr_t nAddress = psArea->a_nStart;
 	uintptr_t nEnd = psArea->a_nEnd;
 	uintptr_t nPhys = nPhysAddress;
@@ -2894,7 +2911,18 @@ void *sys_sbrk( int nDelta )
 			do_get_area_info( psProc->pr_nHeapArea, &sInfo );
 
 			pOldBrk = ( void * )( ( ( uint32_t )sInfo.pAddress ) + sInfo.nSize );
-			printk( "Delete proc area, old address = %p\n", pOldBrk );
+			/* delete_area() takes the lock recursively. Wait at depth
+			 * one so a swap transfer can take the lock to complete. */
+			if ( g_nSwapIO )
+			{
+				MemArea_s *psHeap = MArray_GetObj( &g_sAreas, psProc->pr_nHeapArea );
+				if ( psHeap && atomic_read( &psHeap->a_nIOPages ) )
+				{
+					wait_for_swap();
+					UNLOCK( g_hAreaTableSema );
+					goto again;
+				}
+			}
 			delete_area( psProc->pr_nHeapArea );
 			psProc->pr_nHeapArea = -1;
 		}
@@ -3148,16 +3176,32 @@ static status_t do_unmap_memory( MemContext_s *psCtx, uintptr_t nStart, uintptr_
 /* Waits until fork() is done with the memory of the calling process, and
  * returns with g_hAreaTableSema held.
  */
-static MemContext_s *lock_own_mem_context( void )
+static MemContext_s *lock_own_mem_context( uintptr_t nStart, size_t nSize )
 {
 	MemContext_s *psCtx = CURRENT_PROC->tc_psMemSeg;
 
 	LOCK( g_hAreaTableSema );
+      again:
 	while ( psCtx->mc_bBusy )
 	{
 		UNLOCK( g_hAreaTableSema );
 		snooze( 10000 );
 		LOCK( g_hAreaTableSema );
+	}
+	/* A split must not move an entry to another area during a transfer. */
+	if ( g_nSwapIO && nSize )
+	{
+		for ( int i = max( find_area( psCtx, nStart ), 0 ); i < psCtx->mc_nAreaCount; ++i )
+		{
+			MemArea_s *psArea = psCtx->mc_apsAreas[i];
+			if ( psArea->a_nStart > nStart + nSize - 1 )
+				break;
+			if ( psArea->a_nEnd >= nStart && psArea->a_psFile == NULL && atomic_read( &psArea->a_nIOPages ) )
+			{
+				wait_for_swap();
+				goto again;
+			}
+		}
 	}
 	return ( psCtx );
 }
@@ -3187,7 +3231,7 @@ status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bo
 	status_t nError = 0;
 
       again:
-	psCtx = lock_own_mem_context();
+	psCtx = lock_own_mem_context( *pnAddress, bFixed ? nSize : 0 );
 	if ( bFixed )
 	{
 		nError = do_unmap_memory( psCtx, *pnAddress, *pnAddress + nSize - 1 );
@@ -3232,7 +3276,7 @@ status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bo
  */
 status_t unmap_memory( uintptr_t nAddress, size_t nSize )
 {
-	MemContext_s *psCtx = lock_own_mem_context();
+	MemContext_s *psCtx = lock_own_mem_context( nAddress, nSize );
 	status_t nError = do_unmap_memory( psCtx, nAddress, nAddress + nSize - 1 );
 
 	UNLOCK( g_hAreaTableSema );
@@ -3248,7 +3292,7 @@ status_t unmap_memory( uintptr_t nAddress, size_t nSize )
  */
 status_t protect_memory( uintptr_t nAddress, size_t nSize, flags_t nProtection )
 {
-	MemContext_s *psCtx = lock_own_mem_context();
+	MemContext_s *psCtx = lock_own_mem_context( nAddress, nSize );
 	uintptr_t nEnd = nAddress + nSize - 1;
 	status_t nError = split_areas_around( psCtx, nAddress, nEnd );
 	int nIndex;

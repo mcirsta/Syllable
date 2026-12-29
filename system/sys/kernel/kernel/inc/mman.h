@@ -98,7 +98,6 @@ struct _Page
 {
 	Page_s *p_psNext;
 	Page_s *p_psPrev;
-	int p_nAge;
 	atomic_t p_nCount;
 	uint32_t p_nFlags;
 	int p_nPageNum;

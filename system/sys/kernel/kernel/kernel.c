@@ -42,6 +42,7 @@
 #include <inc/global.h>
 #include <inc/smp.h>
 #include <inc/bcache.h>
+#include <inc/swap.h>
 
 #include <version.h>
 
@@ -451,6 +452,7 @@ static void shut_down_system( void )
 		printk( "Warning: %d processes did not end\n", atomic_read( &g_sSysBase.ex_nProcessCount ) - nKeep );
 	}
 
+	shutdown_swapper();
 	stop_driver_lookups();
 
 	printk( "Flush block cache()\n" );

@@ -34,7 +34,6 @@
 #include <inc/swap.h>
 #include <kernel/kasan.h>
 
-static const uint32_t WAIT_LENGTH = 10000;
 
 
 /*****************************************************************************
@@ -117,8 +116,6 @@ static uint32 find_clean_page( MemArea_s *psArea, pte_t * pDstPte, uintptr_t nAd
 			}
 			memcpy( ( void * )nNewPage, ( void * )nPageAddr, PAGE_SIZE );
 
-			register_swap_page( nNewPage );
-
 			set_pte_address( pDstPte, nNewPage );
 			PTE_VALUE( *pDstPte ) |= PTE_WRITE | PTE_ACCESSED | PTE_DIRTY | PTE_PRESENT | PTE_USER;
 
@@ -195,8 +192,6 @@ uint32 memmap_no_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess 
 
 	set_pte_address( pPte, nNewPage );
 	PTE_VALUE( *pPte ) |= PTE_WRITE | PTE_USER;
-
-	register_swap_page( nNewPage );
 
 	if ( bWriteAccess )
 	{
@@ -297,7 +292,6 @@ int handle_copy_on_write( MemArea_s *psArea, pte_t *pPte, uintptr_t nVirtualAddr
 	if ( !bZero )
 		memcpy( ( void * )nNewPage, ( void * )nOldPage, PAGE_SIZE );
 
-	register_swap_page( nNewPage );
 	set_pte_address( pPte, nNewPage );
 	pte_set_bits( pPte, PTE_WRITE );
 
@@ -372,19 +366,11 @@ static int handle_not_present( MemArea_s *psArea, pte_t * pPte, uintptr_t nAddre
 		int nPage;
 		Page_s* psPage;
 		
-		if( PTE_PAGE( *pPte ) & 0x80000000 )
+		if( PTE_PAGE( *pPte ) & SWAP_TAG )
 		{
-			/* Try to swap in the page */
-			nError =  swap_in( pPte );
-			if( nError == 0 )
-			{
-				flush_tlb_global();
-				return( 0 );
-			} else {
-				return( -ENOMEM );
-			}
+			return swap_in( psArea, nAddress );
 		}
-		
+
 		nPage = PTE_PAGE( *pPte );
 		psPage = &g_psFirstPage[nPage >> PAGE_SHIFT];
 
@@ -410,33 +396,6 @@ static int handle_not_present( MemArea_s *psArea, pte_t * pPte, uintptr_t nAddre
 		}
 		return ( -EAGAIN );
 
-/*	
-	panic( "Swapping mechanism is currently broken, and disabled."
-	       "Nevertheless someone pretends to have swapped out a page at %08lx\n", nAddress );
-	return( -EFAULT );
-	UNLOCK( g_hAreaTableSema );
-	nError = swap_in( pPte );
-	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
-	LOCK( g_hAreaTableSema );
-      
-	if ( nError >= 0 ) {
-//	flush_tlb_page( nFaultAddr );
-	    flush_tlb_global();
-	    goto fixed;
-	}
-	if ( nError == -EAGAIN ) {
-//		unlock_semaphore_ex( psArea->a_hMutex, AREA_MUTEX_COUNT );
-	    unlock_area( psArea, LOCK_AREA_WRITE );
-	    put_area( psArea );
-	    UNLOCK( g_hAreaTableSema );
-//	snooze( WAIT_LENGTH );
-	    shrink_caches();
-	    goto again;
-	}
-	printk( "Panic: failed to swap in page %ld\n", PTE_PAGE( *pPte ) );
-	return( -EFAULT );
-//	goto bad_pf;
-*/
 	}
 	if ( psArea->a_psFile == NULL )
 	{
@@ -484,6 +443,15 @@ int load_area_page( MemArea_s *psArea, uintptr_t nAddress, bool bWriteAccess )
 
 	kassertw( is_semaphore_locked( g_hAreaTableSema ) );
 
+	/* Another fault or eviction owns the entry until I/O completes.
+	 * Recheck permissions and presence after waking. */
+	while ( !PTE_ISPRESENT( *pPte ) && psArea->a_psFile == NULL && atomic_read( &psArea->a_nIOPages ) > 0 )
+	{
+		wait_for_swap();
+		if ( psArea->a_bDeleted || nAddress < psArea->a_nStart || nAddress > psArea->a_nEnd )
+			return -EFAULT;
+		pPte = pte_offset( pgd_offset( psCtx, nAddress ), nAddress );
+	}
 	lock_area( psArea, LOCK_AREA_WRITE );
 
 	if ( PTE_ISPRESENT( *pPte ) && bWriteAccess == false )
@@ -558,6 +526,11 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
     }
 #endif    
 
+	/* Reclaim only on user faults, before taking any area references.
+	 * Never initiate disk writes from a fault inside a driver. */
+	if ( g_bSwapReady && ( nErrorCode & PFE_USER ) && atomic_read( &g_sSysBase.ex_nFreePageCount ) < SWAP_RESERVE )
+		reclaim_swap_page();
+
       again:
 	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );
 	LOCK( g_hAreaTableSema );
@@ -620,6 +593,12 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
 	}
 
 	kassertw( psArea->a_psContext == psCtx );
+	/* An inaccessible mapping can have a non-present swap entry. */
+	if ( ( nErrorCode & PFE_USER ) && !( psArea->a_nProtection & ( bWriteAccess ? AREA_WRITE : AREA_READ ) ) )
+	{
+		nErrorCode |= PFE_PROTVIOL;
+		goto bad_pf;
+	}
 	nError = load_area_page( psArea, nFaultAddr, bWriteAccess );
 
 	put_area( psArea );

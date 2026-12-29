@@ -752,8 +752,9 @@ static void list_threads( void )
 	}
 }
 
-void flush_tlb_global( void )
+bool flush_tlb_global( void )
 {
+	bool bDone = true;
 	uint32 nFlags = cli();
 	int nCPU = get_processor_id();
 
@@ -774,6 +775,7 @@ void flush_tlb_global( void )
 
 		if( nTimeout == 0 )
 		{
+			bDone = false;
 			kerndbg( KERN_WARNING, "TLB flush timeout %i %i %x %x %x %x %x %x!\n", get_processor_id(), nCPU, (uint)apic_read( APIC_ISR ), (uint)apic_read( APIC_IRR ),  (uint)apic_read( APIC_TASKPRI ), (uint)apic_read( APIC_ESR ), (uint)apic_read( APIC_ICR ), g_nTLBInvalidateMask );
 			int nOther = !get_processor_id();
 			if( g_asProcessorDescs[nOther].pi_psCurrentThread == NULL )
@@ -789,6 +791,7 @@ void flush_tlb_global( void )
 		flush_tlb();
 
 	put_cpu_flags( nFlags );
+	return bDone;
 }
 
 void do_smp_invalidate_pgt( SysCallRegs_s * psRegs, int nIrqNum )

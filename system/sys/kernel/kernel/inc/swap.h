@@ -30,11 +30,6 @@ extern "C"
 #endif
 #endif
 
-static const size_t MAX_PAGE_AGE	= 127;
-static const size_t PAGE_ADVANCE	= 5;
-static const size_t PAGE_DECLINE	= 1;
-static const size_t INITIAL_PAGE_AGE	= 20;
-
 typedef struct
 {
 	uint32 si_nTotSize;
@@ -44,14 +39,18 @@ typedef struct
 } SwapInfo_s;
 
 
+#define SWAP_RESERVE 512 /* 2 MiB for kernel allocations and disk I/O */
+#define SWAP_TAG 0x80000000U
+extern bool g_bSwapReady;
+extern int g_nSwapIO;
+void shutdown_swapper( void );
 void init_swapper( void );
-void dup_swap_page( int nPage );
-void free_swap_page( int nPage );
-int swap_in( pte_t * pPte );
-int swap_out_pages( int nCount );
-
-void register_swap_page( uint32 nAddress );
-void unregister_swap_page( uint32 nAddress );
+void dup_swap_page( uint32_t nEntry );
+void free_swap_page( uint32_t nEntry );
+int swap_in( MemArea_s *psArea, uintptr_t nAddress );
+int prepare_swap_clone( MemArea_s *psArea );
+void wait_for_swap( void );
+void reclaim_swap_page( void );
 
 int get_swap_info( SwapInfo_s * psInfo );
 
