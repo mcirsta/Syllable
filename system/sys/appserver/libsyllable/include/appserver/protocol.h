@@ -98,8 +98,7 @@ enum
     AR_GET_FONT_STYLE,
     AR_GET_SCREENMODE_COUNT,
     AR_GET_SCREENMODE_INFO,
-    AR_LOCK_DESKTOP,
-    AR_UNLOCK_DESKTOP,
+    AR_GET_DESKTOP_INFO,
     AR_SET_SCREEN_MODE,
     AR_GET_IDLE_TIME,
     AR_GET_FONT_SIZES,
@@ -135,7 +134,6 @@ enum
     WR_ACTIVATE,
     WR_MINIMIZE,
     WR_PAINT_FINISHED,
-    WR_LOCK_FB,
     
     EV_REGISTER = 30000,
     EV_UNREGISTER,
@@ -356,29 +354,6 @@ struct AR_DeleteWindow_s
 {
     SrvWindow* pcWindow;
 };
-struct AR_LockDesktop_s
-{
-    AR_LockDesktop_s( port_id hReply, int nDesktop ) { m_hReply = hReply; m_nDesktop = nDesktop; }
-  
-    port_id m_hReply;
-    int	  m_nDesktop;
-};
-
-struct AR_LockDesktopReply_s
-{
-    int	      m_nCookie;
-    int	      m_nDesktop;
-    IPoint      m_cResolution;
-    color_space m_eColorSpace;
-    area_id     m_hFrameBufferArea;
-};
-
-struct AR_UnlockDesktop_s
-{
-    AR_UnlockDesktop_s( int nCookie ) { m_nCookie = nCookie; }
-    int m_nCookie;
-};
-
 typedef	struct
 {
     int	nLength;
@@ -581,22 +556,6 @@ struct WR_GetPenPositionReply_s
 {
     Point m_cPos;
 };
-
-struct WR_LockFb_s
-{
-	port_id m_hReply;
-};
-
-struct WR_LockFbReply_s
-{
-	bool m_bSuccess;
-	sem_id m_hSem;
-	Rect m_cFrame;
-	color_space m_eColorSpc;
-	int m_nBytesPerLine;
-};
-
-
 
 }
 #endif	//	DEVICES_DISPLAY_PACKETS_H

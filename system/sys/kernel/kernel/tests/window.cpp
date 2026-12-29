@@ -7,6 +7,8 @@
 #include <errno.h>
 #include <stdio.h>
 
+#include <appserver/protocol.h>
+#include <util/messenger.h>
 #include <gui/bitmap.h>
 #include <gui/desktop.h>
 #include <gui/exceptions.h>
@@ -99,7 +101,14 @@ int main()
 		Bitmap cBitmap( 8, 8, CS_RGB32 );
 		Bitmap cClone( cBitmap.GetHandle() );
 
-		if ( cDesktop.GetFrameBuffer() == NULL || cClone.LockRaster() == NULL )
+		Message cRequest( AR_GET_DESKTOP_INFO ), cReply;
+		int32_t hArea;
+		IPoint cSize;
+		cRequest.AddInt32( "desktop", Desktop::ACTIVE_DESKTOP );
+		if ( Messenger( pcApp->GetAppPort() ).SendMessage( &cRequest, &cReply ) < 0 ||
+			cReply.FindIPoint( "resolution", &cSize ) < 0 || cSize != cDesktop.GetResolution() ||
+			cSize.x <= 0 || cSize.y <= 0 || cReply.FindInt32( "screen_area", &hArea ) == 0 ||
+			cClone.LockRaster() == NULL )
 			return 1;
 		cBitmap.LockRaster()[0] = 42;
 		if ( cClone.LockRaster()[0] != 42 )

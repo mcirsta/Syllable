@@ -929,17 +929,12 @@ void Application::MoveSprite( uint32_t nSprite, const Point & cNewPos )
 	}
 }
 
-int Application::LockDesktop( int nDesktop, Message * pcDesktopParams )
+int Application::GetDesktopInfo( int nDesktop, Message * pcDesktopParams )
 {
-	Message cReq( AR_LOCK_DESKTOP );
+	Message cReq( AR_GET_DESKTOP_INFO );
 
 	cReq.AddInt32( "desktop", nDesktop );
 	return ( Messenger( m->m_hSrvAppPort ).SendMessage( &cReq, pcDesktopParams ) );
-}
-
-int Application::UnlockDesktop( int nCookie )
-{
-	return ( 0 );
 }
 
 int Application::SwitchDesktop( int nDesktop )

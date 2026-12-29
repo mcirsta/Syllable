@@ -37,8 +37,6 @@ namespace os {
  *
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
-class Bitmap;
-
 class Desktop
 {
 public:
@@ -51,7 +49,6 @@ public:
     screen_mode GetScreenMode() const;
     IPoint	GetResolution() const;
     color_space	GetColorSpace() const;
-    void*	GetFrameBuffer();
     bool	SetScreenMode( const screen_mode* psMode, bool bSave = true );
     bool	SetResolution( int nWidth, int nHeight );
     bool	SetColorSpace( color_space eColorSpace );

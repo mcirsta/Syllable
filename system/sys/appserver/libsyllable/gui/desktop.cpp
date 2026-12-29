@@ -19,12 +19,10 @@
  */
 
 #include <stdio.h>
-#include <syllable/areas.h>
 
 #include <appserver/protocol.h>
 #include <gui/desktop.h>
 #include <gui/guidefines.h>
-#include <gui/bitmap.h>
 #include <util/application.h>
 #include <util/message.h>
 #include <util/messenger.h>
@@ -34,57 +32,35 @@ using namespace os;
 class Desktop::Private
 {
 public:
-	int		 m_nCookie;
-    int		 m_nDesktop;
-    screen_mode* m_psScreenMode;
-    void*	 m_pFrameBuffer;
-    uint32_t	 unused[6];
-
-    area_id	m_hServerAreaID;
-    area_id	m_hLocalAreaID;
+	int m_nDesktop;
+	screen_mode m_sMode;
 };
 
 
 Desktop::Desktop( int nDesktop )
 {
 	m = new Private;
-	
-	m->m_psScreenMode = new screen_mode;
-	m->m_hServerAreaID = -1;
-
 	Message cDesktopParams;
 
-	Application::GetInstance()->LockDesktop( nDesktop, &cDesktopParams );
+	Application::GetInstance()->GetDesktopInfo( nDesktop, &cDesktopParams );
 
 	int32_t nColorSpace;
-
-	m->m_pFrameBuffer = NULL;
-	m->m_hServerAreaID = -1;
-	m->m_hLocalAreaID = -1;
 
 	IPoint cResolution;
 
 	cDesktopParams.FindInt( "desktop", &m->m_nDesktop );
 	cDesktopParams.FindIPoint( "resolution", &cResolution );
-	cDesktopParams.FindInt( "bytes_per_line", &m->m_psScreenMode->m_nBytesPerLine );
+	cDesktopParams.FindInt( "bytes_per_line", &m->m_sMode.m_nBytesPerLine );
 	cDesktopParams.FindInt32( "color_space", &nColorSpace );
-	cDesktopParams.FindFloat( "refresh_rate", &m->m_psScreenMode->m_vRefreshRate );
+	cDesktopParams.FindFloat( "refresh_rate", &m->m_sMode.m_vRefreshRate );
 
-	m->m_psScreenMode->m_nWidth = cResolution.x;
-	m->m_psScreenMode->m_nHeight = cResolution.y;
-	m->m_psScreenMode->m_eColorSpace = ( color_space ) nColorSpace;
-	cDesktopParams.FindInt( "screen_area", &m->m_hServerAreaID );
+	m->m_sMode.m_nWidth = cResolution.x;
+	m->m_sMode.m_nHeight = cResolution.y;
+	m->m_sMode.m_eColorSpace = ( color_space ) nColorSpace;
 }
 
 Desktop::~Desktop()
 {
-	delete m->m_psScreenMode;
-
-//    Application::GetInstance()->UnlockDesktop( m_nCookie );
-	if( m->m_hLocalAreaID != -1 )
-	{
-		delete_area( m->m_hLocalAreaID );
-	}
 	delete m;
 }
 
@@ -104,30 +80,17 @@ int Desktop::GetDesktop() const
 
 screen_mode Desktop::GetScreenMode() const
 {
-	return ( *m->m_psScreenMode );
+	return ( m->m_sMode );
 }
 
 IPoint Desktop::GetResolution() const
 {
-	return ( IPoint( m->m_psScreenMode->m_nWidth, m->m_psScreenMode->m_nHeight ) );
+	return ( IPoint( m->m_sMode.m_nWidth, m->m_sMode.m_nHeight ) );
 }
 
 color_space Desktop::GetColorSpace() const
 {
-	return ( m->m_psScreenMode->m_eColorSpace );
-}
-
-void *Desktop::GetFrameBuffer()
-{
-	if( m->m_pFrameBuffer != NULL )
-	{
-		return ( m->m_pFrameBuffer );
-	}
-	if( m->m_hServerAreaID != -1 )
-	{
-		m->m_hLocalAreaID = clone_area( "fb_clone", ( void ** )&m->m_pFrameBuffer, AREA_READ | AREA_WRITE, AREA_NO_LOCK, m->m_hServerAreaID );
-	}
-	return ( m->m_pFrameBuffer );
+	return ( m->m_sMode.m_eColorSpace );
 }
 
 /** Change the screen mode.
@@ -144,13 +107,13 @@ bool Desktop::SetScreenMode( const screen_mode * psMode, bool bSave )
 	{
 		return ( false );
 	}
-	*m->m_psScreenMode = *psMode;
+	m->m_sMode = *psMode;
 	return ( true );
 }
 
 bool Desktop::SetResolution( int nWidth, int nHeight )
 {
-	screen_mode sMode = *m->m_psScreenMode;
+	screen_mode sMode = m->m_sMode;
 
 	sMode.m_nWidth = nWidth;
 	sMode.m_nHeight = nHeight;
@@ -159,7 +122,7 @@ bool Desktop::SetResolution( int nWidth, int nHeight )
 
 bool Desktop::SetColorSpace( color_space eColorSpace )
 {
-	screen_mode sMode = *m->m_psScreenMode;
+	screen_mode sMode = m->m_sMode;
 
 	sMode.m_eColorSpace = eColorSpace;
 	return ( SetScreenMode( &sMode ) );
@@ -167,7 +130,7 @@ bool Desktop::SetColorSpace( color_space eColorSpace )
 
 bool Desktop::SetRefreshRate( float vRefreshRate )
 {
-	screen_mode sMode = *m->m_psScreenMode;
+	screen_mode sMode = m->m_sMode;
 
 	sMode.m_vRefreshRate = vRefreshRate;
 	return ( SetScreenMode( &sMode ) );

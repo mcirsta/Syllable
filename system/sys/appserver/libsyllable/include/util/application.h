@@ -137,8 +137,7 @@ private:
     int		GetFontStyleCount( const char* pzFamily );
     status_t	GetFontStyle( const char* pzFamily, int nIndex, char* pzStyle, uint32_t* pnFlags = NULL );
     
-    int   LockDesktop( int nDesktop, Message* pcDesktopParams );
-    int	  UnlockDesktop( int nCookie );
+    int   GetDesktopInfo( int nDesktop, Message* pcDesktopParams );
     int   SwitchDesktop( int nDesktop );
     bool  SetScreenMode( const screen_mode& sMode, bool bSave );
   

@@ -384,6 +384,9 @@ status_t SrvApplication::GrantArea( area_id hArea, port_id hReply )
 {
 	port_info sInfo;
 
+	/* Even a display driver must provide a separate area for an overlay. */
+	if( hArea == g_pcScreenBitmap->m_hArea )
+		return -EACCES;
 	if( get_port_info( hReply, &sInfo ) < 0 || sInfo.pi_owner != m_hOwner )
 		return -EACCES;
 	return grant_area( hArea, m_hOwner, AREA_READ | AREA_WRITE ) < 0 ? -errno : 0;
@@ -983,7 +986,7 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 			m_cFontLock.Unlock();
 			break;
 		}
-	case AR_LOCK_DESKTOP:
+	case AR_GET_DESKTOP_INFO:
 		{
 			int nDesktop;
 			Message cReply;
@@ -1006,22 +1009,16 @@ void SrvApplication::DispatchMessage( Message * pcReq )
 				cReply.AddInt32( "bytes_per_line", sMode.m_nBytesPerLine );
 				cReply.AddInt32( "color_space", sMode.m_eColorSpace );
 				cReply.AddFloat( "refresh_rate", sMode.m_vRefreshRate );
-				if( nDesktop == get_active_desktop() && GrantArea( g_pcScreenBitmap->m_hArea, pcReq->GetReplyPort() ) == 0 )
-				{
-					cReply.AddInt32( "screen_area", g_pcScreenBitmap->m_hArea );
-				}
 				cReply.AddInt32( "error", 0 );
 			}
 			else
 			{  /* out-of-range desktop number */
-			    fprintf( stderr, "AR_LOCK_DESKTOP: Invalid desktop number %i\n", nDesktop );
+			    fprintf( stderr, "AR_GET_DESKTOP_INFO: Invalid desktop number %i\n", nDesktop );
 				cReply.AddInt32( "error", EINVAL );
 			}
 			pcReq->SendReply( &cReply );
 			break;
 		}
-	case AR_UNLOCK_DESKTOP:
-		break;
 	case AR_GET_SCREENMODE_COUNT:
 		{
 			Message cReply;
@@ -1252,8 +1249,7 @@ bool SrvApplication::DispatchMessage( const void *pMsg, int nCode )
 	case AR_SET_FONT_FAMILY_AND_STYLE:
 	case AR_SET_FONT_PROPERTIES:
 	case AR_GET_FONT_CHARACTERS:
-	case AR_LOCK_DESKTOP:
-	case AR_UNLOCK_DESKTOP:
+	case AR_GET_DESKTOP_INFO:
 	case AR_GET_SCREENMODE_COUNT:
 	case AR_GET_SCREENMODE_INFO:
 	case AR_SET_SCREEN_MODE:

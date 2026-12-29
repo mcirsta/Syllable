@@ -1954,20 +1954,6 @@ bool SrvWindow::DispatchMessage( const void *psMsg, int nCode )
 			send_msg( psReq->m_hReply, 0, &sReply, sizeof( sReply ) );
 			break;
 		}
-	case WR_LOCK_FB:
-		{
-			/* The media server's screen output drew on the screen itself,
-			 * holding the gate of the layers, whose semaphore it was given
-			 * and let go of itself. The gate is a lock of this process
-			 * now, which another cannot let go of: the request is
-			 * refused, and the output draws through the server. */
-			const WR_LockFb_s *psReq = static_cast < const WR_LockFb_s * >( psMsg );
-			WR_LockFbReply_s sReply;
-
-			sReply.m_bSuccess = false;
-			send_msg( psReq->m_hReply, 0, &sReply, sizeof( sReply ) );
-			break;
-		}
 	case M_QUIT:
 		{
 			bDoLoop = false;
