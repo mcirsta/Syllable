@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <syllable/areas.h>
@@ -15,6 +16,21 @@
 
 #define PAGE 4096
 #define CHECK(expr) do { if ( !( expr ) ) { printf( "swap test failed at %d, errno %d\n", __LINE__, errno ); exit( 1 ); } } while ( 0 )
+
+/* Even a new unlinked regular file must reject the kernel-only reserve
+ * operation from userspace. Ordinary gaps must still read back as zero. */
+static void reserve_access( void )
+{
+	int nFile = open( "/boot/swap-probe", O_RDWR | O_CREAT | O_EXCL, 0600 );
+	int nSize = PAGE;
+	char nByte = 1;
+
+	CHECK( nFile >= 0 && unlink( "/boot/swap-probe" ) == 0 );
+	CHECK( ioctl( nFile, 0x53575001, &nSize ) < 0 && errno == ENOTTY );
+	CHECK( pwrite( nFile, "x", 1, PAGE ) == 1 );
+	CHECK( pread( nFile, &nByte, 1, PAGE - 1 ) == 1 && nByte == 0 );
+	CHECK( close( nFile ) == 0 );
+}
 
 static void pressure( void )
 {
@@ -139,6 +155,7 @@ static void faults( void )
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, NULL, _IOLBF, 0 );
+	reserve_access();
 	if ( argc == 2 && !strcmp( argv[1], "faults" ) )
 		faults();
 	else

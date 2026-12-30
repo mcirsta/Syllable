@@ -37,7 +37,7 @@
 #include <inc/sysbase.h>
 #include <inc/mman.h>
 #include <inc/areas.h>
-#include <inc/bcache.h>
+#include <kernel/ioctl.h>
 #include <inc/swap.h>
 #include <vfs/vfs.h>
 
@@ -402,19 +402,18 @@ int get_swap_info( SwapInfo_s *psInfo )
 
 /* Map only a fresh, fully allocated AFS file with the block size used by
  * the block cache below. Keep the kernel descriptor open for its lifetime. */
-static int map_swap_file( File_s *psFile )
+static int map_swap_file( File_s *psFile, int nFile )
 {
 	Inode_s *psInode = psFile->f_psInode;
 	fs_info sInfo;
 	int nSize = SWAP_PAGES * PAGE_SIZE;
 	int nDevice = -1;
-	int nCache = atomic_read( &g_sSysBase.ex_nBlockCacheSize );
 
 	if ( strcmp( psInode->i_psVolume->v_psFSDesc->fs_zName, "afs" ) != 0 ||
 		psInode->i_psOperations->rfsstat( psInode->i_psVolume->v_pFSData, &sInfo ) < 0 ||
 		sInfo.fi_block_size != SWAP_BLOCK || sInfo.fi_free_blocks <= nSize / SWAP_BLOCK )
 		return -EINVAL;
-	if ( write_pos_p( psFile, nSize - 1, "", 1 ) != 1 )
+	if ( ioctl( nFile, IOCTL_RESERVE_SWAP, &nSize ) < 0 )
 		return -ENOSPC;
 
 	for ( int nPass = 0; nPass < 2; ++nPass )
@@ -450,14 +449,10 @@ static int map_swap_file( File_s *psFile )
 		else if ( nRuns != g_nRuns )
 			return -EIO;
 	}
-	/* AFS fills the gap with zeroes through the block cache. Finish those
-	 * writes before direct page I/O and give back the extra cache space. */
+	/* Drain any outstanding writes from previous users of these blocks. */
 	for ( int i = 0; i < g_nRuns; ++i )
 		if ( flush_cache_blocks( nDevice, g_pasRuns[i].nStart, g_pasRuns[i].nCount ) < 0 )
 			return -EIO;
-	int nGrowth = atomic_read( &g_sSysBase.ex_nBlockCacheSize ) - nCache;
-	if ( nGrowth > 4 * 1024 * 1024 )
-		shrink_block_cache( nGrowth - 4 * 1024 * 1024 );
 	return nDevice;
 }
 
@@ -471,7 +466,7 @@ void init_swapper( void )
 	psFile = get_fd( true, nFile );
 	if ( psFile == NULL )
 		goto fail;
-	g_nDevice = map_swap_file( psFile );
+	g_nDevice = map_swap_file( psFile, nFile );
 	put_fd( psFile );
 	if ( g_nDevice < 0 )
 		goto fail;

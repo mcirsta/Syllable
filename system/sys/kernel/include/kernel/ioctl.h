@@ -21,6 +21,9 @@
 #ifndef __F_KERNEL_IOCTL_H__
 #define __F_KERNEL_IOCTL_H__
 
+/* Internal to the kernel and AFS. The argument is a byte count. */
+#define IOCTL_RESERVE_SWAP 0x53575001
+
 int ioctl( int fd, int cmd, ...);
 
 #include <posix/ioctl.h>

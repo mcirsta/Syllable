@@ -1933,6 +1933,33 @@ static int afs_expand_file( AfsVolume_s * psVolume, AfsInode_s * psInode, AfsFil
 	return ( nError );
 }
 
+/* Reserve blocks only for the kernel's new, unlinked swap file. Leave
+ * its readable length zero. The pager maps the runs while the descriptor
+ * stays open and reads a slot only after writing it in full. */
+static int afs_ioctl( void *pVolume, void *pNode, void *pCookie, int nCmd, void *pBuffer, bool bFromKernel )
+{
+	AfsVolume_s *psVolume = pVolume;
+	AfsInode_s *psInode = ( ( AfsVNode_s * )pNode )->vn_psInode;
+	off_t nPos = 0, nLength;
+	int nError = -EINVAL;
+
+	if ( !bFromKernel || nCmd != IOCTL_RESERVE_SWAP )
+		return -ENOTTY;
+	if ( !pBuffer || *( int * )pBuffer <= 0 || ( psVolume->av_nFlags & FS_IS_READONLY ) )
+		return -EINVAL;
+	nLength = *( int * )pBuffer;
+	AFS_LOCK( psInode->ai_psVNode );
+	if ( S_ISREG( psInode->ai_nMode ) && atomic_read( &psInode->ai_nLinkCount ) == 0 &&
+	     psInode->ai_sData.ds_nSize == 0 && afs_get_inode_block_count( psInode ) == 0 )
+	{
+		nError = afs_expand_file( psVolume, psInode, NULL, &nPos, &nLength );
+		if ( nError >= 0 )
+			nError = nLength == *( int * )pBuffer ? 0 : -ENOSPC;
+	}
+	AFS_UNLOCK( psInode->ai_psVNode );
+	return nError;
+}
+
 /** Write to an AFS file
  * \par Description:
  * Write to the given file at the given location from the given buffer
@@ -3380,7 +3407,7 @@ static FSOperations_s g_sOperations =
 	afs_write,		// op_write
 	afs_readv,		// op_readv
 	afs_writev,		// op_writev
-	NULL,			// op_ioctl
+	afs_ioctl,		// op_ioctl
 	NULL,			// op_setflags
 	afs_rstat,		// op_rstat
 	afs_wstat,		// op_wstat
