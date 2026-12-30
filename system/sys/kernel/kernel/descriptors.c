@@ -27,6 +27,7 @@
 #include <kernel/stdlib.h>
 #include <kernel/kdebug.h>
 #include <kernel/kasan.h>
+#include <kernel/multiboot.h>
 #include <posix/errno.h>
 
 #include <inc/scheduler.h>
@@ -35,9 +36,6 @@
 #include <inc/areas.h>
 
 extern uint32 g_anKernelStackEnd[];
-extern uint32 g_nCpuMask;
-extern vuint32 g_nMTRRInvalidateMask;
-
 /*****************************************************************************
  * NAME:
  * DESC:
@@ -200,148 +198,110 @@ void load_processor_gdt( int nCPU )
 	SetTR( ( 8 + nCPU ) << 3 );
 }
 
-/**
- * Writes the mtrr descriptors into the msr registers.
- * \internal
- * \ingroup CPU
- * \author Arno Klenke (arno_klenke@yahoo.de)
- */
-void write_mtrr_descs( void )
+#define MSR_PAT 0x277
+#define MTRR_ENABLED ( 1U << 11 )
+
+struct framebuffer_cache g_sFramebufferCache;
+static uint32 g_nDefaultType;
+static unsigned int g_nPhysicalBits;
+
+static unsigned int physical_address_bits( void )
 {
-	uint32 nTemp, nCr4;
-	uint32 nDefLow, nDefHigh;
-	int i;
-	
-	if( !g_asProcessorDescs[g_nBootCPU].pi_bHaveMTRR )
-		return;
-	
-	/* Disable global pages */
-	asm volatile ( "movl  %%cr4, %0\n\t"
-		"movl  %0, %1\n\t"
-		"andb  $0x7f, %b1\n\t"
-		"movl  %1, %%cr4\n\t"
-			: "=r" ( nCr4 ), "=q" ( nTemp ) : : "memory" );
-		
-	/* Disable caching */
-	 asm volatile ( "movl  %%cr0, %0\n\t"
-		"orl   $0x40000000, %0\n\t"
-		"wbinvd\n\t"
-		"movl  %0, %%cr0\n\t"
-		"wbinvd\n\t"
-			: "=r" ( nTemp ) : : "memory" );
-		
-	rdmsr( MSR_REG_MTRR_DEFTYPE, nDefLow, nDefHigh );
-	wrmsr( MSR_REG_MTRR_DEFTYPE, nDefLow & 0xf300UL, nDefHigh );        
+	unsigned int anID[4];
+	unsigned int nBits = 36;
 
-	/* Write the mtrr descriptors */
-	for ( i = 0; i < g_sSysBase.ex_sMTRR.nNumDesc; i++ )
+	read_cpu_id( 0x80000000, anID );
+	if ( anID[0] >= 0x80000008 )
 	{
-		wrmsr( MSR_REG_MTRR_BASE( i ), g_sSysBase.ex_sMTRR.sDesc[i].nBaseLow, g_sSysBase.ex_sMTRR.sDesc[i].nBaseHigh );
-		wrmsr( MSR_REG_MTRR_MASK( i ), g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow, g_sSysBase.ex_sMTRR.sDesc[i].nMaskHigh );
+		read_cpu_id( 0x80000008, anID );
+		nBits = anID[0] & 255;
 	}
-
-	/* Restore previous state */
-	asm volatile ( "wbinvd" : : : "memory" );
-	wrmsr( MSR_REG_MTRR_DEFTYPE, nDefLow, nDefHigh );     
-	asm volatile ( "movl  %%cr0, %0\n\t"
-		"andl  $0xbfffffff, %0\n\t"
-		"movl  %0, %%cr0\n\t"
-			: "=r" ( nTemp ) : : "memory" );
-	asm volatile ( "movl  %0, %%cr4"
-		: : "r" ( nCr4 ) : "memory" );
-		
-	printk( "MTRR descriptors written\n" );
+	return nBits;
 }
 
-
-/**
- * Allocates a mtrr descriptor
- * \ingroup CPU
- * \param nBase - Base address of the region.
- * \param nSize - Size of the region.
- * \param nType - Type.
- * \author Arno Klenke (arno_klenke@yahoo.de)
- */
-status_t alloc_mtrr_desc( uint64 nBase, uint64 nSize, int nType )
+/* Hyper-V's synthetic display uses host-backed memory. Keep the platform
+ * type on this guest: WC makes the server's screen reads extremely slow. */
+static bool hyperv_display( void )
 {
-	int i;
-	
-	if( !g_asProcessorDescs[g_nBootCPU].pi_bHaveMTRR )
-		return( -EINVAL );
-	
-	if( nBase & 0xfff || nSize & 0xfff )
-	{
-		printk( "Tried to set unaligned mtrr descriptor\n" );
-		return( -EINVAL );
-	}
-	
-	uint32 nFlg = cli();
-	sched_lock();
+	unsigned int anID[4];
+	read_cpu_id( 1, anID );
+	if ( !( anID[2] & ( 1U << 31 ) ) )
+		return false;
+	read_cpu_id( 0x40000000, anID );
+	if ( anID[0] < 0x40000001 || memcmp( &anID[1], "Microsoft Hv", 12 ) )
+		return false;
+	read_cpu_id( 0x40000001, anID );
+	return anID[0] == 0x31237648; /* Hv#1 */
+}
 
-	for ( i = 0; i < g_sSysBase.ex_sMTRR.nNumDesc; i++ )
+static bool have_pat( void )
+{
+	unsigned int anID[4];
+	read_cpu_id( 1, anID );
+	return ( anID[3] & ( 1 << 5 ) ) && ( anID[3] & ( 1 << 16 ) );
+}
+
+/* Called once per CPU at startup before any framebuffer PTE is installed.
+ * PWT alone was unused. Preserve the other seven PAT slots, including the
+ * default for all existing kernel and application pages. */
+static bool install_cache_types( bool bMTRR )
+{
+	uint32 nCR0, nCR4, nLow, nHigh;
+	uint32 nFlags = cli();
+	bool bOK = true;
+
+	asm volatile( "mov %%cr0,%0" : "=r"( nCR0 ) );
+	asm volatile( "mov %%cr4,%0" : "=r"( nCR4 ) );
+	asm volatile( "mov %0,%%cr0; wbinvd" :: "r"( ( nCR0 | ( 1U << 30 ) ) & ~( 1U << 29 ) ) : "memory" );
+	asm volatile( "mov %0,%%cr4" :: "r"( nCR4 & ~X86_CR4_PGE ) : "memory" );
+	flush_tlb();
+	if ( bMTRR )
 	{
-		if ( ~( ( g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow & 0xfffff000UL ) - 1 ) == 0 )
+		wrmsr( MSR_REG_MTRR_DEFTYPE, 0, 0 );
+		for ( int i = 0; i < g_sSysBase.ex_sMTRR.nNumDesc; ++i )
 		{
-			g_sSysBase.ex_sMTRR.sDesc[i].nBaseLow = ( nBase & 0xfffff000 ) | nType;
-			g_sSysBase.ex_sMTRR.sDesc[i].nBaseHigh = nBase >> 32;
-			g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow = ~( ( nSize & 0xfffff000 ) - 1 ) | 0x800;
-			g_sSysBase.ex_sMTRR.sDesc[i].nMaskHigh = 0;
-			sched_unlock();
-			put_cpu_flags( nFlg );
-			g_nMTRRInvalidateMask = g_nCpuMask;
-			flush_tlb_global();
-			return( 0 );
+			struct i3MTRRDesc *ps = &g_sSysBase.ex_sMTRR.sDesc[i];
+			wrmsr( MSR_REG_MTRR_BASE( i ), ps->nBaseLow, ps->nBaseHigh );
+			wrmsr( MSR_REG_MTRR_MASK( i ), ps->nMaskLow, ps->nMaskHigh );
+			rdmsr( MSR_REG_MTRR_BASE( i ), nLow, nHigh );
+			bOK &= nLow == ps->nBaseLow && nHigh == ps->nBaseHigh;
+			rdmsr( MSR_REG_MTRR_MASK( i ), nLow, nHigh );
+			bOK &= nLow == ps->nMaskLow && nHigh == ps->nMaskHigh;
 		}
+		wrmsr( MSR_REG_MTRR_DEFTYPE, g_nDefaultType, 0 );
 	}
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	return( -ENOMEM );
+	if ( g_sFramebufferCache.bPAT )
+	{
+		rdmsr( MSR_PAT, nLow, nHigh );
+		wrmsr( MSR_PAT, ( nLow & ~0xff00U ) | ( CACHE_WC << 8 ), nHigh );
+		rdmsr( MSR_PAT, nLow, nHigh );
+		bOK &= ( ( nLow >> 8 ) & 255 ) == CACHE_WC;
+	}
+	asm volatile( "wbinvd" ::: "memory" );
+	flush_tlb();
+	asm volatile( "mov %0,%%cr0; mov %1,%%cr4" :: "r"( nCR0 ), "r"( nCR4 ) : "memory" );
+	put_cpu_flags( nFlags );
+	return bOK;
 }
 
-
-/**
- * Frees a mtrr descriptor
- * \ingroup CPU
- * \param nBase - Base address of the mtrr descriptor.
- * \author Arno Klenke (arno_klenke@yahoo.de)
- */
-status_t free_mtrr_desc( uint64 nBase )
+bool init_ap_cache( void )
 {
-	int i;
-	
-	if( !g_asProcessorDescs[g_nBootCPU].pi_bHaveMTRR )
-		return( -EINVAL );
-	
-	if( nBase & 0xfff )
+	if ( g_sFramebufferCache.bPAT && !have_pat() )
+		return false;
+	if ( g_sSysBase.ex_sMTRR.nNumDesc )
 	{
-		printk( "Tried to free unaligned mtrr descriptor\n" );
-		return( -EINVAL );
+		unsigned int anID[4], nLow, nHigh;
+		read_cpu_id( 1, anID );
+		if ( !( anID[3] & ( 1 << 12 ) ) || !( anID[3] & ( 1 << 5 ) ) || physical_address_bits() != g_nPhysicalBits )
+			return false;
+		rdmsr( MSR_REG_MTRR_CAP, nLow, nHigh );
+		if ( ( nLow & MSR_REG_MTRR_CAP_NUM ) != g_sSysBase.ex_sMTRR.nNumDesc ||
+		     !( nLow & MSR_REG_MTRR_CAP_WRCOMP ) )
+			return false;
+		return install_cache_types( true );
 	}
-	
-	uint32 nFlg = cli();
-	sched_lock();
-
-	for ( i = 0; i < g_sSysBase.ex_sMTRR.nNumDesc; i++ )
-	{
-		if ( ~( ( g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow & 0xfffff000UL ) - 1 ) > 0 &&
-			( g_sSysBase.ex_sMTRR.sDesc[i].nBaseLow & 0xfffff000 ) == ( nBase & 0xffffffff ) )
-		{
-			g_sSysBase.ex_sMTRR.sDesc[i].nBaseLow = 0;
-			g_sSysBase.ex_sMTRR.sDesc[i].nBaseHigh = 0;
-			g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow = 0;
-			g_sSysBase.ex_sMTRR.sDesc[i].nMaskHigh = 0;
-			sched_unlock();
-			put_cpu_flags( nFlg );
-			g_nMTRRInvalidateMask = g_nCpuMask;
-			flush_tlb_global();
-			return( 0 );
-		}
-	}
-	sched_unlock();
-	put_cpu_flags( nFlg );
-	return( -EINVAL );
+	return !g_sFramebufferCache.bPAT || install_cache_types( false );
 }
-
 
 /**
  * Lists the mtrr descriptors
@@ -355,7 +315,9 @@ static void db_list_mtrrs( int argc, char **argv )
 {
 	for( int i = 0; i < g_sSysBase.ex_sMTRR.nNumDesc; i++ )
 	{
-		const char* zType[] = { "Unchached", "Write combining", "", "", "Write through",
+		if ( !( g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow & MTRR_VALID ) )
+			continue;
+		const char* zType[] = { "Uncached", "Write combining", "", "", "Write through",
 									"Write protected", "Write back" };
 		dbprintf( DBP_DEBUGGER, "%x -> %x (%s)\n", ( g_sSysBase.ex_sMTRR.sDesc[i].nBaseLow & 0xfffff000 ),
 				( g_sSysBase.ex_sMTRR.sDesc[i].nBaseLow & 0xfffff000 ) + (uint)~( ( g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow & 0xfffff000UL ) - 1 ), 
@@ -379,21 +341,52 @@ void enable_mmu( void )
 	g_asProcessorDescs[get_processor_id()].pi_sTSS.cr3 = ( uint32 * )g_psKernelSeg->mc_pPageDir;
 	__asm__ __volatile__( "movl %%cr0,%0; orl $0x80010000,%0; movl %0,%%cr0" : "=r" (nDummy) );	// set PG & WP bit in cr0
 	
-	/* Read the MTRR descriptor table from the boot cpu */
-	if( !g_asProcessorDescs[g_nBootCPU].pi_bHaveMTRR )
-		return;
-		
-	rdmsr( MSR_REG_MTRR_CAP, g_sSysBase.ex_sMTRR.nNumDesc, nDummy );
-	g_sSysBase.ex_sMTRR.nNumDesc &= MSR_REG_MTRR_CAP_NUM;
-	for( i = 0; i < g_sSysBase.ex_sMTRR.nNumDesc; i++ )
-	{
-			rdmsr( MSR_REG_MTRR_BASE( i ), g_sSysBase.ex_sMTRR.sDesc[i].nBaseLow, g_sSysBase.ex_sMTRR.sDesc[i].nBaseHigh );
-			rdmsr( MSR_REG_MTRR_MASK( i ), g_sSysBase.ex_sMTRR.sDesc[i].nMaskLow, g_sSysBase.ex_sMTRR.sDesc[i].nMaskHigh );
-	}
-	
-	register_debug_cmd( "ls_mtrr", "list all mtrr entries.", db_list_mtrrs );
-}
+	struct i3MTRRDescrTable *psTable = &g_sSysBase.ex_sMTRR;
+	struct framebuffer_cache *psFb = &g_sFramebufferCache;
+	BootFramebuffer_s sBoot;
 
+	if ( g_asProcessorDescs[g_nBootCPU].pi_bHaveMTRR )
+	{
+		g_nPhysicalBits = physical_address_bits();
+		rdmsr( MSR_REG_MTRR_CAP, psTable->nNumDesc, nDummy );
+		psTable->nNumDesc &= MSR_REG_MTRR_CAP_NUM;
+		if ( psTable->nNumDesc > sizeof( psTable->sDesc ) / sizeof( psTable->sDesc[0] ) )
+			psTable->nNumDesc = 0;
+		rdmsr( MSR_REG_MTRR_DEFTYPE, g_nDefaultType, nDummy );
+		for ( i = 0; i < psTable->nNumDesc; i++ )
+		{
+			rdmsr( MSR_REG_MTRR_BASE( i ), psTable->sDesc[i].nBaseLow, psTable->sDesc[i].nBaseHigh );
+			rdmsr( MSR_REG_MTRR_MASK( i ), psTable->sDesc[i].nMaskLow, psTable->sDesc[i].nMaskHigh );
+		}
+		register_debug_cmd( "ls_mtrr", "list all mtrr entries.", db_list_mtrrs );
+	}
+	if ( get_boot_framebuffer( &sBoot ) < 0 || !sBoot.bf_nHeight || !sBoot.bf_nPitch || !sBoot.bf_nWidth ||
+	     sBoot.bf_nAddress < g_sSysBase.ex_nTotalPageCount * PAGE_SIZE ||
+	     ( uint64 )sBoot.bf_nPitch * sBoot.bf_nHeight > ( 1ULL << 32 ) - sBoot.bf_nAddress )
+		return;
+
+	if ( hyperv_display() )
+	{
+		printk( "framebuffer cache: Hyper-V platform default\n" );
+		return;
+	}
+	psFb->nBase = sBoot.bf_nAddress & PAGE_MASK;
+	psFb->nSize = ( ( sBoot.bf_nAddress - psFb->nBase ) + sBoot.bf_nPitch * sBoot.bf_nHeight + PAGE_SIZE - 1 ) & PAGE_MASK;
+	psFb->bPAT = have_pat();
+	if ( psFb->bPAT && !install_cache_types( false ) )
+		psFb->bPAT = false;
+	if ( psFb->bPAT )
+		psFb->nWCSize = psFb->nSize;
+	else if ( psTable->nNumDesc && ( g_nDefaultType & MTRR_ENABLED ) &&
+	          reserve_wc( psTable, psFb->nBase, psFb->nSize, g_nPhysicalBits ) )
+	{
+		if ( !install_cache_types( true ) )
+			panic( "Cannot verify framebuffer MTRRs\n" );
+		psFb->nWCSize = psFb->nSize;
+	}
+	printk( "framebuffer cache: %s %08x %u bytes\n", psFb->bPAT ? "PAT" :
+	        psFb->nWCSize ? "MTRR" : "UC", psFb->nBase, psFb->nSize );
+}
 
 /**
  *  Initializes the intel descriptors for code and data segments.

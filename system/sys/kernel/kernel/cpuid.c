@@ -43,7 +43,7 @@ extern bool g_bDisableSMP;
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
-static void read_cpu_id( unsigned int nReg, unsigned int *pData )
+void read_cpu_id( unsigned int nReg, unsigned int *pData )
 {
 	/* Read CPU ID */
 	__asm __volatile( "cpuid" : "=a"( pData[0] ), "=b"( pData[1] ), "=c"( pData[2] ), "=d"( pData[3] ):"0"( nReg ) );
@@ -110,7 +110,7 @@ void init_cpuid( void )
 		
 		if ( nRegs2[3] & ( 1 << 9 ) )
 			g_asProcessorDescs[g_nBootCPU].pi_nFeatures |= CPU_FEATURE_APIC;
-		if ( nRegs2[3] & ( 1 << 12 ) )
+		if ( ( nRegs2[3] & ( 1 << 5 ) ) && ( nRegs2[3] & ( 1 << 12 ) ) )
 			g_asProcessorDescs[g_nBootCPU].pi_bHaveMTRR = true;
 	}
 	/* ARAT: the local APIC timer runs on while the processor sleeps, in

@@ -59,10 +59,13 @@ per-pixel permission checks. Add a new interface when its first user needs it.
 
 ## Display drivers and measurements
 
-- [ ] **Framebuffer and Hyper-V** (items 89, 102 and 180). Verify that
-  `AREA_WRCOMB` takes effect and investigate the MTRR release warning.
-  Check mode changes, pitch, offsets, console restoration and repeated opens.
-  Exercise Hyper-V and real hardware, including supported non-32-bit modes.
+- [x] **Framebuffer caching and lifetime**. [Stage 1](framebuffer.md) covers
+  the QEMU display and Hyper-V. Keep the platform default on Hyper-V.
+  The tests cover cache selection, mode changes, repeated handoffs and
+  recovery after the application server is killed.
+- [ ] **Hardware coverage** (items 89, 102 and 180). Measure physical cards,
+  including screen reads. Try a machine needing new WC MTRRs, an unaligned
+  framebuffer, padded scanlines and other pixel depths when supported.
 - [ ] **Overlays**. Test create, update, resize, replacement and teardown with
   a real driver. Grant only the separate video surface. Verify bounds,
   clipping, color keys, failed grants and cleanup when the client disappears.
@@ -71,8 +74,9 @@ per-pixel permission checks. Add a new interface when its first user needs it.
   code. Start with mode setting and measured blit or scaling bottlenecks.
   Add page flipping or GPU rendering only with a real workload and a working
   software fallback. Keep device management out of individual applications.
-- [ ] **Repeatable measurements**. Run `sh tools/benchmark-drawing.sh` on
-  comparable Release builds. Keep the [5% budget](lightweight-policy.md).
+- [ ] **Repeatable measurements**. Run `sh tools/benchmark-drawing.sh` and
+  `sh tools/benchmark-framebuffer.sh` on comparable Release builds.
+  Keep the [5% budget](lightweight-policy.md).
   Add video, game, overlay and capture measurements as they become available.
   Record median and slow frames, CPU, bandwidth, resident memory and idle
   wakeups. The current RAM figure is system-wide. QEMU software drawing does

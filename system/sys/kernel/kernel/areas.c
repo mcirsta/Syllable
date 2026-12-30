@@ -527,25 +527,6 @@ static int do_delete_area( MemContext_s *psCtx, MemArea_s *psArea )
 		LOCK( g_hAreaTableSema );
 	}
 	
-	/* Free mttr descriptor */
-	if( psArea->a_nProtection & AREA_WRCOMB )
-	{
-		uintptr_t nPhysAddress;
-		pgd_t *pPgd;
-		pte_t *pPte;
-		pPgd = pgd_offset( psArea->a_psContext, psArea->a_nStart );
-		if( PGD_PAGE( *pPgd ) > 0 ) 
-		{
-			pPte = pte_offset( pPgd, psArea->a_nStart );
-			if ( PTE_ISPRESENT( *pPte ) )
-			{
-				nPhysAddress = PTE_PAGE( *pPte );
-				if( free_mtrr_desc( nPhysAddress ) != 0 )
-					printk( "Could not free mtrr descriptor for base address 0x%u\n", (uint)nPhysAddress );
-			}
-		}
-	}
-
 	if ( psArea->a_nStart < AREA_FIRST_USER_ADDRESS )
 	{
 		kasan_clear( psArea->a_nStart, psArea->a_nEnd - psArea->a_nStart + 1 );
@@ -1082,6 +1063,14 @@ status_t resize_area( area_id hArea, size_t nNewSize, bool bAtomic )
 		goto error1;
 	}
 
+	/* Remapped pages belong to the device. Growing or shrinking this
+	 * area with the RAM allocator would mix the two kinds of pages. */
+	if ( psArea->a_nProtection & AREA_REMAPPED )
+	{
+		nError = -EBUSY;
+		goto error2;
+	}
+
 	// Check that the area won't wrap around the 4G limit
 	if ( psArea->a_nStart + nNewSize < psArea->a_nStart )
 	{
@@ -1375,7 +1364,7 @@ static void do_clone_area( MemContext_s *psDstSeg, MemContext_s *psSrcSeg, MemAr
 	bool bCow, bCopy;
 
 	bCow = ( psArea->a_nProtection & ( AREA_REMAPPED | AREA_SHARED | AREA_WRITE ) ) == AREA_WRITE;
-	bCopy = !( psArea->a_nProtection & AREA_SHARED ) && ( psArea->a_nLockMode & ( AREA_FULL_LOCK | AREA_CONTIGUOUS ) );
+	bCopy = !( psArea->a_nProtection & ( AREA_SHARED | AREA_REMAPPED ) ) && ( psArea->a_nLockMode & ( AREA_FULL_LOCK | AREA_CONTIGUOUS ) );
 
 	if( bCopy )
 	{
@@ -1406,7 +1395,10 @@ static void do_clone_area( MemContext_s *psDstSeg, MemContext_s *psSrcSeg, MemAr
 
 			kassertw( PGD_PAGE( *pDstPgd ) != 0 );
 		
-			clone_page_pte( pDstPte, pSrcPte, bCow );
+			if ( psArea->a_nProtection & AREA_REMAPPED )
+				*pDstPte = *pSrcPte;
+			else
+				clone_page_pte( pDstPte, pSrcPte, bCow );
 		}
 	}
 }
@@ -1490,7 +1482,7 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 		lock_area( psOldArea, LOCK_AREA_READ );
 
 		psNewArea = do_create_area( psNewSeg, psOldArea->a_nStart, psOldArea->a_nEnd - psOldArea->a_nStart + 1, psOldArea->a_nMaxEnd - psOldArea->a_nStart + 1, true, psOldArea->a_nProtection,
-					     ( psOldArea->a_nProtection & AREA_SHARED ) ? AREA_NO_LOCK : psOldArea->a_nLockMode );
+					     ( psOldArea->a_nProtection & ( AREA_SHARED | AREA_REMAPPED ) ) ? AREA_NO_LOCK : psOldArea->a_nLockMode );
 		if ( psNewArea == NULL )
 		{
 			printk( "clone_mem_context() failed to alloc area\n" );
@@ -1880,7 +1872,10 @@ area_id sys_clone_area( const char *pzName, void **ppAddress,
 		
 		pte_t sEntry;
 
-		clone_page_pte( &sEntry, pSrcPte, false );
+		if ( psSrcArea->a_nProtection & AREA_REMAPPED )
+			sEntry = *pSrcPte;
+		else
+			clone_page_pte( &sEntry, pSrcPte, false );
 		*pDstPte = restrict_area_page( psNewArea, sEntry );
 	}
 	psSrcArea->a_nProtection |= AREA_SHARED;
@@ -2248,6 +2243,20 @@ static status_t do_get_area_info( area_id hArea, AreaInfo_s * psInfo )
 	psInfo->nSize = psArea->a_nEnd - psArea->a_nStart + 1;
 	psInfo->nLock = psArea->a_nLockMode;
 	psInfo->nProtection = psArea->a_nProtection;
+	/* Report the installed policy, including read-only aliases. Ordinary
+	 * pages can carry a request, but have no device cache type. */
+	psInfo->nProtection &= ~AREA_WRCOMB;
+	if ( psArea->a_nProtection & AREA_REMAPPED )
+	{
+		pgd_t *pPgd = pgd_offset( psArea->a_psContext, psArea->a_nStart );
+		pte_t sFirst = *pte_offset( pPgd, psArea->a_nStart );
+		uint32 nOffset = PTE_PAGE( sFirst ) - g_sFramebufferCache.nBase;
+		flags_t nType = PTE_VALUE( sFirst ) & ( PTE_PWT | PTE_PCD );
+		if ( PTE_ISPRESENT( sFirst ) && nOffset < g_sFramebufferCache.nWCSize &&
+		     psInfo->nSize <= g_sFramebufferCache.nWCSize - nOffset &&
+		     nType == ( g_sFramebufferCache.bPAT ? PTE_PWT : 0 ) )
+			psInfo->nProtection |= AREA_WRCOMB;
+	}
 //      psInfo->hProcess                =       psArea->;
 //      psInfo->nAllocSize;
 	psInfo->pAddress = ( void * )psArea->a_nStart;
@@ -2315,6 +2324,46 @@ status_t sys_get_area_info( area_id hArea, AreaInfo_s * psInfo )
 	return ( nError );
 }
 
+/* Drivers can discover a larger BAR after the console has mapped the
+ * boot mode. Only extend the same fixed display aperture into unused pages.
+ * Never retype an existing mapping or trust a user-supplied WC flag. */
+void extend_boot_framebuffer( uint32 nBase, uint32 nSize )
+{
+	struct framebuffer_cache *psFb = &g_sFramebufferCache;
+
+	LOCK( g_hAreaTableSema );
+	if ( !psFb->nSize || nBase != psFb->nBase || nSize <= psFb->nSize ||
+	     ( nSize & ~PAGE_MASK ) || nSize - 1 > ~nBase )
+		goto out;
+
+	for ( int i = MArray_GetNextIndex( &g_sAreas, -1 ); i >= 0; i = MArray_GetNextIndex( &g_sAreas, i ) )
+	{
+		MemArea_s *psArea = MArray_GetObj( &g_sAreas, i );
+		if ( !( psArea->a_nProtection & AREA_REMAPPED ) )
+			continue;
+		pgd_t *pPgd = pgd_offset( psArea->a_psContext, psArea->a_nStart );
+		uint32 nStart = PTE_PAGE( *pte_offset( pPgd, psArea->a_nStart ) );
+		if ( nStart <= nBase + nSize - 1 && nStart + ( psArea->a_nEnd - psArea->a_nStart ) >= nBase + psFb->nSize )
+			goto out;
+	}
+	psFb->nSize = nSize;
+	if ( psFb->bPAT )
+		psFb->nWCSize = nSize;
+out:
+	UNLOCK( g_hAreaTableSema );
+}
+
+static inline flags_t framebuffer_page_flags( uintptr_t nPhys )
+{
+	const struct framebuffer_cache *psFb = &g_sFramebufferCache;
+	uint32 nOffset = nPhys - psFb->nBase;
+	if ( nOffset >= psFb->nSize )
+		return 0;
+	if ( nOffset >= psFb->nWCSize )
+		return PTE_PCD | PTE_PWT;
+	return psFb->bPAT ? PTE_PWT : 0;
+}
+
 /**
  * Remaps the specified region of virtual memory to point to a different
  *  region of physical memory.  Only the entries in the page table containing
@@ -2363,14 +2412,13 @@ static status_t remap_pagedir( pgd_t * pPgd, uintptr_t nAddress, size_t nSize,
 				free_swap_page( PTE_PAGE( *pPte ) );
 			}
 		}
-		PTE_VALUE( *pPte ) = nPhysAddress | nFlags;
+		PTE_VALUE( *pPte ) = nPhysAddress | nFlags | framebuffer_page_flags( nPhysAddress );
 		pPte++;
 
 		nPhysAddress += PAGE_SIZE;
 		nAddress += PAGE_SIZE;
 	}
 	while ( nAddress < nEnd );
-	flush_tlb_global();
 
 	return ( 0 );
 }
@@ -2392,7 +2440,6 @@ static status_t do_remap_area( MemArea_s *psArea, uintptr_t nPhysAddress )
 
 	uintptr_t nAddress = psArea->a_nStart;
 	uintptr_t nEnd = psArea->a_nEnd;
-	uintptr_t nPhys = nPhysAddress;
 	flags_t nFlags = PTE_PRESENT;
 	pgd_t *pPgd;
 	status_t nError = 0;
@@ -2403,6 +2450,9 @@ static status_t do_remap_area( MemArea_s *psArea, uintptr_t nPhysAddress )
 		printk( "Error : Attempt to remap area to unaligned physical address %p\n", (void*)( nPhysAddress ) );
 		return ( -EINVAL );
 	}
+
+	if ( nEnd - nAddress > ~nPhysAddress )
+		return -EINVAL;
 
 	/* Kernel drivers map their registers with AREA_KERNEL alone. */
 	if ( psArea->a_nProtection & ( AREA_KERNEL | AREA_WRITE ) )
@@ -2426,12 +2476,6 @@ static status_t do_remap_area( MemArea_s *psArea, uintptr_t nPhysAddress )
 		nAddress += nOffset;
 	}
 	psArea->a_nProtection |= AREA_REMAPPED;
-	/* Allocate a mtrr descriptor and set it to write-combining */
-	if( psArea->a_nProtection & AREA_WRCOMB )
-	{
-		if( alloc_mtrr_desc( nPhys, psArea->a_nEnd - psArea->a_nStart + 1, 1 ) != 0 )
-			psArea->a_nProtection &= ~AREA_WRCOMB;
-	}
 	flush_tlb_global();
 	return ( nError );
 }

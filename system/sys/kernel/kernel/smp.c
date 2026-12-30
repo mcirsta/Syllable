@@ -48,7 +48,6 @@ static int g_nLogicalCPU = 0;
 static bigtime_t ( *g_pCPUTimeHandler )( int ) = NULL;
 
 vuint32 g_nTLBInvalidateMask = 0;	/* CPUs that need to invalidate their TLB */
-vuint32 g_nMTRRInvalidateMask = 0;	/* CPUs that need to invalidate their MTRR descriptors */
 uint32 g_nCpuMask = 0; 				/* Installed & active CPU mask */
 
 /* Used to map internal APIC IDs to the real APIC ID */
@@ -382,6 +381,10 @@ static void ap_start( void )
 	if( g_asProcessorDescs[nCPU].pi_bHaveXMM )
 		set_in_cr4( X86_CR4_OSXMMEXCPT );
 
+	/* Install the boot CPU's cache types before joining the running set. */
+	if ( !init_ap_cache() )
+		goto halt;
+
 	/* Do some housekeeping */
 	g_nLogicalCPU += 1;
 	g_anLogicToRealID[g_nLogicalCPU] = nCPU;
@@ -410,7 +413,6 @@ static void ap_start( void )
 	/* This CPU is alive */
 	flush_tlb();
 	set_bit( nCPU, &g_nCpuMask );
-	write_mtrr_descs();
 
 	g_asProcessorDescs[nCPU].pi_bIsRunning = true;
 
@@ -758,10 +760,6 @@ bool flush_tlb_global( void )
 	uint32 nFlags = cli();
 	int nCPU = get_processor_id();
 
-	/* Update MTRR descriptors */
-	if( test_and_clear_bit( nCPU, &g_nMTRRInvalidateMask ) )
-		write_mtrr_descs();
-	
 	if( g_nActiveCPUCount > 1 )
 	{
 		g_nTLBInvalidateMask = g_nCpuMask;
@@ -797,10 +795,6 @@ bool flush_tlb_global( void )
 void do_smp_invalidate_pgt( SysCallRegs_s * psRegs, int nIrqNum )
 {
 	int nCPU = get_processor_id();
-
-	/* Update MTRR descriptors */
-	if( test_and_clear_bit( nCPU, &g_nMTRRInvalidateMask ) )
-		write_mtrr_descs();
 
 	/* Flush TLB */
 	if( test_and_clear_bit( nCPU, &g_nTLBInvalidateMask ) )

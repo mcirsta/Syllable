@@ -1491,9 +1491,13 @@ if(SYLLABLE_USERLAND)
         endif()
         # /dev/graphics/framebuffer, on the screen that Limine left: the
         # program takes it, draws, and gives it back
-        add_disk_program_test(framebuffer_test framebuffer framebuffer)
+        add_disk_program_test(framebuffer_test framebuffer framebuffer -DTALK_ENV=FB_CACHE=PAT)
+        add_disk_program_test(framebuffer_mtrr_test framebuffer framebuffer
+            -DCPU_MODEL=qemu32,-pat,+mtrr -DTALK_ENV=FB_CACHE=UC)
+        add_disk_program_test(framebuffer_uc_test framebuffer framebuffer
+            -DCPU_MODEL=qemu32,-pat,-mtrr -DTALK_ENV=FB_CACHE=UC)
         add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/framebuffer
-            APPEND DEPENDS ${tests}/access_fault.h)
+            APPEND DEPENDS ${tests}/access_fault.h ${tests}/../inc/mtrr.h)
         # the time of day and the battery-backed clock, /dev/misc/rtc, which
         # QEMU starts at a time of the test's
         add_disk_program_test(time_test time time "-DQEMU_ARGS=-rtc base=2031-02-03T04:05:06")

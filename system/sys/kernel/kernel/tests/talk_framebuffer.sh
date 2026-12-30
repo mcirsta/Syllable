@@ -19,6 +19,11 @@ expect 'driver "framebuffer"'
 expect "second open: EBUSY"
 expect "remap_area by another user: EPERM"
 expect "read-only remap refused a write"
+wc=0
+if [ "$FB_CACHE" = PAT ]; then wc=1; fi
+expect "framebuffer WC $wc"
+expect "last page WC $wc"
+expect "framebuffer aliases passed"
 expect "drawn"
 if [ -z "$failed" ]
 then
@@ -47,4 +52,9 @@ then
 	[ "$(size "$work/back.ppm")" = "1280 800" ] || failed="the console's screen is not 1280x800: $(size "$work/back.ppm")"
 	[ "$n" -lt 1000 ] || failed="the console did not draw again: $n red or blue pixels"
 	[ "$(lit "$work/back.ppm")" -gt 100000 ] || failed="the console's text is not on the screen again"
+fi
+if ! grep -q "framebuffer cache: $FB_CACHE " "$work/kernel.log" ||
+	grep -Eq 'Could not free mtrr|MTRR descriptors written|TLB flush timeout' "$work/kernel.log"
+then
+	failed="unexpected framebuffer cache configuration or teardown"
 fi

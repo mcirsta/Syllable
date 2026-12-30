@@ -119,6 +119,7 @@ typedef struct
 
 /* -ENODEV when the boot loader left no such screen */
 status_t get_boot_framebuffer( BootFramebuffer_s* psInfo );
+void extend_boot_framebuffer( uint32 nBase, uint32 nSize );
 
 /*
  *  Flags to be set in the 'flags' parameter above

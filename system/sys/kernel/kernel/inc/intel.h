@@ -176,20 +176,7 @@ union i3FPURegs_u
 	struct i3FXSave_t	fpu_sFXSave;
 };
 
-struct i3MTRRDesc
-{
-	uint32 nBaseLow;
-	uint32 nBaseHigh;
-	uint32 nMaskLow;
-	uint32 nMaskHigh;
-};
-
-struct i3MTRRDescrTable
-{
-	int nNumDesc;
-	struct i3MTRRDesc sDesc[16];
-};
-
+#include <inc/mtrr.h>
 
 /** Intel x86 page directory manages 4MB page tables (1024 x 4K pages) */
 #define PGDIR_SHIFT	22
@@ -199,6 +186,8 @@ struct i3MTRRDescrTable
 #define PTE_PRESENT		0x001  ///< dir/page is present/valid
 #define PTE_WRITE		0x002  ///< dir/page is writeable
 #define PTE_USER		0x004  ///< only accessible by supervisor
+#define PTE_PWT			0x008  ///< selects PAT entry 1 on a framebuffer page
+#define PTE_PCD			0x010
 #define PTE_ACCESSED	0x020  ///< the page has been accessed (R or W)
 #define PTE_DIRTY		0x040  ///< the page has been written to
 #define PTE_AVAILABLE	0xE00  ///< free for system use (NOT APPLICATIONS)
@@ -309,9 +298,19 @@ bool set_gdt_desc_access( uint16 desc, uint8 acc );
 uint8 get_gdt_desc_access( uint16 desc );
 void set_cpu_gdt_desc_base( int nCPU, uint16 desc, uint32 base );
 void load_processor_gdt( int nCPU );
-void write_mtrr_descs( void );
-status_t alloc_mtrr_desc( uint64 nBase, uint64 nSize, int nType );
-status_t free_mtrr_desc( uint64 nBase );
+void read_cpu_id( unsigned int nReg, unsigned int *pData );
+bool init_ap_cache( void );
+
+/* Physical display memory has one cache policy across all its aliases.
+ * The WC prefix can be shorter than the aperture on machines without PAT. */
+struct framebuffer_cache
+{
+	uint32 nBase;
+	uint32 nSize;
+	uint32 nWCSize;
+	bool bPAT;
+};
+extern struct framebuffer_cache g_sFramebufferCache;
 
 #endif /* __KERNEL__ */
 

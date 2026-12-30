@@ -1209,6 +1209,7 @@ static void fb_find_sizes( void )
 			&& ( sInfo.u.h0.nBase0 & PCI_ADDRESS_MEMORY_32_MASK ) == g_sFb.bf_nAddress && ( dispi_read( DISPI_ID ) & 0xfff0 ) == 0xb0c0 )
 		{
 			nMemory = dispi_read( DISPI_MEMORY ) * 64 * 1024;
+			extend_boot_framebuffer( g_sFb.bf_nAddress, nMemory );
 		}
 	}
 	for ( i = 0; i < sizeof( asSizes ) / sizeof( asSizes[0] ); ++i )
@@ -1450,18 +1451,27 @@ status_t device_init( int nDeviceID )
 	{
 		goto error;
 	}
-	nFbSize = ( g_sFb.bf_nPitch * g_sFb.bf_nHeight + PAGE_SIZE - 1 ) & PAGE_MASK;
-	g_hFbArea = create_area( "console_fb", ( void ** )&g_pFb, nFbSize, nFbSize, AREA_ANY_ADDRESS | AREA_KERNEL, AREA_FULL_LOCK );
+	uint32 nOffset = g_sFb.bf_nAddress & ~PAGE_MASK;
+	uint64 nBytes = ( uint64 )g_sFb.bf_nPitch * g_sFb.bf_nHeight;
+	if ( g_sFb.bf_nPitch < ( uint64 )g_sFb.bf_nWidth * 4 ||
+	     nBytes > ( 1ULL << 32 ) - g_sFb.bf_nAddress || nBytes + nOffset > PAGE_MASK )
+	{
+		nError = -EINVAL;
+		goto error;
+	}
+	nFbSize = ( nOffset + nBytes + PAGE_SIZE - 1 ) & PAGE_MASK;
+	g_hFbArea = create_area( "console_fb", ( void ** )&g_pFb, nFbSize, nFbSize, AREA_ANY_ADDRESS | AREA_KERNEL | AREA_WRCOMB, AREA_NO_LOCK );
 	if ( g_hFbArea < 0 )
 	{
 		nError = g_hFbArea;
 		goto error;
 	}
-	nError = remap_area( g_hFbArea, ( void * )g_sFb.bf_nAddress );
+	nError = remap_area( g_hFbArea, ( void * )( g_sFb.bf_nAddress & PAGE_MASK ) );
 	if ( nError < 0 )
 	{
 		goto error;
 	}
+	g_pFb += nOffset;
 	g_hScreenMutex = create_semaphore( "console_screen", 1, 0 );
 	g_hOpenMutex = create_semaphore( "console_open", 1, 0 );
 	g_hStartQueue = create_semaphore( "console_start_queue", 0, 0 );

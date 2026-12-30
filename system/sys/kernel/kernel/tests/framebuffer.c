@@ -17,6 +17,8 @@
 #include <syllable/areas.h>
 #include <syllable/framebuffer.h>
 #include "access_fault.h"
+#include <stdbool.h>
+#include "../inc/mtrr.h"
 
 #define DEVICE "/dev/graphics/framebuffer"
 
@@ -49,6 +51,31 @@ static const char *set_size( int nFile, uint32_t nWidth, uint32_t nHeight )
 	return ioctl( nFile, FB_IOCTL_SET_SIZE, &sSize ) == 0 ? "set" : strerror( errno );
 }
 
+/* SeaBIOS protects its PCI window with a UC range. Also test what would
+ * be programmed on a machine that leaves the display uncovered. */
+static int check_ranges( void )
+{
+	struct i3MTRRDescrTable table = { .nNumDesc = 3 };
+	table.sDesc[0] = ( struct i3MTRRDesc ){ 6, 0, 0x80000800, 15 };
+	struct i3MTRRDescrTable old = table;
+	if ( reserve_wc( &table, 0xfd000000, 4096000, 36 ) || /* needs six free slots */
+	     reserve_wc( &table, 0x7ff00000, 0x200000, 36 ) ||
+	     reserve_wc( &table, 0xfffff000, 8192, 36 ) ||
+	     reserve_wc( &table, 0xfd000001, 4096, 36 ) ||
+	     memcmp( &table, &old, sizeof( table ) ) )
+		return 0;
+	if ( !reserve_wc( &table, 0xfd000000, 0x300000, 36 ) ||
+	     memcmp( &table.sDesc[0], &old.sDesc[0], sizeof( table.sDesc[0] ) ) ||
+	     table.sDesc[1].nBaseLow != 0xfd000001 || table.sDesc[1].nMaskLow != 0xffe00800 ||
+	     table.sDesc[1].nMaskHigh != 15 || table.sDesc[2].nBaseLow != 0xfd200001 ||
+	     table.sDesc[2].nMaskLow != 0xfff00800 || table.sDesc[2].nMaskHigh != 15 )
+		return 0;
+	table = ( struct i3MTRRDescrTable ){ .nNumDesc = 2 };
+	return reserve_wc( &table, 0xffffd000, 12288, 40 ) &&
+	       table.sDesc[0].nMaskLow == 0xfffff800 && table.sDesc[0].nMaskHigh == 255 &&
+	       table.sDesc[1].nBaseLow == 0xffffe001 && table.sDesc[1].nMaskLow == 0xffffe800;
+}
+
 int main( void )
 {
 	struct fb_mode sMode;
@@ -62,6 +89,8 @@ int main( void )
 	int nFile, nStatus;
 	uint32_t i;
 
+	if ( !check_ranges() )
+		return 1;
 	nFile = open( DEVICE, O_RDWR );
 	if ( nFile < 0 )
 	{
@@ -85,6 +114,9 @@ int main( void )
 		printf( "create_area: %s\n", strerror( errno ) );
 		return 1;
 	}
+	AreaInfo_s sInfo;
+	if ( get_area_info( hArea, &sInfo ) || ( sInfo.nProtection & AREA_WRCOMB ) )
+		return 1;
 	/* mapping physical memory is the super user's */
 	hChild = fork();
 	if ( hChild == 0 )
@@ -108,12 +140,52 @@ int main( void )
 		printf( "remap_area: %s\n", strerror( errno ) );
 		return 1;
 	}
+	if ( remap_area( hArea, ( void * )0xfffff000u ) >= 0 || errno != EINVAL ||
+	     remap_area( hArea, ( void * )( uintptr_t )sMode.fm_nAddress ) ||
+	     get_area_info( hArea, &sInfo ) )
+		return 1;
+	int nWC = sInfo.nProtection & AREA_WRCOMB;
+	printf( "framebuffer WC %d\n", !!nWC );
 	pRead = NULL;
 	hRead = clone_area( "screen clone", ( void ** )&pRead, AREA_READ, AREA_NO_LOCK, hArea );
-	if ( hRead < 0 || !access_denied( pRead, 1 ) ||
+	if ( hRead < 0 || get_area_info( hRead, &sInfo ) || ( sInfo.nProtection & AREA_WRCOMB ) != nWC ||
+	     !access_denied( pRead, 1 ) ||
 	     remap_area( hArea, ( void * )( uintptr_t )sMode.fm_nAddress ) >= 0 || errno != EBUSY ||
 	     delete_area( hRead ) < 0 )
 		return 1;
+	/* A fork of a locked device area must retain the PTE, not copy the
+	 * device through its physical address. */
+	void *pAlias = NULL;
+	area_id hAlias = create_area( "screen alias", &pAlias, 4096, AREA_READ | AREA_WRITE, AREA_FULL_LOCK );
+	if ( hAlias < 0 || remap_area( hAlias, ( void * )( uintptr_t )sMode.fm_nAddress ) ||
+	     get_area_info( hAlias, &sInfo ) || ( sInfo.nProtection & AREA_WRCOMB ) != nWC )
+		return 1;
+	hChild = fork();
+	if ( hChild == 0 )
+	{
+		*( volatile uint32_t * )pAlias = 0x123456;
+		_exit( 0 );
+	}
+	if ( hChild < 0 || waitpid( hChild, &nStatus, 0 ) != hChild || nStatus ||
+	     *( volatile uint32_t * )pScreen != 0x123456 || delete_area( hAlias ) )
+		return 1;
+	/* The largest advertised mode extends past the boot mapping and
+	 * crosses several page directories. Check its last page as well. */
+	size_t nLargest = 0;
+	for ( i = 0; i < sSizes.fs_nCount; ++i )
+	{
+		size_t n = ( size_t )sSizes.fs_asSizes[i].fs_nWidth * sSizes.fs_asSizes[i].fs_nHeight * 4;
+		if ( n > nLargest )
+			nLargest = n;
+	}
+	pAlias = NULL;
+	hAlias = create_area( "last page", &pAlias, 4096, AREA_READ, AREA_NO_LOCK );
+	if ( !nLargest || hAlias < 0 ||
+	     remap_area( hAlias, ( void * )( ( sMode.fm_nAddress + nLargest - 1 ) & ~4095u ) ) ||
+	     get_area_info( hAlias, &sInfo ) || delete_area( hAlias ) )
+		return 1;
+	printf( "last page WC %d\n", !!( sInfo.nProtection & AREA_WRCOMB ) );
+	printf( "framebuffer aliases passed\n" );
 	fill( &sMode, pScreen, colour( &sMode, 255, 0, 0 ) );
 	printf( "drawn\n" );
 	fflush( stdout );
@@ -141,7 +213,10 @@ int main( void )
 	{
 		return 1;
 	}
-	if ( delete_area( hArea ) || close( nFile ) )
+	pRead = NULL;
+	hRead = clone_area( "survivor", ( void ** )&pRead, AREA_READ, AREA_NO_LOCK, hArea );
+	if ( hRead < 0 || delete_area( hArea ) || *( volatile uint32_t * )pRead != colour( &sMode, 0, 0, 255 ) ||
+	     delete_area( hRead ) || close( nFile ) )
 		return 1;
 	for ( int i = 0; i < 4; ++i )
 	{
