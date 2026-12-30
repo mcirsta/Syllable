@@ -929,6 +929,25 @@ if(SYLLABLE_USERLAND)
         VERBATIM)
     add_custom_target(cxx ALL DEPENDS ${cxx})
     add_musl_program_test(cxx ${cxx})
+    set(cxx_dynamic ${CMAKE_CURRENT_BINARY_DIR}/cxx_dynamic_test/cxx)
+    add_custom_command(OUTPUT ${cxx_dynamic}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/cxx_dynamic_test
+        COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -Wall -o ${cxx_dynamic} ${tests}/cxx.cpp
+        DEPENDS ${tests}/cxx.cpp ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-g++
+                ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_HEADER_FILES}
+        VERBATIM)
+    add_custom_target(cxx_dynamic ALL DEPENDS ${cxx_dynamic})
+    set(MUSL_TEST_VARIANT dynamic)
+    add_musl_program_test(cxx ${cxx_dynamic})
+    if(SYLLABLE_CPU STREQUAL "i686")
+        set(MUSL_TEST_VARIANT dynamic_x87)
+        set(MUSL_TEST_CPU_MODEL pentium2,mmx=off,fxsr=off)
+        set(MUSL_TEST_CPUS 1)
+        add_musl_program_test(cxx ${cxx_dynamic})
+        unset(MUSL_TEST_CPU_MODEL)
+        unset(MUSL_TEST_CPUS)
+    endif()
+    unset(MUSL_TEST_VARIANT)
 
     # hello.c again, as a static position-independent program.
     set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
@@ -967,7 +986,7 @@ if(SYLLABLE_USERLAND)
     unset(MUSL_TEST_EXPECT)
 endif()
 
-# zlib, libpng, FreeType and libjpeg-turbo, unchanged from upstream
+# zlib, libpng, FreeType and libjpeg-turbo from upstream
 # (tools/fetch-libs.sh), for the application server and libsyllable, which
 # draw text and pictures with them.
 # Each is built with its own CMake and our GCC, as a shared library, into
@@ -1000,9 +1019,23 @@ if(SYLLABLE_USERLAND)
     # have the same names in a Debug build: libpng and FreeType would add
     # a "d".
     function(add_library_port name stamp dir)
+        set(source ${SYLLABLE_LIBS_SOURCE}/${dir})
+        if(name STREQUAL "libjpeg")
+            # Patch a private copy. Both profiles share the upstream source.
+            set(patch ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/libjpeg-cpu.patch)
+            set(source ${libs_build}/jpeg-source)
+            add_custom_command(OUTPUT ${source}/patched
+                COMMAND ${CMAKE_COMMAND} -E copy_directory ${SYLLABLE_LIBS_SOURCE}/${dir} ${source}
+                COMMAND patch --batch -d ${source} -p1 -i ${patch}
+                COMMAND ${CMAKE_COMMAND} -E touch ${source}/patched
+                DEPENDS ${patch} ${SYLLABLE_LIBS_SOURCE}/${dir}/simd/jsimd.c
+                    ${SYLLABLE_LIBS_SOURCE}/${dir}/simd/CMakeLists.txt
+                VERBATIM)
+            list(APPEND libs_depends ${source}/patched)
+        endif()
         add_custom_command(OUTPUT ${stamp}
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${libs_build}/${name}
-            COMMAND sh -c "${CMAKE_COMMAND} -S ${SYLLABLE_LIBS_SOURCE}/${dir} -B ${libs_build}/${name} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON $* > ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --build ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --install ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1" options ${ARGN}
+            COMMAND sh -c "${CMAKE_COMMAND} -S ${source} -B ${libs_build}/${name} -G Ninja -DCMAKE_TOOLCHAIN_FILE=${libs_toolchain} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_INSTALL_PREFIX=${SYLLABLE_LIBS} -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON $* > ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --build ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1 && ${CMAKE_COMMAND} --install ${libs_build}/${name} >> ${libs_build}/${name}.log 2>&1" options ${ARGN}
             DEPENDS ${libs_toolchain} ${libs_depends} ${MUSL_PREFIX}/lib/libc.a ${SYLLABLE_GCC}
             COMMENT "Building ${name} against musl (log: ${libs_build}/${name}.log)"
             VERBATIM)
@@ -1121,6 +1154,14 @@ if(SYLLABLE_USERLAND)
         VERBATIM)
     add_custom_target(jpeg_program ALL DEPENDS ${jpeg_test}/jpeg)
     add_musl_program_test(jpeg ${jpeg_test}/jpeg)
+    if(SYLLABLE_CPU STREQUAL "i686")
+        # Raw CPUID still reports SSE2, but the kernel cannot save XMM.
+        set(MUSL_TEST_VARIANT no_fxsr)
+        set(MUSL_TEST_CPU_MODEL qemu32,fxsr=off)
+        add_musl_program_test(jpeg ${jpeg_test}/jpeg)
+        unset(MUSL_TEST_CPU_MODEL)
+        unset(MUSL_TEST_VARIANT)
+    endif()
 
     # catcomp and mkres make the resources of libsyllable and of the
     # applications: their strings and icons; keymapconv makes a keymap of the
@@ -1267,6 +1308,9 @@ if(SYLLABLE_USERLAND)
     # must behave as a terminal. The tests above boot a copy with their
     # own files added.
     set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
+    add_test(NAME user_instructions_test COMMAND sh
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/check-user-instructions.sh
+        ${CMAKE_CURRENT_BINARY_DIR} ${SYLLABLE_CPU} ${SYLLABLE_GCC_PREFIX} ${MUSL_PREFIX})
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu-profile" CONTENT "${SYLLABLE_CPU}\n")
     set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
     # Syllable's DHCP client
@@ -1610,7 +1654,7 @@ if(SYLLABLE_USERLAND)
             -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
         # programs in C++, linked with the image's libsyllable.so.8
-        foreach(name window desk crowd bitmap_access drawbench renderer)
+        foreach(name window desk crowd bitmap_access drawbench simdbench renderer)
             set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             add_custom_command(OUTPUT ${program}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
@@ -1624,8 +1668,10 @@ if(SYLLABLE_USERLAND)
         endforeach()
         add_disk_program_test(renderer_test renderer renderer)
         add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/renderer
-            APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h)
-        # Only tools/benchmark-drawing.sh needs the timed workload.
+            APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/ddriver_mmx.cpp
+                ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/mmx.h)
+        set_property(TARGET disk_program_simdbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_drawbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         # a program with a window on that server
         add_disk_program_test(window_test window window)

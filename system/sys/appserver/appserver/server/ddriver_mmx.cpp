@@ -47,7 +47,6 @@ static inline void mmx_rgb32_to_rgb16( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 {
 	const uint8_t *pS = pSrc;
 	const uint8_t *pEnd;
-	const uint8_t *pMMXend;
 
 	uint16_t *pD = ( uint16_t * )pDst;
 
@@ -57,14 +56,15 @@ static inline void mmx_rgb32_to_rgb16( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 	movq_m2r( red_32to16mask, mm7 );
 	movq_m2r( green_32to16mask, mm6 );
 
-	pMMXend = pEnd - 15;
-	while ( pS < pMMXend )
+	while ( pEnd - pS >= 16 )
 	{
 		/* Convert 4 pixels */
 		movd_m2r( *pS, mm0 ); /* mm0: 0000 ARGB */
 		movd_m2r( *( pS + 4 ), mm3 ); /* mm3: 0000 ARGB */
-		punpckldq_m2r( *( pS + 8 ), mm0 ); /* mm0: ARGB ARGB */
-		punpckldq_m2r( *( pS + 12 ), mm3 ); /* mm3: ARGB ARGB */
+		movd_m2r( *( pS + 8 ), mm1 );
+		punpckldq_r2r( mm1, mm0 ); /* mm0: ARGB ARGB */
+		movd_m2r( *( pS + 12 ), mm4 );
+		punpckldq_r2r( mm4, mm3 ); /* mm3: ARGB ARGB */
 		movq_r2r( mm0, mm1 ); /* mm1: mm0 */
 		movq_r2r( mm0, mm2 ); /* mm2: mm0 */
 		movq_r2r( mm3, mm4 ); /* mm4: mm3 */
@@ -119,7 +119,6 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 {
 	const uint16_t *pS = ( uint16_t * )pSrc;
 	const uint16_t *pEnd;
-	const uint16_t *pMMXend;
 	mmx_t nMask;
 
 	uint8_t *pD = ( uint8_t * )pDst;
@@ -129,8 +128,7 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 	nMask.uq = 0xFF000000FF000000ULL;
 	movq_m2r( nMask, mm6 );
 	
-	pMMXend = pEnd - 3;
-	while ( pS < pMMXend )
+	while ( pEnd - pS >= 4 )
 	{
 		/* Convert 4 pixels */
 		movq_m2r( *pS, mm0 ); /* mm0: RGB+RGB+ RGB+RGB+ */
@@ -229,19 +227,13 @@ inline void mmx_fill_alpha32( uint32_t *pDst, int nMod, int W, int H, uint32_t n
 		}
 		pDst = pDst + nMod;
 	}
+	emms();
 }
 
 
-static inline void mmx_blit_alpha32( SrvBitmap *pcDst, SrvBitmap *pcSrc, const IRect& cSrcRect, const IPoint& cDstPos )
+static inline void mmx_blit_alpha32( uint32_t *pDst, const uint32_t *pSrc, int nWidth, int nHeight,
+                                     int nDstModulo, int nSrcModulo, bool bNoAlphaChannel )
 {
-	int nWidth = cSrcRect.Width() + 1;
-	int nHeight = cSrcRect.Height() + 1;	
-	uint32_t *pSrc = RAS_OFFSET32( pcSrc->m_pRaster, cSrcRect.left, cSrcRect.top, pcSrc->m_nBytesPerLine );
-	int nSrcModulo = ( pcSrc->m_nBytesPerLine - ( nWidth ) * 4 ) / 4;
-	bool bNoAlphaChannel = pcDst->m_nFlags & Bitmap::NO_ALPHA_CHANNEL;
-	uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
-	int nDstModulo = ( pcDst->m_nBytesPerLine - ( nWidth ) * 4 ) / 4;
-
 	/* Load constants */
 	mmx_t nTemp;
 	nTemp.uq = 0x0;
@@ -287,6 +279,7 @@ static inline void mmx_blit_alpha32( SrvBitmap *pcDst, SrvBitmap *pcSrc, const I
 		pSrc += nSrcModulo;
 		pDst += nDstModulo;
 	}
+	emms();
 }
 
 
@@ -311,7 +304,7 @@ static inline void mmx_render_glyph_over32( uint32_t* pDst, uint8_t* pSrc, const
 
 			if( nAlpha > 0 )
 			{
-				if( nAlpha == NUM_FONT_GRAYS - 1 )
+				if( nAlpha == 0xff )
 				{
 					if( bNoAlphaChannel )
 						*pDst = 0xff000000 | ( nFgColor & 0x00ffffff );
@@ -344,6 +337,7 @@ static inline void mmx_render_glyph_over32( uint32_t* pDst, uint8_t* pSrc, const
 		pSrc += nSrcModulo;
 		pDst += nDstModulo;
 	}
+	emms();
 }
 
 

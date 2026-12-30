@@ -586,7 +586,6 @@ void DisplayDriver::FillAlpha32( uint32_t *pDst, int nMod, int W, int H, uint32_
 	if( g_bUseMMX )
 	{
 		mmx_fill_alpha32( pDst, nMod, W, H, nColor, nFlags );
-		emms();
 		return;
 	}
 	
@@ -1057,8 +1056,8 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 
 			if( g_bUseMMX )
 			{
-				mmx_blit_alpha32( pcDst, pcSrc, cSrcRect, cDstPos );
-				emms();
+				mmx_blit_alpha32( pDst, pSrc, cSrcRect.Width() + 1, cSrcRect.Height() + 1,
+				                  nDstModulo / 4, nSrcModulo / 4, bNoAlphaChannel );
 				return;
 			}
 			else
@@ -1615,7 +1614,6 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 		{
 			mmx_render_glyph_over32( pDst, pSrc, nWidth, nHeight, nFgColor, nDstModulo, nSrcModulo,
 									bNoAlphaChannel );
-			emms();
 			UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
 			return;
 		}

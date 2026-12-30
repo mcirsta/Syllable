@@ -2,7 +2,9 @@
 // Syllable. Strings, containers, an exception thrown through a function, a
 // virtual call, a static object built before main(), a thread, and the time
 // zones of /usr/share/zoneinfo, which the C library reads too.
+#include <cfenv>
 #include <chrono>
+#include <random>
 #include <ctime>
 #include <iostream>
 #include <map>
@@ -75,9 +77,19 @@ int main()
 		std::cout << "caught " << e.what() << std::endl;
 	}
 
+	// On processors without hardware randomness this must use the OS.
+	std::random_device random;
+	(void)random();
+	if( std::fesetround( FE_DOWNWARD ) )
+		return 1;
 	int from_thread = 0;
-	std::thread t( [&from_thread] { from_thread = 42; } );
+	std::thread t( [&from_thread] {
+		if( std::fegetround() == FE_DOWNWARD && !std::fesetround( FE_UPWARD ) )
+			from_thread = 42;
+	} );
 	t.join();
+	if( std::fegetround() != FE_DOWNWARD || std::fesetround( FE_TONEAREST ) )
+		return 1;
 	std::cout << "thread gave " << from_thread << std::endl;
 
 	// the image has no /etc/localtime and the test sets no TZ: UTC

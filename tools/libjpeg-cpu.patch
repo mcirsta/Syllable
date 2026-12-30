@@ -1,0 +1,45 @@
+--- a/simd/CMakeLists.txt
++++ b/simd/CMakeLists.txt
+@@ -147,3 +147,3 @@
+ else()
+-  set(SIMD_SOURCES i386/jsimdcpu.asm i386/jfdctflt-3dn.asm
++  set(SIMD_SOURCES i386/jfdctflt-3dn.asm
+     i386/jidctflt-3dn.asm i386/jquantf-3dn.asm
+--- a/simd/jsimd.c
++++ b/simd/jsimd.c
+@@ -37,1 +37,35 @@
++/* Syllable: CPUID alone does not say which registers the kernel saves
++ * on every online CPU. The system feature set is fixed at startup. */
++#include <pthread.h>
++#include <syllable/sysinfo.h>
++
++static unsigned int features;
++
++static void
++read_features(void)
++{
++  system_info info;
++  if (get_system_info(&info) != 0)
++    return;
++
++  if (info.nCPUType & CPU_FEATURE_MMX) {
++    features |= JSIMD_MMX;
++    if (info.nCPUType & CPU_FEATURE_3DNOW)
++      features |= JSIMD_3DNOW;
++  }
++  if ((info.nCPUType & CPU_FEATURE_FXSAVE) && (info.nCPUType & CPU_FEATURE_SSE)) {
++    features |= JSIMD_SSE;
++    if (info.nCPUType & CPU_FEATURE_SSE2)
++      features |= JSIMD_SSE2;
++  }
++}
++
++GLOBAL(unsigned int)
++jpeg_simd_cpu_support(void)
++{
++  static pthread_once_t once = PTHREAD_ONCE_INIT;
++  pthread_once(&once, read_features);
++  return features;
++}
++
+ #if SIMD_ARCHITECTURE == X86_64 || SIMD_ARCHITECTURE == I386

@@ -10,6 +10,9 @@
 #include <gui/view.h>
 #include <util/application.h>
 #include "../../../appserver/appserver/server/pixels.h"
+#include "../../../appserver/appserver/server/ddriver_mmx.cpp"
+
+static uint32_t blend( uint32_t, uint32_t, int, bool );
 
 /* Exercise the server's dispatch and clipping through a shared bitmap.
  * The copy starts at a different offset on a narrower source. */
@@ -35,6 +38,8 @@ static bool checkServer()
 	view->FillRect( Rect( -7, 1, 21, 12 ), color );
 	view->DrawBitmap( &source, Rect( 2, 1, 64, 7 ), Rect( 36, 0, 98, 6 ) );
 	view->DrawBitmap( &target, Rect( 0, 0, 95, 8 ), Rect( 1, 0, 96, 8 ) );
+	view->SetDrawingMode( DM_BLEND );
+	view->FillRect( Rect( -1, 4, 17, 11 ), Color32_s( 35, 122, 222, 127 ) );
 	target.Sync();
 	bool ok = true;
 	for( int y = 0; y < 9; ++y )
@@ -46,6 +51,9 @@ static bool checkServer()
 			for( int x = 36; x < 97; ++x )
 				expected[y][x] = 0xff000000 + ( y + 1 ) * 100 + x - 34;
 		memmove( expected[y] + 1, expected[y], 96 * 4 );
+		if( y >= 4 )
+			for( int x = 0; x <= 17; ++x )
+				expected[y][x] = blend( expected[y][x], 0x7f237ade, 127, false );
 		if( memcmp( dst + y * target.GetBytesPerRow(), expected[y], sizeof( expected[y] ) ) )
 			ok = false;
 	}
@@ -62,6 +70,94 @@ static uint8_t *page()
 	if( p == MAP_FAILED || mprotect( p + 4096, 4096, PROT_READ | PROT_WRITE ) )
 		exit( 1 );
 	return p + 4096;
+}
+
+/* MMX aliases the x87 stack. A missing EMMS leaves no empty register. */
+static bool x87Ready()
+{
+	int value;
+	__asm__ volatile ( "fld1; fistpl %0" : "=m"( value ) : : "st" );
+	return value == 1;
+}
+
+static uint32_t blend( uint32_t dst, uint32_t src, int alpha, bool opaque )
+{
+	uint32_t result = dst & 0xff000000;
+	if( alpha == 255 )
+		return ( opaque ? 0xff000000 : result ) | ( src & 0xffffff );
+	for( int shift : { 0, 8, 16 } )
+	{
+		int d = ( dst >> shift ) & 255, s = ( src >> shift ) & 255;
+		result |= ( ( d * ( 256 - alpha ) + s * alpha ) >> 8 ) << shift;
+	}
+	return result;
+}
+
+static bool checkMMX()
+{
+	using namespace os;
+	uint8_t *src = page(), *dst = page(), *mask = page();
+	uint32_t expected[1024];
+	// All input colours, plus the 1-3 pixel tails right at a guard page.
+	for( int base = -31; base < 65536; base += base < 0 ? 1 : 1024 )
+	{
+		int w = base < 0 ? -base : 1024;
+		auto s = (uint16_t *)( src + 4096 ) - w;
+		auto d = (uint32_t *)( dst + 4096 ) - w;
+		memset( dst, 0x55, 4096 );
+		memset( expected, 0x55, 4096 );
+		for( int x = 0; x < w; ++x )
+		{
+			s[x] = base + x;
+			expected[1024 - w + x] = COL_TO_RGB32( RGB16_TO_COL( s[x] ) );
+		}
+		mmx_rgb16_to_rgb32( (uint8_t *)s, (uint8_t *)d, w );
+		emms();
+		if( !x87Ready() || memcmp( dst, expected, 4096 ) )
+			return false;
+		memset( src, 0x55, 4096 );
+		mmx_rgb32_to_rgb16( (uint8_t *)d, (uint8_t *)s, w );
+		emms();
+		if( !x87Ready() )
+			return false;
+		for( int x = w < 1024 ? -1 : 0; x < w; ++x )
+			if( s[x] != ( x < 0 ? 0x5555 : (uint16_t)( base + x ) ) )
+				return false;
+	}
+
+	for( bool opaque : { false, true } )
+		for( int w : { 1, 2, 3, 5, 17, 256 } )
+		{
+			int dp = w + 3, sp = w + 7, mp = w + 9;
+			auto d = (uint32_t *)( dst + 4096 ) - w - dp;
+			auto s = (uint32_t *)( src + 4096 ) - w - sp;
+			auto m = mask + 4096 - w - mp;
+			const uint32_t color = 0x7f237ade;
+			for( int op = 0; op < 3; ++op )
+			{
+				memset( dst, 0xa5, 4096 );
+				memset( expected, 0xa5, 4096 );
+				for( int y = 0; y < 2; ++y )
+					for( int x = 0; x < w; ++x )
+					{
+						int a = y ? 255 - x : x;
+						uint32_t pixel = ( (uint32_t)a << 24 ) | ( x * 61993 );
+						m[y * mp + x] = a;
+						s[y * sp + x] = pixel;
+						expected[1024 - w - dp + y * dp + x] =
+							blend( 0xa5a5a5a5, op == 1 ? pixel : color, op == 0 ? 127 : a, opaque );
+					}
+				if( op == 0 )
+					mmx_fill_alpha32( d, 3, w, 2, color, opaque ? Bitmap::NO_ALPHA_CHANNEL : 0 );
+				else if( op == 1 )
+					mmx_blit_alpha32( d, s, w, 2, 3, 7, opaque );
+				else
+					mmx_render_glyph_over32( d, m, w, 2, color, 3, 9, opaque );
+				if( !x87Ready() || memcmp( dst, expected, 4096 ) )
+					return false;
+			}
+		}
+	return true;
 }
 
 static bool check( const pixels::Ops &ops )
@@ -189,6 +285,11 @@ int main( int argc, char **argv )
 	    &pixels::selectOps( CPU_FEATURE_SSE2 ) != &pixels::fallback ||
 	    !check( pixels::fallback ) || !check( selected ) )
 		return 1;
+	if( ( info.nCPUType & CPU_FEATURE_MMX ) && !checkMMX() )
+	{
+		puts( "MMX reference comparison failed" );
+		return 1;
+	}
 	if( argc == 1 && !checkServer() )
 		return 1;
 	if( argc == 2 )
