@@ -4,6 +4,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <gui/bitmap.h>
+#include <gui/image.h>
 #include <gui/window.h>
 #include <gui/view.h>
 #include <util/application.h>
@@ -21,8 +22,9 @@ static double now()
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, NULL, _IOLBF, 0 );
-	int nScale = ( argc == 2 && !strcmp( argv[1], "long" ) ) ? 10 : 1;
-	if( argc > 1 && nScale == 1 )
+	bool bProfile = argc == 3 && !strcmp( argv[2], "profile" );
+	int nScale = ( argc > 1 && !strcmp( argv[1], "long" ) ) ? 10 : 1;
+	if( !bProfile && argc > 1 && nScale == 1 )
 	{
 		static system_info sInfo;
 		if( get_system_info( &sInfo ) < 0 )
@@ -38,6 +40,9 @@ int main( int argc, char **argv )
 	uint8_t *pPixels = cSource.LockRaster();
 	for( int i = 0; i < 384 * cSource.GetBytesPerRow(); ++i )
 		pPixels[i] = i;
+	BitmapImage cImage;
+	if( bProfile )
+		cImage.SetBitmapData( pPixels, IPoint( 512, 384 ), CS_RGB32 );
 	cSource.UnlockRaster();
 	pcWindow->Show();
 	usleep( 300000 );
@@ -68,6 +73,23 @@ int main( int argc, char **argv )
 		}
 		double vMove = now();
 		printf( "draw %d %.3f %.3f %.3f %.3f\n", i, vFill - vStart, vSmall - vFill, vLarge - vSmall, vMove - vLarge );
+		if( !bProfile )
+			continue;
+		double vBegin = now();
+		for( int j = 0; j < 2 * nScale; ++j )
+		{
+			BitmapImage cSmallImage( cImage, Point( 128, 96 ) );
+			if( cSmallImage.GetSize() != Point( 128, 96 ) )
+				return 1;
+		}
+		double vScale = now();
+		for( int j = 0; j < 16 * nScale; ++j )
+		{
+			Window *pcNew = new Window( Rect( 20, 20, 219, 159 ), "new", "New" );
+			pcNew->Sync();
+			pcNew->Close();
+		}
+		printf( "gui %d %.3f %.3f\n", i, vScale - vBegin, now() - vScale );
 	}
 	pcWindow->Unlock();
 	_exit( 0 );

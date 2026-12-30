@@ -1659,8 +1659,20 @@ if(SYLLABLE_USERLAND)
             -DTALK=talk_appserver.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/appserver_usb_test
             -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
+        # Explicit target only. The benchmark stays out of the image and CTest.
+        set(workbench ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/workbench)
+        add_custom_command(OUTPUT ${workbench}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
+            COMMAND ${SYLLABLE_CC} ${SYLLABLE_OPT} -Wall -pie -fPIE
+                    -I${SYLLABLE_LIBS}/include -I${SYLLABLE_LIBS}/include/freetype2
+                    -o ${workbench} ${tests}/workbench.c
+                    -L${SYLLABLE_LIBS}/lib -lfreetype -lpng16 -lz
+            DEPENDS ${tests}/workbench.c ${freetype_so} ${libpng_so} ${zlib_so}
+                    ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
+            VERBATIM)
+        add_custom_target(disk_program_workbench DEPENDS ${workbench})
         # programs in C++, linked with the image's libsyllable.so.8
-        foreach(name window desk crowd bitmap_access drawbench simdbench renderer)
+        foreach(name window desk crowd bitmap_access drawbench simdbench renderer appbench)
             set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             add_custom_command(OUTPUT ${program}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
@@ -1677,6 +1689,7 @@ if(SYLLABLE_USERLAND)
             APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/ddriver_mmx.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/mmx.h)
+        set_property(TARGET disk_program_appbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_simdbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_drawbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         # a program with a window on that server

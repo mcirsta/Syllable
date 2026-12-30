@@ -57,6 +57,12 @@ static double handoff(int op)
 
 int main(int argc, char **argv)
 {
+	if (argc == 2 && !strcmp(argv[1], "stamp")) {
+		system_info info;
+		assert(get_system_info(&info) == 0);
+		printf("%.3f %d\n", now(), (info.nMaxPages - info.nFreePages) * 4);
+		return 0;
+	}
 	/* Avoid measuring only a few timer ticks on faster guests. */
 	if (argc == 2 && !strcmp(argv[1], "long"))
 		scale = 10;
