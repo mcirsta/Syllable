@@ -125,6 +125,8 @@ typedef	union {
 	 but is most useful for moving things between
 	 mmx registers and ordinary registers)
 */
+#define movd_gpr2r(var, reg) \
+	__asm__ __volatile__ ("movd %0, %%" #reg : : "r" (var))
 #define	movd_m2r(var, reg)	mmx_m2r32(movd, var, reg)
 #define	movd_r2m(reg, var)	mmx_r2m32(movd, reg, var)
 #define	movd_r2r(regs, regd)	mmx_r2r(movd, regs, regd)

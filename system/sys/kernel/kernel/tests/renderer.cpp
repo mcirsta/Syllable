@@ -57,6 +57,52 @@ static bool checkServer()
 		if( memcmp( dst + y * target.GetBytesPerRow(), expected[y], sizeof( expected[y] ) ) )
 			ok = false;
 	}
+	// Clip opposite edges with distinct pitches. Compare the whole surface
+	// after conversion and after blending so one operation cannot hide another.
+	Bitmap narrow( 35, 7, CS_RGB16, Bitmap::ACCEPT_VIEWS | Bitmap::SHARE_FRAMEBUFFER );
+	View *small = new View( narrow.GetBounds(), "RGB565" );
+	narrow.AddChild( small );
+	narrow.Sync();
+	uint8_t *packed = narrow.LockRaster();
+	memset( packed, 0x55, narrow.GetBytesPerRow() * 7 );
+	small->DrawBitmap( &source, Rect( 2, 1, 38, 7 ), Rect( -3, -1, 33, 5 ) );
+	narrow.Sync();
+	for( int y = 0; y < 7; ++y )
+		for( int x = 0; x < 35; ++x )
+		{
+			uint16_t value = 0x5555;
+			if( y < 6 && x < 34 )
+				value = COL_TO_RGB16( RGB32_TO_COL( 0xff000000 + ( y + 2 ) * 100 + x + 5 ) );
+			if( ( (uint16_t *)( packed + y * narrow.GetBytesPerRow() ) )[x] != value )
+				return false;
+			if( x < 32 && y < 6 )
+				expected[y + 3][x + 65] = COL_TO_RGB32( RGB16_TO_COL( value ) );
+		}
+	view->SetDrawingMode( DM_COPY );
+	view->DrawBitmap( &narrow, narrow.GetBounds(), Rect( 65, 3, 99, 9 ) );
+	target.Sync();
+	for( int y = 0; y < 9; ++y )
+		if( memcmp( dst + y * target.GetBytesPerRow(), expected[y], sizeof( expected[y] ) ) )
+			return false;
+	narrow.UnlockRaster();
+
+	Bitmap alpha( 43, 7, CS_RGBA32 );
+	uint8_t *pixels = alpha.LockRaster();
+	for( int y = 0; y < 7; ++y )
+		for( int x = 0; x < 43; ++x )
+		{
+			uint32_t pixel = ( (uint32_t)( x * 7 + y ) << 24 ) | 0x00b25e19;
+			( (uint32_t *)( pixels + y * alpha.GetBytesPerRow() ) )[x] = pixel;
+			if( x >= 5 && y >= 2 )
+				expected[y - 2][x - 5] = blend( expected[y - 2][x - 5], pixel, pixel >> 24, false );
+		}
+	view->SetDrawingMode( DM_BLEND );
+	view->DrawBitmap( &alpha, alpha.GetBounds(), Rect( -5, -2, 37, 4 ) );
+	target.Sync();
+	for( int y = 0; y < 9; ++y )
+		if( memcmp( dst + y * target.GetBytesPerRow(), expected[y], sizeof( expected[y] ) ) )
+			return false;
+	alpha.UnlockRaster();
 	source.UnlockRaster();
 	target.UnlockRaster();
 	return ok;
@@ -120,10 +166,31 @@ static bool checkMMX()
 		emms();
 		if( !x87Ready() )
 			return false;
-		for( int x = w < 1024 ? -1 : 0; x < w; ++x )
+		for( int x = -1; x < w; ++x )
 			if( s[x] != ( x < 0 ? 0x5555 : (uint16_t)( base + x ) ) )
 				return false;
 	}
+
+	// Exercise all pairs of natural 16- and 32-bit alignments modulo 16.
+	for( int i = 0; i < 8; ++i )
+		for( int j = 0; j < 4; ++j )
+		{
+			auto s = (uint16_t *)src + i;
+			auto d = (uint32_t *)dst + j;
+			for( int x = 0; x < 19; ++x )
+				s[x] = x * 3367;
+			mmx_rgb16_to_rgb32( (uint8_t *)s, (uint8_t *)d, 19 );
+			emms();
+			for( int x = 0; x < 19; ++x )
+				if( d[x] != COL_TO_RGB32( RGB16_TO_COL( s[x] ) ) )
+					return false;
+			memset( s, 0, 38 );
+			mmx_rgb32_to_rgb16( (uint8_t *)d, (uint8_t *)s, 19 );
+			emms();
+			for( int x = 0; x < 19; ++x )
+				if( s[x] != x * 3367 )
+					return false;
+		}
 
 	for( bool opaque : { false, true } )
 		for( int w : { 1, 2, 3, 5, 17, 256 } )
@@ -157,6 +224,8 @@ static bool checkMMX()
 					return false;
 			}
 		}
+	for( auto p : { src, dst, mask } )
+		munmap( p - 4096, 3 * 4096 );
 	return true;
 }
 

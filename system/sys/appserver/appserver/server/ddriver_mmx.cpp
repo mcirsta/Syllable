@@ -24,9 +24,9 @@
 #include "mmx.h"
 
 
-static uint64_t red_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x0000f8000000f800ULL;
+static uint64_t rb_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x00f800f800f800f8ULL;
+static uint64_t rb_32to16scale __attribute__ ( ( aligned( 8 ) ) ) = 0x0800000108000001ULL;
 static uint64_t green_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x000007e0000007e0ULL;
-static uint64_t blue_32to16mask __attribute__ ( ( aligned( 8 ) ) ) = 0x0000001f0000001fULL;
 static uint64_t red_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0xF800F800F800F800ULL;
 static uint64_t green_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x07E007E007E007E0ULL;
 static uint64_t blue_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x001F001F001F001FULL;
@@ -46,53 +46,45 @@ static uint64_t blue_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x001F001F0
 static inline void mmx_rgb32_to_rgb16( uint8_t *pSrc, uint8_t *pDst, unsigned nPixels )
 {
 	const uint8_t *pS = pSrc;
-	const uint8_t *pEnd;
 
 	uint16_t *pD = ( uint16_t * )pDst;
 
-	pEnd = pS + nPixels * 4;
-	
-	/* Load masks */
-	movq_m2r( red_32to16mask, mm7 );
+	/* Each pixel has blue and red in separate 16-bit lanes. After
+	 * masking, (blue + red * 2048) >> 3 puts both in RGB565 position. */
+	movq_m2r( rb_32to16mask, mm7 );
 	movq_m2r( green_32to16mask, mm6 );
+	movq_m2r( rb_32to16scale, mm5 );
 
-	while ( pEnd - pS >= 16 )
+	for ( unsigned i = 0; i < nPixels / 4; ++i )
 	{
-		/* Convert 4 pixels */
-		movd_m2r( *pS, mm0 ); /* mm0: 0000 ARGB */
-		movd_m2r( *( pS + 4 ), mm3 ); /* mm3: 0000 ARGB */
-		movd_m2r( *( pS + 8 ), mm1 );
-		punpckldq_r2r( mm1, mm0 ); /* mm0: ARGB ARGB */
-		movd_m2r( *( pS + 12 ), mm4 );
-		punpckldq_r2r( mm4, mm3 ); /* mm3: ARGB ARGB */
-		movq_r2r( mm0, mm1 ); /* mm1: mm0 */
-		movq_r2r( mm0, mm2 ); /* mm2: mm0 */
-		movq_r2r( mm3, mm4 ); /* mm4: mm3 */
-		movq_r2r( mm3, mm5 ); /* mm5: mm3 */
-		psrlq_i2r( 3, mm0 );
-		psrlq_i2r( 3, mm3 );
-		pand_m2r( blue_32to16mask, mm0 ); /* mm0: 000B+ 000B+ */
-		pand_m2r( blue_32to16mask, mm3 ); /* mm3: 000B+ 000B+ */
-		psrlq_i2r( 5, mm1 );
-		psrlq_i2r( 5, mm4 );
-		pand_r2r( mm6, mm1 ); /* mm1: 00GG+ 00GG+ */
-		pand_r2r( mm6, mm4 ); /* mm4: 00GG+ 00GG+ */
-		psrlq_i2r( 8, mm2 );
-		psrlq_i2r( 8, mm5 );
-		pand_r2r( mm7, mm2 ); /* mm2: 00R+0 00R+0 */
-		pand_r2r( mm7, mm5 ); /* mm5: 00R+0 00R+0 */
-		por_r2r( mm1, mm0 ); /* mm0: 00GB+ 00GB+ */
-		por_r2r( mm4, mm3 ); /* mm3: 00GB+ 00GB+ */
-		por_r2r( mm2, mm0 ); /* mm0: 00RGB+ 00RGB+ */
-		por_r2r( mm5, mm3 ); /* mm3: 00RGB+ 00RGB+ */
-		psllq_i2r( 16, mm3 ); /* mm3: RGB+00 RGB+00 */
-		por_r2r( mm3, mm0 ); /* mm0: RGB+RGB+ RGB+RGB+ */
+		/* Read exactly four pixels. Keep pairs 0,2 and 1,3. */
+		movq_m2r( *pS, mm0 );
+		movq_m2r( *( pS + 8 ), mm1 );
+		movq_r2r( mm0, mm3 );
+		punpckldq_r2r( mm1, mm0 );
+		punpckhdq_r2r( mm1, mm3 );
+		movq_r2r( mm0, mm1 );
+		movq_r2r( mm3, mm4 );
+		pand_r2r( mm7, mm0 );
+		pand_r2r( mm7, mm3 );
+		pmaddwd_r2r( mm5, mm0 );
+		pmaddwd_r2r( mm5, mm3 );
+		psrld_i2r( 5, mm1 );
+		psrld_i2r( 5, mm4 );
+		pand_r2r( mm6, mm1 );
+		pand_r2r( mm6, mm4 );
+		psrld_i2r( 3, mm0 );
+		psrld_i2r( 3, mm3 );
+		por_r2r( mm1, mm0 );
+		por_r2r( mm4, mm3 );
+		psllq_i2r( 16, mm3 );
+		por_r2r( mm3, mm0 );
 		movq_r2m( mm0, *pD );
 		pD += 4;
 		pS += 16;
 	}
 
-	while ( pS < pEnd )
+	for ( unsigned i = 0; i < ( nPixels & 3 ); ++i )
 	{
 		const int nB = *pS++;
 		const int nG = *pS++;
@@ -118,17 +110,15 @@ static inline void mmx_rgb32_to_rgb16( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nPixels )
 {
 	const uint16_t *pS = ( uint16_t * )pSrc;
-	const uint16_t *pEnd;
 	mmx_t nMask;
 
 	uint8_t *pD = ( uint8_t * )pDst;
 
-	pEnd = pS + nPixels;
 	pxor_r2r( mm7, mm7 );
 	nMask.uq = 0xFF000000FF000000ULL;
 	movq_m2r( nMask, mm6 );
 	
-	while ( pEnd - pS >= 4 )
+	for ( unsigned i = 0; i < nPixels / 4; ++i )
 	{
 		/* Convert 4 pixels */
 		movq_m2r( *pS, mm0 ); /* mm0: RGB+RGB+ RGB+RGB+ */
@@ -175,7 +165,7 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 		pS += 4;
 	}
 
-	while ( pS < pEnd )
+	for ( unsigned i = 0; i < ( nPixels & 3 ); ++i )
 	{
 		uint16_t nBGR = *pS++;
 
@@ -256,7 +246,7 @@ static inline void mmx_blit_alpha32( uint32_t *pDst, const uint32_t *pSrc, int n
 				*pDst = ( *pDst & 0xff000000 ) | ( nSrcColor & 0x00ffffff );
 			else if( nAlpha != 0x00 )
 			{
-				movd_m2r( nSrcColor, mm1 ); /* mm1: 0000 ARGB (source) */
+				movd_gpr2r( nSrcColor, mm1 ); /* mm1: 0000 ARGB (source) */
 				movq_r2r( mm1, mm4 ); /* mm4: 0000 ARGB (source) */
 				psrld_i2r( 24, mm4 ); /* mm4: 0000 000A (source alpha) */
 				punpcklwd_r2r( mm4, mm4 ); /* mm4: 0000 0A0A (source alpha) */
@@ -287,11 +277,7 @@ static inline void mmx_render_glyph_over32( uint32_t* pDst, uint8_t* pSrc, const
 										const uint32_t nFgColor, const int nDstModulo, const int nSrcModulo, const bool bNoAlphaChannel )
 {
 	/* Load constants */
-	mmx_t nTemp;
-	nTemp.uq = 0x0;
-	movq_m2r( nTemp, mm0 ); /* mm0: 0000 0000 */
-	nTemp.uq = 0x0000FFFFFFFFFFFFULL;
-	movq_m2r( nTemp, mm3 ); /* mm3: 00FF FFFF (dest alpha mask ) */
+	pxor_r2r( mm0, mm0 );
 	movd_m2r( nFgColor, mm5 ); /* mm5: 0000 0RGB (source) */
 	punpcklbw_r2r( mm0, mm5 ); /* mm5: 000R 0G0B (source ) */
 
@@ -316,10 +302,10 @@ static inline void mmx_render_glyph_over32( uint32_t* pDst, uint8_t* pSrc, const
 				else
 				{
 					movq_r2r( mm5, mm1 ); /* mm1: 000R 0G0B (source) */
-					movd_m2r( nAlpha, mm4 ); /* mm4: 0000 000A (source alpha) */
-					punpcklwd_r2r( mm4, mm4 ); /* mm4: 0000 0A0A (source alpha) */
-					punpckldq_r2r( mm4, mm4 ); /* mm4: 0A0A 0A0A (source alpha) */
-					pand_r2r( mm3, mm4 ); /* mm4: 000A 0A0A (source alpha) */
+					/* Replicate coverage for B, G and R. A zero high byte
+					 * leaves destination alpha unchanged. */
+					movd_gpr2r( nAlpha * 0x010101u, mm4 );
+					punpcklbw_r2r( mm0, mm4 );
 
 					movd_m2r( *pDst, mm2 ); /* mm2: 0000 ARGB (dest) */
 					punpcklbw_r2r( mm0, mm2 ); /* mm2: 0A0R 0G0B (dest) */
