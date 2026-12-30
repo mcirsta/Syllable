@@ -3,11 +3,8 @@
 # library tests, the QEMU boot test and the tests of programs on our image.
 # Arch Linux, as on the build host (docs/milestone-1.md).
 #
-# Three jobs at the same time: the kernel as it is used; the kernel with the
-# lock order checker (kernel/lockorder.c), where a test fails when locks are
-# taken in two orders; and a Debug build, with KASAN and the other memory
-# checks (docs/kasan.md), where a test fails on any of their reports and
-# five more tests check that each kind of bug is reported.
+# Both Release images run their CPU matrix. Keep the two diagnostic builds
+# on SSE2. Only the small client and disk bundles go to the cross-profile job.
 name: kernel
 
 on:
@@ -20,15 +17,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: build and boot
+          - name: i686 Release
+            cpu: i686
+            coverage: release
+            build_type: Release
+            lock_order: 'OFF'
+            logs: logs-i686
+          - name: SSE2 Release
+            cpu: sse2
+            coverage: release
             build_type: Release
             lock_order: 'OFF'
             logs: logs
           - name: with the lock order checker
+            cpu: sse2
+            coverage: diagnostic
             build_type: Release
             lock_order: 'ON'
             logs: logs-lock-order
           - name: Debug, with KASAN
+            cpu: sse2
+            coverage: diagnostic
             build_type: Debug
             lock_order: 'OFF'
             logs: logs-debug
@@ -36,10 +45,10 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     env:
-      SYLLABLE_CPU: sse2
+      SYLLABLE_CPU: ${{ matrix.cpu }}
     steps:
       - name: Install the tools
-        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools tzdata python
+        run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools tzdata python tar gzip
       - uses: actions/checkout@v7
       # Every file downloaded (the sources of GCC, binutils, bash, toybox,
       # the libraries and the time zones) is kept, so that their servers are
@@ -95,14 +104,31 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure -j4
+        run: ctest --test-dir build --output-on-failure --output-junit results.xml --no-tests=error -j4
+      - name: Verify CPU coverage and report sizes
+        run: |
+          python tools/check-cpu-results.py build "$SYLLABLE_CPU" "${{ matrix.coverage }}" > build/cpu.log || { cat build/cpu.log; exit 1; }
+          cat build/cpu.log
+      - name: Package Release clients and disk
+        if: matrix.coverage == 'release'
+        run: sh tools/pack-cpu-tests.sh build "$SYLLABLE_CPU.tar.gz"
+      - uses: actions/upload-artifact@v7
+        if: matrix.coverage == 'release'
+        with:
+          name: cpu-${{ matrix.cpu }}
+          path: ${{ matrix.cpu }}.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.logs }}
           path: |
+            build/results.xml
             build/*.log
+            build/cpu_toolchain_test/*.log
             build/*_test/test.out
             build/*_test/kernel.log
             build/*_test/*/test.out
@@ -112,3 +138,32 @@ jobs:
             build/libs-build/*.log
             deps/*-build/*.log
           if-no-files-found: ignore
+
+  cross-profile:
+    needs: build-and-boot
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install guest test tools
+        run: pacman -Syu --noconfirm cmake qemu-system-x86 git binutils tar gzip diffutils gawk
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cpu-*
+          merge-multiple: true
+          path: bundles
+      - name: Run each edition's applications on the other edition
+        run: |
+          for cpu in i686 sse2; do
+            mkdir "$cpu"
+            tar -xzf "bundles/$cpu.tar.gz" -C "$cpu"
+          done
+          sh tools/test-cpu-profiles.sh i686 sse2
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs-cross-profile
+          path: |
+            */cpu_cross_test/run/test.out
+            */cpu_cross_test/run/kernel.log
+            */cpu_cross_test/run/failed.ppm

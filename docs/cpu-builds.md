@@ -65,6 +65,14 @@ Run on older models separately before drawing conclusions about old PCs.
 dispatch, renderer tests and comparative measurements. The build host
 needs `patch` for the private libjpeg source copy.
 
+## Compatibility tests
+
+[Stage 4](cpu-stage4.md) groups the older CPU and modern CPU checks into
+one boot per model in ordinary Release builds. Use `ctest -LE cpu-release`
+for a shorter local run and `ctest -L cpu-release` for the extra checks.
+Run `sh tools/test-cpu-profiles.sh ~/build-i686 ~/build-sse2` to exercise
+the applications from each build on the other installed system.
+
 ## Stage 1 checks
 
 Both Release builds produced identical kernel binaries and retained MMX
