@@ -38,6 +38,9 @@
 #include <inc/mman.h>
 #include <inc/areas.h>
 #include <kernel/ioctl.h>
+#include <kernel/threads.h>
+#include <kernel/schedule.h>
+#include <inc/bcache.h>
 #include <inc/swap.h>
 #include <vfs/vfs.h>
 
@@ -45,11 +48,13 @@
  * zero is reserved. The area table lock protects slots and page tables. */
 #define SWAP_PAGES ( 64 * 1024 * 1024 / PAGE_SIZE )
 #define SWAP_BLOCK 1024
+#define SWAP_BATCH 8
 #define SWAP_FILE "/boot/syllable.swp"
 
 typedef struct
 {
 	off_t nStart;
+	int nOffset;
 	int nCount;
 } SwapRun_s;
 
@@ -61,6 +66,13 @@ static uint32_t g_nNextSlot;
 static sem_id g_hSwapDone;
 static SwapInfo_s g_sSwap;
 static int g_nSwapFile = -1;
+static sem_id g_hPressure;
+static thread_id g_hPager;
+static bool g_bReclaiming;
+static int g_nTarget;
+static int g_nWaiters;
+static char *g_pBatch;
+int g_nSwapLow;
 bool g_bSwapReady;
 int g_nSwapIO;
 
@@ -101,24 +113,30 @@ void free_swap_page( uint32_t nEntry )
 
 #ifdef SYLLABLE_SWAP_TEST
 static Thread_s *g_psFailIO;
+static char g_anTestBatch[SWAP_BATCH * PAGE_SIZE];
+static bool g_bTestBatch;
 #endif
 
 /* The file is unlinked and held open. Its extents cannot be changed by
  * another program. Never publish a short read or discard a failed write. */
-static int transfer_page( uint32_t nEntry, uint32_t nPage, bool bWrite )
+static int transfer_pages( uint32_t nEntry, char *pData, int nPages, bool bWrite )
 {
 	int nOffset = ( nEntry & ~SWAP_TAG ) / SWAP_BLOCK;
-	int nLeft = PAGE_SIZE / SWAP_BLOCK;
-	char *pData = ( char * )nPage;
+	int nLeft = nPages * ( PAGE_SIZE / SWAP_BLOCK );
+	int nFirst = 0, nLast = g_nRuns;
 
-	for ( int i = 0; i < g_nRuns; ++i )
+	while ( nFirst + 1 < nLast )
+	{
+		int i = ( nFirst + nLast ) / 2;
+		if ( g_pasRuns[i].nOffset > nOffset )
+			nLast = i;
+		else
+			nFirst = i;
+	}
+	nOffset -= g_pasRuns[nFirst].nOffset;
+	for ( int i = nFirst; i < g_nRuns; ++i )
 	{
 		SwapRun_s *psRun = &g_pasRuns[i];
-		if ( nOffset >= psRun->nCount )
-		{
-			nOffset -= psRun->nCount;
-			continue;
-		}
 		int nCount = min( nLeft, psRun->nCount - nOffset );
 		off_t nStart = psRun->nStart + nOffset;
 		ssize_t nBytes = bWrite ? write_phys_blocks( g_nDevice, nStart, pData, nCount, SWAP_BLOCK )
@@ -143,8 +161,10 @@ static int transfer_page( uint32_t nEntry, uint32_t nPage, bool bWrite )
  * page tables while the lock is dropped. Fork uses the area's wait queue. */
 void wait_for_swap( void )
 {
+	++g_nWaiters;
 	unlock_and_suspend_ex( g_hSwapDone, g_hAreaTableSema, SEM_NOSIG, INFINITE_TIMEOUT );
 	LOCK( g_hAreaTableSema );
+	--g_nWaiters;
 }
 
 static void begin_io( MemArea_s *psArea )
@@ -159,7 +179,8 @@ static void finish_io( MemArea_s *psArea )
 	atomic_dec( &psArea->a_nIOPages );
 	if ( psArea->a_psIOThreads != NULL )
 		wake_up_queue( true, psArea->a_psIOThreads, 0, true );
-	wakeup_sem( g_hSwapDone, true );
+	if ( g_nWaiters )
+		wakeup_sem( g_hSwapDone, true );
 }
 
 static pte_t *area_entry( MemArea_s *psArea, uintptr_t nAddress )
@@ -180,7 +201,7 @@ static int restore_page( MemArea_s *psArea, uintptr_t nAddress )
 	if ( nPage == 0 )
 		return -ENOMEM;
 	UNLOCK( g_hAreaTableSema );
-	nError = transfer_page( nEntry, nPage, false );
+	nError = transfer_pages( nEntry, ( char * )nPage, 1, false );
 	LOCK( g_hAreaTableSema );
 
 	pPte = area_entry( psArea, nAddress );
@@ -261,49 +282,78 @@ static bool can_evict( MemArea_s *psArea )
 		atomic_read( &psArea->a_nIOPages ) == 0;
 }
 
-static int evict_page( MemArea_s *psArea, uintptr_t nAddress )
+static bool private_frame( pte_t sEntry )
 {
-	pte_t *pPte = area_entry( psArea, nAddress );
-	pte_t sOld = *pPte;
-	uint32_t nPage = PTE_PAGE( sOld );
-	uint32_t nEntry;
-	int nError;
+	uint32_t nPage = PTE_PAGE( sEntry );
+	return PTE_ISPRESENT( sEntry ) && nPage && nPage != ( uintptr_t )g_sSysBase.ex_pNullPage &&
+		PAGE_NR( nPage ) < g_sSysBase.ex_nTotalPageCount &&
+		atomic_read( &g_psFirstPage[PAGE_NR( nPage )].p_nCount ) == 1;
+}
 
-	if ( !PTE_ISPRESENT( sOld ) || nPage == 0 || nPage == ( uintptr_t )g_sSysBase.ex_pNullPage ||
-		PAGE_NR( nPage ) >= g_sSysBase.ex_nTotalPageCount ||
-		atomic_read( &g_psFirstPage[PAGE_NR( nPage )].p_nCount ) != 1 )
-		return -EBUSY;
-	nEntry = reserve_slot();
-	if ( nEntry == 0 )
-		return -ENOSPC;
+/* Revoke a run in one area with one shootdown. A caller without a
+ * staging buffer may only write one page directly from its frame. */
+static int evict_pages( MemArea_s *psArea, uintptr_t nAddress, char *pBatch )
+{
+	pte_t asOld[SWAP_BATCH];
+	int nCount = 0;
+	uint32_t nFirst = 0;
+	int nError = -EIO;
 
-	/* Stop all CPUs accessing the page before starting the disk write.
-	 * Keep its physical reference until the whole page is on disk. */
+	while ( nCount < ( pBatch ? SWAP_BATCH : 1 ) )
+	{
+		uintptr_t nAddr = nAddress + nCount * PAGE_SIZE;
+		if ( nAddr < nAddress || nAddr > psArea->a_nEnd )
+			break;
+		pte_t *pPte = area_entry( psArea, nAddr );
+		if ( !private_frame( *pPte ) || ( nCount && PTE_ISACCESSED( *pPte ) ) )
+			break;
+		if ( nCount && ( g_nNextSlot + 1 == SWAP_PAGES || g_panReferences[g_nNextSlot + 1] ) )
+			break;
+		uint32_t nEntry = reserve_slot();
+		if ( !nEntry )
+			break;
+		if ( !nCount )
+			nFirst = nEntry;
+		asOld[nCount++] = *pPte;
+		PTE_VALUE( *pPte ) = nEntry;
+	}
+	if ( !nCount )
+		return g_sSwap.si_nFreeSize ? -EBUSY : -ENOSPC;
 	begin_io( psArea );
-	PTE_VALUE( *pPte ) = nEntry;
 	if ( flush_tlb_global() )
 	{
 		UNLOCK( g_hAreaTableSema );
-		nError = transfer_page( nEntry, nPage, true );
+		char *pData = ( char * )PTE_PAGE( asOld[0] );
+		if ( nCount > 1 )
+		{
+			pData = pBatch;
+			for ( int i = 0; i < nCount; ++i )
+				memcpy( pData + i * PAGE_SIZE, ( void * )PTE_PAGE( asOld[i] ), PAGE_SIZE );
+		}
+		nError = transfer_pages( nFirst, pData, nCount, true );
 		LOCK( g_hAreaTableSema );
 	}
-	else
-		nError = -EIO;
-	pPte = area_entry( psArea, nAddress );
-	kassertw( !PTE_ISPRESENT( *pPte ) && PTE_PAGE( *pPte ) == nEntry );
+	/* Keep every frame until the entire write succeeds, even when it
+	 * crossed an extent boundary and only the last transfer failed. */
+	for ( int i = 0; i < nCount; ++i )
+	{
+		pte_t *pPte = area_entry( psArea, nAddress + i * PAGE_SIZE );
+		uint32_t nEntry = nFirst + i * PAGE_SIZE;
+		kassertw( !PTE_ISPRESENT( *pPte ) && PTE_PAGE( *pPte ) == nEntry );
+		if ( nError < 0 )
+		{
+			*pPte = restrict_area_page( psArea, asOld[i] );
+			free_swap_page( nEntry );
+		}
+		else
+			do_free_pages( PTE_PAGE( asOld[i] ), 1 );
+	}
 	if ( nError < 0 )
-	{
-		*pPte = restrict_area_page( psArea, sOld );
 		flush_tlb_global();
-		free_swap_page( nEntry );
-	}
 	else
-	{
-		do_free_pages( nPage, 1 );
-		++g_sSwap.si_nPageOut;
-	}
+		g_sSwap.si_nPageOut += nCount;
 	finish_io( psArea );
-	return nError;
+	return nError < 0 ? nError : nCount;
 }
 
 #ifdef SYLLABLE_SWAP_TEST
@@ -315,7 +365,7 @@ int sys_swap_test( uintptr_t nAddress, int nOperation )
 	int nError = -EBUSY;
 
 	LOCK( g_hAreaTableSema );
-	if ( !g_bSwapReady || g_psFailIO != NULL )
+	if ( !g_bSwapReady || g_psFailIO != NULL || g_bTestBatch )
 		goto out;
 	if ( nOperation == 0 )
 	{
@@ -328,15 +378,32 @@ int sys_swap_test( uintptr_t nAddress, int nOperation )
 	MemArea_s *psArea = psCtx->mc_apsAreas[i];
 	if ( nAddress > psArea->a_nEnd || !can_evict( psArea ) )
 		goto out;
-	if ( nOperation == 2 || nOperation == 3 )
+	if ( nOperation == 2 || nOperation == 3 || nOperation == 4 )
 		g_psFailIO = CURRENT_THREAD;
 	if ( nOperation == 1 || nOperation == 2 )
-		nError = evict_page( psArea, nAddress );
+	{
+		nError = evict_pages( psArea, nAddress, NULL );
+		if ( nError > 0 )
+			nError = 0;
+	}
 	else if ( nOperation == 3 )
 	{
 		pte_t sEntry = *area_entry( psArea, nAddress );
 		if ( !PTE_ISPRESENT( sEntry ) && ( PTE_PAGE( sEntry ) & SWAP_TAG ) )
 			nError = swap_in( psArea, nAddress );
+	}
+	else if ( nOperation == 4 || nOperation == 5 )
+	{
+		g_bTestBatch = true;
+		for ( int i = 0; i < SWAP_BATCH; ++i )
+		{
+			uintptr_t nAddr = nAddress + i * PAGE_SIZE;
+			if ( nAddr < nAddress || nAddr > psArea->a_nEnd )
+				break;
+			pte_clear_bits( area_entry( psArea, nAddr ), PTE_ACCESSED );
+		}
+		nError = evict_pages( psArea, nAddress, g_anTestBatch );
+		g_bTestBatch = false;
 	}
 	if ( g_psFailIO == CURRENT_THREAD )
 		g_psFailIO = NULL;
@@ -346,50 +413,134 @@ out:
 }
 #endif
 
-/* Start the next search where this one stopped. Keep only the handle and
- * address between searches, never a pointer into an unlocked page table. */
-void reclaim_swap_page( void )
+/* g_bReclaiming serializes the pager and the one-page fallback. Bound
+ * each search under the area lock and look up the handle again after
+ * dropping it. Stop after wrapping and two more fruitless sweeps. */
+static bool reclaim_batch( int *pnWraps, char *pBatch )
 {
-	static area_id hCursor = -1;
+	static area_id hArea = -1;
 	static uintptr_t nCursor;
-	area_id hArea;
+	int nBudget = 256;
+
+	if ( g_sSwap.si_nFreeSize == 0 )
+		return false;
+	if ( hArea < 0 )
+		hArea = MArray_GetNextIndex( &g_sAreas, -1 );
+	while ( hArea >= 0 )
+	{
+		if ( --nBudget <= 0 )
+			return true;
+		MemArea_s *psArea = MArray_GetObj( &g_sAreas, hArea );
+		if ( psArea && can_evict( psArea ) )
+		{
+			nCursor = max( nCursor, psArea->a_nStart );
+			while ( nCursor && nCursor <= psArea->a_nEnd )
+			{
+				if ( --nBudget <= 0 )
+					return true;
+				uintptr_t nAddr = nCursor;
+				pte_t *pPte = area_entry( psArea, nAddr );
+				nCursor += PAGE_SIZE;
+				if ( !private_frame( *pPte ) )
+					continue;
+				if ( PTE_ISACCESSED( *pPte ) )
+				{
+					pte_clear_bits( pPte, PTE_ACCESSED );
+					continue;
+				}
+				int nDone = evict_pages( psArea, nAddr, pBatch );
+				if ( nDone < 0 )
+					return false;
+				nCursor = nAddr + nDone * PAGE_SIZE;
+				*pnWraps = 0;
+				if ( nCursor == 0 )
+					hArea = MArray_GetNextIndex( &g_sAreas, hArea );
+				return true;
+			}
+		}
+		nCursor = 0;
+		hArea = MArray_GetNextIndex( &g_sAreas, hArea );
+	}
+	return ++*pnWraps < 3;
+}
+
+static int swap_worker( void *pData )
+{
+	for ( ;; )
+	{
+		LOCK( g_hPressure );
+		LOCK( g_hAreaTableSema );
+		int nWraps = 0;
+		bool bCache = true;
+		while ( g_bSwapReady && atomic_read( &g_sSysBase.ex_nFreePageCount ) < g_nTarget )
+		{
+			/* Never hold the area lock while taking the block cache lock. */
+			UNLOCK( g_hAreaTableSema );
+			if ( bCache )
+				bCache = reclaim_clean_cache() > 0;
+			LOCK( g_hAreaTableSema );
+			if ( !g_bSwapReady || atomic_read( &g_sSysBase.ex_nFreePageCount ) >= g_nTarget )
+				break;
+			/* Let a foreground read finish. Skipping its busy area can
+			 * otherwise trigger a full sweep for every fault. */
+			if ( g_nSwapIO )
+				wait_for_swap();
+			else if ( !bCache && !reclaim_batch( &nWraps, g_pBatch ) )
+				break;
+		}
+		g_bReclaiming = false;
+		bool bStop = !g_bSwapReady;
+		if ( g_nWaiters )
+			wakeup_sem( g_hSwapDone, true );
+		UNLOCK( g_hAreaTableSema );
+		if ( bStop )
+			return 0;
+	}
+}
+
+/* Coalesce pressure notifications. A foreground read can use the lower
+ * half of the reserve. Cut a pending refill short rather than alternating
+ * a long series of writes with reads of the same anonymous area. */
+void request_swap( uintptr_t nAddress )
+{
+	int nFloor = g_nSwapLow / 2;
+	bool bRead = false;
 
 	LOCK( g_hAreaTableSema );
-	if ( !g_bSwapReady || g_sSwap.si_nFreeSize == 0 )
+	if ( !g_bSwapReady || atomic_read( &g_sSysBase.ex_nFreePageCount ) >= g_nSwapLow )
 		goto out;
-	hArea = hCursor;
-	for ( int i = 0; i < 2; ++i )
+	pgd_t *pPgd = pgd_offset( CURRENT_PROC->tc_psMemSeg, nAddress );
+	if ( nAddress >= AREA_FIRST_USER_ADDRESS && PGD_PAGE( *pPgd ) )
 	{
-		if ( hArea < 0 )
-			hArea = MArray_GetNextIndex( &g_sAreas, -1 );
-		while ( hArea >= 0 )
-		{
-			MemArea_s *psArea = MArray_GetObj( &g_sAreas, hArea );
-			if ( psArea != NULL && can_evict( psArea ) )
-			{
-				uintptr_t nAddr = psArea->a_nStart;
-				if ( hArea == hCursor && nCursor > nAddr )
-					nAddr = nCursor;
-				for ( ; nAddr <= psArea->a_nEnd && nAddr != 0; nAddr += PAGE_SIZE )
-				{
-					pte_t *pPte = area_entry( psArea, nAddr );
-					if ( !PTE_ISPRESENT( *pPte ) )
-						continue;
-					if ( PTE_ISACCESSED( *pPte ) )
-					{
-						pte_clear_bits( pPte, PTE_ACCESSED );
-						continue;
-					}
-					hCursor = hArea;
-					nCursor = nAddr + PAGE_SIZE;
-					if ( evict_page( psArea, nAddr ) != -EBUSY )
-						goto out;
-				}
-			}
-			hArea = MArray_GetNextIndex( &g_sAreas, hArea );
-		}
-		hCursor = -1;
+		pte_t sEntry = *pte_offset( pPgd, nAddress );
+		bRead = !PTE_ISPRESENT( sEntry ) && ( PTE_PAGE( sEntry ) & SWAP_TAG );
 	}
+	if ( bRead )
+	{
+		g_nTarget = nFloor;
+		if ( atomic_read( &g_sSysBase.ex_nFreePageCount ) >= nFloor )
+			goto out;
+		if ( !g_bReclaiming )
+		{
+			/* Try one page here. Only the worker may continue scanning. */
+			int nWraps = 0;
+			g_bReclaiming = true;
+			reclaim_batch( &nWraps, NULL );
+			g_bReclaiming = false;
+			if ( g_nWaiters )
+				wakeup_sem( g_hSwapDone, true );
+			if ( !g_bSwapReady || atomic_read( &g_sSysBase.ex_nFreePageCount ) >= nFloor )
+				goto out;
+		}
+	}
+	if ( !g_bReclaiming )
+	{
+		g_bReclaiming = true;
+		g_nTarget = bRead ? nFloor : g_nSwapLow + g_nSwapLow / 4;
+		UNLOCK( g_hPressure );
+	}
+	while ( g_bReclaiming && atomic_read( &g_sSysBase.ex_nFreePageCount ) < nFloor )
+		wait_for_swap();
 out:
 	UNLOCK( g_hAreaTableSema );
 }
@@ -434,6 +585,7 @@ static int map_swap_file( File_s *psFile, int nFile )
 				if ( nRuns >= g_nRuns )
 					return -EIO;
 				g_pasRuns[nRuns].nStart = nStart;
+				g_pasRuns[nRuns].nOffset = nSize / SWAP_BLOCK - nLeft;
 				g_pasRuns[nRuns].nCount = nCount;
 			}
 			++nRuns;
@@ -476,11 +628,28 @@ void init_swapper( void )
 	g_hSwapDone = create_semaphore( "swap_done", 0, 0 );
 	if ( g_hSwapDone < 0 )
 		goto fail;
+	g_hPressure = create_semaphore( "swap_pressure", 0, 0 );
+	if ( g_hPressure < 0 )
+		goto fail_done;
+	g_pBatch = kmalloc( SWAP_BATCH * PAGE_SIZE, MEMF_KERNEL | MEMF_OKTOFAIL );
+	if ( !g_pBatch )
+		goto fail_pressure;
+	g_nSwapLow = max( 192, min( 512, g_sSysBase.ex_nTotalPageCount / 96 ) );
+	g_hPager = spawn_kernel_thread( "pager", swap_worker, 0, DEFAULT_KERNEL_STACK, NULL );
+	if ( g_hPager < 0 )
+		goto fail_buffer;
 	g_sSwap.si_nTotSize = g_sSwap.si_nFreeSize = ( SWAP_PAGES - 1 ) * PAGE_SIZE;
 	g_nSwapFile = nFile;
 	g_bSwapReady = true;
+	wakeup_thread( g_hPager, false );
 	printk( "swap: ready, %lu private pages\n", SWAP_PAGES - 1 );
 	return;
+fail_buffer:
+	kfree( g_pBatch );
+fail_pressure:
+	delete_semaphore( g_hPressure );
+fail_done:
+	delete_semaphore( g_hSwapDone );
 fail:
 	if ( g_panReferences != NULL )
 		kfree( g_panReferences );
@@ -498,6 +667,10 @@ void shutdown_swapper( void )
 		return;
 	LOCK( g_hAreaTableSema );
 	g_bSwapReady = false;
+	UNLOCK( g_hAreaTableSema );
+	UNLOCK( g_hPressure );
+	wait_for_thread( g_hPager );
+	LOCK( g_hAreaTableSema );
 	while ( g_nSwapIO != 0 )
 		wait_for_swap();
 	UNLOCK( g_hAreaTableSema );

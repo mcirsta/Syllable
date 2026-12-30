@@ -606,17 +606,25 @@ static status_t flush_block_list( CacheBlock_s **pasBlocks, count_t nCount, bool
 }
 
 
-void release_cache_blocks( int nBlockSize )
+static void release_blocks( int nBlockSize, bool bCleanOnly )
 {
 	CacheBlock_s *apsBlockList[BC_FLUSH_SIZE];	// FIXME : Too much stack usage!!!!!!!!!!!
 	CacheBlock_s *psBlock;
 	count_t nCount = 0;
 	count_t nNumDirty = 0;
+	int nBudget = 256;
 
 	for ( psBlock = g_sBlockCache.bc_sNormal.cl_psLRU; NULL != psBlock; psBlock = psBlock->cb_psNext )
 	{
 		kassertw( 0 == psBlock->cb_nRefCount );
 
+		if ( bCleanOnly )
+		{
+			if ( --nBudget < 0 )
+				break;
+			if ( ( psBlock->cb_nFlags & CBF_DIRTY ) || psBlock->cb_pFunc != NULL )
+				continue;
+		}
 		if ( psBlock->cb_nFlags & CBF_BUSY )
 		{
 			continue;
@@ -665,6 +673,25 @@ void release_cache_blocks( int nBlockSize )
 		}
 		free_cache_block( psBlock );
 	}
+}
+
+void release_cache_blocks( int nBlockSize )
+{
+	release_blocks( nBlockSize, false );
+}
+
+/* The pager gets one bounded attempt at cold clean blocks per pass.
+ * Avoid waiting for a flush or making disk writes to free cache space. */
+size_t reclaim_clean_cache( void )
+{
+	int nFloor = max( 256, min( 512, g_sSysBase.ex_nTotalPageCount / 64 ) );
+	if ( atomic_read( &g_sSysBase.ex_nBlockCacheSize ) <= nFloor * ( int )PAGE_SIZE ||
+	     TRY_LOCK( g_sBlockCache.bc_hLock ) < 0 )
+		return 0;
+	release_blocks( -1, true );
+	ssize_t nFreed = shrink_cache_heaps( -1 );
+	UNLOCK( g_sBlockCache.bc_hLock );
+	return nFreed > 0 ? nFreed : 0;
 }
 
 size_t shrink_block_cache( size_t nBytesNeeded )

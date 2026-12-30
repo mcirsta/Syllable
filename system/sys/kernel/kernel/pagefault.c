@@ -526,10 +526,9 @@ void handle_page_fault( SysCallRegs_s * psRegs, int nErrorCode )
     }
 #endif    
 
-	/* Reclaim only on user faults, before taking any area references.
-	 * Never initiate disk writes from a fault inside a driver. */
-	if ( g_bSwapReady && ( nErrorCode & PFE_USER ) && atomic_read( &g_sSysBase.ex_nFreePageCount ) < SWAP_RESERVE )
-		reclaim_swap_page();
+	/* Only user faults may wait for the pager to refill the reserve. */
+	if ( g_bSwapReady && ( nErrorCode & PFE_USER ) && atomic_read( &g_sSysBase.ex_nFreePageCount ) < g_nSwapLow )
+		request_swap( nFaultAddr );
 
       again:
 	kassertw( is_semaphore_locked( g_hAreaTableSema ) == false );

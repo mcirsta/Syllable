@@ -36,7 +36,8 @@ static void pressure( void )
 {
 	system_info sInfo;
 	CHECK( get_system_info( &sInfo ) == 0 );
-	int nPages = sInfo.nFreePages - 128;
+	/* Leave enough demand to force disk I/O even after cache reclaim. */
+	int nPages = sInfo.nFreePages + sInfo.nBlockCacheSize / PAGE + 128;
 	printf( "touching %d pages with %d free\n", nPages, sInfo.nFreePages );
 	CHECK( nPages > 512 );
 	volatile uint32_t *p = mmap( NULL, nPages * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
@@ -50,7 +51,7 @@ static void pressure( void )
 	CHECK( munmap( ( void * )p, nPages * PAGE ) == 0 );
 }
 
-enum { USED, EVICT, FAIL_WRITE, FAIL_READ };
+enum { USED, EVICT, FAIL_WRITE, FAIL_READ, FAIL_BATCH, BATCH };
 #define TEST(addr, op) syscall( 4135, addr, op )
 
 static pthread_barrier_t g_sStart;
@@ -76,6 +77,35 @@ static void *writer( void *p )
 		pthread_barrier_wait( &g_sStart );
 	}
 	return NULL;
+}
+
+/* No automatic pressure in this 512 MiB test. Fill the actual file,
+ * verify a failed batch, the short last run, exhaustion and slot reuse. */
+static void full_file( void )
+{
+	const int nPages = 64 * 1024 * 1024 / PAGE;
+	volatile uint32_t *p = mmap( NULL, nPages * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	CHECK( p != MAP_FAILED );
+	for ( int i = 0; i < nPages; ++i )
+		p[i * ( PAGE / 4 )] = 1 + i;
+	CHECK( TEST( p, FAIL_BATCH ) == -1 && errno == EIO && TEST( NULL, USED ) == 0 );
+	for ( int i = 0; i < 8; ++i )
+		CHECK( p[i * ( PAGE / 4 )] == 1 + i );
+	int nOut = 0;
+	while ( nOut < nPages - 1 )
+	{
+		int n = TEST( p + nOut * ( PAGE / 4 ), BATCH );
+		CHECK( n > 0 && ( nOut != 0 || n > 1 ) );
+		nOut += n;
+	}
+	CHECK( TEST( NULL, USED ) == nPages - 1 );
+	volatile uint32_t *pLast = p + ( nPages - 1 ) * ( PAGE / 4 );
+	CHECK( TEST( pLast, EVICT ) == -1 && errno == ENOSPC && *pLast == nPages );
+	for ( int i = 0; i < nPages - 1; i += 127 )
+		CHECK( p[i * ( PAGE / 4 )] == 1 + i );
+	CHECK( TEST( pLast, EVICT ) == 0 && *pLast == nPages );
+	CHECK( munmap( ( void * )p, nPages * PAGE ) == 0 && TEST( NULL, USED ) == 0 );
+	puts( "swap exhaustion passed" );
 }
 
 static void faults( void )
@@ -150,6 +180,7 @@ static void faults( void )
 	p = mmap( NULL, PAGE, PROT_READ, MAP_PRIVATE, nFile, 0 );
 	CHECK( p != MAP_FAILED && *p == 0x7f && TEST( p, EVICT ) == -1 && errno == EBUSY );
 	CHECK( munmap( p, PAGE ) == 0 && close( nFile ) == 0 );
+	full_file();
 }
 
 int main( int argc, char **argv )

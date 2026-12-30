@@ -102,6 +102,7 @@ int alloc_cache_blocks( CacheBlock_s **apsBlocks, int nCount, int nBlockSize, bo
 void free_cache_block( CacheBlock_s *psBlock );
 void release_cache_mem( void );
 
+size_t reclaim_clean_cache( void );
 size_t shrink_block_cache( size_t nBytesNeeded );
 ssize_t shrink_cache_heaps( int nIgnoredOrder );
 void release_cache_blocks( int nBlockSize );

@@ -43,6 +43,7 @@ typedef struct
 #define SWAP_TAG 0x80000000U
 extern bool g_bSwapReady;
 extern int g_nSwapIO;
+extern int g_nSwapLow;
 void shutdown_swapper( void );
 void init_swapper( void );
 void dup_swap_page( uint32_t nEntry );
@@ -50,7 +51,7 @@ void free_swap_page( uint32_t nEntry );
 int swap_in( MemArea_s *psArea, uintptr_t nAddress );
 int prepare_swap_clone( MemArea_s *psArea );
 void wait_for_swap( void );
-void reclaim_swap_page( void );
+void request_swap( uintptr_t nAddress );
 
 int get_swap_info( SwapInfo_s * psInfo );
 
