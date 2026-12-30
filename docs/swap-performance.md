@@ -1,4 +1,8 @@
-# Disk swap and the work left for stage 4
+# Optional disk swap and performance
+
+The [stage 4 measurements](#stage-4) compare the current pager with
+`0aeb67571`. The first measurements below are the original stages 1 to 3
+baseline. Use `enable_swap=true` to opt in. Compressed memory is deferred.
 
 ## What stages 1 to 3 do
 
@@ -26,10 +30,10 @@ is unencrypted. Unlinking the file does not erase the underlying blocks.
    locked areas. Drivers must keep DMA buffers locked for the whole time
    the device uses them.
 
-The initial policy tries one eviction on a user fault below 512 free pages
-(2 MiB). It scans from a saved position and gives accessed pages a second
-chance. AFS zero-fills the file on setup. The kernel flushes the runs and
-asks the cache to release growth above 4 MiB before allowing page I/O.
+The initial policy tried one eviction on a user fault below 512 free pages
+(2 MiB). It scanned from a saved position and gave accessed pages a second
+chance. AFS zero-filled the file on setup. The kernel flushed the runs and
+asked the cache to release growth above 4 MiB before allowing page I/O.
 In an early 64 MiB run a 2,000-page trigger caused about 13,000 page-ins
 with only 94 slots occupied. Check for this kind of churn when tuning.
 
@@ -116,29 +120,167 @@ and swap stayed off. Offline `fsck.afs` reported no errors on the checked
 disks after shutdown. The failure test makes a completed disk transfer
 return an error to the pager. Real controller faults remain untested.
 
-## Stage 4 checklist
+## Stage 4
 
-- [ ] Measure time to shell, free RAM, cache size and traffic during file
-  setup. Investigate reserving extents without polluting the cache. Keep
-  the private file and never expose old file contents.
-- [ ] Reclaim cold cache pages before writing anonymous pages. Measure
-  the point where rereading files costs more than paging idle memory.
-- [ ] Try low and high watermarks that scale with RAM. Wake a worker on
-  pressure, let it sleep once the reserve recovers and keep a bounded
-  synchronous fallback. Keep swap-off boots free of worker and slot costs.
-- [ ] Bound time under the area table lock. Compare the current scan with
-  a list of eligible pages. Measure scan length, time holding the lock,
-  refaults and metadata bytes per page. Avoid whole-system scans on faults.
-- [ ] Measure batching adjacent pages, indexing fragmented file extents
-  and waking just the affected waiters. Preserve the CPU invalidation,
-  permission, lifetime and error guarantees above.
-- [ ] Repeat at 64, 96 and 512 MiB with one, two and four CPUs. Include
-  a desktop under load, video playback, games, concurrent file I/O, fork,
-  application launch and swap exhaustion. Record throughput, median and
-  95th/99th percentile fault and frame times, dropped frames, disk bytes
-  and recovery after pressure. Check shutdown and the AFS image afterward.
-- [ ] Repeat the default-off comparison and the project budgets on an
-  idle host. A regression over 5% needs explicit owner acceptance.
+AFS reserves extents on a new, empty, unlinked file through a kernel-only
+request. Its readable length stays zero. This avoids writing 64 MiB of
+zeroes or caching those writes on every enabled boot. Ordinary writes and
+truncation still zero-fill gaps. The pager drains outstanding writes to
+the reserved blocks and reads only slots it has written. A binary search
+finds the first physical run of a transfer, even on a fragmented disk.
+
+With swap enabled, a sleeping pager wakes on low free memory. The low
+watermark is one page per 96 pages of RAM, clamped to 192–512 pages.
+The normal target is 125% of that watermark. The pager first tries cold,
+clean cache blocks, preserving roughly 1–2 MiB of cache depending on RAM.
+It skips dirty, busy or callback-bearing blocks. If the cache lock is
+busy, it can proceed to private memory. Other cache users and the existing
+flusher can change the cache size independently.
+
+The pager remembers a handle and address. Each search under the area lock
+has a budget of 256 area or page checks, then releases the lock. Adjacent
+eligible pages in one area can share a TLB flush and a write of up to
+eight pages. One 32 KiB staging buffer handles scattered physical frames.
+After a short transfer the kernel restores the whole batch. No per-page
+list or new library is needed. Swap-off boots allocate no pager thread,
+staging buffer, swap file or slot table.
+
+Foreground reads can draw on the reserve down to half the low watermark.
+At that point a fault can attempt one bounded search and single-page
+write. The worker handles longer searches. Concurrent pressure requests
+share a wakeup. A foreground read can shorten a pending refill to the
+emergency watermark. The kernel joins the pager before closing the file.
+
+### Measuring pressure
+
+Build the Release image first. The manual benchmark uses a fresh disk
+per run, leaves the guest and kernel logs in the printed directory and
+checks the unmounted AFS volume. The arguments select the build, RAM
+in MiB, virtual CPU count and run count.
+
+```sh
+sh tools/benchmark-swap.sh ~/build-kernel 96 2 3
+SWAP_DRAW=1 sh tools/benchmark-swap.sh ~/build-kernel 96 2 1
+```
+
+The guest writes and checks the first and last words of each 4 KiB
+page, reading in reverse order. The mapping is guest physical memory
+minus 12 MiB, independent of free memory at launch. This keeps the work
+fixed across kernels. The last 3,072 writes and reads are timed individually.
+These are page touches, including resident hits. A zero percentile means
+the guest clock could not distinguish the samples. The start time is
+guest monotonic time at program entry after boot and shell startup.
+The shutdown counts measure successful 4 KiB swap transfers. They exclude
+filesystem metadata, cache writes and the old file initialization.
+
+### Release results with disk swap enabled
+
+The same static i386 binary ran on fresh copies of the old and new AFS
+disks. Values are before → after. For repeated boots take the median of
+each column, including the per-boot percentiles. Transfer counts below
+are pages out / pages in. The 64 MiB workload fit after cache reclaim.
+The separate `swap_test` grows with free RAM and cache size so that it
+must still exercise real disk I/O.
+
+| RAM / CPUs | Boots per build | Start, ms | Write, ms | Reverse read, ms | Pages out / in |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 MiB / 1 | 1 | 2646 → 1393 | 1193 → 470 | 1517 → 19 | 4097 / 2030 → 0 / 0 |
+| 64 MiB / 2 | 3 | 3183 → 1394 | 2211 → 1387 | 1810 → 19 | 3926 / 1964 → 0 / 0 |
+| 96 MiB / 2 | 3 | 3314 → 1385 | 3042 → 2182 | 1873 → 104 | 4172 / 2102 → 250 / 160 |
+| 96 MiB / 4 | 3 | 7166 → 2043 | 6448 → 5401 | 2611 → 172 | 4110 / 2068 → 296 / 216 |
+| 512 MiB / 2 | 1 | 3224 → 1395 | 13811 → 12812 | 2714 → 1269 | 5784 / 2902 → 2540 / 1448 |
+
+| RAM / CPUs | Write p50 / p95 / p99, µs | Read p50 / p95 / p99, µs |
+| --- | --- | --- |
+| 64 MiB / 1 | 0 / 1003 / 1086 → 0 / 215 / 944 | 430 / 1058 / 1099 → 0 / 0 / 0 |
+| 64 MiB / 2 | 344 / 1039 / 1106 → 0 / 764 / 1031 | 867 / 1096 / 1780 → 0 / 0 / 0 |
+| 96 MiB / 2 | 355 / 1039 / 1103 → 0 / 794 / 1027 | 888 / 1090 / 1190 → 0 / 0 / 1004 |
+| 96 MiB / 4 | 853 / 1145 / 1752 → 0 / 1020 / 1310 | 966 / 1987 / 2169 → 0 / 420 / 1042 |
+| 512 MiB / 2 | 519 / 1055 / 1585 → 0 / 762 / 1036 | 962 / 1130 / 2969 → 0 / 1079 / 1615 |
+
+On the 96 MiB two-CPU guest the initial free count rose from 19,798 to
+21,009 pages and cache use fell from 7.91 to 3.54 MiB. After unmapping,
+free pages rose from 20,013 to 21,666. Summing median page-outs and
+page-ins gives about 24.51 → 1.60 MiB of swap traffic. The three
+new read p99 values were 931, 1,004 and 2,695 µs. Four-CPU write p99
+ranged from 1,219 to 3,222 µs before and 1,118 to 1,908 µs after.
+All 22 benchmark disks passed the offline AFS check. Scheduling noise and
+the number of resident hits make isolated tail samples particularly
+variable. Repeat on the same host before treating them as a budget.
+
+An intermediate 512 MiB trial with sequential read-ahead read 3,536 pages
+versus 2,377 without it. Read p99 increased from 3,558 to 4,010 µs.
+The final implementation reads only requested pages. It limits a
+foreground fallback to one page and cuts an active refill short when
+a read needs the disk.
+
+### Correctness under pressure
+
+The revised 96 MiB `swap_test` maps the initial free pages plus the
+block cache size and another 128 pages. It verified every word in
+reverse order. Release reported 1,344 out and 737 in. The two-CPU
+KASAN test reported 1,136 out and 680 in. The test also checks that
+user code cannot reserve swap blocks on its own unlinked file and
+that a write beyond EOF still leaves a zero-filled gap.
+
+The test-only build forces a failed multi-page write, then fills all
+16,383 slots on a guest with enough RAM to avoid automatic reclaim.
+It checks `ENOSPC` and the contents of the page that could not be
+evicted, samples restored pages across the file, reuses a slot and
+verifies that unmap releases all remaining slots. That isolates slot
+exhaustion from simultaneous exhaustion of physical RAM. It passed on
+two and four CPUs under KASAN. The normal Debug build passed again with
+the test interface removed.
+
+### Drawing during reclaim
+
+One 96 MiB, two-CPU disk boot per build ran the same `drawbench` and
+`swapbench` binaries together on the application server. Both disks
+passed the offline AFS check. The memory workload took 23.50 → 5.04 s.
+Swap transfers fell from 25,196 out / 20,009 in to 5,387 out / 3,951 in.
+The eight drawing rounds together took 25.86 → 4.88 s, including the
+first round. The old kernel spent 22.10 s in that round's move and
+redraw batch. The new one took 0.37 s.
+
+The other seven rounds together took 3.44 → 4.12 s. The old memory
+workload had already finished by then, while the new drawing rounds
+overlapped the memory workload through round four. This run measures
+completion and stalls under contention. It cannot isolate rendering
+speed or predict video frame delivery.
+
+### Cost with swap off
+
+The direct-boot `vmbench` comparison above was repeated, alternating
+the stage 3 and stage 4 kernels on each of three pairs of boots. The
+userland, modules and benchmark binary were shared. Medians of the 21
+measured rounds per kernel are in milliseconds.
+
+| Batch | Stage 3 | Stage 4 | Change |
+| --- | ---: | ---: | ---: |
+| Map and first writes | 191.569 | 192.668 | +0.57% |
+| Resident writes | 282.738 | 271.988 | −3.80% |
+| Protection changes and writes | 57.105 | 55.018 | −3.65% |
+| Fork and private writes | 208.344 | 207.044 | −0.62% |
+
+GNU `size` on the Release kernel rose from 1,064,721 to 1,067,589
+bytes (+0.27%). With swap on, the new allocations include the 32 KiB
+staging buffer, one thread with a 20 KiB Release kernel stack, a
+semaphore and four extra bytes per extent. The 64 KiB reference table
+was already present in stage 3. There is no new allocation per page.
+
+### Work still to measure
+
+- [ ] Measure the tradeoff between reclaiming more cold file data and
+  the cost of rereading it with several applications running.
+- [ ] Measure lock hold time, scan length, refaults and wakeups under
+  contention. Compare a list of eligible frames if scanning dominates.
+  Waiters currently share a completion queue.
+- [ ] Measure video playback and games with real presentation deadlines,
+  sustained desktop and file activity, application launch and recovery.
+  Record frame time percentiles and missed frames. The drawing workload
+  exercises the application server without establishing a frame rate.
+- [ ] Repeat on physical storage, including fragmented and nearly full
+  volumes. Check the full desktop budgets alongside fault latency.
 
 Compressed memory is a later design decision. Keep its CPU, memory
 and latency measurements separate from the disk-only baseline.

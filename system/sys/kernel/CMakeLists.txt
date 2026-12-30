@@ -1458,7 +1458,7 @@ if(SYLLABLE_USERLAND)
         # A program of kernel/tests, NAME.c, on a copy of the disk, run by
         # the shell as talk_TALK.sh says (disk_program_test.cmake); the rest
         # are -D arguments of that file, such as QEMU_ARGS and TALK_ENV.
-        function(add_disk_program_test test name talk)
+        function(build_disk_program name)
             set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             if(NOT TARGET disk_program_${name})
                 add_custom_command(OUTPUT ${program}
@@ -1468,6 +1468,12 @@ if(SYLLABLE_USERLAND)
                     VERBATIM)
                 add_custom_target(disk_program_${name} ALL DEPENDS ${program})
             endif()
+        endfunction()
+        build_disk_program(swapbench)
+        set_property(TARGET disk_program_swapbench PROPERTY EXCLUDE_FROM_ALL TRUE)
+        function(add_disk_program_test test name talk)
+            build_disk_program(${name})
+            set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             add_test(NAME ${test} COMMAND ${CMAKE_COMMAND}
                 -DDISK=${image_dir}/syllable.img -DAFSCP=${host_dir}/afscp -DPROGRAM=${program}
                 -DTALK=talk_${talk}.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${test} ${ARGN}
