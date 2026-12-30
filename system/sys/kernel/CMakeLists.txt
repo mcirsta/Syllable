@@ -51,7 +51,7 @@ set(SYS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # The compiler's own freestanding headers (stdarg.h, stddef.h).
 execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-file-name=include
                 OUTPUT_VARIABLE CC_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
-execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -print-libgcc-file-name
+execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -march=i686 -mgeneral-regs-only -print-libgcc-file-name
                 OUTPUT_VARIABLE LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 
 # Compiler settings shared by the kernel and its drivers.
@@ -67,7 +67,7 @@ target_include_directories(kernel_cflags SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE
 # so it is passed as an option.
 target_compile_options(kernel_cflags INTERFACE -isystem ${CC_INCLUDE})
 target_compile_options(kernel_cflags INTERFACE
-    -m32                        # i386 kernel
+    -m32 -march=i686 -mtune=generic  # one baseline for both userspace profiles
     -ffreestanding -nostdinc    # no host libc, no host headers
     -fno-pic -fno-pie           # kernel is linked at a fixed address
     -fno-stack-protector        # no __stack_chk runtime in the kernel
@@ -254,6 +254,11 @@ add_subdirectory(drivers/graphics/savage)
 add_subdirectory(drivers/graphics/sis3xx)
 add_subdirectory(drivers/graphics/tdfx)
 add_subdirectory(drivers/graphics/trident)
+
+# Inspect the final link, including the host compiler's 32-bit libgcc.
+add_test(NAME kernel_instructions_test COMMAND sh
+    ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/kernel_instructions.sh
+    ${CMAKE_OBJDUMP} ${CMAKE_CURRENT_BINARY_DIR}/kernel/kernel.so ${CMAKE_CURRENT_BINARY_DIR}/modules)
 
 # Boot test: kernel.so in QEMU with the modules below as boot modules,
 # checked through the serial log.
