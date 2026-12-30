@@ -18,7 +18,6 @@
  */
 
 #include <stdio.h>
-#include <limits.h>
 #include <signal.h>
 #include <syllable/types.h>
 #include <float.h>
@@ -600,11 +599,59 @@ Layer *SrvWindow::FindView( int hView ) const
 
 void SrvWindow::R_Render( WR_Render_s * psPkt )
 {
-	bool bViewsMoved = false;
+	/* Keep only one run of like changes, never beyond this packet. The
+	 * next drawing command must see the final clip and pixel positions. */
+	Layer *pcRoot = NULL;
+	uint32_t nPending = DRC_PING;
+	IRect cMoves;
+#ifdef SYLLABLE_RENDER_STATS
+	int nRegions = 0, nDamage = 0, nCloses = 0;
+#endif
+	auto closeGate = [&]() {
+#ifdef SYLLABLE_RENDER_STATS
+		++nCloses;
+#endif
+		g_cLayerGate.Close();
+	};
+
+	auto finish = [&]( bool bExclusive = false ) {
+		if( pcRoot == NULL )
+			return;
+		if( !bExclusive )
+		{
+			g_cLayerGate.Unlock();
+			closeGate();
+		}
+		if( nPending == DRC_INVALIDATE_VIEW )
+		{
+			/* Invalidate() accumulates damage without changing geometry.
+			 * Keep paint ordering, including transparent children. */
+			pcRoot->UpdateIfNeeded();
+#ifdef SYLLABLE_RENDER_STATS
+			++nDamage;
+#endif
+		}
+		else
+		{
+			if( pcRoot->m_pcBitmap == g_pcScreenBitmap )
+				SrvSprite::Hide();
+			pcRoot->UpdateRegions( false );
+			SrvWindow::HandleMouseTransaction();
+			if( pcRoot->m_pcBitmap == g_pcScreenBitmap )
+				SrvSprite::Unhide();
+#ifdef SYLLABLE_RENDER_STATS
+			++nRegions;
+#endif
+		}
+		pcRoot = NULL;
+		if( !bExclusive )
+		{
+			g_cLayerGate.Open();
+			g_cLayerGate.Lock();
+		}
+	};
 
 	g_cLayerGate.Lock();
-	int nLowest = INT_MAX;
-	Layer *pcLowestLayer = NULL;
 	Layer *pcView = NULL;
 	uint nBufPos = 0;
 	
@@ -619,35 +666,16 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 			break;
 		}
 		
-		if( bViewsMoved && ( psHdr->nCmd != DRC_SET_FRAME || psHdr->nCmd != DRC_SHOW_VIEW || psHdr->nCmd != DRC_SET_DRAW_REGION || psHdr->nCmd != DRC_SET_SHAPE_REGION
-							|| psHdr->nCmd != DRC_SET_FLAGS ) )
-		{
-			bViewsMoved = false;
-
-			if( pcLowestLayer != NULL )
-			{
-				g_cLayerGate.Unlock();
-				g_cLayerGate.Close();
-				if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
-					SrvSprite::Hide();
-				pcLowestLayer->UpdateRegions( false );
-				SrvWindow::HandleMouseTransaction();
-				if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
-					SrvSprite::Unhide();
-				nLowest = INT_MAX;
-				g_cLayerGate.Open();
-				g_cLayerGate.Lock();
-			}
-			bViewsMoved = false;
-		}
-		
 		/* Only this window's dispatch thread can delete its views. Reuse
 		 * the checked target for consecutive commands in this packet. */
 		if( pcView == NULL || ( uint32_t )pcView->GetHandle() != psHdr->hViewToken )
 		{
 			pcView = FindView( psHdr->hViewToken );
 			if( pcView == NULL )
+			{
+				finish();
 				continue;
+			}
 		}
 
 		/* What moves, shows or shapes the window itself changes the list of
@@ -655,10 +683,17 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 		bool bDesktopChanges = m_pcWndBorder != NULL && pcView == m_pcTopView
 			&& ( psHdr->nCmd == DRC_SET_FRAME || psHdr->nCmd == DRC_SHOW_VIEW || psHdr->nCmd == DRC_SET_SHAPE_REGION );
 
+		uint32_t nChange = psHdr->nCmd;
+		if( nChange == DRC_INVALIDATE_RECT )
+			nChange = DRC_INVALIDATE_VIEW;
+		if( pcRoot != NULL && ( nChange != nPending || bDesktopChanges ) )
+			finish();
+		Layer *pcChanged = NULL;
+
 		if( bDesktopChanges )
 		{
 			g_cLayerGate.Unlock();
-			g_cLayerGate.Close();
+			closeGate();
 		}
 	
 		switch ( psHdr->nCmd )
@@ -677,14 +712,9 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 
 				if( pcParent != NULL )
 				{
-					if( pcView->GetLevel() < nLowest )
-					{
-						nLowest = pcParent->GetLevel();
-						pcLowestLayer = pcParent;
-					}
+					pcChanged = pcParent;
 					pcParent->SetDirtyRegFlags();
 				}
-				bViewsMoved = true;
 				break;
 			}
 		case DRC_LINE32:
@@ -704,7 +734,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 		case DRC_COPY_RECT:
 			{
 				g_cLayerGate.Unlock();
-				g_cLayerGate.Close();
+				closeGate();
 				pcView->CopyRect( ( GRndCopyRect_s * ) psHdr );
 				g_cLayerGate.Open();
 				g_cLayerGate.Lock();
@@ -759,7 +789,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 				GRndSetFont_s *psMsg = ( GRndSetFont_s * ) psHdr;
 
 				g_cLayerGate.Unlock();
-				g_cLayerGate.Close();
+				closeGate();
 				FontNode *pcFont = m_pcApp->GetFont( psMsg->hFontID );
 
 				pcView->SetFont( pcFont );
@@ -822,8 +852,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 					if( pcParent != NULL )
 					{	/* Window is attached to desktop */
 						SetFrame( psMsg->cFrame );
-						nLowest = 0;
-						pcLowestLayer = pcParent;
+						pcChanged = pcParent;
 					}
 					else
 					{	/* Window is not yet attached to desktop. In this case, change the saved positions for each desktop */
@@ -850,15 +879,21 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 
 					if( pcParent != NULL )
 					{
-						pcView->SetFrame( psMsg->cFrame + pcParent->GetScrollOffset() );
-						if( pcView->GetLevel() < nLowest )
-						{
-							nLowest = pcParent->GetLevel();
-							pcLowestLayer = pcParent;
-						}
+						Rect cFrame = psMsg->cFrame + pcParent->GetScrollOffset();
+						/* MoveChilds copies within the same bitmap. Never let
+						 * one sibling overwrite another's source pixels. The
+						 * bounding box may flush early but costs no allocation. */
+						IRect cArea = pcView->GetIFrame() | IRect( cFrame );
+						if( pcRoot != NULL && ( pcRoot != pcParent || cMoves.DoIntersect( cArea ) ) )
+							finish();
+						if( pcRoot == NULL )
+							cMoves = cArea;
+						else
+							cMoves |= cArea;
+						pcView->SetFrame( cFrame );
+						pcChanged = pcParent;
 					}
 				}
-				bViewsMoved = true;
 				break;
 			}
 		case DRC_SHOW_VIEW:
@@ -883,8 +918,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 
 					if( pcParent != NULL )
 					{	// Cant show not attached to a desktop
-						nLowest = 0;
-						pcLowestLayer = pcParent;
+						pcChanged = pcParent;
 					}
 				}
 				else
@@ -894,15 +928,10 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 					if( pcParent != NULL )
 					{
 						pcView->Show( psMsg->bVisible );
-						if( pcParent->GetLevel() < nLowest )
-						{
-							nLowest = pcParent->GetLevel();
-							pcLowestLayer = pcParent;
-						}
+						pcChanged = pcParent;
 					}
 					
 				}
-				bViewsMoved = true;
 				break;
 			}
 
@@ -911,7 +940,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 				GRndScrollView_s *psMsg = static_cast < GRndScrollView_s * >( psHdr );
 
 				g_cLayerGate.Unlock();
-				g_cLayerGate.Close();
+				closeGate();
 				if( pcView->m_pcBitmap == g_pcScreenBitmap )
 					SrvSprite::Hide( static_cast < IRect > ( pcView->ConvertToRoot( pcView->GetBounds() ) ) );
 				pcView->ScrollBy( psMsg->cDelta );
@@ -939,22 +968,13 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 						break;
 					}
 					pcNonTransparent->Invalidate( cRect, true );
-					if( pcNonTransparent->GetLevel() < nLowest )
-					{
-						nLowest = pcNonTransparent->GetLevel();
-						pcLowestLayer = pcNonTransparent;
-					}
+					pcChanged = pcNonTransparent;
 				}
 				else
 				{
 					pcView->Invalidate( cRect, static_cast<GRndInvalidateRect_s*>(psHdr)->m_bRecurse );
-					if( pcView->GetLevel() < nLowest )
-					{
-						nLowest = pcView->GetLevel();
-						pcLowestLayer = pcView;
-					}
+					pcChanged = pcView;
 				}
-				bViewsMoved = true;
 				break;
 			}
 		case DRC_INVALIDATE_VIEW:
@@ -969,23 +989,14 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 					break;
 				}
 				pcNonTransparent->Invalidate( true );
-				if( pcNonTransparent->GetLevel() < nLowest )
-				{
-					nLowest = pcNonTransparent->GetLevel();
-					pcLowestLayer = pcNonTransparent;
-				}
+				pcChanged = pcNonTransparent;
 				
 			}
 			else
 			{
 				pcView->Invalidate( static_cast < GRndInvalidateView_s * >( psHdr )->m_bRecurse );
-				if( pcView->GetLevel() < nLowest )
-				{
-					nLowest = pcView->GetLevel();
-					pcLowestLayer = pcView;
-				}
+				pcChanged = pcView;
 			}
-			bViewsMoved = true;
 			break;
 		case DRC_SET_DRAW_REGION:
 		case DRC_SET_SHAPE_REGION:
@@ -1005,11 +1016,7 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 				if( psHdr->nCmd == DRC_SET_DRAW_REGION )
 				{
 					pcView->SetDrawRegion( pcReg );
-					if( pcView->GetLevel() < nLowest )
-					{
-						nLowest = pcView->GetLevel();
-						pcLowestLayer = pcView;
-					}
+					pcChanged = pcView;
 				}
 				else
 				{
@@ -1025,19 +1032,35 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 						pcParent = pcView->GetParent();
 						pcView->SetShapeRegion( pcReg );
 					}
-					if( pcParent != NULL && pcParent->GetLevel() < nLowest )
-					{
-						nLowest = pcParent->GetLevel();
-						pcLowestLayer = pcParent;
-					}
+					pcChanged = pcParent;
 				}
-				bViewsMoved = true;
 				break;
 			}
 		}
 		
+		if( pcChanged != NULL )
+		{
+			/* Equal depth does not mean equal parent. Cover both
+			 * branches when the packet touches several subtrees. */
+			if( pcRoot == NULL )
+				pcRoot = pcChanged;
+			else if( pcRoot != pcChanged )
+			{
+				while( pcRoot->GetLevel() > pcChanged->GetLevel() )
+					pcRoot = pcRoot->GetParent();
+				while( pcChanged->GetLevel() > pcRoot->GetLevel() )
+					pcChanged = pcChanged->GetParent();
+				while( pcRoot != pcChanged )
+				{
+					pcRoot = pcRoot->GetParent();
+					pcChanged = pcChanged->GetParent();
+				}
+			}
+			nPending = nChange;
+		}
 		if( bDesktopChanges )
 		{
+			finish( true );
 			g_cLayerGate.Open();
 			g_cLayerGate.Lock();
 		}
@@ -1048,31 +1071,13 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 		}		
 	}
 	
-	if( bViewsMoved )
-	{
-		bViewsMoved = false;
-		if( pcLowestLayer != NULL )
-		{
-			g_cLayerGate.Unlock();
-			g_cLayerGate.Close();
-			if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
-				SrvSprite::Hide();
-			pcLowestLayer->UpdateRegions( false );
-			SrvWindow::HandleMouseTransaction();
-			if( pcLowestLayer->m_pcBitmap == g_pcScreenBitmap )
-				SrvSprite::Unhide();
-			nLowest = INT_MAX;
-			g_cLayerGate.Open();
-			g_cLayerGate.Lock();
-		}
-	}
-
+	finish();
 	g_cLayerGate.Unlock();
-	
+
 	/* Update the content of the modified layers */
 	if( m_pcWndBorder != NULL )
 	{
-		g_cLayerGate.Close();
+		closeGate();
 		
 		if( m_nPendingPaintCounter == 0 )
 		{
@@ -1084,6 +1089,11 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 		g_cLayerGate.Open();
 	}
 	
+#ifdef SYLLABLE_RENDER_STATS
+	if( nRegions || nDamage )
+		fprintf( stderr, "render commands=%d regions=%d damage=%d gate_closes=%d\n",
+			psPkt->nCount, nRegions, nDamage, nCloses );
+#endif
 	if( psPkt->hReply != -1 )
 	{
 		send_msg( psPkt->hReply, 0, NULL, 0 );

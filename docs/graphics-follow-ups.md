@@ -38,9 +38,11 @@ per-pixel permission checks. Add a new interface when its first user needs it.
 - [ ] **Scaling**. Compare a fixed-point loop with the generated row code
   in `ddriver.cpp`. Retire the writable executable buffer and its shared lock.
   Test fragments of a clipped image against the same image drawn in full.
-- [ ] **Drawing overhead**. Measure clipping, change notifications and
-  consecutive layout commands. Check the always-true chain of inequalities
-  in `SrvWindow::R_Render()` against batches changing several views.
+- [x] **Drawing command batching**. [Stage 2B](renderer-batching.md) batches
+  compatible layout changes, coalesces damage and sends one visibility
+  command per subtree. Keep the pixel, clipping and mouse tests.
+- [ ] **Drawing overhead**. Measure the remaining cost of clipping and
+  change notifications in applications with complex scenes.
 
 ## Programs and presentation
 

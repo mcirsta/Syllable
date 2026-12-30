@@ -706,7 +706,9 @@ void View::_Attached( Window * pcWindow, View * pcParent, int hHandle, int nHide
 			cReq.AddColor32( "fg_color", m->m_sFgColor );
 			cReq.AddColor32( "bg_color", m->m_sBgColor );
 			cReq.AddColor32( "er_color", m->m_sEraseColor );
-			cReq.AddInt32( "hide_count", ( hHandle == -1 ) ? m->m_nHideCount : 0 );
+			/* Layer::Added inherits the server parent's count, including
+			 * server-only changes such as minimization. Send only our own. */
+			cReq.AddInt32( "hide_count", m->m_nHideCount - ( pcParent ? pcParent->m->m_nHideCount : 0 ) );
 			cReq.AddPoint( "scroll_offset", m->m_cScrollOffset );
 
 			Message cReply;
@@ -960,20 +962,6 @@ void View::_IncHideCount( bool bVisible )
 	{
 		m->m_nHideCount++;
 	}
-	
-	Window *pcWindow = GetWindow();
-	if( pcWindow != NULL )
-	{
-		GRndShowView_s *psCmd;
-
-		psCmd = ( GRndShowView_s * ) pcWindow->_AllocRenderCmd( DRC_SHOW_VIEW, this, sizeof( GRndShowView_s ) );
-
-		if( psCmd != NULL )
-		{
-			psCmd->bVisible = bVisible;
-		}
-		pcWindow->_PutRenderCmd();
-	}
 	for( View * pcChild = m->m_pcBottomChild; pcChild != NULL; pcChild = pcChild->m->m_pcHigherSibling )
 	{
 		pcChild->_IncHideCount( bVisible );
@@ -1006,15 +994,10 @@ void View::_IncHideCount( bool bVisible )
 
 void View::Show( bool bVisible )
 {
-	if( bVisible )
-	{
-		m->m_nHideCount--;
-	}
-	else
-	{
-		m->m_nHideCount++;
-	}
-	
+	/* Layer::Show recurses on the server. Mirror that locally and send
+	 * just the requested change, even for a large view hierarchy. */
+	_IncHideCount( bVisible );
+
 	Window *pcWindow = GetWindow();
 
 	if( pcWindow != NULL )
@@ -1027,10 +1010,6 @@ void View::Show( bool bVisible )
 			psCmd->bVisible = bVisible;
 		}
 		pcWindow->_PutRenderCmd();
-	}
-	for( View * pcChild = m->m_pcBottomChild; pcChild != NULL; pcChild = pcChild->m->m_pcHigherSibling )
-	{
-		pcChild->_IncHideCount( bVisible );
 	}
 	Flush();
 }
