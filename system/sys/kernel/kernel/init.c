@@ -27,6 +27,7 @@
 #include <kernel/semaphore.h>
 #include <kernel/device.h>
 #include <kernel/smp.h>
+#include <kernel/sysinfo.h>
 #include <kernel/resource.h>
 #include <kernel/time.h>
 #include <kernel/init.h>
@@ -631,6 +632,47 @@ static void run_self_tests( void )
 void init_debug_checks( void );
 #endif
 
+/* The C library can execute SSE2 before init reaches main. Check the
+ * mounted image once, independently of the boot loader and boot medium. */
+static void check_cpu_profile( void )
+{
+	const uint32 nRequired = CPU_FEATURE_MMX | CPU_FEATURE_FXSAVE | CPU_FEATURE_SSE | CPU_FEATURE_SSE2;
+	const char *pzReason = "Missing or invalid /etc/cpu-profile. Reinstall Syllable.";
+	char zProfile[6];
+	int nFile = open( "/boot/etc/cpu-profile", O_RDONLY );
+
+	if ( nFile >= 0 )
+	{
+		int nSize = read( nFile, zProfile, sizeof( zProfile ) );
+		close( nFile );
+		if ( nSize == 5 && !memcmp( zProfile, "i686\n", 5 ) )
+			return;
+		if ( nSize == 5 && !memcmp( zProfile, "sse2\n", 5 ) )
+		{
+			if ( ( g_asProcessorDescs[g_nBootCPU].pi_nFeatures & nRequired ) == nRequired )
+				return;
+			pzReason = "This installation requires SSE2. Please install the Syllable i686 edition.";
+		}
+	}
+	else
+	{
+		/* A kernel-only boot without a root keeps its usual diagnostic. */
+		nFile = open( "/boot/sbin/init", O_RDONLY );
+		if ( nFile < 0 )
+			return;
+		close( nFile );
+	}
+
+	/* Load the framebuffer console if it has not yet been opened. */
+	open( "/dev/tty1", O_RDWR );
+	dbcon_panic();
+	printk( "Cannot start Syllable: %s\n", pzReason );
+	cli();
+	smp_stop_others();
+	for ( ;; )
+		__asm__ volatile ( "hlt" );
+}
+
 static int kernel_init( void )
 {
 	g_sSysBase.ex_hInitProc = sys_get_thread_id( NULL );
@@ -699,6 +741,7 @@ static int kernel_init( void )
 	sti();
 
 	init_devices();	/* Load busmanagers */
+	check_cpu_profile();
 	
 	if( g_bSwapEnabled )
 		init_swapper(); /* Initialize swapper */

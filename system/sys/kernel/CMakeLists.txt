@@ -1267,6 +1267,7 @@ if(SYLLABLE_USERLAND)
     # must behave as a terminal. The tests above boot a copy with their
     # own files added.
     set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu-profile" CONTENT "${SYLLABLE_CPU}\n")
     set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
     # Syllable's DHCP client
     set(dhcpc_source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/dhcpc/dhcpc.c)
@@ -1347,6 +1348,7 @@ if(SYLLABLE_USERLAND)
                 ${image_dir}/root/usr/lib/syllable/dock
         ${appserver_commands}
         ${app_commands}
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/cpu-profile ${image_dir}/root/etc/cpu-profile
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd ${image_dir}/root/etc/motd
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${image_dir}/root/etc/hosts
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/../init/hostname ${image_dir}/root/etc/hostname
@@ -1381,7 +1383,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpapers_dir}/CREDITS ${image_dir}/root/usr/share/doc/wallpapers/CREDITS
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/cpu-profile ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${CMAKE_CURRENT_SOURCE_DIR}/../init/hostname
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.h
@@ -1534,6 +1536,12 @@ if(SYLLABLE_USERLAND)
             VERBATIM)
         add_custom_target(disk_image ALL DEPENDS ${image_dir}/syllable.img)
         # The disk starts with nothing given to QEMU but the disk.
+        if(SYLLABLE_CPU STREQUAL "sse2")
+            add_test(NAME cpu_reject_test COMMAND ${CMAKE_COMMAND}
+                -DDISK=${image_dir}/syllable.img
+                -DLOG=${CMAKE_CURRENT_BINARY_DIR}/cpu_reject_test.log
+                -P ${tests}/cpu_reject_test.cmake)
+        endif()
         add_test(NAME boot_disk_test COMMAND ${CMAKE_COMMAND}
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs -DAFSCP=${host_dir}/afscp
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot_disk_test
