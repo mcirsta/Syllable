@@ -595,7 +595,8 @@ int sys_execve( SysCallRegs_s *psRegs )
 		}
 	}
 
-	psThread->tr_nFlags = 0;	// clear FPU usage flags
+	discard_fpu_state();
+	psThread->tr_nFlags = 0;
 	psThread->tr_nUStackSize = MAIN_THREAD_STACK_SIZE;
 	psThread->tr_pUserStack = NULL;
 	nStackArea = create_area( "main_stack", &psThread->tr_pUserStack, psThread->tr_nUStackSize, psThread->tr_nUStackSize, AREA_FULL_ACCESS | AREA_ANY_ADDRESS | AREA_TOP_DOWN, AREA_NO_LOCK );

@@ -290,6 +290,8 @@ void init_cpuid( void );
 bool init_ap_features( int nCPU );
 extern uint32 g_nUserHwcap;
 extern uint32 g_nMxcsrMask;
+void snapshot_fpu_state( void );
+void discard_fpu_state( void );
 
 void init_descriptors( void );
 void enable_mmu( void );

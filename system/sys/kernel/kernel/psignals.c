@@ -373,10 +373,8 @@ static int restore_linux_context( SysCallRegs_s *psRegs, const uint32 *pUserCont
 	psRegs->ecx = anContext[10];
 	psRegs->eip = anContext[14];
 	psRegs->eflags = ( psRegs->eflags & ~EFLG_USER ) | ( anContext[16] & EFLG_USER );
-	if ( anContext[19] != 0 )
-	{
-		restore_i387( ( struct _fpstate * )anContext[19] );
-	}
+	/* A handler may be the first FPU user of this thread. */
+	restore_i387( ( struct _fpstate * )anContext[19] );
 	psRegs->orig_eax = -1;	/* Disable syscall checks */
 	return ( anContext[11] );
 }

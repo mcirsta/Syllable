@@ -18,6 +18,7 @@
  */
 
 #include <kernel/types.h>
+#include <kernel/irq.h>
 #include <kernel/kdebug.h>
 #include <atheos/sigcontext.h>
 #include <posix/errno.h>
@@ -48,7 +49,10 @@ static inline unsigned long twd_fxsr_to_i387( struct i3FXSave_t *fxsave )
 	{
 		if ( twd & 0x1 )
 		{
-			st = (struct _fpxreg *) FPREG_ADDR( fxsave, i );
+			/* The tag bits use physical register numbers, while the
+			 * saved slots start with ST(0), at TOP. */
+			int slot = ( i + 8 - ( ( fxsave->swd >> 11 ) & 7 ) ) & 7;
+			st = (struct _fpxreg *) FPREG_ADDR( fxsave, slot );
 
 			switch ( st->exponent & 0x7fff )
 			{
@@ -129,8 +133,39 @@ static inline void save_i387_fxsave( struct _fpstate *buf, Thread_s *psThread )
 
 static inline void save_i387_fsave( struct _fpstate *buf, Thread_s *psThread )
 {
-	psThread->tc_FPUState.fpu_sFSave.status = psThread->tc_FPUState.fpu_sFSave.swd;
+	/* The high half is the signal frame's legacy magic. */
+	psThread->tc_FPUState.fpu_sFSave.status = 0xffff0000u | ( psThread->tc_FPUState.fpu_sFSave.swd & 0xffff );
 	memcpy_to_user( buf, &psThread->tc_FPUState.fpu_sFSave, sizeof( struct i3FSave_t ) );
+}
+
+/* The scheduler can save the registers and set TS. Keep the dirty
+ * test and the operation on the live registers on the same CPU. */
+void snapshot_fpu_state( void )
+{
+	uint32 nFlags = cli();
+	Thread_s *psThread = CURRENT_THREAD;
+	if ( psThread->tr_nFlags & TF_FPU_DIRTY )
+	{
+		save_fpu_state( &psThread->tc_FPUState );
+		psThread->tr_nFlags &= ~TF_FPU_DIRTY;
+		stts();
+	}
+	put_cpu_flags( nFlags );
+}
+
+/* No previous context is to survive exec or a signal handler. Arrange
+ * for first use to initialize or reload the registers, even without a switch. */
+void discard_fpu_state( void )
+{
+	uint32 nFlags = cli();
+	Thread_s *psThread = CURRENT_THREAD;
+	if ( psThread->tr_nFlags & TF_FPU_DIRTY )
+	{
+		__asm__ __volatile__( "fnclex; fwait" );
+		stts();
+	}
+	psThread->tr_nFlags &= ~( TF_FPU_USED | TF_FPU_DIRTY );
+	put_cpu_flags( nFlags );
 }
 
 int save_i387( struct _fpstate *buf )
@@ -141,16 +176,8 @@ int save_i387( struct _fpstate *buf )
 		return ( 0 );
 	}
 
-	// This will cause a "finit" to be triggered by the next
-	// attempted FPU operation by the current thread.
+	snapshot_fpu_state();
 	psThread->tr_nFlags &= ~TF_FPU_USED;
-	
-	if ( psThread->tr_nFlags & TF_FPU_DIRTY )
-	{
-		save_fpu_state( &psThread->tc_FPUState );
-		psThread->tr_nFlags &= ~TF_FPU_DIRTY;
-		stts();
-	}
 
 	if ( g_asProcessorDescs[g_nBootCPU].pi_bHaveFXSR )
 		save_i387_fxsave( buf, psThread );
@@ -216,7 +243,8 @@ static inline void restore_i387_fxsave( struct _fpstate *buf, Thread_s *psThread
 {
 	memcpy_from_user( &psThread->tc_FPUState.fpu_sFXSave, &buf->_fxsr_env[0], sizeof( struct i3FXSave_t ) );
 	// mxcsr reserved bits must be masked to zero for security reasons
-	psThread->tc_FPUState.fpu_sFXSave.mxcsr &= 0x0000ffbf;
+	psThread->tc_FPUState.fpu_sFXSave.mxcsr &= g_nMxcsrMask;
+	psThread->tc_FPUState.fpu_sFXSave.mxcsr_mask = g_nMxcsrMask;
 	convert_fxsr_from_user( &psThread->tc_FPUState.fpu_sFXSave, buf );
 }
 
@@ -228,12 +256,9 @@ static inline void restore_i387_fsave( struct _fpstate *buf, Thread_s *psThread 
 void restore_i387( struct _fpstate *buf )
 {
 	Thread_s *psThread = CURRENT_THREAD;
-	if ( psThread->tr_nFlags & TF_FPU_DIRTY )
-	{
-		__asm__ __volatile__( "fnclex; fwait" );
-		psThread->tr_nFlags &= ~TF_FPU_DIRTY;
-		stts();
-	}
+	discard_fpu_state();
+	if ( buf == NULL )
+		return;
 
 	if ( g_asProcessorDescs[g_nBootCPU].pi_bHaveFXSR )
 		restore_i387_fxsave( buf, psThread );

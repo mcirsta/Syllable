@@ -680,6 +680,9 @@ function(add_musl_program_test name program)
         set(test ${name}_smp_test)
         set(cpus -DCPUS=${MUSL_TEST_CPUS})
     endif()
+    if(MUSL_TEST_VARIANT)
+        set(test ${name}_${MUSL_TEST_VARIANT}_test)
+    endif()
     set(expect ${name})
     if(MUSL_TEST_EXPECT)
         set(expect ${MUSL_TEST_EXPECT})
@@ -697,6 +700,7 @@ function(add_musl_program_test name program)
         -DPROGRAM=${program}
         "-DEXTRA=${ARGN}"
         "-DHARDWARE=${MUSL_TEST_HARDWARE}"
+        "-DCPU_MODEL=${MUSL_TEST_CPU_MODEL}"
         "-DHOSTS=${MUSL_TEST_HOSTS}"
         "-DDRIVER=${MUSL_TEST_DRIVER}"
         "-DINJECT=${MUSL_TEST_INJECT}"
@@ -722,6 +726,34 @@ if(SYLLABLE_USERLAND)
     add_musl_test(permissions)
     add_musl_test(processes)
     add_musl_test(signals)
+    add_musl_test(cpu_state)
+    # musl reads AT_HWCAP on two paths: static startup and the ELF loader.
+    set(tests ${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests)
+    set(cpu_dynamic ${CMAKE_CURRENT_BINARY_DIR}/cpu_state_dynamic_test/cpu_state)
+    add_custom_command(OUTPUT ${cpu_dynamic}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/cpu_state_dynamic_test
+        COMMAND ${SYLLABLE_CC} -fPIE -pie ${SYLLABLE_OPT} -Wall -o ${cpu_dynamic} ${tests}/cpu_state.c
+        DEPENDS ${tests}/cpu_state.c ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_GCC} ${SYLLABLE_HEADER_FILES}
+        VERBATIM)
+    add_custom_target(cpu_state_dynamic ALL DEPENDS ${cpu_dynamic})
+    set(MUSL_TEST_VARIANT dynamic)
+    add_musl_program_test(cpu_state ${cpu_dynamic})
+    unset(MUSL_TEST_VARIANT)
+    if(SYLLABLE_CPU STREQUAL "i686")
+        # x87 alone, MMX/FXSAVE without SSE, and SSE without SSE2.
+        set(MUSL_TEST_CPUS 1)
+        foreach(model IN ITEMS x87 pentium2 pentium3)
+            set(MUSL_TEST_VARIANT ${model})
+            set(MUSL_TEST_CPU_MODEL ${model})
+            if(model STREQUAL "x87")
+                set(MUSL_TEST_CPU_MODEL pentium2,mmx=off,fxsr=off)
+            endif()
+            add_musl_program_test(cpu_state ${CMAKE_CURRENT_BINARY_DIR}/cpu_state_test/cpu_state)
+        endforeach()
+        unset(MUSL_TEST_CPU_MODEL)
+        unset(MUSL_TEST_VARIANT)
+        unset(MUSL_TEST_CPUS)
+    endif()
     # cpu_time_test: the processor time of a busy program goes on
     add_musl_test(cpu_time)
     add_musl_test(pty)

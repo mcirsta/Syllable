@@ -718,13 +718,7 @@ static thread_id do_fork( SysCallRegs_s *psRegs, const char *pzName, uint32 nSta
 	/* Copy FPU state and flags */
 	if ( psParentThread->tr_nFlags & TF_FPU_USED )
 	{
-		if ( psParentThread->tr_nFlags & TF_FPU_DIRTY )
-		{
-			save_fpu_state( &psParentThread->tc_FPUState );
-			psParentThread->tr_nFlags &= ~TF_FPU_DIRTY;
-			stts();
-		}
-		
+		snapshot_fpu_state();
 		memcpy( &psNewThread->tc_FPUState, &psParentThread->tc_FPUState, sizeof( union i3FPURegs_u ) );
 	}
 	psNewThread->tr_nFlags = psParentThread->tr_nFlags;
