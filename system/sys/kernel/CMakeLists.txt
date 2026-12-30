@@ -573,25 +573,71 @@ add_test(NAME usb_queue_test COMMAND ${CMAKE_COMMAND}
 # add_musl_test(name) builds kernel/tests/<name>.c; <name>_test.sh runs it
 # as the start-up script of that CD and the output must contain the text of
 # <name>_test.expect.
-set(MUSL_PREFIX "" CACHE PATH "Where our musl for i386 is installed")
+# Both profiles use i386-linux-musl. The compiler defaults and its runtime
+# libraries differ. Sub-builds cache their compilers, so never switch a
+# configured tree to another profile.
+set(SYLLABLE_CPU "sse2" CACHE STRING "32-bit userspace CPU profile")
+set_property(CACHE SYLLABLE_CPU PROPERTY STRINGS i686 sse2)
+if(NOT SYLLABLE_CPU MATCHES "^(i686|sse2)$")
+    message(FATAL_ERROR "SYLLABLE_CPU must be i686 or sse2")
+endif()
+if(DEFINED BUILD_TREE_CPU AND NOT BUILD_TREE_CPU STREQUAL SYLLABLE_CPU)
+    message(FATAL_ERROR "This build tree is for ${BUILD_TREE_CPU}. Use a separate build directory for ${SYLLABLE_CPU}.")
+endif()
 set(SYLLABLE_BASH_SOURCE "" CACHE PATH "Patched bash source, from tools/fetch-bash.sh")
 set(SYLLABLE_TOYBOX_SOURCE "" CACHE PATH "toybox source, from tools/fetch-toybox.sh")
-set(SYLLABLE_GCC_PREFIX "" CACHE PATH "GCC for i386-linux-musl, from tools/build-gcc.sh")
 set(SYLLABLE_LIBS_SOURCE "" CACHE PATH "zlib, libpng, FreeType and libjpeg-turbo source, from tools/fetch-libs.sh")
 set(SYLLABLE_TZDATA_SOURCE "" CACHE PATH "The time-zone database, from tools/fetch-tzdata.sh")
-if(MUSL_PREFIX AND SYLLABLE_GCC_PREFIX AND SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE AND SYLLABLE_LIBS_SOURCE AND SYLLABLE_TZDATA_SOURCE)
+set(SYLLABLE_TOOLCHAINS "" CACHE PATH "Directory given to build-musl.sh and build-gcc.sh")
+if(DEFINED CACHE{MUSL_PREFIX} OR DEFINED CACHE{SYLLABLE_GCC_PREFIX})
+    message(FATAL_ERROR "Use a fresh build directory with -DSYLLABLE_TOOLCHAINS=DIR and -DSYLLABLE_CPU=i686 or sse2")
+endif()
+if(SYLLABLE_TOOLCHAINS)
+    set(profile_dir "${SYLLABLE_TOOLCHAINS}/${SYLLABLE_CPU}")
+    set(MUSL_PREFIX "${profile_dir}/musl-i386")
+    set(SYLLABLE_GCC_PREFIX "${profile_dir}/gcc-i386")
+    foreach(prefix IN ITEMS "${MUSL_PREFIX}" "${SYLLABLE_GCC_PREFIX}")
+        if(NOT EXISTS "${prefix}/syllable-cpu")
+            message(FATAL_ERROR "Missing ${SYLLABLE_CPU} toolchain in ${prefix}. See docs/cpu-builds.md")
+        endif()
+        file(STRINGS "${prefix}/syllable-cpu" profile)
+        if(NOT profile STREQUAL SYLLABLE_CPU)
+            message(FATAL_ERROR "Expected ${SYLLABLE_CPU} in ${prefix}, found ${profile}")
+        endif()
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${prefix}/syllable-cpu")
+    endforeach()
+    if(NOT (SYLLABLE_BASH_SOURCE AND SYLLABLE_TOYBOX_SOURCE AND SYLLABLE_LIBS_SOURCE AND SYLLABLE_TZDATA_SOURCE))
+        message(FATAL_ERROR "The desktop build needs bash, toybox, libraries and tzdata. See docs/cpu-builds.md")
+    endif()
     set(SYLLABLE_USERLAND yes)
     # the build host's compiler of time zones, of its tzdata package
     find_program(ZIC zic PATHS /usr/sbin REQUIRED)
     # The compiler finds its musl where it was built against it: that has
     # to be the musl in MUSL_PREFIX.
     execute_process(COMMAND ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-gcc -print-sysroot
-        OUTPUT_VARIABLE gcc_sysroot OUTPUT_STRIP_TRAILING_WHITESPACE)
+        OUTPUT_VARIABLE gcc_sysroot OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     file(REAL_PATH "${gcc_sysroot}" gcc_sysroot)
     file(REAL_PATH "${MUSL_PREFIX}" musl_prefix)
     if(NOT gcc_sysroot STREQUAL musl_prefix)
         message(FATAL_ERROR "${SYLLABLE_GCC_PREFIX} was built against the musl in ${gcc_sysroot}, not in MUSL_PREFIX (${musl_prefix})")
     endif()
+    # Check what both drivers actually emit by default, including after
+    # restoring a compiler cache. Both targets must still use the i386 ABI.
+    set(drivers gcc g++)
+    set(languages c c++)
+    foreach(driver lang IN ZIP_LISTS drivers languages)
+        set(compiler "${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-${driver}")
+        execute_process(COMMAND "${compiler}" -x ${lang} -dM -E /dev/null
+            OUTPUT_VARIABLE macros COMMAND_ERROR_IS_FATAL ANY)
+        if(NOT macros MATCHES "#define __i386__ " OR
+           (SYLLABLE_CPU STREQUAL "i686" AND
+            (NOT macros MATCHES "#define __i686__ " OR macros MATCHES "#define __(MMX|SSE|SSE2)__ ")) OR
+           (SYLLABLE_CPU STREQUAL "sse2" AND NOT macros MATCHES "#define __SSE2__ "))
+            message(FATAL_ERROR "${compiler} does not target 32-bit ${SYLLABLE_CPU}")
+        endif()
+    endforeach()
+    set(BUILD_TREE_CPU "${SYLLABLE_CPU}" CACHE INTERNAL "CPU profile of the configured sub-builds")
+    message(STATUS "Syllable userspace: ${SYLLABLE_CPU} (${profile_dir})")
 endif()
 set(SYLLABLE_IMAGE_ROOT ${CMAKE_CURRENT_BINARY_DIR}/image/root)
 # Our own <linux/...> headers, which musl's include.

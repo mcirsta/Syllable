@@ -35,6 +35,8 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     container: archlinux:latest
+    env:
+      SYLLABLE_CPU: sse2
     steps:
       - name: Install the tools
         run: pacman -Syu --noconfirm gcc cmake ninja nasm qemu-system-x86 git make patch diffutils curl xorriso mtools dosfstools tzdata python
@@ -52,16 +54,16 @@ jobs:
           key: downloads-${{ hashFiles('tools/*.sha256') }}
           restore-keys: downloads-
       - name: Build the C library
-        run: tools/build-musl.sh deps
+        run: tools/build-musl.sh deps "$SYLLABLE_CPU"
       # GCC for i386-linux-musl takes long to build: it is kept, and built
       # again only when its version, its script or our musl change
       - name: Keep the compiler
         uses: actions/cache@v6
         with:
-          path: deps/gcc-i386
-          key: gcc-${{ hashFiles('tools/build-gcc.sh', 'tools/build-musl.sh', 'tools/gcc-patches/*', 'tools/gcc-*.sha256', 'tools/binutils-*.sha256', 'tools/musl.rev', 'tools/ssp_nonshared.c') }}
+          path: deps/${{ env.SYLLABLE_CPU }}/gcc-i386
+          key: gcc-${{ env.SYLLABLE_CPU }}-${{ hashFiles('tools/cpu-profile.sh', 'tools/build-gcc.sh', 'tools/build-musl.sh', 'tools/gcc-patches/*', 'tools/gcc-*.sha256', 'tools/binutils-*.sha256', 'tools/musl.rev', 'tools/ssp_nonshared.c') }}
       - name: Build the compiler
-        run: test -x deps/gcc-i386/bin/i386-linux-musl-g++ || tools/build-gcc.sh deps
+        run: test -f deps/"$SYLLABLE_CPU"/gcc-i386/syllable-cpu || tools/build-gcc.sh deps "$SYLLABLE_CPU"
       - name: Fetch bash, toybox, the libraries and the time zones
         run: |
           tools/fetch-bash.sh deps
@@ -82,8 +84,8 @@ jobs:
       - name: Configure
         run: >
           cmake -S system/sys/kernel -B build -G Ninja
-          -DMUSL_PREFIX=$PWD/deps/musl-i386
-          -DSYLLABLE_GCC_PREFIX=$PWD/deps/gcc-i386
+          -DSYLLABLE_TOOLCHAINS=$PWD/deps
+          -DSYLLABLE_CPU="$SYLLABLE_CPU"
           -DSYLLABLE_BASH_SOURCE=$PWD/deps/bash-5.3
           -DSYLLABLE_TOYBOX_SOURCE=$PWD/deps/toybox-0.8.15
           -DSYLLABLE_LIBS_SOURCE=$PWD/deps
