@@ -63,6 +63,8 @@ opened()
 }
 
 started start
+say '/boot/desk snapshot; echo snapshot$((2+$?))\n'
+expect 'snapshot2'
 terminal first
 idle 5 2 appserver registrar Dock desktop
 

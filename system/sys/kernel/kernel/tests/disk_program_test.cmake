@@ -2,7 +2,8 @@
 # (DISK), for what only that system has: the screen that Limine left in a
 # graphics mode, which QEMU's -kernel does not set, and QEMU's monitor.
 # PROGRAM, if given, is put on a copy of the disk's root (AFSCP) as /NAME,
-# where NAME is its file name, and the shell on the serial port runs what
+# where NAME is its file name. PROGRAMS adds several in one boot.
+# The shell on the serial port runs what
 # TALK, a script for image_talk.sh, says. QEMU_ARGS are added to QEMU's command,
 # and TALK_ENV (NAME=VALUE) to TALK's environment. The screen has a shell,
 # or the desktop with DESKTOP.
@@ -30,13 +31,16 @@ if(NOT DESKTOP)
 endif()
 # the root starts 17 MiB into the disk
 if(DEFINED PROGRAM)
-    get_filename_component(name ${PROGRAM} NAME)
-    execute_process(COMMAND ${AFSCP} -o 17825792 ${WORK}/disk.img put ${PROGRAM} /${name}
+    list(APPEND PROGRAMS "${PROGRAM}")
+endif()
+foreach(program IN LISTS PROGRAMS)
+    get_filename_component(name "${program}" NAME)
+    execute_process(COMMAND ${AFSCP} -o 17825792 ${WORK}/disk.img put "${program}" /${name}
         RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
     if(NOT result EQUAL 0)
         message(FATAL_ERROR "afscp could not put the program on the disk:\n${output}")
     endif()
-endif()
+endforeach()
 separate_arguments(qemu_args UNIX_COMMAND "${QEMU_ARGS}")
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env QEMU_MONITOR=1 ${TALK_ENV}

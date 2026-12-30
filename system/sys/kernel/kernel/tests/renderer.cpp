@@ -350,6 +350,9 @@ int main( int argc, char **argv )
 		return 1;
 	auto &selected = pixels::selectOps( info.nCPUType );
 	printf( "renderer CPU %x selected %s\n", info.nCPUType, &selected == &pixels::sse2 ? "SSE2" : "fallback" );
+	printf( "CPU paths MMX=%d FXSR=%d SSE=%d SSE2=%d\n",
+	        !!( info.nCPUType & CPU_FEATURE_MMX ), !!( info.nCPUType & CPU_FEATURE_FXSAVE ),
+	        !!( info.nCPUType & CPU_FEATURE_SSE ), !!( info.nCPUType & CPU_FEATURE_SSE2 ) );
 	if( &pixels::selectOps( 0 ) != &pixels::fallback ||
 	    &pixels::selectOps( CPU_FEATURE_SSE2 ) != &pixels::fallback ||
 	    !check( pixels::fallback ) || !check( selected ) )

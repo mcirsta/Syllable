@@ -1589,6 +1589,9 @@ if(SYLLABLE_USERLAND)
                 -DLOG=${CMAKE_CURRENT_BINARY_DIR}/cpu_reject_test.log
                 -P ${tests}/cpu_reject_test.cmake)
         endif()
+        if(CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT SYLLABLE_LOCK_ORDER)
+            include(${tests}/cpu_release.cmake)
+        endif()
         add_test(NAME boot_disk_test COMMAND ${CMAKE_COMMAND}
             -DDISK=${image_dir}/syllable.img -DFSCK=${host_dir}/fsck.afs -DAFSCP=${host_dir}/afscp
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/boot_disk_test
@@ -1669,7 +1672,7 @@ if(SYLLABLE_USERLAND)
                 VERBATIM)
             add_custom_target(disk_program_${name} ALL DEPENDS ${program})
         endforeach()
-        add_disk_program_test(renderer_test renderer renderer)
+        add_disk_program_test(renderer_test renderer renderer -DTALK_ENV=EXPECTED_RENDERER=SSE2)
         add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/renderer
             APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/ddriver_mmx.cpp

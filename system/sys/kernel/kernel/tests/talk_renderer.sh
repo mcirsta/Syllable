@@ -6,4 +6,7 @@ else
 	say '/boot/renderer; echo done$((1+1))\n'
 fi
 expect 'done2' 150
+if [ -n "$EXPECTED_RENDERER" ]; then
+	grep -q "renderer CPU .* selected $EXPECTED_RENDERER" "$out" || failed="expected $EXPECTED_RENDERER drawing"
+fi
 grep -q 'renderer finished' "$out" || failed="renderer test failed"

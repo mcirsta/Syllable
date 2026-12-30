@@ -1,6 +1,8 @@
 /* For aclock_test, dock_test, desktop_test, folders_test, aview_test,
  * settings_test and admin_test: what their talks need of the desktop that no
  * program of the system has.
+ *   desk snapshot
+ *      prints guest uptime and used memory after the desktop is visible
  *   desk waits SECONDS PROGRAM...
  *	prints how often the threads of each program went to sleep in that
  *	time, which is how often something woke them
@@ -66,6 +68,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <syllable/sysinfo.h>
 
 #include <algorithm>
 #include <map>
@@ -617,6 +620,14 @@ static int admin( const char *pzUser, const char *pzPassword, char **apzTasks )
 
 int main( int argc, char **argv )
 {
+	if ( argc == 2 && strcmp( argv[1], "snapshot" ) == 0 )
+	{
+		system_info sInfo;
+		if ( get_system_info( &sInfo ) < 0 )
+			return 1;
+		printf( "desktop uptime_ms=%lld used_KiB=%d\n", get_ms(), ( sInfo.nMaxPages - sInfo.nFreePages ) * 4 );
+		return 0;
+	}
 	if ( argc >= 4 && strcmp( argv[1], "waits" ) == 0 )
 	{
 		return ( waits( atoi( argv[2] ), argv + 3 ) < 0 );
@@ -683,7 +694,7 @@ int main( int argc, char **argv )
 		return ( picture( argv[2], atoi( argv[3] ), atoi( argv[4] ), argc > 5 ? atoi( argv[5] ) : 100,
 				argc > 6 ? atoi( argv[6] ) : atoi( argv[4] ) ) );
 	}
-	fprintf( stderr, "Usage: desk waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off |\n"
+	fprintf( stderr, "Usage: desk snapshot | waits SECONDS PROGRAM... | pid PROGRAM | icon PROGRAM | minimize | logout | off |\n"
 		"       copy|move|replace|keep NEW OLD | delete PATH |\n"
 		"       admin USER PASSWORD|- [zone NAME|time SECONDS|add LOGIN NAME PASSWORD admin|user|\n"
 		"             edit LOGIN NAME admin|user|delete LOGIN|password LOGIN NEW|change OLD NEW|\n"
