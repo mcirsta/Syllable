@@ -41,7 +41,7 @@ enum {
 };
 uint32 g_nUserHwcap;
 uint32 g_nMxcsrMask;
-static bool g_bRequireRdrand;
+static bool g_bRdrand, g_bRdseed;
 
 extern uint32 g_anKernelStackEnd[];
 extern bool g_bDisableSMP;
@@ -55,9 +55,20 @@ extern bool g_bDisableSMP;
 void read_cpu_id( unsigned int nReg, unsigned int *pData )
 {
 	/* Read CPU ID */
-	__asm __volatile( "cpuid" : "=a"( pData[0] ), "=b"( pData[1] ), "=c"( pData[2] ), "=d"( pData[3] ):"0"( nReg ) );
+	__asm __volatile( "cpuid" : "=a"( pData[0] ), "=b"( pData[1] ), "=c"( pData[2] ), "=d"( pData[3] ):"0"( nReg ), "2"( 0 ) );
 }
 
+
+/* libstdc++ chooses a random_device function using local CPUID and can
+ * call it on another CPU later. Match both flags in both directions. */
+static bool has_rdseed( uint32 nMaxLeaf )
+{
+	uint32 anRegs[4];
+	if ( nMaxLeaf < 7 )
+		return false;
+	read_cpu_id( 7, anRegs );
+	return ( anRegs[1] & ( 1u << 18 ) ) != 0;
+}
 
 static uint32 user_hwcap( uint32 nEDX )
 {
@@ -110,7 +121,7 @@ bool init_ap_features( int nCPU )
 	read_cpu_id( 1, anRegs );
 	nCaps = user_hwcap( anRegs[3] );
 	if ( ( nCaps & g_nUserHwcap ) != g_nUserHwcap ||
-	     ( g_bRequireRdrand && !( anRegs[2] & ( 1u << 30 ) ) ) )
+	     ( ( anRegs[2] & ( 1u << 30 ) ) != 0 ) != g_bRdrand )
 		return false;
 	if ( nCaps & HW_SSE )
 		nExtra &= ~CPU_FEATURE_MMX2;
@@ -126,6 +137,8 @@ bool init_ap_features( int nCPU )
 			return false;
 	}
 	read_cpu_id( 0, anRegs );
+	if ( has_rdseed( anRegs[0] ) != g_bRdseed )
+		return false;
 	if ( anRegs[0] >= 6 )
 	{
 		read_cpu_id( 6, anRegs );
@@ -177,7 +190,8 @@ void init_cpuid( void )
 		g_nUserHwcap = user_hwcap( nRegs2[3] );
 		if ( ( g_nUserHwcap & HW_BASE ) != HW_BASE )
 			panic( "Syllable needs i686 with FPU, TSC, CMPXCHG8B and CMOV" );
-		g_bRequireRdrand = ( nRegs2[2] & ( 1u << 30 ) ) != 0;
+		g_bRdseed = has_rdseed( nRegs[0] );
+		g_bRdrand = ( nRegs2[2] & ( 1u << 30 ) ) != 0;
 		g_asProcessorDescs[g_nBootCPU].pi_nFamily = CPUID_FAMILY;
 		g_asProcessorDescs[g_nBootCPU].pi_nModel = CPUID_MODEL;		
 		if( CPUID_FAMILY == 0x0F )
