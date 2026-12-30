@@ -1517,7 +1517,7 @@ if(SYLLABLE_USERLAND)
             -DTALK_ENV=MOVED=225,90 "-DQEMU_ARGS=-usb -device usb-mouse -device usb-kbd"
             -P ${tests}/disk_program_test.cmake)
         # programs in C++, linked with the image's libsyllable.so.8
-        foreach(name window desk crowd bitmap_access drawbench)
+        foreach(name window desk crowd bitmap_access drawbench renderer)
             set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             add_custom_command(OUTPUT ${program}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
@@ -1529,6 +1529,9 @@ if(SYLLABLE_USERLAND)
                 VERBATIM)
             add_custom_target(disk_program_${name} ALL DEPENDS ${program})
         endforeach()
+        add_disk_program_test(renderer_test renderer renderer)
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/renderer
+            APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h)
         # Only tools/benchmark-drawing.sh needs the timed workload.
         set_property(TARGET disk_program_drawbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         # a program with a window on that server

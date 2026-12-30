@@ -43,6 +43,7 @@ using namespace os;
 #define RAS_OFFSET16( ptr, x, y, bpl ) ((uint16_t*)(((uint8_t*)(ptr)) + (x*2) + (y) * (bpl)))
 #define RAS_OFFSET32( ptr, x, y, bpl ) ((uint32_t*)(((uint8_t*)(ptr)) + (x*4) + (y) * (bpl)))
 
+#include "pixels.h"
 #include "ddriver_mmx.cpp"
 
 Color32_s g_asDefaultPallette[] = {
@@ -305,6 +306,7 @@ Color32_s g_asDefaultPallette[] = {
 };
 
 static bool g_bUseMMX = false;
+static const pixels::Ops *g_psPixels = &pixels::fallback;
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -319,11 +321,13 @@ DisplayDriver::DisplayDriver():m_cCursorHotSpot( 0, 0 )
 	m_pcMouseSprite = NULL;
 	m_psFirstMemObj = NULL;
 
-	/* Get system information and check if we have MMX support */
+	/* Conversions, glyphs and blending still use the MMX helpers. */
 	system_info sSysInfo;
-
-	if( get_system_info( &sSysInfo ) == 0 && sSysInfo.nCPUType & CPU_FEATURE_MMX )
-		g_bUseMMX = true;
+	if( get_system_info( &sSysInfo ) == 0 )
+	{
+		g_bUseMMX = ( sSysInfo.nCPUType & CPU_FEATURE_MMX ) != 0;
+		g_psPixels = &pixels::selectOps( sSysInfo.nCPUType );
+	}
 }
 
 //----------------------------------------------------------------------------
@@ -548,22 +552,7 @@ void DisplayDriver::FillBlit16( uint16_t *pDst, int nMod, int W, int H, uint16_t
 
 void DisplayDriver::FillBlit32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor )
 {
-	if( g_bUseMMX )
-	{
-		mmx_fill32( pDst, nMod, W, H, nColor );
-		emms();
-		return;
-	}
-	
-	int X, Y;
-	for( Y = 0; Y < H; ++Y )
-	{
-		for( X = 0; X < W; ++X )
-		{
-			*pDst++ = nColor;
-		}
-		pDst += nMod;
-	}
+	g_psPixels->fill( pDst, ( W + nMod ) * 4, W, H, nColor );
 }
 
 void DisplayDriver::FillAlpha16( uint16_t *pDst, int nMod, int W, int H, uint32_t nColor )
@@ -686,180 +675,18 @@ bool DisplayDriver::FillRect( SrvBitmap * pcBitmap, const IRect & cRect, const C
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
-static inline void Blit( uint8_t *Src, uint8_t *Dst, int SMod, int DMod, int W, int H, bool Rev )
+static inline void copy_bitmap( SrvBitmap *dst, SrvBitmap *src, const IRect &rect, const IPoint &pos, int pixelSize )
 {
-	int i;
-	int X, Y;
-	uint32_t *LSrc;
-	uint32_t *LDst;
+	int width = ( rect.Width() + 1 ) * pixelSize;
+	int height = rect.Height() + 1;
+	uint8_t *d = dst->m_pRaster + pos.y * dst->m_nBytesPerLine + pos.x * pixelSize;
+	uint8_t *s = src->m_pRaster + rect.top * src->m_nBytesPerLine + rect.left * pixelSize;
 
-	if( Rev )
-	{
-		if( g_bUseMMX )
-		{
-			Src -= W - 1;
-			Dst -= W - 1;
-			DMod += W;
-			SMod += W;
-			for( Y = 0; Y < H; ++Y )
-			{
-				mmx_revcpy( Dst, Src, W );
-				Dst -= DMod;
-				Src -= SMod;
-			}
-			return;
-		}
-
-		for( Y = 0; Y < H; Y++ )
-		{
-			for( X = 0; ( X < W ) && ( ( uint32_t ( Src - 7 ) )&7 ); X++ )
-			{
-				*Dst-- = *Src--;
-			}
-
-			LSrc = ( uint32_t * )( ( ( uint32_t )Src ) - 7 );
-			LDst = ( uint32_t * )( ( ( uint32_t )Dst ) - 7 );
-
-			
-			i = ( W - X ) / 4;
-			X += i * 4;
-			for( ; i; i-- )
-			{
-				*LDst-- = *LSrc--;
-			}
-
-			Src = ( uint8_t * )( ( ( uint32_t )LSrc ) + 7 );
-			Dst = ( uint8_t * )( ( ( uint32_t )LDst ) + 7 );
-
-			for( ; X < W; X++ )
-			{
-				*Dst-- = *Src--;
-			}
-
-			Dst -= ( int32_t )DMod;
-			Src -= ( int32_t )SMod;
-		}
-	}
+	if( dst == src )
+		g_psPixels->move( d, s, dst->m_nBytesPerLine, width, height );
 	else
-	{
-		if( g_bUseMMX )
-		{
-			DMod += W;
-			SMod += W;
-			for( Y = 0; Y < H; ++Y )
-			{
-				mmx_memcpy( Dst, Src, W );
-				Dst += DMod;
-				Src += SMod;
-			}
-			return;
-		}
-		
-		for( Y = 0; Y < H; Y++ )
-		{
-			for( X = 0; ( X < W ) && ( ( ( uint32_t )Src ) & 7 ); ++X )
-			{
-				*Dst++ = *Src++;
-			}
-
-			LSrc = ( uint32_t * )Src;
-			LDst = ( uint32_t * )Dst;
-			
-			i = ( W - X ) / 4;
-			X += i * 4;
-
-			for( ; i; i-- )
-			{
-				*LDst++ = *LSrc++;
-			}
-
-			Src = ( uint8_t * )LSrc;
-			Dst = ( uint8_t * )LDst;
-
-			for( ; X < W; X++ )
-			{
-				*Dst++ = *Src++;
-			}
-
-			Dst += DMod;
-			Src += SMod;
-		}
-	}
+		g_psPixels->copy( d, dst->m_nBytesPerLine, s, src->m_nBytesPerLine, width, height );
 }
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
-static inline void BitBlit( SrvBitmap * sbm, SrvBitmap * dbm, int sx, int sy, int dx, int dy, int w, int h )
-{
-	int Smod, Dmod;
-	int BytesPerPix = 1;
-
-	int InPtr, OutPtr;
-
-	int nBitsPerPix = BitsPerPixel( dbm->m_eColorSpc );
-
-	BytesPerPix = nBitsPerPix / 8;
-	
-	sx *= BytesPerPix;
-	dx *= BytesPerPix;
-	w *= BytesPerPix;
-
-	if( sx >= dx )
-	{
-		if( sy >= dy )
-		{
-			Smod = sbm->m_nBytesPerLine - w;
-			Dmod = dbm->m_nBytesPerLine - w;
-			InPtr = sy * sbm->m_nBytesPerLine + sx;
-			OutPtr = dy * dbm->m_nBytesPerLine + dx;
-
-			Blit( sbm->m_pRaster + InPtr, dbm->m_pRaster + OutPtr, Smod, Dmod, w, h, false );
-		}
-		else
-		{
-			Smod = -sbm->m_nBytesPerLine - w;
-			Dmod = -dbm->m_nBytesPerLine - w;
-			InPtr = ( ( sy + h - 1 ) * sbm->m_nBytesPerLine ) + sx;
-			OutPtr = ( ( dy + h - 1 ) * dbm->m_nBytesPerLine ) + dx;
-
-			Blit( sbm->m_pRaster + InPtr, dbm->m_pRaster + OutPtr, Smod, Dmod, w, h, false );
-		}
-	}
-	else
-	{
-		if( sy > dy )
-		{
-			Smod = -( sbm->m_nBytesPerLine + w );
-			Dmod = -( dbm->m_nBytesPerLine + w );
-			InPtr = ( sy * sbm->m_nBytesPerLine ) + sx + w - 1;
-			OutPtr = ( dy * dbm->m_nBytesPerLine ) + dx + w - 1;
-			Blit( sbm->m_pRaster + InPtr, dbm->m_pRaster + OutPtr, Smod, Dmod, w, h, true );
-		}
-		else
-		{
-			Smod = sbm->m_nBytesPerLine - w;
-			Dmod = dbm->m_nBytesPerLine - w;
-			InPtr = ( sy + h - 1 ) * sbm->m_nBytesPerLine + sx + w - 1;
-			OutPtr = ( dy + h - 1 ) * dbm->m_nBytesPerLine + dx + w - 1;
-			Blit( sbm->m_pRaster + InPtr, dbm->m_pRaster + OutPtr, Smod, Dmod, w, h, true );
-		}
-	}
-	if( g_bUseMMX )
-		emms();
-}
-
-//----------------------------------------------------------------------------
-// NAME:
-// DESC:
-// NOTE:
-// SEE ALSO:
-//----------------------------------------------------------------------------
-
 
 static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, const IRect & cSrcRect, const IPoint & cDstPos )
 {
@@ -875,28 +702,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			{
 			case CS_CMAP8:
 				{
-					if( pcSrc == pcDst )
-					{
-						BitBlit( pcSrc, pcDst, cSrcRect.left, cSrcRect.top, cDstPos.x, cDstPos.y, cSrcRect.Width() + 1, cSrcRect.Height(  ) + 1 );
-						break;
-					}
-
-					uint8_t *pDst = RAS_OFFSET8( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
-					int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 );
-
-					for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
-					{
-						if( g_bUseMMX )
-							mmx_memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, ( cSrcRect.right - cSrcRect.left + 1 ) );
-						else
-							memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, ( cSrcRect.right - cSrcRect.left + 1 ) );
-						pSrc += ( cSrcRect.right - cSrcRect.left + 1 );
-						pDst += ( cSrcRect.right - cSrcRect.left + 1 );
-						pSrc = ( uint8_t * )( ( ( uint8_t * )pSrc ) + nSrcModulo );
-						pDst = ( uint8_t * )( ( ( uint8_t * )pDst ) + nDstModulo );
-					}
-					if( g_bUseMMX )
-						emms();
+					copy_bitmap( pcDst, pcSrc, cSrcRect, cDstPos, 1 );
 					break;
 				}
 			case CS_RGB16:
@@ -945,39 +751,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			case CS_RGB16:
 				{
 
-					if( pcSrc == pcDst )
-					{
-						BitBlit( pcSrc, pcDst, cSrcRect.left, cSrcRect.top, cDstPos.x, cDstPos.y, cSrcRect.Width() + 1, cSrcRect.Height(  ) + 1 );
-						break;
-					}
-
-					uint16_t *pDst = RAS_OFFSET16( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
-		
-					int nDstModulo = pcDst->m_nBytesPerLine / 2;
-					int nSrcModulo = pcSrc->m_nBytesPerLine / 2;			
-					int nWidth = 2 * ( cSrcRect.right - cSrcRect.left + 1 );
-
-					if( g_bUseMMX )
-					{
-						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
-						{
-							mmx_memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );
-							pSrc += nSrcModulo;
-							pDst += nDstModulo;
-						
-						}
-						emms();
-					}				
-					else
-					{
-						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y )
-						{
-							memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );
-							pSrc += nSrcModulo;
-							pDst += nDstModulo;
-						
-						}
-					}				
+					copy_bitmap( pcDst, pcSrc, cSrcRect, cDstPos, 2 );
 					break;
 				}
 			case CS_RGB32:
@@ -1052,33 +826,7 @@ static inline void blit_convert_copy( SrvBitmap * pcDst, SrvBitmap * pcSrc, cons
 			case CS_RGB32:
 			case CS_RGBA32:
 				{
-					if( pcSrc == pcDst )
-					{
-						BitBlit( pcSrc, pcDst, cSrcRect.left, cSrcRect.top, cDstPos.x, cDstPos.y, cSrcRect.Width() + 1, cSrcRect.Height(  ) + 1 );
-						break;
-					}
-					uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
-					int nDstModulo = pcDst->m_nBytesPerLine / 4;
-					int nSrcModulo = pcSrc->m_nBytesPerLine / 4;					
-					int nWidth = 4 * ( cSrcRect.right - cSrcRect.left + 1 );
-
-					if( g_bUseMMX )
-					{
-						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y ) {
-							mmx_memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );							
-							pSrc += nSrcModulo;
-							pDst += nDstModulo;
-						}
-						emms();
-					}
-					else
-					{
-						for( int y = cSrcRect.top; y <= cSrcRect.bottom; ++y ) {
-							memcpy( ( uint8_t * )pDst, ( uint8_t * )pSrc, nWidth );
-							pSrc += nSrcModulo;
-							pDst += nDstModulo;
-						}					
-					}
+					copy_bitmap( pcDst, pcSrc, cSrcRect, cDstPos, 4 );
 					break;
 				}
 			}

@@ -28,6 +28,20 @@ per-pixel permission checks. Add a new interface when its first user needs it.
   and RGBA32. Check other formats, scaling quality and replacement while the
   Dock is running before broadening support. Keep the client's raster private.
 
+## Software renderer
+
+- [x] **Opaque fills and copies**. [Stage 2A](renderer.md) covers CPU
+  selection, RGB32 fills, same-format copies and overlapping moves.
+  Keep the guarded pixel checks and the shared-bitmap integration test.
+- [ ] **Blending and text**. Compare alpha endpoints, destination alpha
+  and glyph coverage against the existing output before replacing MMX.
+- [ ] **Scaling**. Compare a fixed-point loop with the generated row code
+  in `ddriver.cpp`. Retire the writable executable buffer and its shared lock.
+  Test fragments of a clipped image against the same image drawn in full.
+- [ ] **Drawing overhead**. Measure clipping, change notifications and
+  consecutive layout commands. Check the always-true chain of inequalities
+  in `SrvWindow::R_Render()` against batches changing several views.
+
 ## Programs and presentation
 
 - [ ] **High-performance video player** (item 150). Port the media server

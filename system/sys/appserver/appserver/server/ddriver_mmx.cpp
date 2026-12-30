@@ -32,49 +32,6 @@ static uint64_t green_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x07E007E0
 static uint64_t blue_16to32mask __attribute__ ( ( aligned( 8 ) ) ) = 0x001F001F001F001FULL;
 
 
-static inline void mmx_memcpy( uint8_t *pTo, uint8_t *pFrom, int nLen )
-{
-	int i;
-
-	for ( i = 0; i < nLen / 8; i++ )
-	{
-		movq_m2r( *pFrom, mm0 );
-		movq_r2m( mm0, *pTo );
-		pFrom += 8;
-		pTo += 8;
-	}
-
-	if ( nLen & 7 )
-		memcpy( pTo, pFrom, nLen & 7 );
-}
-
-static inline void mmx_revcpy( uint8_t *pTo, uint8_t *pFrom, int nLen )
-{
-	int i;
-
-	pFrom += nLen - 8;
-	pTo += nLen - 8;
-	for ( i = 0; i < nLen / 8; i++ )
-	{
-		movq_m2r( *pFrom, mm0 );
-		movq_r2m( mm0, *pTo );
-
-		pFrom -= 8;
-		pTo -= 8;
-	}
-	
-	if( nLen & 7 )
-	{
-		pFrom += 7;
-		pTo += 7;
-		for( i = 0; i < ( nLen & 7 ); i++ )
-		{
-			*pTo-- = *pFrom--;
-		}
-	}
-}
-
-
 /** Convert from RGB32 to RGB16 with MMX acceleration.
  * \par Description:
  * Converts one line of pixels.
@@ -228,35 +185,6 @@ static inline void mmx_rgb16_to_rgb32( uint8_t *pSrc, uint8_t *pDst, unsigned nP
 		*pD++ = ( nBGR & 0x7E0 ) >> 3 | ( nBGR & 0x7E0 ) >> 9;
 		*pD++ = ( nBGR & 0xF800 ) >> 8 | ( nBGR & 0xF800 ) >> 13;
 		*pD++ = 0xff;
-	}
-}
-
-inline void mmx_fill32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor )
-{
-	int X, Y;
-	int nAlignedWidth = W / 2;
-	bool bNonAlignedWidth = ( ( W % 2 ) != 0 );
-	
-	movd_m2r( nColor, mm1 ); /* mm1: 0000 ARGB */
-	punpckldq_r2r( mm1, mm1 ); /* mm1: ARGB ARGB */
-	
-	for( Y = 0; Y < H; ++Y )
-	{
-		if( bNonAlignedWidth ) {
-			for( X = 0; X < nAlignedWidth; ++X ) {
-				movq_r2m( mm1, *pDst );
-				pDst += 2;
-			}
-			movd_r2m( mm1, *pDst );			
-			pDst++;			
-		}
-		else {
-			for( X = 0; X < nAlignedWidth; ++X ) {
-				movq_r2m( mm1, *pDst );
-				pDst += 2;
-			}
-		}
-		pDst += nMod;
 	}
 }
 
