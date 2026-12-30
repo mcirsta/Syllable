@@ -1673,7 +1673,7 @@ if(SYLLABLE_USERLAND)
             VERBATIM)
         add_custom_target(disk_program_workbench DEPENDS ${workbench})
         # programs in C++, linked with the image's libsyllable.so.8
-        foreach(name window desk crowd bitmap_access drawbench simdbench renderer appbench layoutbench layoutcheck)
+        foreach(name window desk crowd bitmap_access drawbench simdbench renderer appbench layoutbench layoutcheck scalebench)
             set(program ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/${name})
             add_custom_command(OUTPUT ${program}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/disk_programs
@@ -1690,6 +1690,7 @@ if(SYLLABLE_USERLAND)
             APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/ddriver_mmx.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/mmx.h)
+        set_property(TARGET disk_program_scalebench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_layoutbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_appbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_simdbench PROPERTY EXCLUDE_FROM_ALL TRUE)
