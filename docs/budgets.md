@@ -4,7 +4,7 @@ The [machine-readable baseline](budgets.csv) covers the i686 and SSE2
 Release systems at `95d5630f7` with Stage 5 test helpers on disposable
 disks. The measurements were taken on 2026-12-30 on a Xeon E5-2697A v4
 host with GCC 16.2.0 user builds. The kernel, drivers, libraries and
-applications are unchanged. Stage 5C optimization work is separate.
+applications are unchanged. Stage 5C is closed.
 
 ## Review a change
 
@@ -24,9 +24,14 @@ per-boot values and dispersion even when the median passes. Record an
 accepted increase and its reason here before updating the CSV. Existing
 [Stage 4](cpu-stage4.md) CI size checks stay in place.
 
-## Findings for Stage 5C
+## Stage 5C decision
 
-- **Investigate JPEG first.** On Hyper-V the native SSE2 pairing took
+Keep both CPU profiles, the existing compiler flags and the libraries as
+built. Leave SIMD selection to libjpeg-turbo using the CPU features
+reported by Syllable. The owner accepted this approach without changing
+the budgets. The observations below remain useful for future comparisons.
+
+- **JPEG.** On Hyper-V the native SSE2 pairing took
   11.9% longer to encode and 13.1% longer to decode. Keeping the same
   i686 client on both systems gives 156.10 versus 176.06 ms to encode
   and 126.06 versus 143.06 ms to decode. Both boot orders show the gap.
