@@ -1308,6 +1308,9 @@ if(SYLLABLE_USERLAND)
     # must behave as a terminal. The tests above boot a copy with their
     # own files added.
     set(image_dir ${CMAKE_CURRENT_BINARY_DIR}/image)
+    add_test(NAME user_instruction_fixtures_test COMMAND sh
+        ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/test-user-instructions.sh
+        ${SYLLABLE_GCC_PREFIX} ${MUSL_PREFIX})
     add_test(NAME user_instructions_test COMMAND sh
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/check-user-instructions.sh
         ${CMAKE_CURRENT_BINARY_DIR} ${SYLLABLE_CPU} ${SYLLABLE_GCC_PREFIX} ${MUSL_PREFIX})

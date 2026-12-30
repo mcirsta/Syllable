@@ -8,7 +8,62 @@ musl=$4
 root=$build/image/root
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-helper='__(divhc3|extendhftf2|floatbitintbf|floatbitinthf|mulhc3|trunc(df|sf|tf|xf)(bf|hf)2|trunchfbf2)'
+helper='__(bid_extendhftd|bid_trunctdhf|divhc3|extendhftf2|floatbitintbf|floatbitinthf|mulhc3|trunc(df|sf|tf|xf)(bf|hf)2|trunchfbf2)'
+
+check_code()
+{
+    kind=$1
+    source=$2
+    rel=$3
+    if [ "$cpu" = i686 ] && [ "$kind" != gcc ]; then
+        case "$source" in
+        *.a) nm -u "$source" > "$work/names" 2>/dev/null ;;
+        *) nm -D "$source" > "$work/names" 2>/dev/null ;;
+        esac
+        if grep -E "$helper" "$work/names"; then
+            echo "$rel references SSE2 floating-point helpers" >&2
+            exit 1
+        fi
+    fi
+    objdump -d --no-show-raw-insn "$source" > "$work/dis"
+    awk -v cpu="$cpu" -v kind="$kind" -v file="$rel" -v helper="$helper" '
+    /file format/ {fn=parent=""; member=$1}
+    />:/ { fn=$2; if(fn !~ /^<\.\.@/) parent=fn }
+    /^[[:space:]]*[0-9a-f]+:/ {
+        op=$2
+        # GCC may generate SSE2 throughout the fast edition. Later SIMD,
+        # optional integer instructions and state extensions need review.
+        newer=(op ~ /^(v[a-z]|aes|sha[0-9]|pclmul|gf2p8|xsave|xrstor|xgetbv|rdtscp|popcnt|lzcnt|crc32|movbe|adcx|adox|mulx|pdep|pext$|bextr|bzhi|sarx|shlx|shrx|rorx|andn$|bls[irm])/ ||
+               op ~ /^(addsub|hadd|hsub|lddqu|movddup|movshdup|movsldup|pabs|palignr|phadd|phsub|pmaddub|pmulhr|pshufb|psign|blend|dpp|extractps|insertps|movntdqa|mpsadbw|packusdw|pblend|pcmpeqq|pcmpgtq|pcmp[ei]str|pextr[bdq]|pinsr[bdq]|pmax(sb|uw|[su]d)|pmin(sb|uw|[su]d)|pmov[sz]x|pmulld|pmuldq|ptest|round|phminposuw)/ ||
+               $0 ~ /%[yz]mm[0-9]|%k[0-7]/)
+        if(kind=="jpeg" && parent ~ /^<jsimd_.*_avx2/) next
+        if(kind=="cxx" && fn ~ /__x86_(rdrand|rdseed)/ && op ~ /^(rdseed|rdrand)$/) next
+        if(kind=="gcc" && member=="cpuinfo.o:" && fn=="<__cpu_indicator_init>:" && op=="xgetbv") next
+        if(newer || op ~ /^(rdrand|rdseed)$/) {
+            print file,fn,$0
+            bad=1
+            next
+        }
+        if(cpu=="sse2") next
+        if($0 !~ /%xmm[0-9]|%mm[0-9]/ &&
+           op !~ /^(femms|emms|ldmxcsr|stmxcsr|[lsm]fence|clflush|movnti|prefetch.*|fxsave|fxrstor)$/) next
+        if(kind=="jpeg" && parent ~ /^<jsimd_/) next
+        if(kind=="musl" && op ~ /^(ldmxcsr|stmxcsr)$/ &&
+            fn ~ /^<(feclearexcept|__fesetround|fegetenv|fesetenv|fetestexcept)>/) next
+        if(kind=="gcc" && fn ~ ("^<" helper "(@|>)")) next
+        # The static decimal division objects also manipulate MXCSR.
+        # Installed binaries using them must still pass the ordinary scan.
+        if(kind=="gcc" && member ~ /^bid(64|128)_div.o:$/ && op ~ /^(ldmxcsr|stmxcsr)$/) next
+        if(kind=="renderer" && fn ~ /^<_ZN6pixels.*SSE2/) next
+        if(kind=="renderer" && ($0 ~ /%mm[0-7]/ || op=="emms") &&
+            fn ~ /blit_convert_copy|FillAlpha32|RenderGlyph|BltBitmap|mmx_/) next
+        print file,fn,$0
+        bad=1
+    }
+    END {exit bad}
+    ' "$work/dis" || exit 1
+}
+
 count=0
 find "$root" -type f > "$work/files"
 while IFS= read -r file
@@ -30,36 +85,18 @@ do
         objcopy -O binary --only-section=.text "$file" "$work/installed"
         cmp "$work/source" "$work/installed"
     fi
-    if [ "$cpu" = i686 ] && [ "$kind" != gcc ]; then
-        nm -D "$file" 2>/dev/null > "$work/names" || :
-        if grep -E "$helper" "$work/names"; then
-            echo "$rel references SSE2 floating-point helpers" >&2
-            exit 1
-        fi
-    fi
-    objdump -d --no-show-raw-insn "$source" > "$work/dis"
-    awk -v cpu="$cpu" -v kind="$kind" -v file="$rel" -v helper="$helper" '
-    />:/ { fn=$2; if(fn !~ /^<\.\.@/) parent=fn }
-    /^[[:space:]]*[0-9a-f]+:/ {
-        op=$2
-        optional=($0 ~ /%[xyz]mm[0-9]|%mm[0-9]/ ||
-          op ~ /^(femms|emms|ldmxcsr|stmxcsr|[lsm]fence|clflush|movnti|prefetch.*|xgetbv|rdrand|rdseed|popcnt|lzcnt|crc32|movbe)$/ || op ~ /^v[a-z]/)
-        if(!optional) next
-        if(kind=="jpeg" && parent ~ /^<jsimd_/) next
-        if(kind=="musl" && fn ~ /^<(feclearexcept|__fesetround|fegetenv|fesetenv|fetestexcept)>/) next
-        if(kind=="gcc" && fn ~ ("^<" helper "(@|>)")) next
-        if(kind=="cxx" && fn ~ /__x86_(rdrand|rdseed)/ && op ~ /^(rdseed|rdrand)$/) next
-        if(kind=="renderer" && fn ~ /^<_ZN6pixels.*SSE2/ && $0 !~ /%[yz]mm/) next
-        if(kind=="renderer" && ($0 ~ /%mm[0-7]/ || op=="emms") &&
-            fn ~ /blit_convert_copy|FillAlpha32|RenderGlyph|BltBitmap|mmx_/) next
-        if(cpu=="sse2" && $0 !~ /%[yz]mm/ && op !~ /^v[a-z]/ &&
-            op !~ /^(xgetbv|rdrand|rdseed|popcnt|lzcnt|crc32|movbe)$/) next
-        print file,fn,$0
-        bad=1
-    }
-    END {exit bad}
-    ' "$work/dis" || exit 1
+    check_code "$kind" "$source" "$rel"
     count=$((count+1))
 done < "$work/files"
 [ "$count" -gt 0 ]
-echo "$cpu: checked $count installed ELF files and their reviewed SIMD exceptions"
+
+# Check the libraries supplied for static linking too. Keep this after
+# the image scan, which also sees code extracted from other archives.
+libgcc=$("$gcc/bin/i386-linux-musl-gcc" -print-libgcc-file-name)
+check_code gcc "$libgcc" libgcc.a
+check_code gcc "$(dirname "$libgcc")/libgcc_eh.a" libgcc_eh.a
+check_code musl "$musl/lib/libc.a" libc.a
+for name in libstdc++ libsupc++ libstdc++fs libstdc++exp libatomic; do
+    check_code cxx "$gcc/i386-linux-musl/lib/$name.a" "$name.a"
+done
+echo "$cpu: checked $count installed ELF files and eight runtime archives"
