@@ -375,11 +375,11 @@ static void ap_start( void )
 	__asm__ __volatile__( "movl %%cr0,%0":"=r"( nCR0 ) );
 	__asm__ __volatile__( "movl %0,%%cr0"::"r"( ( nCR0 & 0x9ffffffb ) | 0x22 ) );
 
-	/* Enable SSE support */
-	if( g_asProcessorDescs[nCPU].pi_bHaveFXSR )
-		set_in_cr4( X86_CR4_OSFXSR );
-	if( g_asProcessorDescs[nCPU].pi_bHaveXMM )
-		set_in_cr4( X86_CR4_OSXMMEXCPT );
+	if ( !init_ap_features( nCPU ) )
+	{
+		printk( "CPU #%d offline: incompatible CPU or FPU features\n", nCPU );
+		goto halt;
+	}
 
 	/* Install the boot CPU's cache types before joining the running set. */
 	if ( !init_ap_cache() )

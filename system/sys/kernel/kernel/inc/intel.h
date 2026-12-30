@@ -287,6 +287,9 @@ static inline void set_in_cr4( unsigned int nFlags )
 
 
 void init_cpuid( void );
+bool init_ap_features( int nCPU );
+extern uint32 g_nUserHwcap;
+extern uint32 g_nMxcsrMask;
 
 void init_descriptors( void );
 void enable_mmu( void );

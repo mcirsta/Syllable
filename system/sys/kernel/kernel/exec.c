@@ -217,6 +217,7 @@ static uint32 *init_sysv_stack( uint32 *pnStack, ArgCopy_s *psArgs, int nArgCoun
 		AT_PAGESZ, PAGE_SIZE,
 		AT_BASE, psProgram->lp_nInterpreterBase,
 		AT_ENTRY, psProgram->lp_nProgramEntry,
+		AT_HWCAP, g_nUserHwcap,
 		AT_UID, psProc->pr_nUID,
 		AT_EUID, psProc->pr_nEUID,
 		AT_GID, psProc->pr_nGID,
