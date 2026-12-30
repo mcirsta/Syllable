@@ -5,7 +5,7 @@
 #
 #   hyperv-run.ps1 -Disk VHD -Out DIR [-Cpus N] [-Boot S] [-Keys LINE,...]
 #                  [-Say LINE,...] [-Wait S] [-PowerOff | -Shutdown]
-#                  [-LegacyNet]
+#                  [-LegacyNet] [-BeforeKeys LINE]
 #
 # Run it in Windows' PowerShell, by an account in the Hyper-V Administrators
 # group. VHD is the disk that starts by itself as a fixed VHD, which the
@@ -15,7 +15,8 @@
 # the Default Switch (Hyper-V's own, or with -LegacyNet the emulated one) and
 # its serial ports on named pipes; it is removed at the end. After Boot
 # seconds the Keys lines are typed on its keyboard (the shell on the screen),
-# then the Say lines and a last echo are
+# after an optional BeforeKeys command on the serial shell. Then the
+# Say lines and a last echo are
 # sent to the bash on the first serial port, as image_talk.sh does, and the
 # run waits up to Wait seconds for that echo. With -PowerOff, "poweroff -f"
 # is sent last and the machine must turn itself off within 60 seconds; with
@@ -43,7 +44,8 @@ param(
     [switch]$LegacyNet,
     [string]$SlaveDisk,
     [string]$ScsiDisk,
-    [string]$Name = "syllable-test"
+    [string]$Name = "syllable-test",
+    [string]$BeforeKeys
 )
 $ErrorActionPreference = "Stop"
 # Hyper-V needs a full path
@@ -164,6 +166,16 @@ Start-VM -VM $vm
 Start-Sleep -Seconds $Boot
 Save-Screen "boot.png"
 
+if ($BeforeKeys) {
+    Send-Line ($BeforeKeys + ' && echo prepared$((40+2))')
+    $end = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $end -and (Read-Serial1) -notmatch "prepared42") { Start-Sleep -Milliseconds 100 }
+    if ((Read-Serial1) -notmatch "prepared42") {
+        Write-Warning "Guest setup failed"
+        $Keys = @()
+        $Say = @()
+    }
+}
 if ($Keys.Count -gt 0) {
     $kb = Get-WmiObject -Namespace $ns -Query "SELECT * FROM Msvm_Keyboard WHERE SystemName='$($vm.Id)'"
     foreach ($line in $Keys) { [void]$kb.TypeText($line); [void]$kb.TypeKey(13); Start-Sleep -Seconds 1 }
