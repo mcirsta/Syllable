@@ -43,22 +43,25 @@ static void moveRows( uint8_t *dst, uint8_t *src, int pitch, int bytes, int heig
 __attribute__((target("sse2")))
 static void fillSSE2( uint32_t *dst, int pitch, int width, int height, uint32_t color )
 {
+	if( width < 4 )
+		return fill32( dst, pitch, width, height, color );
+
 	const __m128i v = _mm_set1_epi32( color );
 	for( int y = 0; y < height; ++y )
 	{
 		uint32_t *p = dst + y * ( pitch / 4 );
 		int x = 0;
-		for( ; x + 16 <= width; x += 16 )
+		for( ; x + 16 < width; x += 16 )
 		{
 			_mm_storeu_si128( ( __m128i_u * )( p + x ), v );
 			_mm_storeu_si128( ( __m128i_u * )( p + x + 4 ), v );
 			_mm_storeu_si128( ( __m128i_u * )( p + x + 8 ), v );
 			_mm_storeu_si128( ( __m128i_u * )( p + x + 12 ), v );
 		}
-		for( ; x + 4 <= width; x += 4 )
+		for( ; x + 4 < width; x += 4 )
 			_mm_storeu_si128( ( __m128i_u * )( p + x ), v );
-		for( ; x < width; ++x )
-			p[x] = color;
+		/* A solid fill can overlap the preceding store. */
+		_mm_storeu_si128( ( __m128i_u * )( p + width - 4 ), v );
 	}
 }
 
@@ -67,6 +70,21 @@ __attribute__((target("sse2")))
 static inline void copy16( uint8_t *dst, const uint8_t *src )
 {
 	_mm_storeu_si128( ( __m128i_u * )dst, _mm_loadu_si128( ( const __m128i_u * )src ) );
+}
+
+/* Load the whole block before writing. This also lets a rightward
+ * move issue its stores in ascending order within each block. */
+__attribute__((target("sse2")))
+static inline void copy64( uint8_t *dst, const uint8_t *src )
+{
+	const __m128i a = _mm_loadu_si128( ( const __m128i_u * )src );
+	const __m128i b = _mm_loadu_si128( ( const __m128i_u * )( src + 16 ) );
+	const __m128i c = _mm_loadu_si128( ( const __m128i_u * )( src + 32 ) );
+	const __m128i d = _mm_loadu_si128( ( const __m128i_u * )( src + 48 ) );
+	_mm_storeu_si128( ( __m128i_u * )dst, a );
+	_mm_storeu_si128( ( __m128i_u * )( dst + 16 ), b );
+	_mm_storeu_si128( ( __m128i_u * )( dst + 32 ), c );
+	_mm_storeu_si128( ( __m128i_u * )( dst + 48 ), d );
 }
 
 __attribute__((target("sse2")))
@@ -78,12 +96,7 @@ static void copySSE2( uint8_t *dst, int dp, const uint8_t *src, int sp, int byte
 		const uint8_t *s = src + y * sp;
 		int x = 0;
 		for( ; x + 64 <= bytes; x += 64 )
-		{
-			copy16( d + x, s + x );
-			copy16( d + x + 16, s + x + 16 );
-			copy16( d + x + 32, s + x + 32 );
-			copy16( d + x + 48, s + x + 48 );
-		}
+			copy64( d + x, s + x );
 		for( ; x + 16 <= bytes; x += 16 )
 			copy16( d + x, s + x );
 		for( ; x < bytes; ++x )
@@ -114,10 +127,7 @@ static void moveSSE2( uint8_t *dst, uint8_t *src, int pitch, int bytes, int heig
 		while( x >= 64 )
 		{
 			x -= 64;
-			copy16( d + x + 48, s + x + 48 );
-			copy16( d + x + 32, s + x + 32 );
-			copy16( d + x + 16, s + x + 16 );
-			copy16( d + x, s + x );
+			copy64( d + x, s + x );
 		}
 		while( x >= 16 )
 		{
