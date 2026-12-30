@@ -871,7 +871,7 @@ static int con_kbd_thread( void *pData )
 {
 	ConKeyboard_s *psKeyboard = pData;
 
-	while ( psKeyboard->kb_bRun )
+	while ( __atomic_load_n( &psKeyboard->kb_bRun, __ATOMIC_ACQUIRE ) )
 	{
 		uint8 anCodes[16];
 		int nBytes = -ENOENT;
@@ -936,7 +936,8 @@ static int con_kbd_thread( void *pData )
    keyboard itself. */
 static void con_start_keyboard( ConKeyboard_s *psKeyboard )
 {
-	psKeyboard->kb_bRun = true;
+	reset_semaphore( psKeyboard->kb_hRetry, 0 );
+	__atomic_store_n( &psKeyboard->kb_bRun, true, __ATOMIC_RELEASE );
 	psKeyboard->kb_hThread = spawn_kernel_thread( psKeyboard->kb_pzThread, con_kbd_thread, NORMAL_PRIORITY, 0, psKeyboard );
 	if ( psKeyboard->kb_hThread >= 0 )
 	{
@@ -950,7 +951,10 @@ static void con_stop_keyboard( ConKeyboard_s *psKeyboard )
 {
 	if ( psKeyboard->kb_hThread >= 0 )
 	{
-		psKeyboard->kb_bRun = false;
+		__atomic_store_n( &psKeyboard->kb_bRun, false, __ATOMIC_RELEASE );
+		/* If opening failed, the reader may still be entering its retry
+		 * wait. Leave a wakeup for that case as well. */
+		unlock_semaphore( psKeyboard->kb_hRetry );
 		/* A signal ends the thread's wait for a key. It ends this
 		   wait too: the thread must be gone before the driver is. */
 		sys_kill( psKeyboard->kb_hThread, SIGTERM );

@@ -26,6 +26,7 @@
 /* Flags passed to LockSemaphore() */
 enum
 {
+    SEM_CHECK_PENDING = 0x0002,	/* spinunlock_and_suspend_ex: include kernel threads */
     SEM_NOSIG = 0x0001,	/* Dont break on signals */
 };
 

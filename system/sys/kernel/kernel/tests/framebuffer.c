@@ -141,8 +141,14 @@ int main( void )
 	{
 		return 1;
 	}
-	delete_area( hArea );
-	close( nFile );
+	if ( delete_area( hArea ) || close( nFile ) )
+		return 1;
+	for ( int i = 0; i < 4; ++i )
+	{
+		nFile = open( DEVICE, O_RDWR );
+		if ( nFile < 0 || close( nFile ) )
+			return 1;
+	}
 	printf( "given back\n" );
 	return 0;
 }

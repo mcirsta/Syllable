@@ -245,7 +245,7 @@ again:
     nFlg = spinlock_disable( &g_sKeybLock );
   
     if ( atomic_read( &g_nKeybBytesReceived ) == 0 ) {
-	nError = spinunlock_and_suspend( g_hKeybWait, &g_sKeybLock, nFlg, INFINITE_TIMEOUT );
+	nError = spinunlock_and_suspend_ex( g_hKeybWait, &g_sKeybLock, nFlg, SEM_CHECK_PENDING, INFINITE_TIMEOUT );
 	if ( nError < 0 ) {
 	    goto error;
 	}

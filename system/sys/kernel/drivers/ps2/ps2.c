@@ -472,7 +472,7 @@ again:
     nFlg = spinlock_disable( &g_sLock );
   
     if ( atomic_read( &psPort->nBytesReceived ) == 0 ) {
-	nError = spinunlock_and_suspend( psPort->hWait, &g_sLock, nFlg, INFINITE_TIMEOUT );
+	nError = spinunlock_and_suspend_ex( psPort->hWait, &g_sLock, nFlg, SEM_CHECK_PENDING, INFINITE_TIMEOUT );
 	if ( nError < 0 ) {
 	    goto error;
 	}

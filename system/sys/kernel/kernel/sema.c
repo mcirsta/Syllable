@@ -1680,7 +1680,10 @@ status_t spinunlock_and_suspend_ex( sem_id hWaitQueue, SpinLock_s * psLock, uint
 		goto error;
 	}
 	sched_lock();
-	if ( ( nFlags & SEM_NOSIG ) == 0 && signal_came_before_wait() )
+	/* A console reader is stopped once and exits. Its stop signal may
+	 * arrive while it is still opening the keyboard, before this wait. */
+	if ( !( nFlags & SEM_NOSIG ) &&
+	     ( ( nFlags & SEM_CHECK_PENDING ) ? is_signal_pending() : signal_came_before_wait() ) )
 	{
 		sched_unlock();
 		sem_done( psWaitQueue );
