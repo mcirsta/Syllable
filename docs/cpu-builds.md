@@ -61,6 +61,10 @@ profile in a configured desktop tree because the library sub-builds cache
 their own compiler paths. A normal QEMU test uses the default virtual CPU.
 Run on older models separately before drawing conclusions about old PCs.
 
+[Stage 3](cpu-stage3.md) covers the userspace instruction checks, JPEG
+dispatch, renderer tests and comparative measurements. The build host
+needs `patch` for the private libjpeg source copy.
+
 ## Stage 1 checks
 
 Both Release builds produced identical kernel binaries and retained MMX

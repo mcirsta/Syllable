@@ -17,6 +17,8 @@ all online processors must support. Each secondary processor checks its own
 CPUID before enabling the state format. A processor that cannot support the
 advertised features, RDRAND when used, or the boot CPU's MXCSR mask stays
 offline. Extra features on one processor do not raise the system baseline.
+[Stage 3](cpu-stage3.md) also requires matching RDRAND and RDSEED flags
+because C++ code can select them using local CPUID before migration.
 
 The kernel passes usable capabilities to musl in `AT_HWCAP` using the i386
 CPUID leaf 1 EDX bit positions. The Syllable system information call keeps

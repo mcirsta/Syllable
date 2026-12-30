@@ -3,8 +3,9 @@
 The application server selects an implementation when it initializes the
 display driver. SSE2 requires the reported SSE, SSE2 and FXSAVE bits. The
 fallback uses a C++ fill and musl row copies. This choice applies to opaque
-rectangles only. The i386 compiler already emits SSE2 elsewhere in the
-desktop. The display plugins, client API and framebuffer policy are unchanged.
+rectangles only. The SSE2 edition can use SSE2 throughout the desktop.
+The [i686 edition](cpu-stage3.md) can also run without MMX or SSE. The display
+plugins, client API and framebuffer policy are unchanged.
 
 The old scalar reverse copy could change the pixel before a rightward move.
 With a two-pixel copy from position 2 to 3, positions 2 through 4 held
