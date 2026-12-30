@@ -72,11 +72,19 @@ int main( int argc, char **argv )
 	Bitmap target( W, H, CS_RGB32, Bitmap::ACCEPT_VIEWS );
 	Bitmap source( W, H, CS_RGB16 );
 	Bitmap alpha( W, H, CS_RGBA32 );
+	Bitmap reduced( W, H, CS_RGB16, Bitmap::ACCEPT_VIEWS );
+	// Keep the last row away from the boundary on pre-fix comparison images.
+	Bitmap full( W, H + 1, CS_RGB32 );
+	View *convert = new View( reduced.GetBounds(), "convert" );
+	reduced.AddChild( convert );
+	reduced.Sync();
 	memcpy( source.LockRaster(), pixels, W * H * 2 );
 	source.UnlockRaster();
 	uint8_t *p = alpha.LockRaster();
 	for( int i = 0; i < W * H * 4; ++i )
 		p[i] = i * 19;
+	memcpy( full.LockRaster(), p, W * H * 4 );
+	full.UnlockRaster();
 	alpha.UnlockRaster();
 	Rect rect = target.GetBounds();
 	View *view = new View( rect, "target" );
@@ -118,8 +126,12 @@ int main( int argc, char **argv )
 			view->DrawString( Point( 3, 32 ), "Syllable abcdef 0123456789" );
 		target.Sync();
 		double glyph = now();
-		printf( "simd %d %.3f %.3f %.3f %.3f %.3f %.3f\n", i, enc - start, dec - enc,
-		        rgb - dec, fill - rgb, blit - fill, glyph - blit );
+		for( int j = 0; j < 64 * scale; ++j )
+			convert->DrawBitmap( &full, rect, rect );
+		reduced.Sync();
+		double pack = now();
+		printf( "simd %d %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", i, enc - start, dec - enc,
+		        rgb - dec, fill - rgb, blit - fill, glyph - blit, pack - glyph );
 	}
 	_exit( 0 );
 }
