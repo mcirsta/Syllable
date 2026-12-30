@@ -1,7 +1,7 @@
 # Building the two 32-bit profiles
 
 Stage 1 covers the toolchains and build directories. Both profiles use the
-`i386-linux-musl` ABI. The kernel and its modules still use the build host's
+`i386-linux-musl` ABI. The [common i686 kernel and modules](cpu-stage2.md) use the build host's
 GCC with general registers only. Hardware support is tracked in open item 101.
 
 | Profile | Default user code | Renderer |

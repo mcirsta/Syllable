@@ -1,5 +1,6 @@
 /* Compare the same binary on two builds using the bootable disk. */
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
 #include <gui/bitmap.h>
@@ -20,7 +21,8 @@ static double now()
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, NULL, _IOLBF, 0 );
-	if( argc > 1 )
+	int nScale = ( argc == 2 && !strcmp( argv[1], "long" ) ) ? 10 : 1;
+	if( argc > 1 && nScale == 1 )
 	{
 		static system_info sInfo;
 		if( get_system_info( &sInfo ) < 0 )
@@ -44,21 +46,21 @@ int main( int argc, char **argv )
 	for( int i = 0; i < 8; ++i )
 	{
 		double vStart = now();
-		for( int j = 0; j < 20000; ++j )
+		for( int j = 0; j < 20000 * nScale; ++j )
 			pcView->FillRect( Rect( 0, 0, 3, 3 ) );
 		pcWindow->Sync();
 		double vFill = now();
 		Rect cSmall( 0, 0, 15, 15 );
-		for( int j = 0; j < 10000; ++j )
+		for( int j = 0; j < 10000 * nScale; ++j )
 			pcView->DrawBitmap( &cSource, cSmall, cSmall );
 		pcWindow->Sync();
 		double vSmall = now();
 		Rect cLarge = cSource.GetBounds();
-		for( int j = 0; j < 100; ++j )
+		for( int j = 0; j < 100 * nScale; ++j )
 			pcView->DrawBitmap( &cSource, cLarge, cLarge );
 		pcWindow->Sync();
 		double vLarge = now();
-		for( int j = 0; j < 80; ++j )
+		for( int j = 0; j < 80 * nScale; ++j )
 		{
 			pcWindow->MoveTo( 50 + ( j & 1 ) * 10, 50 );
 			pcView->DrawBitmap( &cSource, cLarge, cLarge );
