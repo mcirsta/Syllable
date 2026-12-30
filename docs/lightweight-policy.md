@@ -54,7 +54,9 @@ Lightness is measured, not asserted.
   - sizes of the kernel, appserver and libsyllable binaries.
 - **Budgets.** Those numbers become the starting budgets in
   `docs/budgets.md`.
-- **CI.** Measure the budgets on every change.
+- **CI.** Check deterministic Release sizes on every change. Run the
+  [performance benchmarks](budgets.md) manually, outside normal CI
+  (owner decision, 2026-12-30).
 - **Regressions.** A regression above **5%** on any budget blocks the change
   unless the change states the reason and a maintainer accepts it explicitly. An
   accepted increase updates the budget, with the reason recorded next to it.
