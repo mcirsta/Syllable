@@ -19,7 +19,8 @@
  * The socket of the admin service, /run/admin, is listened on: when a
  * program connects to it, the service, /usr/libexec/admind, is started as
  * root with the socket, and it ends by itself when it has not been used for
- * a minute (docs/admin-service.md).
+ * a minute (docs/admin-service.md). The same activation mechanism starts
+ * audiod without privileges for /run/audio.
  *
  * Then these are kept running, each started again when it ends: a shell on
  * the first serial port, and on the screen the desktop, which is the
@@ -49,6 +50,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <poll.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
@@ -80,9 +82,8 @@
 
 /* The file that the login window writes the user's name to */
 #define SESSION_FILE	3
-/* The admin service, which gets its socket as this file */
-#define ADMIN_SERVICE	"/usr/libexec/admind"
-#define ADMIN_FILE	3
+/* Activated services inherit their listener here. */
+#define SERVICE_FILE	3
 
 /* The programs that are kept running: shells, with their terminal and its
  * type, and those of the desktop, which have no type.
@@ -123,10 +124,21 @@ static int g_nFailures;		/* of the desktop's programs, in a row */
 static int g_nDesktopLog = -1;
 static char g_zUser[LOGIN_NAME_MAX];	/* whose session it is, "" without one */
 static int g_nLoginPipe = -1;	/* what the login window writes is read here */
-static int g_nAdminSocket = -1;	/* -1 when the admin service cannot run */
-static pid_t g_hAdmin = -1;	/* the admin service, -1 when it does not run */
-static time_t g_nAdminStarted;
-static int g_nAdminFailures;	/* in a row */
+typedef struct
+{
+	const char *path, *program;
+	int socket;
+	pid_t pid;
+	time_t started;
+	int failures;
+} Service;
+
+enum { ADMIN, AUDIO, NUM_SERVICES };
+static Service services[NUM_SERVICES] = {
+	[ADMIN] = { ADMIN_SOCKET, "/usr/libexec/admind", -1, -1 },
+	[AUDIO] = { "/run/audio", "/usr/libexec/audiod", -1, -1 }
+};
+
 static sigset_t g_sSignals;	/* those that the children start with */
 
 static void make_places( void )
@@ -576,52 +588,47 @@ static int start_session( void )
 	return( 1 );
 }
 
-/* Makes the socket of the admin service, if there is the service, which
- * everyone may connect to.
- */
-static void open_admin_socket( void )
+static void open_service( Service *s )
 {
-	struct sockaddr_un sAddress = { .sun_family = AF_UNIX, .sun_path = ADMIN_SOCKET };
+	struct sockaddr_un sAddress = { .sun_family = AF_UNIX };
+	strcpy( sAddress.sun_path, s->path );
 
-	if ( access( ADMIN_SERVICE, X_OK ) < 0 )
+	if ( access( s->program, X_OK ) < 0 )
 	{
 		return;
 	}
-	g_nAdminSocket = socket( AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0 );
-	if ( g_nAdminSocket < 0 || bind( g_nAdminSocket, ( struct sockaddr * )&sAddress, sizeof( sAddress ) ) < 0 ||
-	     chmod( ADMIN_SOCKET, 0666 ) < 0 || listen( g_nAdminSocket, 16 ) < 0 )
+	s->socket = socket( AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0 );
+	if ( s->socket < 0 || bind( s->socket, ( struct sockaddr * )&sAddress, sizeof( sAddress ) ) < 0 ||
+	     chmod( s->path, 0666 ) < 0 || listen( s->socket, 16 ) < 0 )
 	{
-		printf( "init: %s: %s\n", ADMIN_SOCKET, strerror( errno ) );
-		close( g_nAdminSocket );
-		g_nAdminSocket = -1;
+		printf( "init: %s: %s\n", s->path, strerror( errno ) );
+		close( s->socket );
+		s->socket = -1;
 	}
 }
 
-/* A program has connected to the admin service: starts it, with the
- * socket.
- */
-/* Counts the quick failures of the admin service in a row. After
+/* Counts the quick failures of each service in a row. After
  * MAX_FAILURES the socket is closed, so that programs are refused and do not
  * wait for it. Returns whether it failed.
  */
-static int admin_failed( int bFailed )
+static int service_failed( Service *s, int bFailed )
 {
-	g_nAdminFailures = bFailed ? g_nAdminFailures + 1 : 0;
-	if ( g_nAdminFailures == MAX_FAILURES )
+	s->failures = bFailed ? s->failures + 1 : 0;
+	if ( s->failures == MAX_FAILURES )
 	{
-		printf( "init: the admin service cannot run\n" );
-		close( g_nAdminSocket );
-		unlink( ADMIN_SOCKET );
-		g_nAdminSocket = -1;
+		printf( "init: %s cannot run\n", s->program );
+		close( s->socket );
+		unlink( s->path );
+		s->socket = -1;
 	}
 	return( bFailed );
 }
 
-static void start_admin( void )
+static void activate_service( Service *s )
 {
-	g_nAdminStarted = get_seconds();
-	g_hAdmin = fork();
-	if ( g_hAdmin == 0 )
+	s->started = get_seconds();
+	s->pid = fork();
+	if ( s->pid == 0 )
 	{
 		int nNull = open( "/dev/null", O_RDONLY | O_CLOEXEC );
 
@@ -632,39 +639,46 @@ static void start_admin( void )
 			close( 0 );
 		}
 		/* dup2() of a file to itself would leave it to be closed */
-		if ( g_nAdminSocket == ADMIN_FILE )
+		if ( s->socket == SERVICE_FILE )
 		{
-			fcntl( ADMIN_FILE, F_SETFD, 0 );
+			if ( fcntl( SERVICE_FILE, F_SETFD, 0 ) < 0 )
+				_exit( 1 );
 		}
 		else
 		{
-			dup2( g_nAdminSocket, ADMIN_FILE );
+			if ( dup2( s->socket, SERVICE_FILE ) < 0 )
+				_exit( 1 );
 		}
-		execl( ADMIN_SERVICE, ADMIN_SERVICE, NULL );
-		printf( "init: %s: %s\n", ADMIN_SERVICE, strerror( errno ) );
+		if ( s == &services[AUDIO] )
+		{
+			/* Keep up with DMA even under video load. No account or
+			 * supplementary groups are needed to open the PCM node. */
+			setpriority( PRIO_PROCESS, 0, -10 );
+			if ( setgroups( 0, NULL ) < 0 || setgid( 65534 ) < 0 || setuid( 65534 ) < 0 )
+				_exit( 1 );
+		}
+		execl( s->program, s->program, NULL );
+		printf( "init: %s: %s\n", s->program, strerror( errno ) );
 		_exit( 1 );
 	}
 	/* as a quick failure of the service: the connection waits */
-	if ( g_hAdmin < 0 )
+	if ( s->pid < 0 )
 	{
 		printf( "init: fork: %s\n", strerror( errno ) );
-		admin_failed( 1 );
+		service_failed( s, 1 );
 		sleep( 1 );
 	}
 }
 
-/* The admin service has ended, as it does when it has not been used for a
- * while. Returns whether it failed at its start.
- */
-static int admin_ended( int nStatus )
+static int service_ended( Service *s, int nStatus )
 {
-	g_hAdmin = -1;
+	s->pid = -1;
 	if ( nStatus != 0 )
 	{
-		printf( "init: %s ended, status %d\n", ADMIN_SERVICE,
+		printf( "init: %s ended, status %d\n", s->program,
 			WIFEXITED( nStatus ) ? WEXITSTATUS( nStatus ) : 128 + WTERMSIG( nStatus ) );
 	}
-	return( admin_failed( nStatus != 0 && get_seconds() - g_nAdminStarted < RUN_TIME ) );
+	return( service_failed( s, nStatus != 0 && get_seconds() - s->started < RUN_TIME ) );
 }
 
 /* SIGCHLD comes only while init waits, and ends the wait */
@@ -779,7 +793,8 @@ int main( int argc, char **argv )
 		open_desktop_log();
 	}
 
-	open_admin_socket();
+	for ( i = 0; i < NUM_SERVICES; ++i )
+		open_service( &services[i] );
 	sigemptyset( &sChild );
 	sigaddset( &sChild, SIGCHLD );
 	signal( SIGCHLD, child_ended );
@@ -787,9 +802,10 @@ int main( int argc, char **argv )
 
 	for ( ;; )
 	{
-		struct pollfd sAdmin = { g_nAdminSocket, POLLIN, 0 };
+		struct pollfd listeners[NUM_SERVICES];
+		Service *waiting[NUM_SERVICES];
 		struct timespec sSecond = { 1, 0 };
-		int bRunning = g_hAdmin >= 0;
+		int bRunning = 0, count = 0;
 		int bEnded = 0;
 		int bFailed = 0;
 		int nStatus = 0;
@@ -803,20 +819,28 @@ int main( int argc, char **argv )
 			}
 			bRunning |= g_asPrograms[i].hProcess >= 0;
 		}
-		/* until a program ends or one connects to the admin service; with
-		 * nothing running, what is wanted is looked at again each second */
-		if ( ppoll( &sAdmin, g_hAdmin < 0 && g_nAdminSocket >= 0, bRunning ? NULL : &sSecond, &g_sSignals ) > 0 &&
-		     ( sAdmin.revents & POLLIN ) )
+		for ( i = 0; i < NUM_SERVICES; ++i )
 		{
-			start_admin();
+			Service *s = &services[i];
+			bRunning |= s->pid >= 0;
+			if ( s->pid < 0 && s->socket >= 0 )
+			{
+				waiting[count] = s;
+				listeners[count++] = (struct pollfd){ s->socket, POLLIN, 0 };
+			}
+		}
+		if ( ppoll( listeners, count, bRunning ? NULL : &sSecond, &g_sSignals ) > 0 )
+		{
+			for ( i = 0; i < count; ++i )
+				if ( listeners[i].revents & POLLIN )
+					activate_service( waiting[i] );
 		}
 		while ( ( hChild = waitpid( -1, &nStatus, WNOHANG ) ) > 0 )
 		{
 			bEnded = 1;
-			if ( hChild == g_hAdmin )
-			{
-				bFailed |= admin_ended( nStatus );
-			}
+			for ( i = 0; i < NUM_SERVICES; ++i )
+				if ( hChild == services[i].pid )
+					bFailed |= service_ended( &services[i], nStatus );
 			for ( i = 0; i < NUM_PROGRAMS; ++i )
 			{
 				if ( g_asPrograms[i].hProcess == hChild )
