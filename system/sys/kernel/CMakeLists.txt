@@ -1210,10 +1210,11 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
     # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
     set(apps_root ${CMAKE_CURRENT_BINARY_DIR}/apps-root)
-    set(app_files ${apps_root}/bin/AView ${apps_root}/bin/Settings ${apps_root}/bin/SysInfo ${apps_root}/bin/aclock ${apps_root}/bin/aedit
+    set(app_files ${apps_root}/bin/NightCourier ${apps_root}/bin/AView ${apps_root}/bin/Settings ${apps_root}/bin/SysInfo ${apps_root}/bin/aclock ${apps_root}/bin/aedit
         ${apps_root}/bin/aterm ${apps_root}/bin/Dock ${apps_root}/bin/FileBrowser ${apps_root}/bin/desktop ${apps_root}/bin/dlogin)
     set(dock_plugin_files ${apps_root}/lib/syllable/dock/Clock.so)
     set(desktop_files ${apps_root}/share/applications/AView.desktop
+        ${apps_root}/share/applications/NightCourier.desktop
         ${apps_root}/share/applications/FileBrowser.desktop
         ${apps_root}/share/applications/Settings.desktop
         ${apps_root}/share/applications/SysInfo.desktop
@@ -1692,6 +1693,8 @@ if(SYLLABLE_USERLAND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/scale.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/ddriver_mmx.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/mmx.h)
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/framebench
+            APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/other/nightcourier/courier.h)
         set_property(TARGET disk_program_framebench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_fontbench PROPERTY EXCLUDE_FROM_ALL TRUE)
         set_property(TARGET disk_program_damagebench PROPERTY EXCLUDE_FROM_ALL TRUE)

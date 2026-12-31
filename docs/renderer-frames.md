@@ -1,19 +1,27 @@
 # Stage 3A — Night Courier
 
-Night Courier is a native Syllable demo and a manual benchmark for the
-[graphics follow-ups](graphics-follow-ups.md). It uses the existing
-application server, shared bitmaps and ordinary windows. There are no new
-libraries, installed programs, driver changes or presentation calls.
-
-Run `/boot/framebench` on a prepared disk with appserver running. Click
+Open **Night Courier** from **Media** in the Dock menu or run
+`/usr/bin/NightCourier`. Both Release images include the app. Click
 inside the window to steer or use W and S. F toggles a borderless window
 at desktop size. Space pauses and resumes. Q or Escape exits. The window
 can be resized. Its timer stops while paused or on an inactive desktop.
 
+The [installed app](../system/apps/other/nightcourier/main.cpp) shares
+its [scene and controls](../system/apps/other/nightcourier/courier.h)
+with the manual benchmark. Only the test client records input times,
+checks pixels with the host and runs timed workloads. On a prepared test
+disk, `/boot/framebench` runs the instrumented demo. The [graphics
+follow-ups](graphics-follow-ups.md) track presentation work.
+
+The app adds 31,456 bytes including its embedded icon, plus 109 bytes
+for the menu entry on either profile. It uses the existing libraries.
+Manual checks launched it from the Dock on QEMU, including a Pentium III
+run of the i686 build, and from the shell on Hyper-V.
+
 ## Reproduce the checks
 
 Use separate Release builds for i686 and SSE2 with render statistics off.
-The client is excluded from the default build and CTest. For QEMU, run
+The benchmark is excluded from the default build and CTest. For QEMU, run
 these commands for each configured build directory.
 
 ```sh

@@ -86,6 +86,8 @@ function(add_app name dir)
     endif()
 endfunction()
 
+add_app(NightCourier other/nightcourier SOURCES main.cpp ICON icon48x48.png
+    DESKTOP NightCourier.desktop)
 add_app(aclock utils/aclock SOURCES main.cpp gui/clockview.cpp ICON icon48x48.png
     DESKTOP aclock.desktop)
 add_app(aterm utils/aterm SOURCES main.cpp pty.cpp tview.cpp settings.cpp swindow.cpp
