@@ -20,6 +20,8 @@ if [ "${2:-}" = bench ] || [ "${2:-}" = video ]; then
     clip 1920x1080 30 fullhd.mp4
 fi
 if [ "${2:-}" = video ]; then
+    ffmpeg -nostdin -v error -i sample.mp4 -map 0:v -map 0:a -map 0:a -metadata title="Syllable tracks" \
+        -metadata artist=Test -metadata:s:a:0 language=eng -metadata:s:a:1 language=deu -c copy multi.mkv
     ffmpeg -nostdin -v error -f lavfi -i sine=sample_rate=44100:frequency=700 -t 0.5 -c:a aac -f mp4 mono.m4a
     ffmpeg -nostdin -v error -t 1 -i sample.mp4 -i sample.mp4 -map 0:a -map 1:v -c copy short-a.mp4
     ffmpeg -nostdin -v error -t 1 -i sample.mp4 -i sample.mp4 -map 0:v -map 1:a -c copy short-v.mp4
