@@ -41,18 +41,18 @@ function(add_playback)
         add_custom_command(OUTPUT ${build}/audio.o
             COMMAND ${cc} -fvisibility-inlines-hidden -isystem ${sdk}/include -fPIC -c ${audio} -o ${build}/audio.o
             DEPENDS ${libs} ${audio} ${headers}/media/audio.h ${headers}/media/playback.h
-                ${SYLLABLE_KERNEL_HEADERS}/syllable/hda.h VERBATIM)
+                VERBATIM)
         if(mode STREQUAL shared)
             set(product ${out}/libplayback.so.1)
             add_custom_command(OUTPUT ${product}
                 COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
-                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs}
+                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib}
                 COMMAND sh ${tools}/check-playback-elf.sh ${prefix} ${product}
                 COMMAND ${SYLLABLE_STRIP} ${product}
-                DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${tools}/check-playback-elf.sh VERBATIM)
+                DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib} ${tools}/check-playback-elf.sh VERBATIM)
             add_custom_target(playback DEPENDS ${product})
             set(client ${out}/playcheck)
-            set(link -pie -fPIE ${product})
+            set(link -pie -fPIE ${product} ${audio_lib})
         else()
             # FFmpeg's i386 NASM objects contain absolute references.
             # Resolve them at static link time and reject text relocations.
@@ -62,7 +62,7 @@ function(add_playback)
                 DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o VERBATIM)
             add_custom_target(playback_native DEPENDS ${product})
             set(client ${out}/playfast)
-            set(link -DPLAYBACK_NATIVE -isystem ${sdk}/include ${SYLLABLE_NO_PIE} -Wl,-z,text,--gc-sections ${product} ${libs})
+            set(link -DPLAYBACK_NATIVE -isystem ${sdk}/include ${SYLLABLE_NO_PIE} -Wl,-z,text,--gc-sections ${product} ${libs} ${audio_lib})
         endif()
         add_custom_command(OUTPUT ${client}
             COMMAND ${cc} ${tests}/playback.cpp ${link} -o ${client}
@@ -72,7 +72,7 @@ function(add_playback)
     add_custom_target(playback_checks DEPENDS ${out}/playcheck ${out}/playfast)
 
     set(view ${out}/libvideoview.so.1)
-    set(engine ${out}/libplayback.so.1)
+    set(engine ${out}/libplayback.so.1 ${audio_lib})
     set(gui ${cc} -I${SYLLABLE_LIBS}/include)
     set(gui_libs -L${SYLLABLE_LIBS}/lib -lsyllable -Wl,--as-needed -lpng -ljpeg -lz)
     set(api ${headers}/media/audio.h ${headers}/media/video.h ${headers}/media/playback.h ${headers}/media/videoview.h ${headers}/media/videocontrols.h)

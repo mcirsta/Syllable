@@ -20,7 +20,8 @@ class AudioOutput
 {
 public:
 	virtual ~AudioOutput() = default;
-	static AudioOutput *Create(); // direct HDA for now, owned by caller
+	static AudioOutput *Create(); // caller owns the returned object
+	static AudioOutput *DirectDevice(); // exclusive, for audiod and diagnostics
 	virtual int Open( int preferredRate ) = 0;
 	virtual int Write( const int16_t *stereo, int frames ) = 0;
 	virtual int Position( AudioPosition &pos ) = 0;

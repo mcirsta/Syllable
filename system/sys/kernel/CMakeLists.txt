@@ -1317,6 +1317,7 @@ if(SYLLABLE_USERLAND)
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/check-user-instructions.sh
         ${CMAKE_CURRENT_BINARY_DIR} ${SYLLABLE_CPU} ${SYLLABLE_GCC_PREFIX} ${MUSL_PREFIX})
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu-profile" CONTENT "${SYLLABLE_CPU}\n")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../media/audio/build.cmake)
     set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
     # Syllable's DHCP client
     set(dhcpc_source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/dhcpc/dhcpc.c)
@@ -1383,6 +1384,7 @@ if(SYLLABLE_USERLAND)
         # system() and popen() run /bin/sh
         COMMAND ${CMAKE_COMMAND} -E create_symlink bash ${image_dir}/root/bin/sh
         COMMAND ${CMAKE_COMMAND} -E copy ${MUSL_PREFIX}/lib/libc.so ${image_dir}/root/lib/ld-musl-i386.so.1
+        COMMAND ${CMAKE_COMMAND} -E copy ${audio_lib} ${image_dir}/root/usr/lib
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libstdc++.so.6 ${SYLLABLE_GCC_PREFIX}/i386-linux-musl/lib/libstdc++.so.6
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libgcc_s.so.1 ${SYLLABLE_GCC_PREFIX}/i386-linux-musl/lib/libgcc_s.so.1
         COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/libsyllable.so.8 ${SYLLABLE_LIBS}/lib/libsyllable.so.8
@@ -1432,7 +1434,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpapers_dir}/CREDITS ${image_dir}/root/usr/share/doc/wallpapers/CREDITS
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/cpu-profile ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${audio_lib} ${CMAKE_CURRENT_BINARY_DIR}/cpu-profile ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${CMAKE_CURRENT_SOURCE_DIR}/../init/hostname
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.h
