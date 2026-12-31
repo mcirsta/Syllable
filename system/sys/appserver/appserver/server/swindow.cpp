@@ -60,6 +60,9 @@ SrvSprite *SrvWindow::s_pcDragSprite = NULL;
 Message SrvWindow::s_cDragMessage( 0 );
 bool SrvWindow::s_bIsDragging = false;
 extern WinSelect *g_pcWinSelector;
+#ifdef SYLLABLE_RENDER_STATS
+thread_local RenderStats g_sRenderStats;
+#endif
 
 //----------------------------------------------------------------------------
 // NAME:
@@ -603,9 +606,11 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 	 * next drawing command must see the final clip and pixel positions. */
 	Layer *pcRoot = NULL;
 	uint32_t nPending = DRC_PING;
+	bool needsUpdate = false;
 	IRect cMoves;
 #ifdef SYLLABLE_RENDER_STATS
 	int nRegions = 0, nDamage = 0, nCloses = 0;
+	g_sRenderStats = {};
 #endif
 	auto closeGate = [&]() {
 #ifdef SYLLABLE_RENDER_STATS
@@ -1065,17 +1070,45 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 			g_cLayerGate.Lock();
 		}
 
-		/* Mark the layer for redrawing if we use backbuffered rendering */
-		if( m_pcWndBorder && m_pcWndBorder->m_pcBackbuffer != NULL ) {
+		if( !m_pcWndBorder )
+			continue;
+
+		/* State changes have no pixels to present. Direct draws are
+		 * complete here unless the window selector needs its preview.
+		 * Leave layout, scrolling and paint completion on the full path. */
+		switch( nChange )
+		{
+		case DRC_SET_COLOR32:
+		case DRC_SET_PEN_POS:
+		case DRC_SET_FONT:
+		case DRC_SET_DRAWING_MODE:
+		case DRC_GET_SELECTION:
+			continue;
+		case DRC_LINE32:
+		case DRC_FILL_RECT32:
+		case DRC_DRAW_BITMAP:
+		case DRC_DRAW_STRING:
+		case DRC_DRAW_TEXT:
+		case DRC_DRAW_SELECTED_TEXT:
+			if( !m_pcWndBorder->m_pcBackbuffer && !g_pcWinSelector )
+				continue;
+			break;
+		}
+		needsUpdate = true;
+		if( m_pcWndBorder->m_pcBackbuffer )
 			pcView->m_bNeedsRedraw = true;
-		}		
 	}
 	
 	finish();
+#ifdef SYLLABLE_RENDER_STATS
+	bool buffered = m_pcWndBorder && m_pcWndBorder->m_pcBackbuffer;
+#endif
 	g_cLayerGate.Unlock();
 
-	/* Update the content of the modified layers */
-	if( m_pcWndBorder != NULL )
+#ifdef SYLLABLE_RENDER_STATS
+	const bigtime_t start = monotonic_time();
+#endif
+	if( needsUpdate )
 	{
 		closeGate();
 		
@@ -1090,6 +1123,11 @@ void SrvWindow::R_Render( WR_Render_s * psPkt )
 	}
 	
 #ifdef SYLLABLE_RENDER_STATS
+	if( m_pcWndBorder && psPkt->nCount )
+		fprintf( stderr, "present commands=%d buffered=%d visits=%d rects=%d pixels=%lld copies=%lld closes=%d finish_us=%lld\n",
+		         psPkt->nCount, buffered, g_sRenderStats.visits,
+		         g_sRenderStats.rects, g_sRenderStats.pixels, g_sRenderStats.copies, nCloses,
+		         (long long)( monotonic_time() - start ) );
 	if( nRegions || nDamage )
 		fprintf( stderr, "render commands=%d regions=%d damage=%d gate_closes=%d\n",
 			psPkt->nCount, nRegions, nDamage, nCloses );

@@ -42,8 +42,18 @@ per-pixel permission checks. Add a new interface when its first user needs it.
 - [x] **Drawing command batching**. [Stage 2B](renderer-batching.md) batches
   compatible layout changes, coalesces damage and sends one visibility
   command per subtree. Keep the pixel, clipping and mouse tests.
-- [ ] **Drawing overhead**. Measure the remaining cost of clipping and
-  change notifications in applications with complex scenes.
+- [x] **Partial updates**. [Stage 2E](renderer-damage.md) measures the
+  desktop walk after drawing, including a second window with 120 views.
+  Direct draws skip redundant walks. The line renderer reports tighter
+  rectangles to the driver.
+- [ ] **Future backbuffer driver**. When a driver actually allocates
+  window backbuffers, measure bytes copied for a caret, text selection
+  and scrolling. Test bounded dirty rectangles, occlusion and full-view
+  fallback on that driver. The current two drivers draw directly.
+
+Stop general renderer tuning here. Reopen it for a repeatable application
+bottleneck, a missed frame budget or a meaningful memory saving. Small
+timing changes alone do not justify another implementation.
 
 ### Renderer follow-ups from Stage 2D
 
@@ -117,7 +127,8 @@ per-pixel permission checks. Add a new interface when its first user needs it.
 - [ ] **Repeatable measurements**. Run `sh tools/benchmark-drawing.sh`,
   `sh tools/benchmark-framebuffer.sh` and the [blending, text and
   scaling benchmarks](renderer-blending.md#reproducing-the-measurements)
-  on comparable Release builds.
+  plus [partial updates](renderer-damage.md#release-benchmark) on
+  comparable Release builds.
   Keep the [5% budget](lightweight-policy.md).
   Add video, game, overlay and capture measurements as they become available.
   Record median and slow frames, CPU, bandwidth, resident memory and idle

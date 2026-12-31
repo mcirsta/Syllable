@@ -488,6 +488,16 @@ void DisplayDriver::SetMousePos( IPoint cNewPos )
  
 void DisplayDriver::LockBitmap( SrvBitmap* pcDstBitmap, SrvBitmap* pcSrcBitmap, os::IRect cSrcRect, os::IRect cDstRect )
 {
+#ifdef SYLLABLE_RENDER_STATS
+	if( pcDstBitmap == g_pcScreenBitmap && cDstRect.IsValid() )
+	{
+		long long pixels = ( cDstRect.Width() + 1LL ) * ( cDstRect.Height() + 1LL );
+		++g_sRenderStats.rects;
+		g_sRenderStats.pixels += pixels;
+		if( pcSrcBitmap )
+			g_sRenderStats.copies += pixels;
+	}
+#endif
 }
 
 

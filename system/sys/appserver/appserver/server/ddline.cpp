@@ -297,6 +297,18 @@ bool DisplayDriver::ClipLine( const IRect & cRect, int *x1, int *y1, int *x2, in
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
+/* A driver such as hv_video uses the lock rectangle as a screen update.
+ * Keep the original clip for diagonals cut by an edge, where clipping
+ * and stepping the raster can round the minor coordinate differently. */
+static IRect lineDamage( const IRect &clip, int x1, int y1, int x2, int y2 )
+{
+	IRect bounds( x1, y1, x1, y1 );
+	bounds |= IPoint( x2, y2 );
+	if( x1 == x2 || y1 == y2 )
+		return bounds & clip;
+	return clip.Includes( bounds ) ? bounds : clip;
+}
+
 void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x1, int y1, int x2, int y2, uint16_t nColor, uint32_t nColor32, int nMode )
 {
 	int nODeltaX = abs( x2 - x1 );
@@ -306,6 +318,7 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 	uint16_t *pRaster;
 	int nModulo = pcBitmap->m_nBytesPerLine;
 
+	const IRect damage = lineDamage( cClip, x1, y1, x2, y2 );
 	if( DisplayDriver::ClipLine( cClip, &x1, &y1, &x2, &y2 ) == false )
 	{
 		return;
@@ -317,7 +330,7 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 		return;
 	}*/
 		
-	LockBitmap( pcBitmap, NULL, IRect(), cClip );
+	LockBitmap( pcBitmap, NULL, IRect(), damage );
 	
 	int nDeltaX = abs( x2 - x1 );
 	int nDeltaY = abs( y2 - y1 );
@@ -480,7 +493,7 @@ void DisplayDriver::DrawLine16( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			pRaster = ( uint16_t * )( ( ( uint8_t * )pRaster ) + nModulo );
 		}
 	}
-	UnlockBitmap( pcBitmap, NULL, IRect(), cClip );
+	UnlockBitmap( pcBitmap, NULL, IRect(), damage );
 }
 
 void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x1, int y1, int x2, int y2, uint32_t nColor, int nMode )
@@ -492,6 +505,7 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 	uint32_t *pRaster;
 	int nModulo = pcBitmap->m_nBytesPerLine;
 
+	const IRect damage = lineDamage( cClip, x1, y1, x2, y2 );
 	if( DisplayDriver::ClipLine( cClip, &x1, &y1, &x2, &y2 ) == false )
 	{
 		return;
@@ -507,7 +521,7 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 	int nDeltaX = abs( x2 - x1 );
 	int nDeltaY = abs( y2 - y1 );
 	
-	LockBitmap( pcBitmap, NULL, IRect(), cClip );
+	LockBitmap( pcBitmap, NULL, IRect(), damage );
 
 	if( nODeltaX > nODeltaY )
 	{
@@ -681,7 +695,7 @@ void DisplayDriver::DrawLine32( SrvBitmap * pcBitmap, const IRect & cClip, int x
 			pRaster = ( uint32_t * )( ( ( uint8_t * )pRaster ) + nModulo );
 		}
 	}
-	UnlockBitmap( pcBitmap, NULL, IRect(), cClip );
+	UnlockBitmap( pcBitmap, NULL, IRect(), damage );
 }
 
 //----------------------------------------------------------------------------

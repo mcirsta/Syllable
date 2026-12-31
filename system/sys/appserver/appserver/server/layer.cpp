@@ -508,6 +508,9 @@ Layer *Layer::GetChildAt( Point cPos )
 
 void Layer::UpdateIfNeeded()
 {
+#ifdef SYLLABLE_RENDER_STATS
+	++g_sRenderStats.visits;
+#endif
 	Layer *pcChild;
 
 	if( m_nHideCount > 0 )

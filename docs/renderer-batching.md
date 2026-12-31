@@ -32,7 +32,8 @@ by Sync. It exercises two branches, sibling moves and exchanges, drawing
 and shape clips, flags, multiple packets, scrolling and drawing after layout.
 It also attaches views under a hidden ancestor, checks independent hides,
 clicks a moved transparent child and verifies both halves of its repaint
-in direct and backbuffered windows.
+in default and explicitly single-buffered windows. [Stage 2E](renderer-damage.md)
+confirmed that both currently draw directly on QEMU and Hyper-V.
 
 QEMU passed the layout and window checks on i686 and SSE2 Release and
 SSE2 Debug. Both releases also passed the appserver, renderer, bitmap

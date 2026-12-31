@@ -12,6 +12,9 @@ for i in 0 1; do
 	point $((x + 80)) 170
 	shows "clicked$i"
 	is green "$x 140 30 20" "both invalidated halves should be green"
+	is blue "$((x + 90)) 130 1 26" "clipped caret or saved pen missing"
+	is blue "$((x + 85)) 160 55 1" "reversed horizontal line missing"
+	is red "$((x + 91)) 130 8 26" "pixels next to the caret changed"
 done
 # A second click on a green button closes both windows.
 push 440 140

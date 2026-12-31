@@ -119,8 +119,8 @@ static std::vector<uint32_t> render( bool immediate )
 class ButtonView : public View
 {
 public:
-	ButtonView( int number ) : View( Rect( 0, 0, 49, 39 ), "button", CF_FOLLOW_NONE, WID_TRANSPARENT | WID_WILL_DRAW ),
-		m_number( number ) {}
+	ButtonView( int number, View *target ) : View( Rect( 0, 0, 49, 39 ), "button", CF_FOLLOW_NONE, WID_TRANSPARENT | WID_WILL_DRAW ),
+		m_number( number ), m_target( target ) {}
 
 	void Paint( const Rect &update ) override
 	{
@@ -134,6 +134,16 @@ public:
 			Application::GetInstance()->PostMessage( M_QUIT );
 			return;
 		}
+		/* Present a state-only packet and then a direct draw in the
+		 * other sibling before the transparent button repaints. */
+		m_target->SetFgColor( blue );
+		m_target->MovePenTo( Point( 10, 25 ) );
+		m_target->Sync();
+		m_target->FillRect( m_target->GetBounds(), red );
+		m_target->DrawLine( Point( 10, -5 ) );
+		m_target->DrawLine( Point( 75, 30 ), Point( 5, 30 ) );
+		m_target->Sync();
+
 		m_clicked = true;
 		Invalidate( Rect( 0, 0, 24, 39 ) );
 		Invalidate( Rect( 25, 0, 49, 39 ) );
@@ -143,6 +153,7 @@ public:
 
 private:
 	int m_number;
+	View *m_target;
 	bool m_clicked = false;
 };
 
@@ -154,7 +165,7 @@ static void display( int number )
 	View *group = new View( Rect( 0, 0, 189, 109 ), "group" );
 	View *first = new View( Rect( 0, 0, 59, 49 ), "first" );
 	View *second = new View( Rect( 110, 0, 169, 49 ), "second" );
-	ButtonView *button = new ButtonView( number );
+	ButtonView *button = new ButtonView( number, second );
 	window->AddChild( group );
 	group->Show( false );
 	group->Show( false );

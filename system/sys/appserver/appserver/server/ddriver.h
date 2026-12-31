@@ -35,6 +35,17 @@ class	SrvSprite;
 
 extern SrvBitmap* g_pcScreenBitmap;
 
+#ifdef SYLLABLE_RENDER_STATS
+/* One render packet per dispatch thread. Count destination rectangles,
+ * including overlaps, rather than estimating actual writes inside a mask. */
+struct RenderStats
+{
+	int visits, rects;
+	long long pixels, copies;
+};
+extern thread_local RenderStats g_sRenderStats;
+#endif
+
 struct BitmapScale
 {
     os::IPoint origin;
