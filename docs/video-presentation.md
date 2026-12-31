@@ -4,7 +4,8 @@
 `libplayback.so.1` for decoding and conversion. Link `libvideoview.so.1`
 as well for a native view with its own local-file session. Both stay off
 the default image for now. The future MediaPlayer port and other clients
-can use the same presentation code.
+can use the same presentation code. [Stage 3C.5](video-overlays.md)
+adds an optional shared control bar and custom overlay hook.
 
 ## 3C.1 and 3C.2 — pixels
 
@@ -98,8 +99,8 @@ Check for `timed42` on serial1 and inspect serial2 for kernel errors.
 The truncated fixture deliberately produces a missing MP4 metadata
 diagnostic. To use the silent player on this disk, start the appserver,
 set `LD_LIBRARY_PATH=/boot` and run `/boot/videotest /boot/hd.mp4`.
-Click the picture for focus. Space pauses or resumes, R restarts,
-F toggles fullscreen and Q or Escape exits.
+Move the pointer over the picture for controls. Space pauses or resumes,
+R restarts, F toggles fullscreen and Q or Escape exits.
 
 ## Release checks and measurements
 

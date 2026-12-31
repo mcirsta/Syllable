@@ -70,8 +70,8 @@ function(add_playback)
     set(engine ${out}/libplayback.so.1)
     set(gui ${cc} -I${SYLLABLE_LIBS}/include)
     set(gui_libs -L${SYLLABLE_LIBS}/lib -lsyllable -Wl,--as-needed -lpng -ljpeg -lz)
-    set(api ${headers}/media/video.h ${headers}/media/playback.h ${headers}/media/videoview.h)
-    set(view_src ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp)
+    set(api ${headers}/media/video.h ${headers}/media/playback.h ${headers}/media/videoview.h ${headers}/media/videocontrols.h)
+    set(view_src ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videocontrols.cpp)
     add_custom_command(OUTPUT ${view}
         COMMAND ${gui} -shared -fPIC -fvisibility-inlines-hidden -Wl,-soname,libvideoview.so.1,-z,text,--no-undefined
             -o ${view} ${view_src} ${engine} ${gui_libs}

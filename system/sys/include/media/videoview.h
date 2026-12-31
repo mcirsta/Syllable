@@ -22,6 +22,15 @@ struct VideoStats
 	bool finished = false;
 };
 
+// Information for the picture being painted, including paused redraws.
+struct VideoOverlayFrame
+{
+	Rect picture;
+	int64_t positionUs, frameUs, durationUs; // duration <= 0 if unknown
+	int64_t seekUs; // target until a new picture arrives, otherwise -1
+	bool paused, finished;
+};
+
 // One local silent session per view. Call controls on the window thread
 // or under its lock. Only Stats and WaitForEnd may be called independently.
 class VideoView : public View
@@ -30,7 +39,7 @@ public:
 	explicit VideoView( const Rect &frame );
 	~VideoView() override;
 	int Open( const char *path, const VideoOptions &options = {} );
-	void Close();
+	virtual void Close();
 	void Pause( bool paused );
 	void SetActive( bool active ); // forward Window::DesktopActivated
 	bool Seek( int64_t us ); // false after completion, reopen to restart
@@ -41,6 +50,10 @@ public:
 	void DetachedFromWindow() override;
 	void Paint( const Rect &update ) override;
 	void HandleMessage( Message *message ) override;
+protected:
+	// Window thread, after video and before the existing Sync. Queue drawing
+	// only. Keep shared raster data alive and unmodified until Paint returns.
+	virtual void PaintOverlay( const VideoOverlayFrame &frame ) {}
 private:
 	struct State;
 	State *state;

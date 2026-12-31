@@ -28,7 +28,7 @@ struct VideoView::State
 		std::unique_ptr<Bitmap> image;
 		int w = 0, h = 0;
 		double ratio = 1;
-		int64_t pts = 0;
+		int64_t pts = 0, frameUs = 0;
 	};
 	Slot slots[2];
 	int front = -1, pending = -1, allocate = -1;
@@ -42,9 +42,9 @@ struct VideoView::State
 	VideoStats stats;
 	bool notified = false;
 	bool stop = false, paused = false, active = true, reset = true;
-	int64_t seek = -1;
+	int64_t seek = -1, requested = -1;
 	Clock::time_point started, anchor;
-	int64_t base = 0;
+	int64_t base = 0, durationUs = 0;
 
 	bool interrupted() const { return stop || seek >= 0 || stats.error; }
 	bool playing() const { return active && !paused; }
@@ -88,6 +88,7 @@ struct VideoView::State
 		if( rc < 0 )
 			return rc;
 		Lock lock( mutex );
+		durationUs = decoder.DurationUs();
 		int count = 0;
 		auto end = Clock::now();
 		auto last = end;
@@ -168,6 +169,7 @@ struct VideoView::State
 			}
 			slot.ratio = double( src.width ) * src.aspectNum / ( double( src.height ) * src.aspectDen );
 			slot.pts = pts;
+			slot.frameUs = duration.count();
 			lock.unlock();
 			auto t = Clock::now();
 			int stride = slot.image->GetBytesPerRow();
@@ -229,7 +231,8 @@ int VideoView::Open( const char *path, const VideoOptions &options )
 	s->notified = s->stop = s->paused = false;
 	s->reset = true;
 	s->stats = {};
-	s->seek = -1;
+	s->durationUs = 0;
+	s->seek = s->requested = -1;
 	s->options = options;
 	s->view = this;
 	s->window = GetWindow();
@@ -291,8 +294,11 @@ void VideoView::Pause( bool paused )
 	state->paused = paused;
 	state->reset = true;
 	state->changed.notify_all();
-	if( !paused && state->pending >= 0 )
+	if( state->front >= 0 || ( !paused && state->pending >= 0 ) )
+	{
 		Invalidate();
+		Flush();
+	}
 }
 
 void VideoView::SetActive( bool active )
@@ -302,7 +308,10 @@ void VideoView::SetActive( bool active )
 	state->reset = true;
 	state->changed.notify_all();
 	if( active && state->pending >= 0 )
+	{
 		Invalidate();
+		Flush();
+	}
 }
 
 bool VideoView::Seek( int64_t us )
@@ -310,9 +319,14 @@ bool VideoView::Seek( int64_t us )
 	Lock lock( state->mutex );
 	if( !state->worker.joinable() || state->stats.finished )
 		return false;
-	state->seek = std::max<int64_t>( us, 0 );
+	state->seek = state->requested = std::max<int64_t>( us, 0 );
 	state->pending = -1;
 	state->changed.notify_all();
+	if( state->paused && state->front >= 0 )
+	{
+		Invalidate();
+		Flush();
+	}
 	return true;
 }
 
@@ -368,11 +382,18 @@ void VideoView::HandleMessage( Message *msg )
 
 void VideoView::Paint( const Rect &update )
 {
+	// An invalidation can already be in the window queue when Hide
+	// reaches the server. Keep the pending slot until a visible paint.
+	if( !IsVisible() )
+		return;
 	auto s = state;
 	Lock lock( s->mutex );
 	bool fresh = s->pending >= 0 && s->playing();
 	if( fresh )
+	{
 		s->front = s->pending;
+		s->requested = -1;
+	}
 	auto bounds = GetBounds();
 	if( s->front < 0 )
 	{
@@ -380,6 +401,7 @@ void VideoView::Paint( const Rect &update )
 		return;
 	}
 	auto &slot = s->slots[s->front];
+	VideoOverlayFrame overlay{ {}, slot.pts, slot.frameUs, s->durationUs, s->requested, s->paused, s->stats.finished };
 	auto start = Clock::now();
 	lock.unlock();
 	int w = bounds.Width()+1, h = bounds.Height()+1;
@@ -390,7 +412,12 @@ void VideoView::Paint( const Rect &update )
 	if( x+dw < w ) FillRect( Rect( x+dw,0,w-1,h-1 ) );
 	if( y ) FillRect( Rect( x,0,w-1,y-1 ) );
 	if( y+dh < h ) FillRect( Rect( x,y+dh,w-1,h-1 ) );
-	DrawBitmap( slot.image.get(), slot.image->GetBounds(), Rect( x,y,x+dw-1,y+dh-1 ) );
+	overlay.picture = Rect( x,y,x+dw-1,y+dh-1 );
+	DrawBitmap( slot.image.get(), slot.image->GetBounds(), overlay.picture );
+	PaintOverlay( overlay );
+	SetDrawingMode( DM_COPY );
+	if( GetFgColor() != Color32_s( 0,0,0,255 ) )
+		SetFgColor( 0,0,0 );
 	GetWindow()->Sync();
 	lock.lock();
 	if( fresh )

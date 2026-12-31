@@ -94,6 +94,9 @@ timing changes alone do not justify another implementation.
 - [x] **Silent video**. [Stage 3C.1–4](video-presentation.md) converts,
   scales and schedules frames in a reusable view. The off-image test
   program exercises native shared bitmaps, controls and fullscreen.
+- [x] **On-screen video controls**. [Stage 3C.5](video-overlays.md)
+  adds an optional shared transport bar and an overlay painting hook
+  for other players. Keep hardware video planes a separate decision.
 - [ ] **High-performance video player** (items 150 and 159). Add sound
   output and A/V sync to the shared platform, then port MediaPlayer.
   Review the existing media server and screen driver for reusable parts.
