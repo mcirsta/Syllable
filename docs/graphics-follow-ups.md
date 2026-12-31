@@ -82,6 +82,9 @@ timing changes alone do not justify another implementation.
   its first client. Keep decoding, buffering, seeking, audio/video sync
   and presentation independent of the player UI so future players can
   reuse them through the same API.
+- **Discarded ports.** The VLC and MPlayer ports are retired. Their old
+  Builder recipes and patches remain historical references. Build future
+  native players on the shared playback platform.
 - [ ] **High-performance video player** (item 150). Port the media server
   and `system/sys/media/drivers/screen/screen.cpp`. First play through its
   shared bitmap path. Measure conversion, scaling, frame drops, CPU time
