@@ -4,7 +4,7 @@ The [native MediaPlayer](../system/apps/media/mediaplayer/MediaPlayer.cpp)
 will be the first client. Other players can use the same
 [public header](../system/sys/include/media/playback.h) and
 [decoder](../system/sys/media/playback/playback.cpp) without a media server,
-window or sound device. This stage stops at decoded frames. It adds
+window or sound device. Stage 3B stops at decoded frames. [Stage 3C](video-presentation.md) adds conversion and an optional shared view. Neither adds
 nothing to the default image, boot or CTest suite.
 
 ## Consumer contract
@@ -21,8 +21,8 @@ seek, negative on failure. `Next` returns 1 for a frame and 0 at EOF.
   per channel, with the sample rate and sample count per channel.
 - Timestamps and durations use signed microseconds on the file timeline.
   Use presentation time within each track. Frames from different tracks
-  can arrive interleaved out of time order. The player will synchronize
-  them against audio progress or the monotonic clock for silent video.
+  can arrive interleaved out of time order. The silent view uses the monotonic clock.
+  Synchronizing to audio progress is still planned.
 - The worker feeds a reusable compressed packet directly to FFmpeg.
   It moves decoded frame references into six slots. When full, it waits
   on a condition variable. Codec reference pictures, FFmpeg packet

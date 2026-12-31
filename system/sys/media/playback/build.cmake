@@ -65,5 +65,18 @@ function(add_playback)
             DEPENDS ${tests}/playback.cpp ${headers}/media/playback.h ${headers}/media/video.h ${product} ${libs} VERBATIM)
     endforeach()
     add_custom_target(playback_checks DEPENDS ${out}/playcheck ${out}/playfast)
+
+    set(view ${out}/libvideoview.so.1)
+    set(engine ${out}/libplayback.so.1)
+    set(gui ${cc} -I${SYLLABLE_LIBS}/include)
+    set(gui_libs -L${SYLLABLE_LIBS}/lib -lsyllable -Wl,--as-needed -lpng -ljpeg -lz)
+    set(api ${headers}/media/video.h ${headers}/media/playback.h ${headers}/media/videoview.h)
+    set(view_src ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp)
+    add_custom_command(OUTPUT ${view}
+        COMMAND ${gui} -shared -fPIC -fvisibility-inlines-hidden -Wl,-soname,libvideoview.so.1,-z,text,--no-undefined
+            -o ${view} ${view_src} ${engine} ${gui_libs}
+        COMMAND ${SYLLABLE_STRIP} ${view}
+        DEPENDS ${view_src} ${api} ${engine} ${SYLLABLE_LIBS}/lib/libsyllable.so.8 VERBATIM)
+    add_custom_target(videoview DEPENDS ${view})
 endfunction()
 add_playback()
