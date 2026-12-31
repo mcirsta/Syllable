@@ -74,11 +74,12 @@ shows()
 }
 
 # sees CHECK...: whether the command CHECK likes the last picture, or one
-# that is taken again in its place: how long something takes to come depends
-# on the machine
+# that is taken again in its place, one in some 1.2 seconds: how long something
+# takes to come depends on the machine. In Debug on a busy one the desktop took
+# more than a minute.
 sees()
 {
-	pictures=$((25 * ${SYLLABLE_TEST_TIME_SCALE:-1}))
+	pictures=$((75 * ${SYLLABLE_TEST_TIME_SCALE:-1}))
 	until "$@"
 	do
 		[ $pictures -gt 0 ] || return 1
