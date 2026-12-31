@@ -81,10 +81,13 @@ timing changes alone do not justify another implementation.
   shared bitmap path. Measure conversion, scaling, frame drops, CPU time
   and audio sync. Reuse buffers. Try direct YUV overlays where supported.
   Exercise resize, overlapping windows, seek, fullscreen and shutdown.
-- [ ] **Games**. Use a small native game or graphics demo to exercise rapid
-  full-window redraws, input latency, resizing and switching desktops.
-  Start with software rendering into shared memory. Measure frame times
-  and input-to-display latency in windowed and fullscreen modes.
+- [x] **Native graphics demo**. [Stage 3A](renderer-frames.md) covers
+  sprites, scrolling, shared frame updates, overlap, resizing, fullscreen,
+  input and desktop switching on both CPU profiles in QEMU and Hyper-V.
+  All 3,840 timed frames met their guest deadlines at 60 Hz.
+- [ ] **Games on hardware**. Check physical input-to-display latency,
+  tearing and sustained frame pacing in windowed and fullscreen modes.
+  The demo measures from the input callback through server completion.
 - [ ] **Presenting frames**. If measurements justify it, let a program submit
   a completed buffer and wait for a completion event before reusing it.
   Compare double buffering with drawing only changed regions. Bound queued
@@ -123,10 +126,11 @@ timing changes alone do not justify another implementation.
 - [ ] **Repeatable measurements**. Run `sh tools/benchmark-drawing.sh`,
   `sh tools/benchmark-framebuffer.sh` and the [blending, text and
   scaling benchmarks](renderer-blending.md#reproducing-the-measurements)
-  plus [partial updates](renderer-damage.md#release-benchmark) on
+  plus [partial updates](renderer-damage.md#release-benchmark) and
+  [frame timing](renderer-frames.md) on
   comparable Release builds.
   Keep the [5% budget](lightweight-policy.md).
-  Add video, game, overlay and capture measurements as they become available.
+  Add video, overlay and capture measurements as they become available.
   Record median and slow frames, CPU, bandwidth, resident memory and idle
   wakeups. The current RAM figure is system-wide. QEMU software drawing does
   not establish hardware performance.
