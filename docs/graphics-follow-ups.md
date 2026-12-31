@@ -97,3 +97,36 @@ per-pixel permission checks. Add a new interface when its first user needs it.
   Record median and slow frames, CPU, bandwidth, resident memory and idle
   wakeups. The current RAM figure is system-wide. QEMU software drawing does
   not establish hardware performance.
+
+## Intel N6000 graphics plan
+
+The [Pentium Silver N6000](https://www.intel.com/content/www/us/en/products/sku/212330/intel-pentium-silver-n6000-processor-4m-cache-up-to-3-30-ghz/specifications.html)
+has integrated UHD Graphics with 32 execution units and Quick Sync Video.
+Use Jasper Lake as a candidate for a native driver. The following are
+experiments for physical hardware. Keep the software renderer available
+throughout and leave display ownership with the application server.
+
+- [ ] **Display first**. After mode setting, try a hardware cursor to avoid
+  restoring and redrawing the pixels under the pointer. Test synchronized
+  page flips for full-screen games. Scan out an eligible application surface
+  directly and return to normal drawing when menus or other windows cover it.
+- [ ] **Video**. Check plane formats, scaling limits and colour conversion
+  on the actual display. Try presenting a video surface on a separate plane,
+  then test hardware decoding into compatible buffers. Count copies from
+  decode to scanout. Check clipping, subtitles and capture with the fallback.
+- [ ] **Large copies**. Compare the copy engine with the CPU for scrolling,
+  window moves and large bitmap transfers. Include buffer synchronization
+  and check overlapping source and destination rectangles.
+- [ ] **Blending and text**. Use the render engine for batches of textured
+  rectangles such as translucent windows, scaled icons and glyph masks.
+  Reuse uploaded masks across a batch. Keep isolated labels and small buttons
+  on the CPU unless measurements show a gain. Check rounding, coverage,
+  destination alpha and clipping against the software reference.
+- [ ] **Dispatch**. Sweep rectangle sizes and batch counts on the N6000.
+  Measure end-to-end frame time, CPU use and memory traffic, including
+  uploads, readbacks and waits. Choose thresholds from those results and
+  avoid switching engines for every small draw. Keep benchmarks manual.
+
+References for driver work include [Intel graphics engines](https://docs.kernel.org/5.10/gpu/i915.html),
+[display planes and flips](https://docs.kernel.org/7.2/gpu/drm-kms.html)
+and [Intel's media driver](https://github.com/intel/media-driver).
