@@ -52,9 +52,12 @@ public:
 	int SetScreenMode( screen_mode sMode );
 	screen_mode GetCurrentScreenMode();
 
+	void BeginGlyphBatch() override;
+	void EndGlyphBatch() override;
 	void UnlockBitmap( SrvBitmap * pcDstBitmap, SrvBitmap * pcSrcBitmap, IRect cSrcRect, IRect cDstRect );
 
 private:
+	void ReportDamage( const IRect &cDstRect );
 	static void *SendEntry( void *pData );
 	void SendChanges();
 
@@ -186,12 +189,44 @@ screen_mode HyperVDriver::GetCurrentScreenMode()
 	return ( m_sScreenMode );
 }
 
+/* Drawing threads share the screen. Only merge the rectangles from
+ * this thread, and publish them after the last pixel has been written. */
+static thread_local bool g_bDrawingText;
+static thread_local IRect g_cTextDamage;
+
+void HyperVDriver::BeginGlyphBatch()
+{
+	g_cTextDamage = IRect();
+	g_bDrawingText = true;
+}
+
+void HyperVDriver::EndGlyphBatch()
+{
+	g_bDrawingText = false;
+	if( g_cTextDamage.IsValid() )
+		ReportDamage( g_cTextDamage );
+}
+
 /* The server has drawn in cDstRect */
 void HyperVDriver::UnlockBitmap( SrvBitmap * pcDstBitmap, SrvBitmap * pcSrcBitmap, IRect cSrcRect, IRect cDstRect )
 {
 	if( pcDstBitmap != g_pcScreenBitmap || cDstRect.IsValid() == false )
 		return;
 
+	if( g_bDrawingText )
+	{
+		if( g_cTextDamage.IsValid() )
+			g_cTextDamage |= cDstRect;
+		else
+			g_cTextDamage = cDstRect;
+		return;
+	}
+
+	ReportDamage( cDstRect );
+}
+
+void HyperVDriver::ReportDamage( const IRect &cDstRect )
+{
 	pthread_mutex_lock( &m_hLock );
 	if( m_cChanged.IsValid() )
 		m_cChanged |= cDstRect;

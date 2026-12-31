@@ -114,10 +114,7 @@ status_t FontNode::SetFamilyAndStyle( const std::string & cFamily, const std::st
 	/* Without the new font the node keeps the one it has */
 	if( NULL != pcFont )
 	{
-		if( m_pcInstance != NULL )
-		{
-			m_pcInstance->Release();
-		}
+		SFontInstance *previous = m_pcInstance;
 		m_pcFont = pcFont;
 		if( m_pcFont->IsScalable() == false )
 		{
@@ -127,6 +124,8 @@ status_t FontNode::SetFamilyAndStyle( const std::string & cFamily, const std::st
 			m_cProperties.m_nPointSize = int ( vSize * 64.0f );
 		}
 		m_pcInstance = m_pcFont->OpenInstance( m_cProperties );
+		if( previous )
+			previous->Release();
 		g_cFontLock.Unlock();
 		return ( 0 );
 	}
@@ -146,10 +145,13 @@ status_t FontNode::_SetProperties( const FontProperty & cFP )
 {
 	if( m_pcInstance != NULL )
 	{
-		if( m_pcInstance->GetRefCount() > 1 )
+		/* A draw can drop its reference here. Keep the old instance
+		 * until its replacement owns the face, even after a rescan. */
+		if( m_pcInstance->GetRefCount() > 1 || m_pcFont->IsDeleted() )
 		{
-			m_pcInstance->Release();
+			SFontInstance *previous = m_pcInstance;
 			m_pcInstance = m_pcFont->OpenInstance( cFP );
+			previous->Release();
 		}
 		else
 		{

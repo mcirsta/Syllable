@@ -43,6 +43,16 @@ public:
     int		GetRefCount( void ) const 	{ return( m_nRefCount ); }
 
 protected:
+    /* A weak index needs its lock only when removing the final reference. */
+    bool ReleaseIfShared()
+    {
+        int count = m_nRefCount.load();
+        while( count > 1 )
+            if( m_nRefCount.compare_exchange_weak( count, count - 1 ) )
+                return true;
+        return false;
+    }
+
     virtual	~Resource()	{}
 private:
     std::atomic<int>	m_nRefCount;

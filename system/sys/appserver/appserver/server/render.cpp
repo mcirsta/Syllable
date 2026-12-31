@@ -281,7 +281,7 @@ const uint32_t *Layer::FontColors( uint32_t *fallback )
 	return colors;
 }
 
-/* The caller holds the font lock until it has finished with the glyph.
+/* The caller retains the font instance or holds the font lock.
  * Reject disjoint clips before entering the driver for fragmented views. */
 inline void Layer::DrawGlyph( Glyph *glyph, const IPoint &pos, const IPoint &origin, Region *region, const uint32_t *colors )
 {
@@ -314,10 +314,6 @@ void Layer::DrawString( const char *pzString, int nLength )
 	{
 		return;
 	}
-	if( m_pcFont->GetInstance() == NULL )
-	{
-		return;
-	}
 	Region *pcReg = GetRegion();
 
 	if( NULL == pcReg )
@@ -343,46 +339,84 @@ void Layer::DrawString( const char *pzString, int nLength )
 	}
 #ifdef SYLLABLE_RENDER_STATS
 	const bigtime_t begin = monotonic_time();
+	bigtime_t pending = begin;
+	static thread_local int calls;
+	static thread_local bigtime_t wait, lookup, draw, total;
 #endif
-	if( FontServer::Lock() )
+	/* Keep one instance for the entire string. FontNode switches to
+	 * another instance on a property change while this one is shared. */
+	SFontInstance *font = NULL;
+	while( nLength > 0 && FontServer::Lock() )
 	{
 #ifdef SYLLABLE_RENDER_STATS
-		const bigtime_t acquired = monotonic_time();
+		bigtime_t acquired = monotonic_time();
+		wait += acquired - pending;
 #endif
-		while( nLength > 0 )
+		if( !font )
+		{
+			font = m_pcFont->GetInstance();
+			if( !font )
+			{
+				FontServer::Unlock();
+				break;
+			}
+			font->AddRef();
+		}
+		const int capacity = 64;
+		Glyph *glyphs[capacity];
+		int count = 0;
+		while( nLength > 0 && count < capacity )
 		{
 			unsigned char first = *pzString;
-			int nCharLen = first < 128 ? 1 : utf8_char_length( pzString );
-			if( nCharLen > nLength )
-				break;
-			Glyph *pcGlyph = m_pcFont->GetGlyph( first < 128 ? first : utf8_to_unicode( pzString ) );
-			pzString += nCharLen;
-			nLength -= nCharLen;
-			if( pcGlyph == NULL )
+			int len = first < 128 ? 1 : utf8_char_length( pzString );
+			if( len <= 0 || len > nLength )
 			{
-				fprintf( stderr, "Layer::DrawString() failed to load glyph\n" );
-				continue;
+				nLength = 0;
+				break;
 			}
-			DrawGlyph( pcGlyph, cPos, cITopLeft, pcReg, colors );
-			cPos.x += pcGlyph->m_nAdvance.x;
-			m_cPenPos.x += pcGlyph->m_nAdvance.x;
+			int code = first < 128 ? first : utf8_to_unicode( pzString );
+			Glyph *glyph = font->GetGlyph( font->CharToUnicode( code ) );
+			pzString += len;
+			nLength -= len;
+			if( glyph )
+				glyphs[count++] = glyph;
+			else
+				fprintf( stderr, "Layer::DrawString() failed to load glyph\n" );
 		}
 		FontServer::Unlock();
 #ifdef SYLLABLE_RENDER_STATS
-		/* Count per dispatch thread. Include scheduling delays in wait. */
-		static thread_local int calls;
-		static thread_local bigtime_t wait, total;
-		wait += acquired - begin;
-		total += monotonic_time() - begin;
-		if( ++calls == 256 )
+		bigtime_t start = monotonic_time();
+		lookup += start - acquired;
+#endif
+		DisplayDriver *screen = m_pcBitmap == g_pcScreenBitmap ? m_pcBitmap->m_pcDriver : NULL;
+		if( screen )
+			screen->BeginGlyphBatch();
+		for( int i = 0; i < count; ++i )
 		{
-			fprintf( stderr, "font thread=%p calls=256 wait_us=%lld total_us=%lld\n",
-			         (void *)&calls, (long long)wait, (long long)total );
-			calls = 0;
-			wait = total = 0;
+			Glyph *glyph = glyphs[i];
+			DrawGlyph( glyph, cPos, cITopLeft, pcReg, colors );
+			cPos.x += glyph->m_nAdvance.x;
+			m_cPenPos.x += glyph->m_nAdvance.x;
 		}
+		if( screen )
+			screen->EndGlyphBatch();
+#ifdef SYLLABLE_RENDER_STATS
+		pending = monotonic_time();
+		draw += pending - start;
 #endif
 	}
+	if( font )
+		font->ReleaseAfterDraw();
+#ifdef SYLLABLE_RENDER_STATS
+	total += monotonic_time() - begin;
+	if( ++calls == 256 )
+	{
+		fprintf( stderr, "font thread=%p calls=256 wait_us=%lld total_us=%lld lookup_us=%lld draw_us=%lld\n",
+		         (void *)&calls, (long long)wait, (long long)total, (long long)lookup, (long long)draw );
+		calls = 0;
+		wait = lookup = draw = total = 0;
+	}
+#endif
 	if( ( m_pcWindow == NULL || m_pcWindow->IsOffScreen() == false ) && m_pcBitmap == g_pcScreenBitmap )
 	{
 		SrvSprite::Unhide();

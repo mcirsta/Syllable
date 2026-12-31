@@ -57,18 +57,14 @@ timing changes alone do not justify another implementation.
 
 ### Renderer follow-ups from Stage 2D
 
-- [ ] **Font lock contention** (item 150). On QEMU SSE2 Debug the second
-  text client spent 1.338 s of 2.708 s (49.4%) acquiring the global font
-  lock. The primary client's single-client intervals measured 13.0%.
-  These samples include scheduling and timing overhead and the clients
-  draw different mixes of text. See the [trace and reproduction
-  steps](renderer-blending.md#font-lock). Repeat with identical lines on
-  both clients, one alone and then both together. Compare wall time and
-  lock acquisition on physical multicore hardware. Separate waiting for
-  the lock from time spent in FreeType, clipping and drawing. If contention
-  persists, evaluate shortening the critical section. Protect face and
-  glyph lifetimes through drawing and verify pixels, memory and the
-  single-client budget before adopting a change.
+- [x] **Font lock contention** (item 150). [Stage 2F](renderer-fonts.md)
+  retains a font instance across each plain string and releases the
+  shared lock for clipping and drawing. The Hyper-V driver reports one
+  union of clipped glyph rectangles per screen batch.
+- [ ] **Font checks on hardware**. Repeat the one, two and four-client
+  tests on a physical multicore machine. Include a live font directory
+  rescan with an active face removed. Leave formatted text alone unless
+  a real application shows a bottleneck.
 - [ ] **Palette and character index fallbacks**. Exercise the temporary
   palette under allocation failure and the uncached lookup for indices
   above 65534. Check rendering and measurement with the same font.

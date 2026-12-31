@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <vector>
 #include <gui/bitmap.h>
+#include <gui/font.h>
 #include <gui/region.h>
 #include <gui/view.h>
 #include <gui/window.h>
@@ -188,10 +189,94 @@ static void display( int number )
 	window->Unlock();
 }
 
+/* One string must use the same font across batch boundaries, even when
+ * a property change reaches the server while the drawing is in flight. */
+static void fontPixels()
+{
+	Bitmap target( 1280, 40, CS_RGB32, Bitmap::ACCEPT_VIEWS | Bitmap::SHARE_FRAMEBUFFER );
+	View *v = new View( target.GetBounds(), "text" );
+	target.AddChild( v );
+	Font *font = new Font( DEFAULT_FONT_REGULAR );
+	v->SetFont( font );
+	v->SetFgColor( Color32_s( 230, 160, 40, 211 ) );
+	Region strips( IRect( 0, 0, 337, 39 ) );
+	strips.Include( IRect( 345, 0, 1279, 39 ) );
+	v->SetDrawingRegion( strips );
+	target.Sync();
+	unsigned char *pixels = target.LockRaster();
+	int size = target.GetBytesPerRow() * 40;
+	char line[160];
+	memset( line, 'i', sizeof( line ) );
+	line[63] = '\xc3';
+	line[64] = '\xa9';
+	auto render = [&]( bool split, int change = 0 ) {
+		memset( pixels, 0x31, size );
+		v->MovePenTo( 2, 30 );
+		if( split )
+		{
+			v->DrawString( line, 63 );
+			v->DrawString( line + 63, 48 );
+			v->DrawString( line + 111, 49 );
+		}
+		else
+			v->DrawString( line, sizeof( line ) );
+		if( change )
+		{
+			target.Flush();
+			if( change > 0 )
+				font->SetSize( change );
+			else
+				check( font->SetFamilyAndStyle( change == -1 ? "DejaVu Sans Mono" : "DejaVu Sans", "Book" ) == 0,
+				       "font family change" );
+		}
+		target.Sync();
+		return std::vector<unsigned char>( pixels, pixels + size );
+	};
+	for( auto mode : { DM_COPY, DM_OVER, DM_BLEND } )
+	{
+		v->SetDrawingMode( mode );
+		font->SetSize( 11 );
+		auto small = render( true );
+		check( render( false ) == small, "glyph batch or pen position" );
+		font->SetSize( 17 );
+		auto large = render( true );
+		check( large != small, "font size did not change" );
+		for( int i = 0; i < 12; ++i )
+		{
+			auto result = render( false, i & 1 ? 17 : 11 );
+			check( result == small || result == large, "mixed font sizes in one string" );
+		}
+	}
+	auto regular = render( false );
+	check( font->SetFamilyAndStyle( "DejaVu Sans Mono", "Book" ) == 0, "fixed font" );
+	auto fixed = render( true );
+	check( regular != fixed, "font family did not change" );
+	for( int i = 0; i < 12; ++i )
+	{
+		auto result = render( false, i & 1 ? -1 : -2 );
+		check( result == regular || result == fixed, "mixed font families in one string" );
+	}
+	target.UnlockRaster();
+	font->Release();
+
+	/* Tear down independent offscreen windows with a final draw queued. */
+	for( int i = 0; i < 8; ++i )
+	{
+		Bitmap tile( 256, 40, CS_RGB32, Bitmap::ACCEPT_VIEWS );
+		View *label = new View( tile.GetBounds(), "label" );
+		tile.AddChild( label );
+		label->MovePenTo( 1, 23 );
+		label->DrawString( line, sizeof( line ) );
+		tile.Flush();
+	}
+	puts( "font pixels passed" );
+}
+
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, NULL, _IOLBF, 0 );
 	Application *app = new Application( "application/x-vnd.syllable-layoutcheck" );
+	fontPixels();
 	auto reference = render( true );
 	check( reference == render( false ), "batched pixels differ" );
 	puts( "layout pixels passed" );

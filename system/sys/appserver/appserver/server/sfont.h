@@ -135,6 +135,17 @@ class SFontInstance : public Resource
 public:
     SFontInstance( SFont* pcFont, const FontProperty& cFP );
 
+    void ReleaseAfterDraw()
+    {
+        if( !ReleaseIfShared() )
+        {
+            /* OpenInstance must not find an instance being destroyed. */
+            g_cFontLock.Lock();
+            Release();
+            g_cFontLock.Unlock();
+        }
+    }
+
     SFont*	GetFont( void ) const { return( m_pcFont );	}
     status_t	SetProperties( const FontProperty& cFP );
     int		GetIdentifier()	const		{ return( m_nIdentifier );	}
