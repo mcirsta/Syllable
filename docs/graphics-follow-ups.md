@@ -76,6 +76,12 @@ timing changes alone do not justify another implementation.
 
 ## Programs and presentation
 
+- [ ] **Shared playback platform**. Build a common playback engine for
+  multiple players. The port of Syllable's existing
+  [MediaPlayer](../system/apps/media/mediaplayer/MediaPlayer.cpp) will be
+  its first client. Keep decoding, buffering, seeking, audio/video sync
+  and presentation independent of the player UI so future players can
+  reuse them through the same API.
 - [ ] **High-performance video player** (item 150). Port the media server
   and `system/sys/media/drivers/screen/screen.cpp`. First play through its
   shared bitmap path. Measure conversion, scaling, frame drops, CPU time
