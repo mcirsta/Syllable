@@ -101,8 +101,14 @@ jobs:
           -DSYLLABLE_TZDATA_SOURCE=$PWD/deps/tzdata2026f
           -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -DSYLLABLE_LOCK_ORDER=${{ matrix.lock_order }}
+      # The kernel holds the time of its build. Both profiles get the
+      # commit's, as the cross-profile job wants one and the same kernel.
+      # The files are another user's, which git refuses without the option.
       - name: Build
-        run: cmake --build build
+        run: |
+          export SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)"
+          test -n "$SOURCE_DATE_EPOCH"
+          cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --output-junit results.xml --no-tests=error -j4
       - name: Verify CPU coverage and report sizes

@@ -92,7 +92,10 @@ needs `patch` for the private libjpeg source copy.
 one boot per model in ordinary Release builds. Use `ctest -LE cpu-release`
 for a shorter local run and `ctest -L cpu-release` for the extra checks.
 Run `sh tools/test-cpu-profiles.sh ~/build-i686 ~/build-sse2` to exercise
-the applications from each build on the other installed system.
+the applications from each build on the other installed system. It wants
+the same kernel in both, and a kernel holds the time of its build, so give
+both builds one time first, as CI does:
+`export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"`.
 
 ## Stage 1 checks
 
