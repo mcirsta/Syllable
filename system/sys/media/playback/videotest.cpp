@@ -10,6 +10,7 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <memory>
 #include <vector>
 #include <unistd.h>
 using namespace os;
@@ -568,10 +569,11 @@ static void audioChecks( Player *win, AudioOutput *sink )
 	puts( "audio controls passed" );
 }
 
-static void avBench( Player *win, bool device, bool extended )
+static void avBench( Player *win, bool device, bool extended, bool mixed )
 {
 	TestOutput test;
-	auto sink = device ? nullptr : &test;
+	std::unique_ptr<AudioOutput> shared( mixed ? AudioOutput::Shared( "/run/audio-test" ) : nullptr );
+	AudioOutput *sink = device ? nullptr : mixed ? shared.get() : &test;
 	audioChecks( win, sink );
 	auto v = win->screen;
 	for( const char *path : { "/boot/sample.mp4", "/boot/hd.mp4", "/boot/fullhd.mp4", "/boot/long.mp4" } )
@@ -611,7 +613,7 @@ static void avBench( Player *win, bool device, bool extended )
 			std::sort( v->skew.begin(), v->skew.end() );
 			int64_t p95 = v->skew.empty() ? 0 : v->skew[( v->skew.size()*95-1 )/100];
 			printf( "av %s %s shown=%d dropped=%d cpu=%.1f elapsed_ms=%.1f first_ms=%.1f p95_us=%lld last_us=%lld "
-			        "played=%llu underruns=%u error=%d,%d\n", audible ? ( device ? "hda" : "timed" ) : "silent",
+			        "played=%llu underruns=%u error=%d,%d\n", audible ? ( device ? "hda" : mixed ? "mixed" : "timed" ) : "silent",
 			        path, s.displayed, s.dropped, 100.0*active/(elapsed*after.nCPUCount), elapsed/1e3, s.firstUs/1e3,
 			        (long long)p95, (long long)last, (unsigned long long)s.audio.played, s.audio.underruns, s.error, s.audio.error );
 			CHECK( !s.error && s.displayed && !s.audio.error );
@@ -631,7 +633,7 @@ int main( int argc, char **argv )
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
 	if( argc != 2 )
 	{
-		puts( "videotest FILE | --check | --quick | --bench | --overlay | --overlay-quick | --av | --hda | --av-long | --hda-long" );
+		puts( "videotest FILE | --check | --quick | --bench | --overlay | --overlay-quick | --mixed | --av | --hda | --av-long | --hda-long" );
 		return 1;
 	}
 	auto app = new Application( "application/x-vnd.syllable-video" );
@@ -639,7 +641,8 @@ int main( int argc, char **argv )
 	bool shortOverlay = !strcmp( argv[1], "--overlay-quick" );
 	bool overlay = shortOverlay || !strcmp( argv[1], "--overlay" );
 	bool device = !strcmp( argv[1], "--hda" ) || !strcmp( argv[1], "--hda-long" );
-	bool av = device || !strcmp( argv[1], "--av" ) || !strcmp( argv[1], "--av-long" );
+	bool mixed = !strcmp( argv[1], "--mixed" );
+	bool av = mixed || device || !strcmp( argv[1], "--av" ) || !strcmp( argv[1], "--av-long" );
 	bool test = av || overlay || quick || check || !strcmp( argv[1], "--bench" );
 	auto win = new Player( home, test );
 	if( !test )
@@ -655,7 +658,7 @@ int main( int argc, char **argv )
 	win->Show();
 	usleep( 250000 );
 	if( av )
-		avBench( win, device, strstr( argv[1], "-long" ) );
+		avBench( win, device, strstr( argv[1], "-long" ), mixed );
 	else if( check )
 		controls( win );
 	else if( overlay )

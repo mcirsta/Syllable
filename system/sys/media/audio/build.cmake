@@ -21,3 +21,12 @@ add_custom_command(OUTPUT ${audiod}
     COMMAND ${SYLLABLE_STRIP} ${audiod}
     DEPENDS ${mixer_sources} ${audio_lib} ${audio_dir}/protocol.h VERBATIM)
 add_custom_target(audio_service DEPENDS ${audiod})
+
+# Manual only. The test sink and fixtures never go in the system image.
+set(mixcheck ${audio_out}/mixcheck)
+add_custom_command(OUTPUT ${mixcheck}
+    COMMAND ${audio_cc} -pie -fPIE -Wl,-z,text -o ${mixcheck} ${audio_dir}/mixcheck.cpp
+        ${audio_dir}/mixer.cpp ${audio_lib}
+    COMMAND ${SYLLABLE_STRIP} ${mixcheck}
+    DEPENDS ${audio_dir}/mixcheck.cpp ${audio_dir}/mixer.cpp ${audio_lib} ${audio_dir}/protocol.h VERBATIM)
+add_custom_target(mixer_checks DEPENDS ${mixcheck})
