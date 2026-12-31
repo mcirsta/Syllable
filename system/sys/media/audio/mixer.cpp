@@ -1,0 +1,404 @@
+/* One event loop, one device timeline. All mutable accounting is private
+ * to the mixer. A client can change its samples, never a queue index. */
+#include "protocol.h"
+#include <algorithm>
+#include <cstring>
+#include <poll.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace audio
+{
+namespace
+{
+int64_t now()
+{
+	timespec t;
+	clock_gettime( CLOCK_MONOTONIC, &t );
+	return int64_t( t.tv_sec ) * 1000000 + t.tv_nsec / 1000;
+}
+
+struct Span
+{
+	uint64_t start;
+	int frames;
+};
+
+struct Track
+{
+	uint64_t sent = 0, taken = 0, played = 0;
+	Span spans[8];
+	int count = 0;
+	uint32_t underruns = 0;
+	bool paused = false, active = false;
+
+	void advance( uint64_t cursor )
+	{
+		while( count && cursor > spans[0].start )
+		{
+			auto &s = spans[0];
+			int n = std::min<uint64_t>( cursor-s.start, s.frames );
+			played += n;
+			s.start += n;
+			s.frames -= n;
+			if( s.frames )
+				break;
+			memmove( spans, spans+1, --count * sizeof( Span ) );
+		}
+	}
+};
+
+struct Client
+{
+	int fd = -1, data = -1, status = -1, gain = 100;
+	int64_t deadline = 0;
+	int16_t *samples = nullptr;
+	Status *clock = nullptr;
+	Request request{};
+	int bytes = 0, pending = 0;
+	Track track{};
+
+	void closeClient()
+	{
+		if( data >= 0 )
+			delete_area( data );
+		if( status >= 0 )
+			delete_area( status );
+		close( fd );
+		*this = Client{};
+	}
+	int share()
+	{
+		ucred cred;
+		socklen_t size = sizeof cred;
+		if( getsockopt( fd, SOL_SOCKET, SO_PEERCRED, &cred, &size ) < 0 )
+			return -errno;
+		void *ptr = nullptr;
+		data = create_area( "audio PCM", &ptr, capacity*4, AREA_READ | AREA_WRITE, AREA_NO_LOCK );
+		if( data < 0 || grant_area( data, cred.pid, AREA_READ | AREA_WRITE ) < 0 )
+			return -errno;
+		samples = (int16_t *)ptr;
+		ptr = nullptr;
+		status = create_area( "audio clock", &ptr, 4096, AREA_READ | AREA_WRITE, AREA_NO_LOCK );
+		if( status < 0 || grant_area( status, cred.pid, AREA_READ ) < 0 )
+			return -errno;
+		clock = (Status *)ptr;
+		deadline = 0;
+		return 0;
+	}
+	bool reply( int result, int period )
+	{
+		Reply r{ result, period, data, status };
+		pending = 0;
+		return send( fd, &r, sizeof r, MSG_NOSIGNAL | MSG_DONTWAIT ) == sizeof r;
+	}
+	void publish( const os::AudioPosition &hw )
+	{
+		auto &t = track;
+		t.advance( hw.played );
+		bool running = hw.running && t.count && t.spans[0].start <= hw.played;
+		clock->publish( { t.played, hw.observedUs, uint32_t( t.sent-t.played ), t.underruns, running } );
+	}
+	int available( int period ) const
+	{
+		if( track.paused )
+			return 0;
+		int n = track.sent - track.taken;
+		// Prime each new stream independently. A fast producer can fill
+		// all three hardware slots before a new peer gets a second turn.
+		if( pending == Drain )
+			return std::min( n, period );
+		return n >= ( track.active ? period : 3*period ) ? period : 0;
+	}
+};
+
+struct Mixer
+{
+	os::AudioOutput &device;
+	Client clients[limit]{};
+	int rate = 0, period = 512, master = 100;
+	os::AudioPosition hw{};
+
+	int streams() const
+	{
+		int n = 0;
+		for( auto &c : clients )
+			n += c.clock != nullptr;
+		return n;
+	}
+	void drop( Client &c )
+	{
+		c.closeClient();
+		if( rate && !streams() )
+		{
+			device.Close();
+			rate = 0;
+			hw = {};
+		}
+	}
+	int command( Client &c )
+	{
+		auto [op, value] = c.request;
+		auto &t = c.track;
+		if( !c.clock )
+		{
+			if( op != Open || ( value != 512 && value != 256 && value != 128 ) )
+				return -EINVAL;
+			if( !rate )
+			{
+				int rc = device.SetPeriod( value );
+				if( rc < 0 || ( rc = device.Open( 48000 ) ) < 0 )
+					return rc;
+				rate = rc;
+				period = device.Period();
+			}
+			int rc = c.share();
+			return rc < 0 ? rc : rate;
+		}
+		switch( op )
+		{
+			case Sync:
+				break;
+			case Push:
+				if( value <= 0 || value > period || t.sent-t.played+value > capacity )
+					return -EINVAL;
+				if( t.paused )
+					return -EAGAIN;
+				t.sent += value;
+				if( t.sent-t.played > uint64_t( 5*period ) )
+					c.pending = Push;
+				break;
+			case Pause:
+				t.paused = true;
+				t.active = false;
+				if( t.count )
+					c.pending = Pause;
+				break;
+			case Resume:
+				t.paused = false;
+				break;
+			case Flush:
+				t = {};
+				if( streams() == 1 )
+				{
+					hw = {};
+					return device.Flush();
+				}
+				break;
+			case Drain:
+				if( t.paused && t.sent != t.played )
+					return -EAGAIN;
+				t.active = false;
+				if( t.sent != t.played )
+					c.pending = Drain;
+				break;
+			case Gain:
+			case Master:
+				if( value < 0 || value > 100 )
+					return -EINVAL;
+				( op == Master ? master : c.gain ) = value;
+				break;
+			default:
+				return -EINVAL;
+		}
+		return 0;
+	}
+	void receive( Client &c )
+	{
+		int n = recv( c.fd, (char *)&c.request+c.bytes, sizeof( Request )-c.bytes, MSG_DONTWAIT );
+		if( n < 0 && ( errno == EAGAIN || errno == EINTR ) )
+			return;
+		if( n <= 0 || c.pending )
+			return drop( c );
+		c.bytes += n;
+		if( c.bytes != sizeof( Request ) )
+			return;
+		c.bytes = 0;
+		int rc = command( c );
+		if( c.clock )
+			c.publish( hw );
+		if( !c.pending && ( !c.reply( rc, period ) || !c.clock ) )
+			drop( c );
+	}
+	bool update()
+	{
+		uint32_t old = hw.underruns;
+		bool running = hw.running;
+		if( rate && device.Position( hw ) < 0 )
+			return false;
+		for( auto &c : clients )
+		{
+			if( !c.clock )
+				continue;
+			auto &t = c.track;
+			if( t.active && ( hw.underruns > old || ( running && !hw.running && !hw.queued ) ) )
+			{
+				++t.underruns;
+				t.active = false;
+			}
+			c.publish( hw );
+			if( ( c.pending == Push && t.sent-t.played <= uint64_t( 5*period ) ) ||
+			    ( c.pending == Drain && t.sent == t.played ) || ( c.pending == Pause && !t.count ) )
+				if( !c.reply( 0, period ) )
+					drop( c );
+		}
+		return true;
+	}
+	bool ready() const
+	{
+		for( auto &c : clients )
+			if( c.available( period ) )
+				return true;
+		return false;
+	}
+	bool finishing() const
+	{
+		for( auto &c : clients )
+			if( c.track.active )
+				return false;
+		return true;
+	}
+	int mix()
+	{
+		int16_t out[1024];
+		int32_t sums[1024];
+		Client *single = nullptr;
+		int inputs = 0;
+		for( auto &c : clients )
+			if( c.available( period ) )
+			{
+				++inputs;
+				single = &c;
+			}
+		bool unity = inputs == 1 && single->gain == 100 && master == 100;
+		if( !unity )
+			memset( sums, 0, 2*period*sizeof( int32_t ) );
+		for( auto &c : clients )
+		{
+			auto &t = c.track;
+			int n = c.available( period );
+			if( !n )
+			{
+				if( t.active && !c.pending )
+				{
+					++t.underruns;
+					t.active = false;
+				}
+				continue;
+			}
+			if( t.count >= 8 )
+				return -EIO;
+			t.spans[t.count++] = { hw.played+hw.queued, n };
+			int start = t.taken % capacity;
+			t.taken += n;
+			t.active = c.pending != Drain;
+			if( unity )
+			{
+				int first = std::min( n, capacity-start );
+				memcpy( out, c.samples+start*2, first*4 );
+				memcpy( out+first*2, c.samples, ( n-first )*4 );
+				memset( out+n*2, 0, ( period-n )*4 );
+			}
+			else
+			{
+				for( int i = 0; i < 2*n; ++i )
+					sums[i] += c.samples[( start*2+i ) % ( 2*capacity )] * c.gain;
+			}
+		}
+		// 16 * 32768 * 100 fits int32. Apply the master once, then clip.
+		if( !unity )
+			for( int i = 0; i < 2*period; ++i )
+				out[i] = std::clamp( int( int64_t( sums[i] ) * master / 10000 ), -32768, 32767 );
+		return device.Write( out, period );
+	}
+};
+}
+
+int run( int listener, os::AudioOutput &device )
+{
+	Mixer m{ device };
+	for( ;; )
+	{
+		if( !m.update() )
+			return 1;
+		pollfd fds[limit+1] = { { listener, POLLIN, 0 } };
+		Client *map[limit+1];
+		int count = 1;
+		int64_t time = now(), delay = -1;
+		for( auto &c : m.clients )
+		{
+			if( c.fd < 0 )
+				continue;
+			if( c.deadline && c.deadline <= time )
+			{
+				m.drop( c );
+				continue;
+			}
+			if( c.deadline )
+				delay = std::min( delay < 0 ? INT64_MAX : delay, c.deadline-time );
+			map[count] = &c;
+			fds[count++] = { c.fd, POLLIN, 0 };
+		}
+		if( count == 1 )
+			delay = 10000000;
+		// Wait for a socket or the next output deadline. No device timer
+		// runs with empty queues, including when all streams are paused.
+		if( m.hw.queued || m.ready() )
+		{
+			int remaining = int( m.hw.queued ) - 2*m.period;
+			delay = remaining > 0 && m.hw.running ? ( int64_t( remaining )*1000000+m.rate-1 )/m.rate : 0;
+			if( !m.ready() && m.hw.running )
+				delay = std::min( int( m.hw.queued ), m.period )*1000000/m.rate + 1;
+		}
+		timespec timeout{ long( delay/1000000 ), long( delay%1000000 )*1000 };
+		int rc = ppoll( fds, count, delay < 0 ? nullptr : &timeout, nullptr );
+		if( rc < 0 )
+		{
+			if( errno == EINTR )
+				continue;
+			return 1;
+		}
+		if( !rc && count == 1 )
+			return 0;
+		if( delay && m.rate && !m.update() )
+			return 1;
+		for( int i = 1; i < count; ++i )
+			if( fds[i].revents && map[i]->fd >= 0 )
+				m.receive( *map[i] );
+		if( fds[0].revents & POLLIN )
+		{
+			int fd = accept4( listener, nullptr, nullptr, SOCK_CLOEXEC );
+			if( fd >= 0 )
+			{
+				Client *free = nullptr;
+				for( auto &c : m.clients )
+					if( c.fd < 0 )
+					{
+						free = &c;
+						break;
+					}
+				if( free )
+				{
+					free->fd = fd;
+					free->deadline = now()+3000000;
+				}
+				else
+				{
+					Client extra;
+					extra.fd = fd;
+					extra.reply( -EBUSY, 0 );
+					close( fd );
+				}
+			}
+		}
+		if( m.ready() )
+		{
+			if( ( !m.hw.running || m.hw.queued <= unsigned( 2*m.period ) ) && m.mix() < 0 )
+				return 1;
+		}
+		else if( m.hw.queued && ( !m.hw.running || m.finishing() ) && m.device.Drain() < 0 )
+			return 1;
+	}
+}
+}

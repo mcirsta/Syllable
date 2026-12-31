@@ -16,13 +16,23 @@ namespace
 {
 class Direct final : public AudioOutput
 {
-	int fd = -1;
+	int fd = -1, period = 512;
 	int command( int cmd, void *arg = nullptr )
 	{
 		return ioctl( fd, cmd, arg ) < 0 ? -errno : 0;
 	}
 public:
 	~Direct() override { Close(); }
+	int SetPeriod( int frames ) override
+	{
+		if( fd >= 0 )
+			return -EBUSY;
+		if( frames != 512 && frames != 256 && frames != 128 )
+			return -EINVAL;
+		period = frames;
+		return 0;
+	}
+	int Period() const override { return period; }
 	int Open( int preferred ) override
 	{
 		Close();
@@ -43,7 +53,13 @@ public:
 				result = -errno;
 				continue;
 			}
-			for( int rate : { preferred, 48000, 44100 } )
+			if( period != 512 && ( result = command( HDA_SET_PERIOD, &period ) ) < 0 )
+			{
+				Close();
+				continue;
+			}
+			int first = preferred == 44100 ? 44100 : 48000;
+			for( int rate : { first, first == 48000 ? 44100 : 48000 } )
 			{
 				if( rate != 44100 && rate != 48000 )
 					continue;
@@ -98,5 +114,3 @@ public:
 }
 
 AudioOutput *AudioOutput::DirectDevice() { return new( std::nothrow ) Direct; }
-
-AudioOutput *AudioOutput::Create() { return DirectDevice(); }

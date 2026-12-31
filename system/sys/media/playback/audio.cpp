@@ -39,7 +39,8 @@ struct AudioSession::State
 	AudioStats stats;
 	int64_t base = 0;
 	bool stop = false, paused = false, muted = false;
-	int gain = 100;
+	int gain = 100, applied = -1;
+	bool localGain = false;
 	SwrContext *swr = nullptr;
 
 	int sample()
@@ -92,7 +93,16 @@ struct AudioSession::State
 			if( volume < 0 )
 				return volume;
 			int n = std::min( frames, 512 );
-			if( volume != 100 )
+			if( volume != applied && !localGain )
+			{
+				int rc = sink->Gain( volume, !volume );
+				if( rc == -ENOTSUP )
+					localGain = true;
+				else if( rc < 0 )
+					return rc;
+				applied = volume;
+			}
+			if( localGain && volume != 100 )
 				for( int i = 0; i < 2*n; ++i )
 					pcm[i] = int( pcm[i] ) * volume / 100;
 			int rc = sink->Write( pcm, n );
@@ -246,6 +256,8 @@ int AudioSession::Open( const char *path, AudioOutput *output, bool paused )
 		}
 		output = state->own.get();
 	}
+	state->applied = -1;
+	state->localGain = false;
 	state->sink = output;
 	rc = state->start( 0, paused, true );
 	if( rc < 0 )

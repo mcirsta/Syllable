@@ -2,6 +2,7 @@
 #define SYLLABLE_MEDIA_AUDIO_H
 
 #include <stdint.h>
+#include <errno.h>
 
 namespace os
 {
@@ -21,7 +22,12 @@ class AudioOutput
 public:
 	virtual ~AudioOutput() = default;
 	static AudioOutput *Create(); // caller owns the returned object
+	static AudioOutput *Shared( const char *endpoint = "/run/audio" );
+	virtual int Gain( int percent, bool mute, bool master = false ) { return -ENOTSUP; }
 	static AudioOutput *DirectDevice(); // exclusive, for audiod and diagnostics
+	// Request a period before Open. The first stream chooses for the group.
+	virtual int SetPeriod( int frames ) { return frames == 512 ? 0 : -ENOTSUP; }
+	virtual int Period() const { return 512; }
 	virtual int Open( int preferredRate ) = 0;
 	virtual int Write( const int16_t *stereo, int frames ) = 0;
 	virtual int Position( AudioPosition &pos ) = 0;
@@ -29,6 +35,19 @@ public:
 	virtual int Flush() = 0;
 	virtual int Drain() = 0;
 	virtual void Close() = 0;
+};
+
+// Streaming S16 mono/stereo for simple PCM clients. Use a fresh converter
+// after a discontinuity. Players use their own band-limited resampler.
+class PCMConverter
+{
+	int source, channels, target, phase = 0;
+	int16_t previous[2]{};
+	bool initialized = false;
+public:
+	PCMConverter( int rate, int count, int outputRate )
+		: source( rate ), channels( count ), target( outputRate ) {}
+	int Write( AudioOutput &sink, const int16_t *samples, int frames );
 };
 
 struct AudioStats
