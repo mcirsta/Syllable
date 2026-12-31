@@ -11,7 +11,7 @@ class VideoControls : public VideoView
 {
 public:
 	enum Visibility { Hidden, Automatic, Visible };
-	enum Action { PlayPause, SeekTo, Fullscreen };
+	enum Action { PlayPause, SeekTo, Fullscreen, StopAudio };
 
 	explicit VideoControls( const Rect &frame );
 	~VideoControls() override;

@@ -80,7 +80,7 @@ struct VideoControls::Bar
 	int64_t preview = -1, duration = 0;
 	std::unique_ptr<Bitmap> image;
 	int width = 0, thumb = -1;
-	bool play = false;
+	bool play = false, audioOnly = false;
 
 	void advance( Clock::time_point now )
 	{
@@ -92,9 +92,10 @@ struct VideoControls::Bar
 
 	// Static artwork. The progress strip is rewritten only when its
 	// thumb moves. The previous Paint has completed Sync before reuse.
-	bool prepare( const Layout &l, bool showPlay, int position )
+	bool prepare( const Layout &l, bool showPlay, int position, bool audio )
 	{
-		bool resized = width != l.width;
+		bool resized = width != l.width || audioOnly != audio;
+		audioOnly = audio;
 		if( resized )
 		{
 			try { image.reset( new Bitmap( l.width, height, CS_RGBA32 ) ); }
@@ -122,7 +123,8 @@ struct VideoControls::Bar
 			}
 			for( int y = -9; y <= 9; ++y )
 				for( int x = -10; x <= 10; ++x )
-					if( ( abs( y ) >= 8 && abs( x ) >= 4 ) || ( abs( x ) >= 9 && abs( y ) >= 3 ) )
+					if( audio ? abs( y ) <= 6 && abs( x ) <= 6 :
+					    ( abs( y ) >= 8 && abs( x ) >= 4 ) || ( abs( x ) >= 9 && abs( y ) >= 3 ) )
 						row( 28+y )[width-28+x] = white;
 		}
 		if( resized || play != showPlay )
@@ -308,7 +310,7 @@ void VideoControls::MouseUp( const Point &pos, uint32_t buttons, Message *data )
 			Volume( stats.volume + ( action - mute ) * 5, action == mute && !stats.muted );
 	}
 	else if( action == SeekTo || action == l.hit( pos ) )
-		ControlInvoked( Action( action ), action == SeekTo ? l.timeAt( pos, bar->duration ) : 0 );
+		ControlInvoked( action == Fullscreen && bar->audioOnly ? StopAudio : Action( action ), action == SeekTo ? l.timeAt( pos, bar->duration ) : 0 );
 }
 
 void VideoControls::PaintOverlay( const VideoOverlayFrame &frame )
@@ -331,7 +333,7 @@ void VideoControls::DrawControls( const VideoOverlayFrame &frame, float reveal )
 	if( bar->preview >= 0 )
 		time = bar->preview;
 	double fraction = frame.durationUs > 0 ? std::clamp( double( time ) / frame.durationUs, 0., 1. ) : 0;
-	if( !bar->prepare( l, frame.paused || frame.finished, l.left + int( fraction * ( l.right-l.left ) ) ) )
+	if( !bar->prepare( l, frame.paused || frame.finished, l.left + int( fraction * ( l.right-l.left ) ), frame.audioOnly ) )
 		return;
 	SetDrawingMode( DM_BLEND );
 	auto src = bar->image->GetBounds();

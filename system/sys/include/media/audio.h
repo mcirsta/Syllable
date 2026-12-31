@@ -68,14 +68,14 @@ public:
 	~AudioSession();
 	AudioSession( const AudioSession & ) = delete;
 	AudioSession &operator=( const AudioSession & ) = delete;
-	int Open( const char *path, AudioOutput *borrowed = nullptr, bool paused = false );
+	int Open( const char *path, AudioOutput *borrowed = nullptr, bool paused = false, int stream = -1 );
 	int Seek( int64_t us, bool paused = false );
 	void Close();
 	void Pause( bool paused );
 	void Volume( int percent, bool muted );
 	AudioStats Stats() const;
 	bool WaitForEnd( int seconds ) const;
-	void WaitForTail() const; // returns on EOF, pause or stop
+	void WaitForTail( int64_t second = -1 ) const; // returns on EOF, pause or stop
 private:
 	struct State;
 	State *state;

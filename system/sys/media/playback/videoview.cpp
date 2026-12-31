@@ -18,7 +18,8 @@ using namespace os;
 using namespace std::chrono;
 using Clock = steady_clock;
 using Lock = std::unique_lock<std::mutex>;
-static constexpr uint32_t resizeSlot = 0x56494401, present = 0x56494402, complete = 0x56494403;
+static constexpr uint32_t resizeSlot = 0x56494401, present = 0x56494402, complete = 0x56494403,
+                          opened = 0x56494404, retired = 0x56494405;
 static int64_t since( Clock::time_point t ) { return duration_cast<microseconds>( Clock::now() - t ).count(); }
 
 struct VideoView::State
@@ -40,6 +41,10 @@ struct VideoView::State
 	VideoView *view = nullptr;
 	VideoOptions options;
 	VideoStats stats;
+	MediaInfo info;
+	std::string file, nextFile;
+	VideoOptions nextOptions;
+	bool retiring = false, announced = false;
 	std::unique_ptr<AudioSession> sound;
 	bool primed = false, tail = false;
 	bool notified = false;
@@ -100,25 +105,71 @@ struct VideoView::State
 		return anchor + microseconds( pts - base );
 	}
 
+	// The audio feeder drives progress. There is no video decoder, frame
+	// queue or raster in this mode. Wake only on second boundaries and
+	// control changes, even for a minimized player.
+	int audioOnly( Lock &lock )
+	{
+		primed = true;
+		while( !stop && !stats.error )
+		{
+			if( seek >= 0 )
+			{
+				auto target = seek;
+				seek = -1;
+				lock.unlock();
+				int rc = sound->Seek( target, true );
+				lock.lock();
+				if( rc < 0 )
+					return rc;
+				if( interrupted() )
+					continue;
+				requested = -1;
+			}
+			auto pos = sound->Stats();
+			stats.positionUs = pos.timeUs;
+			if( pos.finished )
+				return pos.error;
+			if( active && !post( lock, present ) )
+				break;
+			if( interrupted() )
+				continue;
+			sound->Pause( paused );
+			if( paused )
+				changed.wait( lock, [&]{ return interrupted() || !paused; } );
+			else
+			{
+				lock.unlock();
+				sound->WaitForTail( pos.timeUs / 1000000 );
+				lock.lock();
+			}
+		}
+		return stats.error;
+	}
+
 	int run( const std::string &path )
 	{
 		Playback decoder;
-		PlaybackFrame frame;
-		VideoConverter converter;
 		bool audible = options.paced && options.audio;
-		int rc = decoder.Open( path.c_str(), 0, audible ? Playback::VideoOnly : Playback::Both );
+		int rc = decoder.Open( path.c_str(), 0, audible ? Playback::Presentation : Playback::VideoOnly,
+		                       options.videoIndex, options.audioIndex );
 		if( rc < 0 )
 			return rc;
 		std::unique_ptr<AudioSession> session;
+		bool audioFile = decoder.Info().video < 0;
 		if( audible && decoder.HasAudio() )
 		{
 			try { session.reset( new AudioSession ); }
 			catch( const std::exception & ) { return -ENOMEM; }
-			rc = session->Open( path.c_str(), options.output, true );
+			rc = session->Open( path.c_str(), options.output, true, decoder.Info().audio );
 			if( rc < 0 )
 				session.reset();
 		}
 		Lock lock( mutex );
+		if( stop )
+			return 0;
+		info = decoder.Info();
+		stats.audioOnly = audioFile;
 		primed = tail = false;
 		sound = std::move( session );
 		if( sound )
@@ -126,6 +177,17 @@ struct VideoView::State
 		else
 			stats.audio.error = rc;
 		durationUs = decoder.DurationUs();
+		if( audioFile && !sound )
+			return rc < 0 ? rc : -ENODATA;
+		if( !post( lock, opened ) )
+			return stats.error;
+		if( audioFile )
+		{
+			decoder.Close();
+			return audioOnly( lock );
+		}
+		PlaybackFrame frame;
+		VideoConverter converter;
 		int count = 0;
 		auto end = Clock::now();
 		auto last = end;
@@ -287,7 +349,10 @@ int VideoView::Open( const char *path, const VideoOptions &options )
 	Close();
 	auto s = state;
 	Lock lock( s->mutex );
-	s->notified = s->stop = s->paused = false;
+	s->notified = s->stop = s->announced = false;
+	s->paused = options.startPaused;
+	s->info = {};
+	s->file = path;
 	s->reset = true;
 	int volume = s->stats.volume;
 	bool muted = s->stats.muted;
@@ -295,7 +360,7 @@ int VideoView::Open( const char *path, const VideoOptions &options )
 	s->stats.volume = volume;
 	s->stats.muted = muted;
 	s->durationUs = 0;
-	s->seek = s->requested = -1;
+	s->seek = s->requested = options.startUs > 0 ? options.startUs : -1;
 	s->options = options;
 	s->view = this;
 	s->window = GetWindow();
@@ -307,7 +372,9 @@ int VideoView::Open( const char *path, const VideoOptions &options )
 		s->worker = std::thread( [s, name = std::string( path )] {
 			for( ;; )
 			{
-				int result = s->run( name );
+				int result;
+				try { result = s->run( name ); }
+				catch( const std::bad_alloc & ) { result = -ENOMEM; }
 				Lock guard( s->mutex );
 				if( s->sound )
 				{
@@ -325,12 +392,62 @@ int VideoView::Open( const char *path, const VideoOptions &options )
 				s->changed.notify_all();
 				if( !s->stop )
 					s->post( guard, complete );
+				else if( s->retiring )
+					s->post( guard, retired );
 				break;
 			}
 		} );
 	}
 	catch( const std::exception & ) { return -EAGAIN; }
+	lock.unlock();
+	PlaybackChanged( Opening );
 	return 0;
+}
+
+MediaInfo VideoView::Info() const
+{
+	Lock lock( state->mutex );
+	return state->info;
+}
+
+void VideoView::Load( const char *path, const VideoOptions &options )
+{
+	auto s = state;
+	Lock lock( s->mutex );
+	if( s->worker.joinable() && !s->stats.finished )
+	{
+		s->nextFile = path ? path : "";
+		s->nextOptions = options;
+		s->retiring = s->stop = true;
+		if( s->sound )
+			s->sound->Pause( true );
+		s->changed.notify_all();
+		return;
+	}
+	lock.unlock();
+	if( path && *path )
+	{
+		int rc = Open( path, options );
+		if( rc < 0 )
+			PlaybackEnded( rc );
+	}
+	else
+	{
+		Close();
+		PlaybackChanged( Stopped );
+	}
+}
+
+void VideoView::Stop() { Load( nullptr ); }
+
+void VideoView::Restart()
+{
+	auto path = state->file;
+	auto options = state->options;
+	options.startUs = 0;
+	options.startPaused = false;
+	if( !path.empty() )
+		Load( path.c_str(), options );
 }
 
 void VideoView::Close()
@@ -340,6 +457,8 @@ void VideoView::Close()
 		return;
 	{
 		Lock lock( s->mutex );
+		s->retiring = false;
+		s->nextFile.clear();
 		s->stop = true;
 		if( s->sound )
 			s->sound->Pause( true );
@@ -369,11 +488,13 @@ void VideoView::Pause( bool paused )
 		state->sound->Pause( paused );
 	state->reset = true;
 	state->changed.notify_all();
-	if( state->front >= 0 || ( !paused && state->pending >= 0 ) )
+	if( state->stats.audioOnly || state->front >= 0 || ( !paused && state->pending >= 0 ) )
 	{
 		Invalidate();
 		Flush();
 	}
+	lock.unlock();
+	PlaybackChanged( paused ? Paused : Playing );
 }
 
 void VideoView::Volume( int percent, bool muted )
@@ -393,7 +514,7 @@ void VideoView::SetActive( bool active )
 	state->active = active;
 	state->reset = true;
 	state->changed.notify_all();
-	if( active && state->pending >= 0 )
+	if( active && ( state->stats.audioOnly || state->pending >= 0 ) )
 	{
 		Invalidate();
 		Flush();
@@ -403,14 +524,14 @@ void VideoView::SetActive( bool active )
 bool VideoView::Seek( int64_t us )
 {
 	Lock lock( state->mutex );
-	if( !state->worker.joinable() || state->stats.finished )
+	if( !state->worker.joinable() || state->stop || state->stats.finished )
 		return false;
 	state->seek = state->requested = std::max<int64_t>( us, 0 );
 	state->pending = -1;
 	if( state->sound )
 		state->sound->Pause( true );
 	state->changed.notify_all();
-	if( state->paused && state->front >= 0 )
+	if( state->paused && ( state->stats.audioOnly || state->front >= 0 ) )
 	{
 		Invalidate();
 		Flush();
@@ -422,8 +543,11 @@ VideoStats VideoView::Stats() const
 {
 	Lock lock( state->mutex );
 	auto stats = state->stats;
+	stats.paused = state->paused;
 	if( state->sound )
 		stats.audio = state->sound->Stats();
+	if( stats.audioOnly )
+		stats.positionUs = stats.audio.timeUs;
 	return stats;
 }
 
@@ -436,7 +560,28 @@ bool VideoView::WaitForEnd( int timeout ) const
 void VideoView::HandleMessage( Message *msg )
 {
 	auto s = state;
-	if( msg->GetCode() == resizeSlot )
+	if( msg->GetCode() == retired )
+	{
+		Lock lock( s->mutex );
+		if( !s->retiring || !s->stats.finished )
+			return;
+		auto file = std::move( s->nextFile );
+		auto options = s->nextOptions;
+		lock.unlock();
+		Load( file.c_str(), options );
+	}
+	else if( msg->GetCode() == opened )
+	{
+		Lock lock( s->mutex );
+		if( s->stop || s->announced || s->info.tracks.empty() )
+			return;
+		s->announced = true;
+		auto change = s->paused ? Paused : Playing;
+		lock.unlock();
+		PlaybackChanged( Ready );
+		PlaybackChanged( change );
+	}
+	else if( msg->GetCode() == resizeSlot )
 	{
 		Lock lock( s->mutex );
 		if( s->allocate < 0 )
@@ -501,6 +646,17 @@ void VideoView::Paint( const Rect &update )
 	if( s->front < 0 )
 	{
 		FillRect( bounds );
+		if( !s->stop && s->stats.audioOnly )
+		{
+			auto audio = s->sound ? s->sound->Stats() : s->stats.audio;
+			VideoOverlayFrame overlay{ bounds, audio.timeUs, 0, s->durationUs, s->requested, s->paused,
+				s->stats.finished, s->stats.volume, audio.error, s->stats.muted, audio.rate > 0, true };
+			lock.unlock();
+			PaintOverlay( overlay );
+			SetDrawingMode( DM_COPY );
+			SetFgColor( 0,0,0 );
+			GetWindow()->Sync();
+		}
 		return;
 	}
 	auto &slot = s->slots[s->front];

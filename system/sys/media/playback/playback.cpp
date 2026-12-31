@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cerrno>
 #include <new>
+#include <cstring>
 #include <pthread.h>
 #include <sys/resource.h>
 #include <syllable/sysinfo.h>
@@ -89,11 +90,14 @@ struct Track
 	int64_t nextTime = 0;
 	~Track() { avcodec_free_context( &codec ); }
 
-	int Open( AVFormatContext *file, AVMediaType type, int threads )
+	int Open( AVFormatContext *file, AVMediaType type, int threads, int selected )
 	{
 		const AVCodec *decoder = nullptr;
-		int stream = av_find_best_stream( file, type, -1, -1, &decoder, 0 );
-		if( stream == AVERROR_STREAM_NOT_FOUND || stream == AVERROR_DECODER_NOT_FOUND )
+		if( selected < -1 || ( selected >= 0 && ( unsigned( selected ) >= file->nb_streams ||
+		    file->streams[selected]->codecpar->codec_type != type ) ) )
+			return -EINVAL;
+		int stream = av_find_best_stream( file, type, selected, -1, &decoder, 0 );
+		if( selected < 0 && ( stream == AVERROR_STREAM_NOT_FOUND || stream == AVERROR_DECODER_NOT_FOUND ) )
 			return 0;
 		if( stream < 0 )
 			return stream;
@@ -116,6 +120,7 @@ struct Playback::Session
 {
 	AVFormatContext *file = nullptr;
 	Track video, audio;
+	MediaInfo info;
 	AVPacket *packet = nullptr;
 	AVFrame *decoded = nullptr;
 	static constexpr int capacity = 6;
@@ -158,7 +163,48 @@ struct Playback::Session
 		return false;
 	}
 
-	int Open( const char *path, int threads, Tracks tracks )
+	static std::string tag( AVDictionary *tags, const char *name )
+	{
+		auto entry = av_dict_get( tags, name, nullptr, 0 );
+		return entry ? std::string( entry->value, strnlen( entry->value, 512 ) ) : "";
+	}
+
+	void describe()
+	{
+		info.container = file->iformat->long_name ? file->iformat->long_name : file->iformat->name;
+		info.durationUs = file->duration == AV_NOPTS_VALUE ? -1 : file->duration;
+		info.title = tag( file->metadata, "title" );
+		info.artist = tag( file->metadata, "artist" );
+		for( unsigned i = 0; i < file->nb_streams; ++i )
+		{
+			auto stream = file->streams[i];
+			auto p = stream->codecpar;
+			if( p->codec_type != AVMEDIA_TYPE_AUDIO && p->codec_type != AVMEDIA_TYPE_VIDEO )
+				continue;
+			MediaTrack t;
+			t.index = i;
+			t.video = p->codec_type == AVMEDIA_TYPE_VIDEO;
+			t.codec = avcodec_get_name( p->codec_id );
+			t.supported = avcodec_find_decoder( p->codec_id ) && !( stream->disposition & AV_DISPOSITION_ATTACHED_PIC );
+			t.language = tag( stream->metadata, "language" );
+			t.title = tag( stream->metadata, "title" );
+			t.width = p->width;
+			t.height = p->height;
+			t.channels = p->ch_layout.nb_channels;
+			t.rate = p->sample_rate;
+			if( t.video )
+			{
+				auto fps = av_guess_frame_rate( file, stream, nullptr );
+				if( fps.den )
+					t.fps = av_q2d( fps );
+			}
+			else if( t.channels > 2 )
+				t.supported = false;
+			info.tracks.push_back( std::move( t ) );
+		}
+	}
+
+	int Open( const char *path, int threads, Tracks tracks, int videoIndex, int audioIndex )
 	{
 		this->tracks = tracks;
 		file = avformat_alloc_context();
@@ -191,12 +237,30 @@ struct Playback::Session
 			threads = get_system_info( &info ) == 0 ? std::clamp( info.nCPUCount, 1, 4 ) : 1;
 		}
 		hasAudio = av_find_best_stream( file, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0 ) >= 0;
+		describe();
 		if( tracks != AudioOnly )
-			status = video.Open( file, AVMEDIA_TYPE_VIDEO, threads );
-		if( status >= 0 && tracks != VideoOnly )
-			status = audio.Open( file, AVMEDIA_TYPE_AUDIO, 1 );
+			status = video.Open( file, AVMEDIA_TYPE_VIDEO, threads, videoIndex );
+		if( status >= 0 && ( tracks == Both || tracks == AudioOnly ) )
+			status = audio.Open( file, AVMEDIA_TYPE_AUDIO, 1, audioIndex );
 		if( status < 0 )
 			return status;
+		info.video = video.index;
+		info.audio = audio.index;
+		if( tracks == Presentation )
+		{
+			this->tracks = VideoOnly;
+			if( audioIndex < -1 || ( audioIndex >= 0 && ( unsigned( audioIndex ) >= file->nb_streams ||
+			    file->streams[audioIndex]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO ) ) )
+				return -EINVAL;
+			const AVCodec *codec = nullptr;
+			int selected = av_find_best_stream( file, AVMEDIA_TYPE_AUDIO, audioIndex, -1, &codec, 0 );
+			if( selected >= 0 )
+				info.audio = selected;
+			else if( audioIndex >= 0 )
+				return selected;
+			if( !video.codec && info.audio >= 0 )
+				return 0;
+		}
 		if( !video.codec && !audio.codec )
 			return AVERROR_DECODER_NOT_FOUND;
 		/* Local split readers can let the demuxer skip the other
@@ -403,7 +467,7 @@ void Playback::Close()
 	session = nullptr;
 }
 
-int Playback::Open( const char *path, int threads, Tracks tracks )
+int Playback::Open( const char *path, int threads, Tracks tracks, int videoIndex, int audioIndex )
 {
 	Close();
 	if( !path || !*path || threads < 0 || threads > 16 )
@@ -411,10 +475,18 @@ int Playback::Open( const char *path, int threads, Tracks tracks )
 	session = new( std::nothrow ) Session;
 	if( !session )
 		return AVERROR( ENOMEM );
-	int status = session->Open( path, threads, tracks );
+	int status;
+	try { status = session->Open( path, threads, tracks, videoIndex, audioIndex ); }
+	catch( const std::bad_alloc & ) { status = -ENOMEM; }
 	if( status < 0 )
 		Close();
 	return status;
+}
+
+const MediaInfo &Playback::Info() const
+{
+	static const MediaInfo empty;
+	return session ? session->info : empty;
 }
 
 bool Playback::HasAudio() const { return session && session->hasAudio; }
@@ -434,7 +506,7 @@ int Playback::Next( PlaybackFrame &out )
 
 int Playback::Seek( int64_t us )
 {
-	if( !session || us < 0 || ( DurationUs() >= 0 && us > DurationUs() ) )
+	if( !session || !session->running || us < 0 || ( DurationUs() >= 0 && us > DurationUs() ) )
 		return AVERROR( EINVAL );
 	return session->Seek( us );
 }

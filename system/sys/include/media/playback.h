@@ -2,6 +2,8 @@
 #define SYLLABLE_MEDIA_PLAYBACK_H
 
 #include <stdint.h>
+#include <string>
+#include <vector>
 #include <media/video.h>
 
 struct AVFrame;
@@ -37,6 +39,24 @@ private:
 	AVFrame *frame;
 };
 
+// File stream numbers (not per-type ordinals). Snapshots own all strings.
+struct MediaTrack
+{
+	int index = -1;
+	bool video = false, supported = false;
+	std::string codec, title, language;
+	int width = 0, height = 0, channels = 0, rate = 0;
+	double fps = 0;
+};
+
+struct MediaInfo
+{
+	std::string container, title, artist;
+	int64_t durationUs = -1;
+	int video = -1, audio = -1;
+	std::vector<MediaTrack> tracks;
+};
+
 /* Single consumer. Serialize these calls. The decoder worker sleeps when
  * its bounded queue fills. Open and Seek return zero or a negative error. */
 class Playback
@@ -47,8 +67,12 @@ public:
 	Playback( const Playback & ) = delete;
 	Playback &operator=( const Playback & ) = delete;
 
-	enum Tracks { Both, VideoOnly, AudioOnly };
-	int Open( const char *path, int videoThreads = 0, Tracks tracks = Both );
+	// Presentation opens video when present and permits an audio-only
+	// file without starting an unused decoder. AudioSession owns audio.
+	enum Tracks { Both, VideoOnly, AudioOnly, Presentation };
+	int Open( const char *path, int videoThreads = 0, Tracks tracks = Both,
+	          int videoIndex = -1, int audioIndex = -1 );
+	const MediaInfo &Info() const; // valid until Close
 	bool HasAudio() const;
 	void CatchUp( bool late ); // VideoOnly may omit non-reference pictures
 	int64_t DurationUs() const;

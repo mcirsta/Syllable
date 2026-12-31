@@ -4,6 +4,7 @@
 #include <gui/view.h>
 #include <media/video.h>
 #include <media/audio.h>
+#include <media/playback.h>
 
 namespace os
 {
@@ -14,6 +15,9 @@ struct VideoOptions
 	bool paced = true;
 	bool audio = true; // paced playback only. Fall back to silent video if unavailable.
 	AudioOutput *output = nullptr; // optional, borrowed through Close
+	int videoIndex = -1, audioIndex = -1;
+	int64_t startUs = 0;
+	bool startPaused = false;
 	int frameLimit = 0; // zero plays the whole file
 };
 
@@ -22,7 +26,7 @@ struct VideoStats
 	int displayed = 0, dropped = 0, converted = 0, repaints = 0, rebased = 0;
 	int width = 0, height = 0, error = 0;
 	int64_t firstUs = 0, lastUs = 0, convertUs = 0, drawUs = 0, positionUs = 0;
-	bool finished = false;
+	bool finished = false, paused = false, audioOnly = false;
 	AudioStats audio;
 	int volume = 100;
 	bool muted = false;
@@ -37,10 +41,11 @@ struct VideoOverlayFrame
 	bool paused, finished;
 	int volume, audioError;
 	bool muted, hasAudio;
+	bool audioOnly = false;
 };
 
 // One local session per view. Call controls on the window thread
-// or under its lock. Only Stats and WaitForEnd may be called independently.
+// or under its lock. Only Info, Stats and WaitForEnd may be called independently.
 class VideoView : public View
 {
 public:
@@ -48,6 +53,14 @@ public:
 	~VideoView() override;
 	int Open( const char *path, const VideoOptions &options = {} );
 	virtual void Close();
+	// Window-thread, nonblocking replacement. Only the last request wins.
+	// Keep any borrowed output alive until Stopped, the next Ready or Close.
+	enum Change { Opening, Ready, Playing, Paused, Stopped };
+	void Load( const char *path, const VideoOptions &options = {} );
+	void Stop();
+	void Restart();
+	virtual void PlaybackChanged( Change change ) {}
+	MediaInfo Info() const;
 	void Pause( bool paused );
 	void Volume( int percent, bool muted );
 	void SetActive( bool active ); // forward Window::DesktopActivated

@@ -55,7 +55,10 @@ struct AudioSession::State
 		stats.queued = p.queued;
 		stats.underruns = p.underruns;
 		stats.started |= p.running || p.played != 0;
+		auto previous = stats.timeUs / 1000000;
 		stats.timeUs = base + int64_t( p.played ) * 1000000 / stats.rate;
+		if( stats.timeUs / 1000000 != previous )
+			changed.notify_all();
 		return 0;
 	}
 
@@ -240,10 +243,10 @@ void AudioSession::Close()
 	state->sink = nullptr;
 	state->own.reset();
 }
-int AudioSession::Open( const char *path, AudioOutput *output, bool paused )
+int AudioSession::Open( const char *path, AudioOutput *output, bool paused, int stream )
 {
 	Close();
-	int rc = state->decoder.Open( path, 1, Playback::AudioOnly );
+	int rc = state->decoder.Open( path, 1, Playback::AudioOnly, -1, stream );
 	if( rc < 0 )
 		return rc;
 	if( !output )
@@ -300,8 +303,9 @@ bool AudioSession::WaitForEnd( int seconds ) const
 	std::unique_lock lock( state->mutex );
 	return state->changed.wait_for( lock, std::chrono::seconds( seconds ), [&]{ return state->stats.finished; } );
 }
-void AudioSession::WaitForTail() const
+void AudioSession::WaitForTail( int64_t second ) const
 {
 	std::unique_lock lock( state->mutex );
-	state->changed.wait( lock, [&]{ return state->stats.finished || state->paused || state->stop; } );
+	state->changed.wait( lock, [&]{ return state->stats.finished || state->paused || state->stop ||
+		( second >= 0 && state->stats.timeUs/1000000 > second ); } );
 }
