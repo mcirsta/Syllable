@@ -305,7 +305,7 @@ static status_t hda_create_buffers( HDAAudioDriver_s* psDriver, HDAStream_s* psS
 	/* Keep the hardware ring much larger than the queued window. */
 	/* Descriptors must start on 128-byte boundaries and hold whole
 	 * sample frames. Multiplying both alignments can exceed a page. */
-	psStream->nFragSize = HDA_MAX_FRAG_SIZE;
+	psStream->nFragSize = nChannels == 2 ? 4 * psStream->periodFrames : HDA_MAX_FRAG_SIZE;
 	while( psStream->nFragSize % ( 2 * nChannels ) )
 		psStream->nFragSize -= 128;
 	if( !psStream->nFragSize )
@@ -412,6 +412,7 @@ status_t hda_open( void *pNode, uint32 nFlags, void **pCookie )
 			return( -EBUSY );
 		}
 		psStream->bIsLocked = true;
+		psStream->periodFrames = 512;
 		psStream->hBufArea = -1;
 		psStream->hSgdArea = -1;
 		UNLOCK( psStream->psDriver->hLock );
@@ -497,6 +498,18 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 			memcpy_to_user( pArgs, &sInfo, sizeof( sInfo ) );
 		}
 		break;
+		case HDA_SET_PERIOD:
+		{
+			uint32 frames;
+			if( psStream->hBufArea >= 0 )
+				return -EBUSY;
+			if( memcpy_from_user( &frames, pArgs, sizeof( frames ) ) < 0 )
+				return -EFAULT;
+			if( frames != 128 && frames != 256 && frames != 512 )
+				return -EINVAL;
+			psStream->periodFrames = frames;
+			return 0;
+		}
 		case HDA_SET_FORMAT:
 		{
 			HDAFormat_s sFormat;
@@ -591,11 +604,11 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 status_t hda_ioctl( void *node, void *cookie, uint32 cmd, void *args, bool kernel )
 {
 	HDAStream_s *s = node;
-	bool pcm = ( cmd >= HDA_SET_FORMAT && cmd <= HDA_CLEAR ) || ( cmd >= HDA_POSITION && cmd <= HDA_DRAIN );
+	bool pcm = ( cmd >= HDA_SET_FORMAT && cmd <= HDA_CLEAR ) || ( cmd >= HDA_POSITION && cmd <= HDA_SET_PERIOD );
 	if( pcm && (int)cookie != 1 )
 		return -EINVAL;
 	LOCK( s->psDriver->hLock );
-	int rc = pcm && cmd != HDA_SET_FORMAT && s->hBufArea < 0 ? -EINVAL :
+	int rc = pcm && cmd != HDA_SET_FORMAT && cmd != HDA_SET_PERIOD && s->hBufArea < 0 ? -EINVAL :
 		hda_control( node, cookie, cmd, args, kernel );
 	UNLOCK( s->psDriver->hLock );
 	return rc;

@@ -190,6 +190,7 @@ typedef struct
 	int nSampleRate;
 	int nChannels;
 	uint32 nFragSize;
+	uint32 periodFrames;
 	uint32 nFragNumber;
 	area_id hSgdArea;
 	uint32 nSgdPhysAddr;

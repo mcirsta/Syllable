@@ -23,7 +23,12 @@ int main( int argc, char **argv )
 		pcm[2*i+1] = i % 32 < 16 ? 4096 : -4096;
 	}
 	CHECK( write( fd, pcm, sizeof pcm ) < 0 );
+	uint32_t period = 300;
+	CHECK( ioctl( fd, HDA_SET_PERIOD, &period ) < 0 && errno == EINVAL );
+	period = 512;
+	CHECK( ioctl( fd, HDA_SET_PERIOD, &period ) == 0 );
 	CHECK( ioctl( fd, HDA_SET_FORMAT, &fmt ) == 0 );
+	CHECK( ioctl( fd, HDA_SET_PERIOD, &period ) < 0 && errno == EBUSY );
 	for( int i = 0; i < 5; ++i )
 		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm );
 	CHECK( ioctl( fd, HDA_PAUSE, NULL ) == 0 );

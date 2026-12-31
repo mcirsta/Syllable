@@ -32,6 +32,7 @@ enum {
 	HDA_POSITION,
 	HDA_PAUSE,
 	HDA_RESUME,
-	HDA_DRAIN
+	HDA_DRAIN,
+	HDA_SET_PERIOD /* uint32_t stereo frames, before SET_FORMAT */
 };
 #endif
