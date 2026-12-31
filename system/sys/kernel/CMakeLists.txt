@@ -791,6 +791,14 @@ if(SYLLABLE_USERLAND)
     unset(MUSL_TEST_DRIVER)
     add_musl_test(spawn)
     add_musl_test(sockets)
+    # how a TCP connection ends; a reset that came right after the end was
+    # seen mostly with one processor
+    add_musl_test(tcp_close)
+    set(MUSL_TEST_CPUS 1)
+    set(MUSL_TEST_VARIANT one_cpu)
+    add_musl_program_test(tcp_close ${CMAKE_CURRENT_BINARY_DIR}/tcp_close_test/tcp_close)
+    unset(MUSL_TEST_CPUS)
+    unset(MUSL_TEST_VARIANT)
     add_musl_test(locals)
     # Syllable's own calls: message ports and areas
     add_musl_test(ports)

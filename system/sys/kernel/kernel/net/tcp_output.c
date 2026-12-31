@@ -380,6 +380,8 @@ static int tcp_send( TCPCtrl_s *psTCPCtrl, int nMode )
 	if ( nMode == TSF_REXMT )
 	{
 		newdata = psTCPCtrl->tcb_nSndFirstUnacked + nDataLen - psTCPCtrl->tcb_nSndNext;
+		if ( psTCPHdr->tcp_code & TCPF_FIN )
+			newdata++;	/* it may go out here for the first time */
 		if ( newdata < 0 )
 		{
 			newdata = 0;
@@ -502,7 +504,7 @@ static void tcp_xmit( TCPCtrl_s *psTCPCtrl, int event )
 		{
 			tcp_send( psTCPCtrl, TSF_NEWDATA );	/* just an ACK */
 		}
-		if ( psTCPCtrl->tcb_nSndCount > 0 )
+		if ( psTCPCtrl->tcb_nSndCount > 0 || ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SNDFIN ) )
 		{
 			tcp_create_event( psTCPCtrl, RETRANSMIT, psTCPCtrl->tcb_rexmt, true );
 		}

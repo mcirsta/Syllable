@@ -174,10 +174,12 @@ static int tcp_close( Socket_s *psSocket )
 				psTCPCtrl->tcb_slast = psTCPCtrl->tcb_nSndFirstUnacked + psTCPCtrl->tcb_nSndCount;
 				tcp_kick( psTCPCtrl );
 			}
-			else
+			else if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SNDFIN ) == 0 )
 			{
 				tcp_create_event( psTCPCtrl, DELETE, TCP_TWOMSL, true );	// In case the other end stay quiet
 			}
+			// Until our FIN is acked there may be data to send, and the
+			// output thread gives up when nobody answers
 			atomic_or( &psTCPCtrl->tcb_flags, TCBF_SDONE /* | TCBF_RDONE */  );	// FIXME: Find some other way of remembering that it's closed.
 			if ( psTCPCtrl->tcb_rcvbuf != NULL )
 			{
@@ -612,6 +614,22 @@ static int tcp_accept( Socket_s *psSocket, struct sockaddr *psAddr, int *pnSize 
 	return ( nError );
 }
 
+/* Whether all that the other side sent was received, its end included. An
+ * error that comes after that, as a reset, does not take the end back. */
+static bool tcp_got_end( TCPCtrl_s *psTCPCtrl )
+{
+	switch ( psTCPCtrl->tcb_nState )
+	{
+	case TCPS_CLOSEWAIT:
+	case TCPS_LASTACK:
+	case TCPS_CLOSING:
+	case TCPS_TIMEWAIT:
+		return ( true );
+	default:
+		return ( false );
+	}
+}
+
 /*****************************************************************************
  * NAME: tcp_peekmsg
  * DESC: read one buffer from a TCP connection but do not remove the
@@ -632,7 +650,7 @@ static ssize_t tcp_peekmsg( Socket_s *psSocket, struct msghdr *psMsg )
 	retry:
 	LOCK( psTCPCtrl->tcb_hMutex );
 
-	if ( psTCPCtrl->tcb_nError != 0 )
+	if ( psTCPCtrl->tcb_nRcvCount == 0 && psTCPCtrl->tcb_nError != 0 && tcp_got_end( psTCPCtrl ) == false )
 	{
 		nError = -psTCPCtrl->tcb_nError;
 		goto error;
@@ -763,7 +781,7 @@ static ssize_t tcp_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags
       retry:
 	LOCK( psTCPCtrl->tcb_hMutex );
 
-	if ( psTCPCtrl->tcb_nError != 0 )
+	if ( psTCPCtrl->tcb_nRcvCount == 0 && psTCPCtrl->tcb_nError != 0 && tcp_got_end( psTCPCtrl ) == false )
 	{
 //    printk( "tcp_recvmsg() found error code %d\n", psTCPCtrl->tcb_nError );
 		nError = -psTCPCtrl->tcb_nError;
@@ -859,9 +877,10 @@ static ssize_t tcp_recvmsg( Socket_s *psSocket, struct msghdr *psMsg, int nFlags
 	}
 	// Tell the other side when there is room for more than it knows of. It
 	// may wait for that even if the window is not closed: a sender does not
-	// use one that is smaller than a segment.
+	// use one that is smaller than a segment. A connection that is over has
+	// nobody to tell.
 
-	if ( psTCPCtrl->tcb_nRcvNext + tcp_rwindow( psTCPCtrl, false ) - psTCPCtrl->tcb_nAdvertizedRcvWin > 0 )
+	if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_ACTIVE ) != 0 && psTCPCtrl->tcb_nRcvNext + tcp_rwindow( psTCPCtrl, false ) - psTCPCtrl->tcb_nAdvertizedRcvWin > 0 )
 	{
 		atomic_or( &psTCPCtrl->tcb_flags, TCBF_NEEDOUT );
 		tcp_kick( psTCPCtrl );

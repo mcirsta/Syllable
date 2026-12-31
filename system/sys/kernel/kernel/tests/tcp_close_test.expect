@@ -1,0 +1,9 @@
+TEST BEGIN
+answered after the end: 200000 of 200000 bytes, 0 wrong, then the end
+answered before the end: 3000 of 3000 bytes, 0 wrong, then the end
+both ends at once: 60000 of 60000 bytes, 0 wrong, then the end
+many: all ended well
+late reader: status 0
+done
+exit status 0
+TEST END

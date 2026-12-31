@@ -171,6 +171,11 @@ TCPCtrl_s *tcp_lookup( uint32 nLocalAddr, uint16 nLocalPort, uint32 nRemoteAddr,
 	LOCK( g_hConnListMutex );
 	for ( psTCPCtrl = g_apsEstablishedHash[nHash]; psTCPCtrl != NULL; psTCPCtrl = psTCPCtrl->tcb_psNextHash )
 	{
+		// One that is over only waits for its close()
+		if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_ACTIVE ) == 0 )
+		{
+			continue;
+		}
 		if ( nLocalPort == psTCPCtrl->tcb_lport && nRemotePort == psTCPCtrl->tcb_rport && IP_SAMEADDR( ( uint8 * )&nRemoteAddr, psTCPCtrl->tcb_rip ) && IP_SAMEADDR( ( uint8 * )&nLocalAddr, psTCPCtrl->tcb_lip ) )
 		{
 			goto found;
@@ -1543,7 +1548,12 @@ bool __tcp_abort( TCPCtrl_s *psTCPCtrl, int error, const char *pzCallerFunc, int
 		psTCPCtrl->tcb_nError = error;
 		tcp_wakeup( READERS | WRITERS, psTCPCtrl );
 
-		tcp_free_buffers( psTCPCtrl );
+		// What was received can still be read. tcp_close() frees it.
+		if ( psTCPCtrl->tcb_sndbuf != NULL )
+		{
+			kfree( psTCPCtrl->tcb_sndbuf );
+			psTCPCtrl->tcb_sndbuf = NULL;
+		}
 		tcp_release( psTCPCtrl );
 		return ( false );
 	}
@@ -2186,8 +2196,6 @@ static int tcps_synrcvd( TCPCtrl_s *psTCPCtrl, PacketBuf_s *psPkt )
 
 static int tcps_fin1( TCPCtrl_s *psTCPCtrl, PacketBuf_s *psPkt )
 {
-	TCPHeader_s *psTcpHdr = psPkt->pb_uTransportHdr.psTCP;
-
 	if ( tcp_acked( psTCPCtrl, psPkt ) < 0 )
 	{
 		return ( false );
@@ -2202,42 +2210,25 @@ static int tcps_fin1( TCPCtrl_s *psTCPCtrl, PacketBuf_s *psPkt )
 
 	if ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_RDONE )
 	{
-		if ( ( psTcpHdr->tcp_code & ( TCPF_FIN | TCPF_ACK ) ) == ( TCPF_FIN | TCPF_ACK ) )
-		{
-			tcp_set_state( psTCPCtrl, TCPS_TIMEWAIT );
-//      tcp_wait(psTCPCtrl);
-			atomic_or( &psTCPCtrl->tcb_flags, TCBF_NEEDOUT );
-			atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_SNDFIN );
-			tcp_kick( psTCPCtrl );
-			tcp_create_event( psTCPCtrl, DELETE, TCP_TWOMSL, true );
-		}
-		else if ( psTcpHdr->tcp_code & TCPF_FIN )
-		{		// Simultaneous close
+		atomic_or( &psTCPCtrl->tcb_flags, TCBF_NEEDOUT );
+		tcp_kick( psTCPCtrl );
+		if ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SNDFIN )
+		{		// Simultaneous close: our FIN is not acked, and data may wait before it
 			tcp_set_state( psTCPCtrl, TCPS_CLOSING );
-			atomic_or( &psTCPCtrl->tcb_flags, TCBF_NEEDOUT );
-			atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_SNDFIN );
-			tcp_kick( psTCPCtrl );
-			tcp_create_event( psTCPCtrl, DELETE, TCP_TWOMSL, true );
 		}
 		else
 		{
-			tcp_set_state( psTCPCtrl, TCPS_FINWAIT2 );
-			// Make sure the connection get's deleted even if the other
-			// end stay's quiet. Note that this violates the RFC, but seems
-			// to be quit common, and as far as I can see is required to avoid
-			// leaking connections.
-			// Also note that even though it seems like this is the case
-			// for TCPS_FINWAIT1, and TCPS_CLOSING to, thats not the case.
-			// Before we enter one of those state's we will send a FIN packet
-			// and if we don't get any reply on this the connection will be
-			// deleted by the output thread.
-
-			atomic_and( &psTCPCtrl->tcb_flags, ~TCBF_SNDFIN );
+			tcp_set_state( psTCPCtrl, TCPS_TIMEWAIT );
 			tcp_create_event( psTCPCtrl, DELETE, TCP_TWOMSL, true );
 		}
 	}
-	else if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_OPEN ) == 0 )
+	else if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & ( TCBF_OPEN | TCBF_SNDFIN ) ) == 0 )
 	{
+		// Make sure the connection get's deleted even if the other
+		// end stay's quiet. Note that this violates the RFC, but seems
+		// to be quit common, and as far as I can see is required to avoid
+		// leaking connections. Until our FIN is acked the output thread
+		// sees to that.
 		tcp_create_event( psTCPCtrl, DELETE, TCP_TWOMSL, true );
 	}
 	return ( false );
@@ -2419,19 +2410,30 @@ void tcp_in( PacketBuf_s *psPkt, int nDataLen )
 		case TCPS_LASTACK:
 			if ( tcp_acked( psTCPCtrl, psPkt ) >= 0 )
 			{
-//      if ( (psTCPCtrl->tcb_code & TCPF_FIN) == 0 ) {
-				tcp_abort( psTCPCtrl, 0 );
-				free_pkt_buffer( psPkt );
-				return;
+				// Data may still wait to be sent: only the ack of our FIN is the end
+				if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SNDFIN ) == 0 )
+				{
+					tcp_abort( psTCPCtrl, 0 );
+					free_pkt_buffer( psPkt );
+					return;
+				}
+				tcp_swindow( psTCPCtrl, psPkt );
 			}
 			break;
 		case TCPS_CLOSING:
-			tcp_acked( psTCPCtrl, psPkt );
-
-//      if ( (psTCPCtrl->tcb_code & TCPF_FIN) == 0 ) {
-			tcp_set_state( psTCPCtrl, TCPS_TIMEWAIT );
-			tcp_wait( psTCPCtrl );
-//      }
+			if ( tcp_acked( psTCPCtrl, psPkt ) >= 0 )
+			{
+				if ( ( atomic_read( &psTCPCtrl->tcb_flags ) & TCBF_SNDFIN ) == 0 )
+				{
+					tcp_set_state( psTCPCtrl, TCPS_TIMEWAIT );
+					// not tcp_wait(): our ack of their FIN may still wait to be sent
+					tcp_create_event( psTCPCtrl, DELETE, TCP_TWOMSL, true );
+				}
+				else
+				{
+					tcp_swindow( psTCPCtrl, psPkt );
+				}
+			}
 			break;
 		case TCPS_TIMEWAIT:
 			tcp_acked( psTCPCtrl, psPkt );
