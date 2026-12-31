@@ -6,6 +6,8 @@ extern "C" {
 #include <libavutil/cpu.h>
 }
 #endif
+#include <link.h>
+#include <sys/wait.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -148,6 +150,102 @@ static void measure( const char *name, int threads, int expected )
 		100.0 * active / ( elapsed * after.nCPUCount ), ( before.nFreePages - after.nFreePages ) * 4 );
 }
 
+#ifndef PLAYBACK_NATIVE
+/* Count code pages only. Touch one byte per page to separate the cost
+ * of mapping text from the private packet and frame allocations. */
+static int touchCode( dl_phdr_info *image, size_t, void *data )
+{
+	if( !strstr( image->dlpi_name, "libplayback.so.1" ) )
+		return 0;
+	for( int i = 0; i < image->dlpi_phnum; ++i )
+	{
+		const auto &p = image->dlpi_phdr[i];
+		if( p.p_type != PT_LOAD || !( p.p_flags & PF_X ) )
+			continue;
+		check( !( p.p_flags & PF_W ), "writable text" );
+		const uintptr_t start = image->dlpi_addr + p.p_vaddr;
+		for( uintptr_t pos = start; pos < start + p.p_filesz; pos = ( pos | 4095u ) + 1 )
+		{
+			(void)*reinterpret_cast<const volatile uint8_t *>( pos );
+			++*static_cast<int *>( data );
+		}
+	}
+	return 1;
+}
+
+static void pair( bool first )
+{
+	system_info before, after;
+	int pages = 0;
+	check( get_system_info( &before ) == 0, "free pages" );
+	check( dl_iterate_phdr( touchCode, &pages ) && pages, "shared library" );
+	check( get_system_info( &after ) == 0, "free pages" );
+	printf( "client=%d text_pages=%d free_page_delta=%d\n", first ? 1 : 2,
+	        pages, before.nFreePages - after.nFreePages );
+
+	// Fork before starting the producer. Exec gives the second client
+	// independent mappings instead of inheriting the first client's text.
+	int gate[2], pid = 0;
+	if( first )
+	{
+		check( pipe( gate ) == 0 && ( pid = fork() ) >= 0, "client fork" );
+		if( !pid )
+		{
+			close( gate[1] );
+			char c;
+			if( read( gate[0], &c, 1 ) == 1 )
+			{
+				close( gate[0] );
+				execl( "/boot/playcheck", "playcheck", "second", (char *)nullptr );
+			}
+			_exit( 1 );
+		}
+		close( gate[0] );
+	}
+	Playback decoder;
+	PlaybackFrame frame;
+	check( decoder.Open( "/boot/sample.mp4" ) == 0 && decoder.Next( frame ) == 1, "client open" );
+	if( first )
+	{
+		check( write( gate[1], "x", 1 ) == 1, "start second client" );
+		close( gate[1] );
+	}
+	int video = 0, samples = 0, status;
+	do
+	{
+		video += frame.GetFormat() == PlaybackFrame::YUV420P;
+		samples += frame.Samples();
+	} while( ( status = decoder.Next( frame ) ) == 1 );
+	check( !status && video == 48 && samples == 96000, "client drain" );
+	if( first )
+		check( waitpid( pid, &status, 0 ) == pid && !status, "second client" );
+}
+#endif
+
+// Separate pass so hashing every pixel never enters the timed loop.
+static void digest( const char *path )
+{
+	Playback decoder;
+	PlaybackFrame f;
+	check( decoder.Open( path ) == 0, path );
+	uint32_t video = 2166136261u, audio = video;
+	int status;
+	while( ( status = decoder.Next( f ) ) == 1 )
+	{
+		if( f.GetFormat() == PlaybackFrame::YUV420P )
+			video = pixels( f, video );
+		else
+			for( int ch = 0; ch < f.Channels(); ++ch )
+			{
+				auto p = f.Plane( ch );
+				for( size_t i = 0; i < f.Samples() * sizeof( float ); ++i )
+					audio = ( audio ^ p[i] ) * 16777619u;
+			}
+	}
+	check( !status, "digest" );
+	printf( "digest %s video=%08x audio=%08x\n", path, video, audio );
+}
+
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
@@ -164,7 +262,19 @@ int main( int argc, char **argv )
 	check( !!( flags & ( AV_CPU_FLAG_SSE2 | AV_CPU_FLAG_SSE2SLOW ) ) == ( ( sys.nCPUType & xmm ) == xmm ), "SSE2" );
 #else
 	puts( "playback shared" );
+	if( argc == 2 && ( !strcmp( argv[1], "pair" ) || !strcmp( argv[1], "second" ) ) )
+	{
+		pair( !strcmp( argv[1], "pair" ) );
+		return 0;
+	}
 #endif
+	if( argc == 2 && !strcmp( argv[1], "digest" ) )
+	{
+		digest( "/boot/sample.mp4" );
+		digest( "/boot/hd.mp4" );
+		digest( "/boot/fullhd.mp4" );
+		return 0;
+	}
 	if( argc == 2 && !strcmp( argv[1], "bench" ) )
 	{
 		for( int threads = 1; threads <= 2; ++threads )

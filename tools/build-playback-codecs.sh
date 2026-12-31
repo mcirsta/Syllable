@@ -8,8 +8,7 @@ headers=$4
 opt=$5
 jobs=$6
 case $7 in
-    native) asm=--enable-x86asm ;;
-    shared) asm=--disable-asm ;;
+    native|shared) ;;
     *) exit 2 ;;
 esac
 here=$(dirname "$(realpath "$0")")
@@ -21,9 +20,13 @@ trap 'rm -rf "$tree"' EXIT
 cp -R "$src/." "$tree/"
 cd "$tree"
 patch -F0 -p1 < "$here/ffmpeg-cpu.patch"
+if [ "$7" = shared ]; then
+    # Keep upstream assembly untouched in the fixed-address reference.
+    patch -F0 -p1 < "$here/ffmpeg-i386-pic.patch"
+fi
 # Use the profile GCC's default architecture. Keep runtime x86 dispatch.
 ./configure --prefix="$build/sdk" --enable-cross-compile --target-os=linux \
-    --arch=x86_32 "$asm" --cross-prefix="$cross" --enable-pic --enable-static --disable-shared \
+    --arch=x86_32 --enable-x86asm --cross-prefix="$cross" --enable-pic --enable-static --disable-shared \
     --pkg-config=false --disable-programs --disable-doc --disable-autodetect --disable-network \
     --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
     --disable-everything --enable-demuxer=mov,matroska --enable-decoder=h264,aac \

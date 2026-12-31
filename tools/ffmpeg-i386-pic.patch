@@ -1,0 +1,946 @@
+--- a/libavutil/x86/x86inc.asm
++++ b/libavutil/x86/x86inc.asm
+@@ -237,4 +237,24 @@
+ %endif
+
++; i386 ELF. Recover EIP once, then let the linker resolve each
++; symbol - %%pc displacement. The base register must stay live.
++%macro PIC_BASE 1
++    call %%pc
++%%pc:
++    pop %1
++    %xdefine picaddr %1 - %%pc
++%endmacro
++
++; For one-off vector constants in routines with no free integer register.
++; No stack operands, and no flags changed.
++%macro PIC_OP 3
++    push eax
++    call %%pc
++%%pc:
++    pop eax
++    %1 %2, [eax + %3 - %%pc]
++    pop eax
++%endmacro
++
+ %macro LEA 2
+ %if ARCH_X86_64
+@@ -835,4 +855,11 @@
+         CAT_XDEFINE cglobaled_, %2, 1
+     %endif
++    ; Let --gc-sections discard whole instruction sets excluded by
++    ; the decoder dispatch tables, keeping shared entry points together.
++    %if cpuflag(sse3)
++        SECTION .text.high progbits alloc exec nowrite align=32
++    %else
++        SECTION .text
++    %endif
+     %xdefine current_function %2
+     %xdefine current_function_section __SECT__
+--- a/libavutil/x86/tx_float_init.c
++++ b/libavutil/x86/tx_float_init.c
+@@ -86,5 +86,7 @@
+
+ DECL_INIT_FN(8, 0)
++#if HAVE_SSE3_EXTERNAL
+ DECL_INIT_FN(8, 2)
++#endif
+
+ #if ARCH_X86_64
+@@ -232,8 +234,10 @@
+
+ const FFTXCodelet * const ff_tx_codelet_list_float_x86[] = {
++#if HAVE_SSE3_EXTERNAL
+     TX_DEF(fft2,     FFT,  2,  2, 2, 0, 128, NULL,  sse3, SSE3, AV_TX_INPLACE, 0),
+     TX_DEF(fft2_asm, FFT,  2,  2, 2, 0, 192, b8_i0, sse3, SSE3,
+            AV_TX_INPLACE | FF_TX_PRESHUFFLE | FF_TX_ASM_CALL, 0),
+     TX_DEF(fft2,     FFT,  2,  2, 2, 0, 192, b8_i0, sse3, SSE3, AV_TX_INPLACE | FF_TX_PRESHUFFLE, 0),
++#endif
+     TX_DEF(fft4_fwd, FFT,  4,  4, 2, 0, 128, NULL,  sse2, SSE2, AV_TX_INPLACE | FF_TX_FORWARD_ONLY, 0),
+     TX_DEF(fft4_fwd_asm, FFT,  4,  4, 2, 0, 192, b8_i0, sse2, SSE2,
+@@ -243,4 +247,5 @@
+     TX_DEF(fft4_fwd, FFT,  4,  4, 2, 0, 192, b8_i0, sse2, SSE2, AV_TX_INPLACE | FF_TX_PRESHUFFLE, 0),
+     TX_DEF(fft4_inv, FFT,  4,  4, 2, 0, 128, NULL,  sse2, SSE2, AV_TX_INPLACE | FF_TX_INVERSE_ONLY, 0),
++#if HAVE_SSE3_EXTERNAL
+     TX_DEF(fft8,     FFT,  8,  8, 2, 0, 128, b8_i0, sse3, SSE3, AV_TX_INPLACE, 0),
+     TX_DEF(fft8_asm, FFT,  8,  8, 2, 0, 192, b8_i0, sse3, SSE3,
+@@ -308,4 +313,5 @@
+ #endif
+
++#endif
+     NULL,
+ };
+--- a/libavutil/x86/cpu.h
++++ b/libavutil/x86/cpu.h
+@@ -27,4 +27,8 @@
+ #define X86_SSE(flags)              CPUEXT(flags, SSE)
+ #define X86_SSE2(flags)             CPUEXT(flags, SSE2)
++/* Syllable only presents 8-bit frames. Keep generic C defaults for
++ * other depths without pulling their assembly into the shared object. */
++#define H264_HIGH_DEPTH_ASM 0
++
+ #define X86_SSE2_FAST(flags)        CPUEXT_FAST(flags, SSE2)
+ #define X86_SSE2_SLOW(flags)        CPUEXT_SLOW(flags, SSE2)
+--- a/libavcodec/x86/h264_intrapred_init.c
++++ b/libavcodec/x86/h264_intrapred_init.c
+@@ -245,5 +245,5 @@
+             }
+         }
+-    } else if (bit_depth == 10) {
++    } else if (H264_HIGH_DEPTH_ASM && bit_depth == 10) {
+         if (EXTERNAL_SSE2(cpu_flags)) {
+             h->pred4x4[DC_PRED             ] = ff_pred4x4_dc_10_sse2;
+--- a/libavcodec/x86/h264chroma_init.c
++++ b/libavcodec/x86/h264chroma_init.c
+@@ -64,5 +64,5 @@
+     }
+
+-    if (EXTERNAL_SSE2(cpu_flags) && bit_depth > 8 && bit_depth <= 10) {
++    if (EXTERNAL_SSE2(cpu_flags) && H264_HIGH_DEPTH_ASM && bit_depth > 8 && bit_depth <= 10) {
+         c->put_h264_chroma_pixels_tab[2] = ff_put_h264_chroma_mc2_10_sse2;
+         c->avg_h264_chroma_pixels_tab[2] = ff_avg_h264_chroma_mc2_10_sse2;
+@@ -80,5 +80,5 @@
+     }
+
+-    if (EXTERNAL_AVX(cpu_flags) && bit_depth > 8 && bit_depth <= 10) {
++    if (EXTERNAL_AVX(cpu_flags) && H264_HIGH_DEPTH_ASM && bit_depth > 8 && bit_depth <= 10) {
+         // AVX implies !cache64.
+         // TODO: Port cache(32|64) detection from x264.
+--- a/libavcodec/x86/h264dsp_init.c
++++ b/libavcodec/x86/h264dsp_init.c
+@@ -263,5 +263,5 @@
+             c->idct_dc_add     = ff_h264_idct_dc_add_8_avx;
+         }
+-    } else if (bit_depth == 10) {
++    } else if (H264_HIGH_DEPTH_ASM && bit_depth == 10) {
+         if (EXTERNAL_MMXEXT(cpu_flags)) {
+             c->idct_dc_add = ff_h264_idct_dc_add_10_mmxext;
+--- a/libavcodec/x86/h264_qpel.c
++++ b/libavcodec/x86/h264_qpel.c
+@@ -392,5 +392,5 @@
+             SET_QPEL_FUNCS_1PP(avg_h264_qpel, 2,  4, mmxext, );
+             c->avg_h264_qpel_pixels_tab[2][0] = ff_avg_pixels4_mmxext;
+-        } else if (bit_depth == 10) {
++        } else if (H264_HIGH_DEPTH_ASM && bit_depth == 10) {
+             SET_QPEL_FUNCS(put_h264_qpel, 2, 4,  10_mmxext, ff_);
+             SET_QPEL_FUNCS(avg_h264_qpel, 2, 4,  10_mmxext, ff_);
+@@ -417,5 +417,5 @@
+         }
+
+-        if (bit_depth == 10) {
++        if (H264_HIGH_DEPTH_ASM && bit_depth == 10) {
+             SET_QPEL_FUNCS(put_h264_qpel, 0, 16, 10_sse2, ff_);
+             SET_QPEL_FUNCS(put_h264_qpel, 1,  8, 10_sse2, ff_);
+@@ -444,5 +444,5 @@
+         }
+
+-        if (bit_depth == 10) {
++        if (H264_HIGH_DEPTH_ASM && bit_depth == 10) {
+             H264_QPEL_FUNCS_10(1, 0, ssse3_cache64);
+             H264_QPEL_FUNCS_10(2, 0, ssse3_cache64);
+--- a/libavcodec/x86/cabac.h
++++ b/libavcodec/x86/cabac.h
+@@ -133,5 +133,7 @@
+
+ #else /* BROKEN_RELOCATIONS */
+-#define TABLES_ARG NAMED_CONSTRAINTS_ARRAY_ADD(ff_h264_cabac_tables)
++/* i386 PIC has seven GPRs. Spend the last one on the table base.
++ * The context pointer is only needed on a refill, when tmp is dead. */
++#define TABLES_ARG , "r"(ff_h264_cabac_tables)
+ #define RIP_ARG
+
+@@ -176,5 +178,5 @@
+ #else /* __LZCNT__ */
+ #define BRANCHLESS_GET_CABAC_RENORM(range, rangeq, norm_off, tables) \
+-        "movzbl "MANGLE(ff_h264_cabac_tables)"+"norm_off"("range"), %%ecx    \n\t"
++        "movzbl "norm_off"("tables", "range"), %%ecx    \n\t"
+ #define BRANCHLESS_GET_CABAC_REFILL(low, tmp, norm_off, tables) \
+         "movzwl (%%"FF_REG_c") , "tmp"                                  \n\t"\
+@@ -184,5 +186,5 @@
+         "bswap  "tmp"                                                   \n\t"\
+         "shr    $15         , "tmp"                                     \n\t"\
+-        "movzbl "MANGLE(ff_h264_cabac_tables)"+"norm_off"(%%ecx), %%ecx \n\t"\
++        "movzbl "norm_off"("tables", %%ecx), %%ecx \n\t"\
+         "sub    $0xFFFF     , "tmp"                                     \n\t"\
+         "neg    %%ecx                                                   \n\t"\
+@@ -196,14 +198,16 @@
+         "mov    "range"     , "tmp"                                     \n\t"\
+         "and    $0xC0       , "range"                                   \n\t"\
+-        "movzbl "MANGLE(ff_h264_cabac_tables)"+"lps_off"("ret", "range", 2), "range" \n\t"\
++        "lea    ("ret", "range", 2), %%ecx                              \n\t"\
++        "movzbl "lps_off"("tables", %%ecx), "range" \n\t"\
+         "sub    "range"     , "tmp"                                     \n\t"\
+         BRANCHLESS_GET_CABAC_UPDATE(ret, low, range, tmp)                    \
+         BRANCHLESS_GET_CABAC_RENORM(range, rangeq, norm_off, tables)         \
+         "shl    %%cl        , "range"                                   \n\t"\
+-        "movzbl "MANGLE(ff_h264_cabac_tables)"+"mlps_off"+128("ret"), "tmp"  \n\t"\
++        "movzbl "mlps_off"+128("tables", "ret"), "tmp"  \n\t"\
+         "shl    %%cl        , "low"                                     \n\t"\
+         "mov    "tmpbyte"   , "statep"                                  \n\t"\
+         "test   "lowword"   , "lowword"                                 \n\t"\
+         " jnz   2f                                                      \n\t"\
++        "mov    %[ctx]      , "tmp"                                     \n\t"\
+         "mov    "byte"      , %%"FF_REG_c"                              \n\t"\
+         END_CHECK(end)\
+@@ -239,5 +243,5 @@
+         BRANCHLESS_GET_CABAC("%0", "%q0", "(%4)", "%1", "%w1",
+                              "%2", "%q2", "%3", "%b3",
+-                             "%c6(%5)", "%c7(%5)",
++                             "%c6(%3)", "%c7(%3)",
+                              AV_STRINGIFY(H264_NORM_SHIFT_OFFSET),
+                              AV_STRINGIFY(H264_LPS_RANGE_OFFSET),
+@@ -245,5 +249,5 @@
+                              "%8")
+         : "=&r"(bit), "=&r"(c->low), "=&r"(c->range), "=&q"(tmp)
+-        : "r"(state), "r"(c),
++        : "r"(state), [ctx] "m"(c),
+           "i"(offsetof(CABACContext, bytestream)),
+           "i"(offsetof(CABACContext, bytestream_end))
+--- a/libavcodec/x86/h264_cabac.c
++++ b/libavcodec/x86/h264_cabac.c
+@@ -68,5 +68,5 @@
+         BRANCHLESS_GET_CABAC("%4", "%q4", "(%1)", "%3", "%w3",
+                              "%5", "%q5", "%k0", "%b0",
+-                             "%c11(%6)", "%c12(%6)",
++                             "%c11(%0)", "%c12(%0)",
+                              AV_STRINGIFY(H264_NORM_SHIFT_OFFSET),
+                              AV_STRINGIFY(H264_LPS_RANGE_OFFSET),
+@@ -80,5 +80,5 @@
+         BRANCHLESS_GET_CABAC("%4", "%q4", "(%1)", "%3", "%w3",
+                              "%5", "%q5", "%k0", "%b0",
+-                             "%c11(%6)", "%c12(%6)",
++                             "%c11(%0)", "%c12(%0)",
+                              AV_STRINGIFY(H264_NORM_SHIFT_OFFSET),
+                              AV_STRINGIFY(H264_LPS_RANGE_OFFSET),
+@@ -108,7 +108,7 @@
+         "add  %9, %k0                           \n\t"
+         "shr $2, %k0                            \n\t"
+-        : "=&q"(coeff_count), "+r"(significant_coeff_ctx_base), "+m"(index),
++        : "=&q"(coeff_count), "+&r"(significant_coeff_ctx_base), "+m"(index),
+           "+&r"(c->low), "=&r"(bit), "+&r"(c->range)
+-        : "r"(c), "m"(minusstart), "m"(end), "m"(minusindex), "m"(last_off),
++        : [ctx] "m"(c), "m"(minusstart), "m"(end), "m"(minusindex), "m"(last_off),
+           "i"(offsetof(CABACContext, bytestream)),
+           "i"(offsetof(CABACContext, bytestream_end))
+@@ -149,5 +149,5 @@
+         BRANCHLESS_GET_CABAC("%4", "%q4", "(%6)", "%3", "%w3",
+                              "%5", "%q5", "%k0", "%b0",
+-                             "%c12(%7)", "%c13(%7)",
++                             "%c12(%0)", "%c13(%0)",
+                              AV_STRINGIFY(H264_NORM_SHIFT_OFFSET),
+                              AV_STRINGIFY(H264_LPS_RANGE_OFFSET),
+@@ -162,5 +162,5 @@
+         "movzb %c14(%15, %q6), %6\n\t"
+ #else
+-        "movzb "MANGLE(ff_h264_cabac_tables)"+%c14(%6), %6\n\t"
++        "movzb %c14(%15, %6), %6\n\t"
+ #endif
+         "add %11, %6                            \n\t"
+@@ -168,5 +168,5 @@
+         BRANCHLESS_GET_CABAC("%4", "%q4", "(%6)", "%3", "%w3",
+                              "%5", "%q5", "%k0", "%b0",
+-                             "%c12(%7)", "%c13(%7)",
++                             "%c12(%0)", "%c13(%0)",
+                              AV_STRINGIFY(H264_NORM_SHIFT_OFFSET),
+                              AV_STRINGIFY(H264_LPS_RANGE_OFFSET),
+@@ -195,5 +195,5 @@
+         : "=&q"(coeff_count), "+"REG64(last), "+"REG64(index), "+&r"(c->low),
+           "=&r"(bit), "+&r"(c->range), "=&r"(state)
+-        : "r"(c), "m"(minusindex), "m"(significant_coeff_ctx_base),
++        : [ctx] "m"(c), "m"(minusindex), "m"(significant_coeff_ctx_base),
+           REG64(sig_off), REG64(last_coeff_ctx_base),
+           "i"(offsetof(CABACContext, bytestream)),
+--- a/libavcodec/x86/h264_qpel_8bit.asm
++++ b/libavcodec/x86/h264_qpel_8bit.asm
+@@ -97,8 +97,9 @@
+
+ %macro QPEL4_H_LOWPASS_OP 1
+-cglobal %1_h264_qpel4_h_lowpass, 4,5 ; dst, src, dstStride, srcStride
++cglobal %1_h264_qpel4_h_lowpass, 4,7 ; dst, src, dstStride, srcStride
++    PIC_BASE r6
+     pxor          m7, m7
+-    mova          m4, [pw_5]
+-    mova          m5, [pw_16]
++    mova          m4, [picaddr + pw_5]
++    mova          m5, [picaddr + pw_16]
+     mov          r4d, 4
+ .loop:
+@@ -180,8 +181,9 @@
+
+ %macro QPEL4_H_LOWPASS_L2_OP 1
+-cglobal %1_h264_qpel4_h_lowpass_l2, 5,6 ; dst, src, src2, dstStride, srcStride
++cglobal %1_h264_qpel4_h_lowpass_l2, 5,7 ; dst, src, src2, dstStride, srcStride
++    PIC_BASE r6
+     pxor          m7, m7
+-    mova          m4, [pw_5]
+-    mova          m5, [pw_16]
++    mova          m4, [picaddr + pw_5]
++    mova          m5, [picaddr + pw_16]
+     mov          r5d, 4
+ .loop:
+@@ -225,9 +227,10 @@
+
+ %macro QPEL8_H_LOWPASS_L2_OP 1
+-cglobal %1_h264_qpel8_h_lowpass_l2, 5,6,6 ; dst, src, src2, dstStride, srcStride
+-    mova          m3, [pw_16]
++cglobal %1_h264_qpel8_h_lowpass_l2, 5,7,6 ; dst, src, src2, dstStride, srcStride
++    PIC_BASE r6
++    mova          m3, [picaddr + pw_16]
+     mov          r5d, 8
+     pxor          m5, m5
+-    mova          m4, [pw_5]
++    mova          m4, [picaddr + pw_5]
+ .loop:
+     movh          m0, [r1]
+@@ -275,10 +278,11 @@
+ %define PW_16 m8
+ %else
+-cglobal %1_h264_qpel16_h_lowpass_l2, 5,6,8 ; dst, src, src2, dstStride, srcStride
+-%define PW_16 [pw_16]
++cglobal %1_h264_qpel16_h_lowpass_l2, 5,7,8 ; dst, src, src2, dstStride, srcStride
++    PIC_BASE r6
++%define PW_16 [picaddr + pw_16]
+ %endif
+     mov          r5d, 16
+     pxor          m7, m7
+-    mova          m6, [pw_5]
++    mova          m6, [picaddr + pw_5]
+ .loop:
+     movu          m0, [r1]
+@@ -342,8 +346,9 @@
+
+ %macro QPEL8_H_LOWPASS_L2_OP_XMM 1
+-cglobal %1_h264_qpel8_h_lowpass_l2, 5,6,8 ; dst, src, src2, dstStride, src2Stride
++cglobal %1_h264_qpel8_h_lowpass_l2, 5,7,8 ; dst, src, src2, dstStride, src2Stride
++    PIC_BASE r6
+     mov          r5d, 8
+     pxor          m7, m7
+-    mova          m6, [pw_5]
++    mova          m6, [picaddr + pw_5]
+ .loop:
+     lddqu         m1, [r1-2]
+@@ -366,5 +371,5 @@
+     movh          m3, [r2]
+     psubw         m2, m1
+-    paddw         m0, [pw_16]
++    paddw         m0, [picaddr + pw_16]
+     pmullw        m2, m6
+     paddw         m2, m0
+@@ -400,6 +405,6 @@
+     psubw     m6, m4
+     punpcklbw m5, m7
+-    pmullw    m6, [pw_5]
+-    paddw     m0, [pw_16]
++    pmullw    m6, [picaddr + pw_5]
++    paddw     m0, [picaddr + pw_16]
+     add       r1, r3
+     paddw     m0, m5
+@@ -415,5 +420,6 @@
+
+ %macro QPEL4_V_LOWPASS_OP 1
+-cglobal %1_h264_qpel4_v_lowpass, 4,4 ; dst, src, dstStride, srcStride
++cglobal %1_h264_qpel4_v_lowpass, 4,7 ; dst, src, dstStride, srcStride
++    PIC_BASE r6
+     sub           r1, r3
+     sub           r1, r3
+@@ -446,5 +452,6 @@
+
+ %macro QPEL8OR16_V_LOWPASS_OP 1
+-cglobal %1_h264_qpel8or16_v_lowpass, 5,5,8 ; dst, src, dstStride, srcStride, h
++cglobal %1_h264_qpel8or16_v_lowpass, 5,7,8 ; dst, src, dstStride, srcStride, h
++    PIC_BASE r6
+     sub           r1, r3
+     sub           r1, r3
+@@ -501,9 +508,9 @@
+     paddw          m6, m3
+     psllw          m6, 2
+-    paddw          m0, [pw_16]
++    paddw          m0, [picaddr + pw_16]
+     psubw          m6, m1
+     psubw          m6, m4
+     punpcklbw      m5, m7
+-    pmullw         m6, [pw_5]
++    pmullw         m6, [picaddr + pw_5]
+     paddw          m0, m5
+ %ifnidn %2, last
+@@ -516,5 +523,6 @@
+
+ INIT_MMX mmxext
+-cglobal put_h264_qpel4_hv_lowpass_v, 3,5 ; src, tmp, srcStride
++cglobal put_h264_qpel4_hv_lowpass_v, 3,7 ; src, tmp, srcStride
++    PIC_BASE r6
+     mov          r4d, 3
+     mov           r3, r0
+@@ -546,5 +554,6 @@
+
+ %macro QPEL4_HV1_LOWPASS_OP 1
+-cglobal %1_h264_qpel4_hv_lowpass_h, 3,4 ; tmp, dst, dstStride
++cglobal %1_h264_qpel4_hv_lowpass_h, 3,7 ; tmp, dst, dstStride
++    PIC_BASE r6
+     mov          r3d, 4
+ .loop:
+@@ -576,5 +585,6 @@
+
+ INIT_XMM sse2
+-cglobal put_h264_qpel8or16_hv1_lowpass_op, 4,4,8 ; src, tmp, srcStride, size
++cglobal put_h264_qpel8or16_hv1_lowpass_op, 4,7,8 ; src, tmp, srcStride, size
++    PIC_BASE r6
+     pxor          m7, m7
+     movh          m0, [r0]
+--- a/libavcodec/x86/h264_chromamc.asm
++++ b/libavcodec/x86/h264_chromamc.asm
+@@ -86,4 +86,5 @@
+     punpcklbw     m2, m3
+     pshuflw       m2, m2, 0x94    ; mm0 = src[0,1,1,2]
++    PIC_BASE r6
+
+ .nextrow:
+@@ -96,5 +97,5 @@
+     movq          m2, m0
+     pmaddwd       m0, m4
+-    paddw         m1, [rnd_2d_%2]
++    paddw         m1, [picaddr + rnd_2d_%2]
+     paddw         m1, m0          ; mm1 += C * src[0,1] + D * src[1,2]
+     psrlw         m1, 6
+--- a/libavcodec/x86/h264_deblock.asm
++++ b/libavcodec/x86/h264_deblock.asm
+@@ -215,11 +215,11 @@
+     pxor    m5, m1, m2   ; p0^q0
+     pxor    m3, m4
+-    pand    m5, [pb_1]   ; (p0^q0)&1
++    pand    m5, [picaddr + pb_1]   ; (p0^q0)&1
+     pavgb   m3, m0       ; (p1 - q1 + 256)>>1
+     pxor    m4, m1
+-    pavgb   m3, [pb_3]   ; (((p1 - q1 + 256)>>1)+4)>>1 = 64+2+(p1-q1)>>2
++    pavgb   m3, [picaddr + pb_3]   ; (((p1 - q1 + 256)>>1)+4)>>1 = 64+2+(p1-q1)>>2
+     pavgb   m4, m2       ; (q0 - p0 + 256)>>1
+     pavgb   m3, m5
+-    mova    m6, [pb_A1]
++    mova    m6, [picaddr + pb_A1]
+     paddusb m3, m4       ; d+128+33
+     psubusb m4, m6, m3
+@@ -241,5 +241,5 @@
+     pavgb   %2, %6       ; avg(p2,avg(p0,q0))
+     pxor    %6, %3
+-    pand    %6, [pb_1]   ; (p2^avg(p0,q0))&1
++    pand    %6, [picaddr + pb_1]   ; (p2^avg(p0,q0))&1
+     psubusb %2, %6       ; (p2+((p0+q0+1)>>1))>>1
+     psubusb %6, %1, %5
+@@ -270,4 +270,5 @@
+     mova    m3, [pix_q + stride_q]   ; q1
+     LOAD_MASK r2d, r3d
++    PIC_BASE r2
+
+ %if ARCH_X86_64
+@@ -625,6 +626,6 @@
+     %define mask1p spill(3)
+     %define mask1q spill(4)
+-    %define mpb_0 [pb_0]
+-    %define mpb_1 [pb_1]
++    %define mpb_0 [picaddr + pb_0]
++    %define mpb_1 [picaddr + pb_1]
+ %endif
+
+@@ -666,8 +667,9 @@
+ %else
+     LOAD_MASK r2d, r3d, t5 ; m5=beta-1, t5=alpha-1, m7=mask0
++    PIC_BASE r2
+     mova    m4, t5
+     mova    mask0, m7
+-    pavgb   m4, [pb_0]
+-    pavgb   m4, [pb_1] ; alpha/4+1
++    pavgb   m4, [picaddr + pb_0]
++    pavgb   m4, [picaddr + pb_1] ; alpha/4+1
+     DIFF_GT2 p0, q0, m4, m6, m7 ; m6 = |p0-q0| > alpha/4+1
+     pand    m6, mask0
+@@ -839,5 +841,7 @@
+
+ %macro CHROMA_INTER_BODY_XMM 1
++    push r2
+     LOAD_MASK alpha_d, beta_d
++    PIC_BASE r2
+     movd m6, [tc0_q]
+     %rep %1
+@@ -846,18 +850,22 @@
+     pand m7, m6
+     DEBLOCK_P0_Q0
++    pop r2
+ %endmacro
+
+ %macro CHROMA_INTRA_BODY_XMM 0
++    push r2
+     LOAD_MASK alpha_d, beta_d
++    PIC_BASE r2
+     mova    m5,  m1
+     mova    m6,  m2
+     pxor    m4,  m1, m3
+-    pand    m4, [pb_1]
++    pand    m4, [picaddr + pb_1]
+     pavgb   m1,  m3
+     psubusb m1,  m4
+     pavgb   m1,  m0
+     pxor    m4,  m2, m0
+-    pand    m4, [pb_1]
++    pand    m4, [picaddr + pb_1]
+     pavgb   m2,  m0
++    pop r2
+     psubusb m2,  m4
+     pavgb   m2,  m3
+@@ -1093,10 +1101,13 @@
+ %define b_idxq bidirq
+ %define b_idxd bidird
++    PUSH r0
+     cmp    dword fieldm, 0
+-    mova             m7, [pb_1]
+-    mova             m5, [pb_3]
++    PIC_BASE r0
++    mova             m7, [picaddr + pb_1]
++    mova             m5, [picaddr + pb_3]
+     je .nofield
+-    mova             m5, [pb_3_1]
++    mova             m5, [picaddr + pb_3_1]
+ .nofield:
++    POP r0
+     mova             m6, m5
+     paddb            m5, m5
+--- a/libavcodec/x86/h264_intrapred.asm
++++ b/libavcodec/x86/h264_intrapred.asm
+@@ -242,4 +242,5 @@
+ %macro H264_PRED16x16_PLANE 1
+ cglobal pred16x16_plane_%1_8, 2,9,5
++    PIC_BASE r4
+     mov          r2, r1           ; +stride
+     neg          r1               ; -stride
+@@ -254,6 +255,6 @@
+     punpcklbw    m0, m2
+     punpcklbw    m1, m2
+-    pmullw       m0, [pw_m8tom1]
+-    pmullw       m1, [pw_1to8]
++    pmullw       m0, [picaddr + pw_m8tom1]
++    pmullw       m1, [picaddr + pw_1to8]
+     paddw        m0, m1
+ %endif
+@@ -404,5 +405,6 @@
+ %endif
+     mova         m2, m0
+-    pmullw       m0, [pw_0to7]    ; 0*H, 1*H, ..., 7*H  (words)
++    PIC_BASE r4
++    pmullw       m0, [picaddr + pw_0to7]    ; 0*H, 1*H, ..., 7*H  (words)
+     psllw        m2, 3
+     paddw        m0, m3           ; a + {0,1,2,3,4,5,6,7}*H
+@@ -450,4 +452,5 @@
+ %macro H264_PRED8x8_PLANE 0
+ cglobal pred8x8_plane_8, 2,9,5
++    PIC_BASE r4
+     mov          r2, r1           ; +stride
+     neg          r1               ; -stride
+@@ -462,5 +465,5 @@
+     punpckldq    m0, m1
+     punpcklbw    m0, m2
+-    pmullw       m0, [pw_m4to4]
++    pmullw       m0, [picaddr + pw_m4to4]
+ %endif
+     movhlps      m1, m0
+@@ -542,5 +545,6 @@
+     SPLATW       m1, m1, 0        ; V
+     SPLATW       m3, m3, 0        ; a
+-    pmullw       m0, [pw_0to7]    ; 0*H, 1*H, ..., 7*H  (words)
++    PIC_BASE r4
++    pmullw       m0, [picaddr + pw_0to7]    ; 0*H, 1*H, ..., 7*H  (words)
+     paddw        m0, m3           ; a + {0,1,2,3,4,5,6,7}*H
+
+@@ -813,5 +817,5 @@
+     mova    %1, %4
+ %endif
+-    pand    %3, [pb_1]
++    pand    %3, [picaddr + pb_1]
+     psubusb %2, %3
+     pavgb   %1, %2
+@@ -823,5 +827,6 @@
+ ;-----------------------------------------------------------------------------
+ INIT_XMM sse2
+-cglobal pred8x8l_top_dc_8, 4,4,6
++cglobal pred8x8l_top_dc_8, 4,6,6
++    PIC_BASE r5
+     sub          r0, r3
+     movu         m2, [r0-8]
+@@ -847,5 +852,5 @@
+     PRED4x4_LOWPASS m3, m2, m1, m3, m5
+     psadbw   m4, m3
+-    paddw    m4, [pw_4]
++    paddw    m4, [picaddr + pw_4]
+     psrlw    m4, 3
+     punpcklbw m4, m4
+@@ -866,5 +871,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_dc_8, 4,5,6
++cglobal pred8x8l_dc_8, 4,6,6
++    PIC_BASE r5
+     sub          r0, r3
+     lea          r4, [r0+r3*2]
+@@ -937,5 +943,5 @@
+     psadbw       m2, m1
+     psadbw       m3, m1
+-    paddw        m3, [pw_8]
++    paddw        m3, [picaddr + pw_8]
+     paddw        m3, m2
+     lea          r4, [r2+r3*2]
+@@ -959,5 +965,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_horizontal_8, 4,4,6
++cglobal pred8x8l_horizontal_8, 4,6,6
++    PIC_BASE r5
+     sub          r0, r3
+     lea          r2, [r0+r3*2]
+@@ -1028,5 +1035,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_vertical_8, 4,4,5
++cglobal pred8x8l_vertical_8, 4,6,5
++    PIC_BASE r5
+     sub          r0, r3
+     movu         m2, [r0-8]
+@@ -1065,5 +1073,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_down_left_8, 4,4,6
++cglobal pred8x8l_down_left_8, 4,6,6
++    PIC_BASE r5
+     sub          r0, r3
+     movu         m2, [r0-8]
+@@ -1143,5 +1152,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_down_right_8, 4,5,7
++cglobal pred8x8l_down_right_8, 4,6,7
++    PIC_BASE r5
+     sub          r0, r3
+     lea          r4, [r0+r3*2]
+@@ -1249,5 +1259,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_vertical_right_8, 4,5,6
++cglobal pred8x8l_vertical_right_8, 4,6,6
++    PIC_BASE r5
+     sub          r0, r3
+     lea          r4, [r0+r3*2]
+@@ -1323,5 +1334,5 @@
+     pavgb         m2, m0
+     PRED4x4_LOWPASS   m0, m3, m1, m0, m5
+-    pandn         m4, [pw_ff00], m0
++    pandn         m4, [picaddr + pw_ff00], m0
+     mova          m5, m0
+     psrlw         m0, 8
+@@ -1355,5 +1366,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_vertical_left_8, 4,4,7
++cglobal pred8x8l_vertical_left_8, 4,6,7
++    PIC_BASE r5
+     sub          r0, r3
+     movu         m2, [r0-8]
+@@ -1427,5 +1439,6 @@
+
+ INIT_XMM sse2
+-cglobal pred8x8l_horizontal_up_8, 4,4,6
++cglobal pred8x8l_horizontal_up_8, 4,6,6
++    PIC_BASE r5
+     sub          r0, r3
+     lea          r2, [r0+r3*2]
+@@ -1511,5 +1524,6 @@
+
+ %macro PRED8x8L_HORIZONTAL_DOWN 0
+-cglobal pred8x8l_horizontal_down_8, 4,5,8
++cglobal pred8x8l_horizontal_down_8, 4,6,8
++    PIC_BASE r5
+     sub          r0, r3
+     lea          r4, [r0+r3*2]
+@@ -1737,5 +1751,6 @@
+
+ INIT_XMM sse2
+-cglobal pred4x4_vertical_vp8_8, 3,3
++cglobal pred4x4_vertical_vp8_8, 3,6
++    PIC_BASE r5
+     sub       r0, r2
+     movd      m1, [r0-1]
+@@ -1758,5 +1773,6 @@
+ ;-----------------------------------------------------------------------------
+ INIT_XMM sse2
+-cglobal pred4x4_down_left_8, 3,3,5
++cglobal pred4x4_down_left_8, 3,6,5
++    PIC_BASE r5
+     sub       r0, r2
+     movq      m1, [r0]
+@@ -1787,5 +1803,6 @@
+
+ INIT_XMM sse2
+-cglobal pred4x4_vertical_left_8, 3,3,6
++cglobal pred4x4_vertical_left_8, 3,6,6
++    PIC_BASE r5
+     sub       r0, r2
+     movq      m1, [r0]
+@@ -1814,5 +1831,6 @@
+
+ INIT_XMM sse2
+-cglobal pred4x4_horizontal_up_8, 3,3,7
++cglobal pred4x4_horizontal_up_8, 3,6,7
++    PIC_BASE r5
+     sub       r0, r2
+     lea       r1, [r0+r2*2]
+@@ -1852,5 +1870,6 @@
+
+ INIT_XMM sse2
+-cglobal pred4x4_horizontal_down_8, 3,3,6
++cglobal pred4x4_horizontal_down_8, 3,6,6
++    PIC_BASE r5
+     sub       r0, r2
+     lea       r1, [r0+r2*2]
+@@ -1891,5 +1910,6 @@
+
+ INIT_XMM sse2
+-cglobal pred4x4_vertical_right_8, 3,3,6
++cglobal pred4x4_vertical_right_8, 3,6,6
++    PIC_BASE r5
+     sub     r0, r2
+     lea     r1, [r0+r2*2]
+@@ -1930,5 +1950,6 @@
+
+ INIT_XMM sse2
+-cglobal pred4x4_down_right_8, 3,3,5
++cglobal pred4x4_down_right_8, 3,6,5
++    PIC_BASE r5
+     sub       r0, r2
+     lea       r1, [r0+r2*2]
+--- a/libavcodec/x86/h264_idct.asm
++++ b/libavcodec/x86/h264_idct.asm
+@@ -77,5 +77,5 @@
+
+     IDCT4_1D      w, 0, 1, 2, 3, 4, 5
+-    mova         m6, [pw_32]
++    PIC_OP mova, m6, pw_32
+     %if mmsize == 8
+         TRANSPOSE4x4W 0, 1, 2, 3, 4
+@@ -181,5 +181,5 @@
+     TRANSPOSE8x8W 0, 1, 2, 3, 4, 5, 6, 7, [%2], [%2+16]
+ %endif
+-    paddw        m0, [pw_32]
++    PIC_OP paddw, m0, pw_32
+
+ %if ARCH_X86_64 == 0
+@@ -296,5 +296,6 @@
+ %endif
+ .nextblock:
+-    movzx        r6, byte [scan8+r5]
++    PIC_BASE r6
++    movzx        r6, byte [picaddr + scan8+r5]
+     movzx        r6, byte [r4+r6]
+     test         r6, r6
+@@ -372,5 +373,6 @@
+ h264_idct_add8_mmx_plane:
+ .nextblock:
+-    movzx       r6d, byte [scan8+r5]
++    PIC_BASE r6
++    movzx       r6d, byte [picaddr + scan8+r5]
+     movzx       r6d, byte [r4+r6]
+     or          r6w, word [r2]
+@@ -400,5 +402,5 @@
+     punpcklwd    m0, [r2+32]          ;  x X d D
+     mov word [r2+32], 0
+-    paddsw       m0, [pw_32]
++    PIC_OP paddsw, m0, pw_32
+     psraw        m0, 6
+     punpcklwd    m0, m0               ;  d d D D
+@@ -426,5 +428,5 @@
+     IDCT4_1D w,0,1,2,3,4,5
+     TRANSPOSE2x4x4W 0,1,2,3,4
+-    paddw m0, [pw_32]
++    PIC_OP paddw, m0, pw_32
+     IDCT4_1D w,0,1,2,3,4,5
+     pxor  m7, m7
+--- a/libavcodec/x86/me_cmp.asm
++++ b/libavcodec/x86/me_cmp.asm
+@@ -594,5 +594,6 @@
+ ;%1 = 8/16, %2 = aligned mov, %3 = unaligned mov
+ %macro SAD_XY2 3
+-cglobal sad%1_xy2, 5, 5, mmsize == 16 ? 8 + ARCH_X86_64 : 7, v, pix1, pix2, stride, h
++cglobal sad%1_xy2, 5, 6, mmsize == 16 ? 8 + ARCH_X86_64 : 7, v, pix1, pix2, stride, h
++    PIC_BASE r5
+     mov%3     m2, [pix2q]
+     mov%3     m3, [pix2q+1]
+@@ -602,8 +603,8 @@
+     %define PW_2 m8
+ %else
+-    %define PW_2 [pw_2]
++    %define PW_2 [picaddr + pw_2]
+ %endif
+ %else ; %1 != mmsize
+-    mova      m6, [pw_2]
++    mova      m6, [picaddr + pw_2]
+     %define PW_2 m6
+ %endif
+@@ -689,6 +690,7 @@
+ ;%1 = 8/16
+ %macro SAD_APPROX_XY2 1
+-cglobal sad%1_approx_xy2, 5, 5, 7, v, pix1, pix2, stride, h
+-    mova      m4, [pb_1]
++cglobal sad%1_approx_xy2, 5, 6, 7, v, pix1, pix2, stride, h
++    PIC_BASE r5
++    mova      m4, [picaddr + pb_1]
+ %if %1 < mmsize
+     movh      m1, [pix2q]
+@@ -824,9 +826,10 @@
+ %macro VSAD_APPROX 2
+ %ifidn %2, u
+-cglobal vsad%1u_approx, 5, 5, 5, v, pix1, pix2, lsize, h
++cglobal vsad%1u_approx, 5, 6, 5, v, pix1, pix2, lsize, h
+ %else
+-cglobal vsad%1_approx,  5, 5, 5, v, pix1, pix2, lsize, h
++cglobal vsad%1_approx,  5, 6, 5, v, pix1, pix2, lsize, h
+ %endif
+-    mova   m1, [pb_80]
++    PIC_BASE r5
++    mova   m1, [picaddr + pb_80]
+     mov%2  m0, [pix1q]
+     mov%2  m4, [pix1q+lsizeq]
+--- a/libavcodec/x86/aacpsdsp.asm
++++ b/libavcodec/x86/aacpsdsp.asm
+@@ -449,5 +449,5 @@
+ %else
+ %define MOVH movlps
+-    mova m7, [ps_p1m1p1m1]
++    PIC_OP mova, m7, ps_p1m1p1m1
+ %endif
+     shl strideq, 3
+--- a/libavcodec/x86/sbrdsp.asm
++++ b/libavcodec/x86/sbrdsp.asm
+@@ -130,5 +130,6 @@
+ ;                        float bw, int start, int end)
+ ;
+-cglobal sbr_hf_gen, 4,4,8, X_high, X_low, alpha0, alpha1, BW, S, E
++cglobal sbr_hf_gen, 4,5,8, X_high, X_low, alpha0, alpha1, BW, S, E
++    PIC_BASE r4
+     ; load alpha factors
+ %define bw m0
+@@ -165,8 +166,8 @@
+     shufps      m3, m3, q1111
+     shufps      m4, m4, q1111
+-    xorps       m3, [ps_mask]
++    xorps       m3, [picaddr + ps_mask]
+     shufps      m1, m1, q0000
+     shufps      m2, m2, q0000
+-    xorps       m4, [ps_mask]
++    xorps       m4, [picaddr + ps_mask]
+ .loop2:
+     movu        m7, [X_lowq + startq + 8]       ; BbCc
+@@ -214,5 +215,5 @@
+ cglobal sbr_qmf_post_shuffle, 2,3,4,W,z
+     lea              r2q, [zq + (64-4)*4]
+-    mova              m3, [ps_neg]
++    PIC_OP mova, m3, ps_neg
+ .loop:
+     mova              m1, [zq]
+@@ -231,5 +232,6 @@
+
+ INIT_XMM sse
+-cglobal sbr_neg_odd_64, 1,2,4,z
++cglobal sbr_neg_odd_64, 1,3,4,z
++    PIC_BASE r2
+     lea        r1q, [zq+256]
+ .loop:
+@@ -238,8 +240,8 @@
+     mova        m2, [zq+32]
+     mova        m3, [zq+48]
+-    xorps       m0, [ps_mask2]
+-    xorps       m1, [ps_mask2]
+-    xorps       m2, [ps_mask2]
+-    xorps       m3, [ps_mask2]
++    xorps       m0, [picaddr + ps_mask2]
++    xorps       m1, [picaddr + ps_mask2]
++    xorps       m2, [picaddr + ps_mask2]
++    xorps       m3, [picaddr + ps_mask2]
+     mova   [zq+ 0], m0
+     mova   [zq+16], m1
+@@ -285,5 +287,5 @@
+     lea       r1q, [zq + (32+1)*4]
+     lea       r2q, [zq + 64*4]
+-    mova       m5, [ps_neg]
++    PIC_OP mova, m5, ps_neg
+ .loop:
+     movu       m0, [r1q]
+@@ -317,6 +319,6 @@
+ %endif
+ %else
+-%define NREGS 0
+-%define NOISE_TABLE sbr_noise_table
++%define NREGS 1
++%define NOISE_TABLE r5q
+ %endif
+
+@@ -326,5 +328,5 @@
+     mova          m0, [kxq + NOISE_TABLE]
+ %else
+-    mova          m0, [kxq + %1]
++    mova          m0, [kxq + picaddr + %1]
+ %endif
+ %endmacro
+@@ -335,5 +337,6 @@
+ ;                      int kx, int m_max)
+ cglobal sbr_hf_apply_noise_0, 5,5+NREGS+UNIX64,8, Y,s_m,q_filt,noise,kx,m_max
+-    mova       m0, [ps_noise0]
++    PIC_BASE r5
++    mova       m0, [picaddr + ps_noise0]
+     jmp apply_noise_main
+
+@@ -342,4 +345,5 @@
+ ;                      int kx, int m_max)
+ cglobal sbr_hf_apply_noise_1, 5,5+NREGS+UNIX64,8, Y,s_m,q_filt,noise,kx,m_max
++    PIC_BASE r5
+     and       kxq, 1
+     shl       kxq, 4
+@@ -351,5 +355,6 @@
+ ;                      int kx, int m_max)
+ cglobal sbr_hf_apply_noise_2, 5,5+NREGS+UNIX64,8, Y,s_m,q_filt,noise,kx,m_max
+-    mova       m0, [ps_noise2]
++    PIC_BASE r5
++    mova       m0, [picaddr + ps_noise2]
+     jmp apply_noise_main
+
+@@ -358,4 +363,5 @@
+ ;                      int kx, int m_max)
+ cglobal sbr_hf_apply_noise_3, 5,5+NREGS+UNIX64,8, Y,s_m,q_filt,noise,kx,m_max
++    PIC_BASE r5
+     and       kxq, 1
+     shl       kxq, 4
+@@ -372,7 +378,8 @@
+     dec    noiseq
+     shl    countd, 2
+-%if PIC
+-    lea NOISE_TABLE, [sbr_noise_table]
+-%endif
++
++    PIC_BASE r5
++    lea NOISE_TABLE, [picaddr + sbr_noise_table]
++
+     lea        Yq, [Yq + 2*countq]
+     add      s_mq, countq
+@@ -421,5 +428,5 @@
+     add        vq, OFFSET-mmsize
+     add      srcq, 2*COUNT
+-    mova       m3, [ps_neg]
++    PIC_OP mova, m3, ps_neg
+ .loop:
+     mova       m0, [srcq + 2*cq + 0*mmsize]
+@@ -510,7 +517,8 @@
+     addps   m7, [rsp+16] ; real_sum0 + x[ 0][0] * x[ 0][0], x[ 0][1] * x[ 0][1];
+
+-    xorps   m2, [ps_mask3]
+-    xorps   m5, [ps_mask3]
+-    xorps   m6, [ps_mask3]
++    PIC_BASE r0
++    xorps   m2, [picaddr + ps_mask3]
++    xorps   m5, [picaddr + ps_mask3]
++    xorps   m6, [picaddr + ps_mask3]
+     HADDPS  m2, m5, m3
+     HADDPS  m7, m6, m4

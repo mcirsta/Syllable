@@ -87,8 +87,10 @@ timing changes alone do not justify another implementation.
   native players on the shared playback platform.
 - [x] **Local decoding and seeking**. [Stage 3B](playback.md) adds
   FFmpeg 9.1, a bounded queue and reusable frame references. Both CPU
-  profiles passed the manual QEMU and Hyper-V checks. Resolve optimized
-  shared linking and image size before shipping the engine.
+  profiles passed the manual QEMU and Hyper-V checks.
+- [x] **Optimized shared decoder**. [Stage 3B.1](playback.md#stage-3b1--position-independent-assembly)
+  retains i386 assembly in one shared library with no text relocations.
+  Review the image budget and distribution terms before installation.
 - [ ] **High-performance video player** (item 150). Port the media server
   and `system/sys/media/drivers/screen/screen.cpp`. First play through its
   shared bitmap path. Measure conversion, scaling, frame drops, CPU time

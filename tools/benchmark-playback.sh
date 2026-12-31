@@ -30,4 +30,4 @@ IFS=';'
 cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
     -DPROGRAMS="$*" -DTALK=talk_playback.sh -DTALK_ENV="PLAYBACK_MODE=$mode" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
-grep -E 'playback (shared|native|passed)|decoded /boot|^decode ' "$dir/run/run/test.out"
+grep -E 'client=|playback (shared|native|passed)|decoded /boot|^decode ' "$dir/run/run/test.out"

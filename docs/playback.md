@@ -1,4 +1,4 @@
-# Stage 3B — shared playback
+# Stages 3B and 3B.1 — shared playback
 
 The [native MediaPlayer](../system/apps/media/mediaplayer/MediaPlayer.cpp)
 will be the first client. Other players can use the same
@@ -56,7 +56,8 @@ relocations. Both final links use `-z text` to reject these. There are
 two ways to build the **same API and source** for this comparison.
 
 - `playback` builds `playback/libplayback.so.1` with private FFmpeg
-  symbols, profile GCC optimizations and FFmpeg assembly disabled.
+  symbols, profile GCC optimizations and position-independent FFmpeg
+  assembly since [Stage 3B.1](#stage-3b1--position-independent-assembly).
   Link the shared object by path. The test executable is `playcheck`.
 - `playback_native` builds `playback/libplayback-native.a` and the
   optimized FFmpeg archives under `playback/native/sdk/lib`. Link
@@ -67,10 +68,9 @@ two ways to build the **same API and source** for this comparison.
   SSE and SSE2 capabilities. The kernel must support XMM state before
   SSE or SSE2 is used. Neither build requires AVX.
 
-These are alternative development artifacts. Before shipping, decide how
-to share the faster implementation without duplicating codecs across
-installed apps. Account for the selected binary, its source, licensing
-and relinking requirements in the distribution.
+Players should link the shared object. The fixed-address build stays a
+manual performance and correctness reference. Both remain off the base
+image pending a size review and source, licensing and relinking plans.
 
 ## Manual reproduction
 
@@ -100,14 +100,15 @@ the runner replaces it.
 ```powershell
 $name = 'syllable-playback-' + [guid]::NewGuid().ToString('N')
 .\tools\hyperv-run.ps1 -Disk $vhd -Out $name -Name $name -Cpus 2 -Boot 6 -Wait 120 -PowerOff `
-    -Say 'export LD_LIBRARY_PATH=/boot; /boot/playcheck && /boot/playfast && /boot/playcheck bench && /boot/playfast bench; echo timed$((42+$?))'
+    -Say 'export LD_LIBRARY_PATH=/boot; /boot/playcheck && /boot/playfast && /boot/playcheck pair && /boot/playcheck bench && /boot/playfast bench && /boot/playcheck digest && /boot/playfast digest; echo timed$((42+$?))'
 ```
 
-Check for four passes and `timed42` in serial1.txt. Inspect serial2.txt
+Check for four passes, two clients, identical sets of three digest
+lines and `timed42` in serial1.txt. Inspect serial2.txt
 for kernel failures. The short-file test deliberately triggers a
 missing MP4 metadata diagnostic.
 
-## Release results
+## Stage 3B release results (before the PIC port)
 
 Both CPU profiles passed on QEMU TCG and Hyper-V with two vCPUs and
 512 MiB. Both implementations decoded 48 frames from MP4 and the same
@@ -168,11 +169,113 @@ uses SSE2 at runtime when available. The CPU and free-page deltas in
 the logs cover the whole guest, including cache activity. They give no
 peak or per-process memory bound.
 
+## Stage 3B.1 — position-independent assembly
+
+The unmodified optimized i386 link required 651 text relocations on
+each profile. The [port patch](../tools/ffmpeg-i386-pic.patch) applies
+only to the temporary copy of FFmpeg 9.1 for the shared object. The CPU
+mask is common to both links. No kernel or loader change is required.
+
+- The x86 dispatch tables leave high bit depths to FFmpeg's generic
+  routines. The playback API still accepts only 8-bit 4:2:0. NASM groups
+  higher instruction sets in a separate section. The linker drops it
+  along with unreachable 10-bit objects. The float transform table
+  retains the supported SSE2 entries.
+- `PIC_BASE` gets the current instruction address using a local call
+  and pop. The linker resolves the distance to each constant. The
+  quarter-pixel filters keep the base across the inner loop. `PIC_OP`
+  saves and restores a register for isolated vector loads when all
+  seven integer registers are busy. The patch also covers deblocking,
+  prediction, chroma, inverse transforms, comparison and AAC helpers.
+- The CABAC assembly keeps the table base in a register. The context
+  pointer lives on the stack until a refill can use the temporary
+  register. This keeps both the bit reader and significance loops.
+- Both links retain `-z text`. The [ELF check](../tools/check-playback-elf.sh)
+  also checks stack and code permissions and selected private assembly
+  symbols before stripping. It rejected both original diagnostic links.
+  The final libraries export the same 26 symbols as before. Each retained
+  MMX, MMXEXT, SSE and SSE2 routines. Neither contains `DT_TEXTREL`.
+
+| Release library | Before (bytes) | After (bytes) | Change |
+|---|---:|---:|---:|
+| i686 | 2,836,384 | 2,897,764 | +2.16% |
+| SSE2 | 3,053,472 | 3,110,756 | +1.88% |
+
+### Verification
+
+Both links passed the original checks on QEMU TCG and Hyper-V on both
+profiles. QEMU also passed on all three legacy CPU configurations above.
+On Hyper-V, `digest` hashed every visible video byte and every planar
+float audio byte in a separate pass. Both builds and both profiles
+matched on the sample, 720p and 1080p files. Video hashes were
+`89d55c77`, `8bb17298` and `d842b857` respectively. The same test tone
+produced `c3177d1d` for all three. Compare the two links on the same
+files since the host encoder can change the fixtures.
+
+`playcheck pair` touches one byte of every executable library page.
+It starts the second client with exec, after the first has received a
+frame. Both must drain all 48 frames and 96,000 samples per channel.
+On Hyper-V the initial verification boots saw free-page counts fall by
+649 then 1 for i686 and 730 then 1 for SSE2 when touching 522 and 572
+code pages respectively. File caching also consumes memory. The small
+second delta is evidence of sharing. It cannot measure private RSS or
+identify the physical page behind each mapping.
+
+### Manual performance comparison
+
+The original shared library came from commit `2b5408e06`. For matched
+runs, stage that profile's original `libplayback.so.1` in `/lib` on a
+copy of the prepared test disk, keeping the new one at its root. Use
+`LD_LIBRARY_PATH=/boot/lib /boot/playcheck bench` for A, the same
+client with `LD_LIBRARY_PATH=/boot` for B and `/boot/playfast bench`
+for C. Run `pair` under each library path first. The different text
+page counts confirm that both versions loaded.
+
+The two Hyper-V boots per profile each used all six orders of A/B/C.
+QEMU used ABC then CBA on the first boot and the reverse order on the
+second. The medians below use 12 runs per configuration on Hyper-V and
+four on QEMU. The preliminary separate boots are excluded. Both VMs
+had two vCPUs and 512 MiB. Concurrent host builds and guest tests varied
+during the measurements. Read small differences cautiously.
+
+Throughput includes opening, reading, audio decoding and draining.
+The last column compares milliseconds from open to first picture.
+The target was 95% of the static decoder's throughput.
+
+| VM | Profile | Threads | Clip | Before fps | Shared fps | Static fps | Gain | % of static | First ms |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| QEMU | i686 | 1 | 720p | 13.68 | 14.42 | 15.69 | +5.4% | 91.9% | 1169.2 → 1176.5 |
+| QEMU | i686 | 1 | 1080p | 5.64 | 5.92 | 6.79 | +4.8% | 87.0% | 857.3 → 849.2 |
+| QEMU | i686 | 2 | 720p | 26.75 | 27.49 | 30.03 | +2.8% | 91.5% | 435.9 → 380.3 |
+| QEMU | i686 | 2 | 1080p | 11.37 | 12.53 | 13.25 | +10.2% | 94.5% | 626.5 → 588.3 |
+| QEMU | sse2 | 1 | 720p | 14.01 | 15.14 | 15.75 | +8.1% | 96.1% | 1169.7 → 1087.1 |
+| QEMU | sse2 | 1 | 1080p | 5.71 | 6.88 | 6.55 | +20.4% | 105.0% | 962.1 → 768.3 |
+| QEMU | sse2 | 2 | 720p | 26.92 | 29.07 | 30.80 | +8.0% | 94.4% | 361.0 → 374.5 |
+| QEMU | sse2 | 2 | 1080p | 10.93 | 12.83 | 13.38 | +17.4% | 95.9% | 606.8 → 608.8 |
+| Hyper-V | i686 | 1 | 720p | 167.25 | 227.36 | 231.37 | +35.9% | 98.3% | 85.3 → 81.2 |
+| Hyper-V | i686 | 1 | 1080p | 63.07 | 86.05 | 88.34 | +36.4% | 97.4% | 134.6 → 130.1 |
+| Hyper-V | i686 | 2 | 720p | 321.11 | 391.73 | 433.74 | +22.0% | 90.3% | 47.0 → 46.5 |
+| Hyper-V | i686 | 2 | 1080p | 119.13 | 169.63 | 184.28 | +42.4% | 92.1% | 80.6 → 71.5 |
+| Hyper-V | sse2 | 1 | 720p | 193.75 | 262.45 | 261.90 | +35.5% | 100.2% | 81.0 → 75.7 |
+| Hyper-V | sse2 | 1 | 1080p | 70.59 | 95.66 | 102.03 | +35.5% | 93.8% | 131.7 → 124.6 |
+| Hyper-V | sse2 | 2 | 720p | 362.88 | 491.49 | 503.93 | +35.4% | 97.5% | 47.0 → 42.9 |
+| Hyper-V | sse2 | 2 | 1080p | 132.22 | 201.69 | 195.66 | +52.5% | 103.1% | 77.5 → 68.5 |
+
+All 16 throughput medians improved over the earlier shared build.
+With two threads the SSE2 library reached 97.5% and 103.1% of static
+on Hyper-V. The i686 results were 90.3% and 92.1%. The 720p i686
+shortfall persisted across both boots. Single-thread SSE2 1080p also
+fell below 95% on both Hyper-V boots. QEMU varied substantially between
+boots and stayed below real-time rates for these clips. Values above
+100% do not establish that shared code is intrinsically faster. Repeat
+on an idle host before targeting the remaining gap. These tests stop
+at decoded samples and frames, before device output or A/V sync.
+
 ## Next checks
 
-- Keep the assembly path available while resolving the i386 shared
-  library issue. Check image size, peak memory and distribution terms
-  before selecting the shipping configuration. Review upstream GCC
+- Check image size, peak memory and distribution terms before shipping.
+  Recheck the port against each FFmpeg update, including unusual H.264
+  macroblock modes and HE-AAC SBR and PS streams. Review upstream GCC
   warnings in H.264, thread naming and the variable-length code tables.
 - Exercise long recordings, mixed audio and video in Matroska, multiple
   tracks, incomplete headers, missing timestamps, failed seeks, damaged

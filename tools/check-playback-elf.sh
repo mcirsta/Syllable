@@ -1,0 +1,22 @@
+#!/bin/sh
+# Inspect the actual linked library, before stripping the private symbols.
+set -eu
+prefix=$1
+so=$2
+dynamic=$("${prefix}readelf" -d "$so")
+segments=$("${prefix}readelf" -lW "$so")
+if echo "$dynamic" | grep -q TEXTREL || echo "$segments" | grep -q 'LOAD .*RWE'; then
+    echo "Unexpected playback text relocations or writable code" >&2
+    exit 1
+fi
+echo "$segments" | grep -q 'GNU_STACK .* RW '
+symbols=$("${prefix}nm" --defined-only "$so")
+for fn in h264_idct_add8_422_8_mmx h264_loop_filter_strength_mmxext \
+          put_h264_qpel8or16_v_lowpass_sse2 pred8x8l_dc_8_sse2 \
+          deblock_v_luma_8_sse2 h264_idct8_add_8_sse2 sbr_sum_square_sse; do
+    echo "$symbols" | grep -q " t ff_$fn$" || { echo "Missing $fn" >&2; exit 1; }
+done
+if echo "$symbols" | grep -E ' t ff_.*_(sse3|ssse3|sse4|avx|fma3|10_(sse2|mmx))'; then
+    echo "Unexpected playback assembly outside the i386 profile" >&2
+    exit 1
+fi

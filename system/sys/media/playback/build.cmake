@@ -15,13 +15,17 @@ function(add_playback)
     endif()
 
     foreach(mode shared native)
+        set(pic_patch)
+        if(mode STREQUAL shared)
+            set(pic_patch ${tools}/ffmpeg-i386-pic.patch)
+        endif()
         set(build ${out}/${mode})
         set(sdk ${build}/sdk)
         set(libs ${sdk}/lib/libavformat.a ${sdk}/lib/libavcodec.a ${sdk}/lib/libavutil.a)
         add_custom_command(OUTPUT ${libs}
             COMMAND sh ${tools}/build-playback-codecs.sh ${ffmpeg} ${build} ${prefix}
                 ${SYLLABLE_KERNEL_HEADERS} "${SYLLABLE_OPT_TEXT}" ${jobs} ${mode}
-            DEPENDS ${ffmpeg}/RELEASE ${tools}/build-playback-codecs.sh ${tools}/ffmpeg-cpu.patch
+            DEPENDS ${ffmpeg}/RELEASE ${tools}/build-playback-codecs.sh ${tools}/ffmpeg-cpu.patch ${pic_patch}
                 ${SYLLABLE_GCC} ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_KERNEL_HEADERS}/syllable/sysinfo.h
             VERBATIM)
         add_custom_command(OUTPUT ${build}/engine.o
@@ -32,8 +36,9 @@ function(add_playback)
             add_custom_command(OUTPUT ${product}
                 COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
                     -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${libs}
+                COMMAND sh ${tools}/check-playback-elf.sh ${prefix} ${product}
                 COMMAND ${SYLLABLE_STRIP} ${product}
-                DEPENDS ${build}/engine.o ${libs} VERBATIM)
+                DEPENDS ${build}/engine.o ${libs} ${tools}/check-playback-elf.sh VERBATIM)
             add_custom_target(playback DEPENDS ${product})
             set(client ${out}/playcheck)
             set(link -pie -fPIE ${product})
