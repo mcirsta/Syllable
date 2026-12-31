@@ -27,7 +27,7 @@ function(add_playback)
         endif()
         set(build ${out}/${mode})
         set(sdk ${build}/sdk)
-        set(libs ${sdk}/lib/libavformat.a ${sdk}/lib/libavcodec.a ${sdk}/lib/libavutil.a)
+        set(libs ${sdk}/lib/libavformat.a ${sdk}/lib/libavcodec.a ${sdk}/lib/libswresample.a ${sdk}/lib/libavutil.a)
         add_custom_command(OUTPUT ${libs}
             COMMAND sh ${tools}/build-playback-codecs.sh ${ffmpeg} ${build} ${prefix}
                 ${SYLLABLE_KERNEL_HEADERS} "${SYLLABLE_OPT_TEXT}" ${jobs} ${mode}
@@ -37,14 +37,19 @@ function(add_playback)
         add_custom_command(OUTPUT ${build}/engine.o
             COMMAND ${cc} -fvisibility-inlines-hidden -isystem ${sdk}/include -fPIC -c ${src} -o ${build}/engine.o
             DEPENDS ${libs} ${src} ${headers}/media/playback.h ${headers}/media/video.h VERBATIM)
+        set(audio ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/audio.cpp)
+        add_custom_command(OUTPUT ${build}/audio.o
+            COMMAND ${cc} -fvisibility-inlines-hidden -isystem ${sdk}/include -fPIC -c ${audio} -o ${build}/audio.o
+            DEPENDS ${libs} ${audio} ${headers}/media/audio.h ${headers}/media/playback.h
+                ${SYLLABLE_KERNEL_HEADERS}/syllable/hda.h VERBATIM)
         if(mode STREQUAL shared)
             set(product ${out}/libplayback.so.1)
             add_custom_command(OUTPUT ${product}
                 COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
-                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${out}/video.o ${libs}
+                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs}
                 COMMAND sh ${tools}/check-playback-elf.sh ${prefix} ${product}
                 COMMAND ${SYLLABLE_STRIP} ${product}
-                DEPENDS ${build}/engine.o ${out}/video.o ${libs} ${tools}/check-playback-elf.sh VERBATIM)
+                DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${tools}/check-playback-elf.sh VERBATIM)
             add_custom_target(playback DEPENDS ${product})
             set(client ${out}/playcheck)
             set(link -pie -fPIE ${product})
@@ -53,8 +58,8 @@ function(add_playback)
             # Resolve them at static link time and reject text relocations.
             set(product ${out}/libplayback-native.a)
             add_custom_command(OUTPUT ${product}
-                COMMAND ${prefix}ar rcs ${product} ${build}/engine.o ${out}/video.o
-                DEPENDS ${build}/engine.o ${out}/video.o VERBATIM)
+                COMMAND ${prefix}ar rcs ${product} ${build}/engine.o ${build}/audio.o ${out}/video.o
+                DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o VERBATIM)
             add_custom_target(playback_native DEPENDS ${product})
             set(client ${out}/playfast)
             set(link -DPLAYBACK_NATIVE -isystem ${sdk}/include ${SYLLABLE_NO_PIE} -Wl,-z,text,--gc-sections ${product} ${libs})
@@ -70,7 +75,7 @@ function(add_playback)
     set(engine ${out}/libplayback.so.1)
     set(gui ${cc} -I${SYLLABLE_LIBS}/include)
     set(gui_libs -L${SYLLABLE_LIBS}/lib -lsyllable -Wl,--as-needed -lpng -ljpeg -lz)
-    set(api ${headers}/media/video.h ${headers}/media/playback.h ${headers}/media/videoview.h ${headers}/media/videocontrols.h)
+    set(api ${headers}/media/audio.h ${headers}/media/video.h ${headers}/media/playback.h ${headers}/media/videoview.h ${headers}/media/videocontrols.h)
     set(view_src ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videocontrols.cpp)
     add_custom_command(OUTPUT ${view}
         COMMAND ${gui} -shared -fPIC -fvisibility-inlines-hidden -Wl,-soname,libvideoview.so.1,-z,text,--no-undefined

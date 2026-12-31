@@ -125,7 +125,7 @@ struct Playback::Session
 	pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 	pthread_t worker;
 	std::atomic<bool> stop { false };
-	bool running = false, finished = false;
+	bool running = false, finished = false, hasAudio = false;
 
 	~Session()
 	{
@@ -156,7 +156,7 @@ struct Playback::Session
 		return false;
 	}
 
-	int Open( const char *path, int threads )
+	int Open( const char *path, int threads, Tracks tracks )
 	{
 		file = avformat_alloc_context();
 		if( !file )
@@ -187,13 +187,20 @@ struct Playback::Session
 			system_info info;
 			threads = get_system_info( &info ) == 0 ? std::clamp( info.nCPUCount, 1, 4 ) : 1;
 		}
-		status = video.Open( file, AVMEDIA_TYPE_VIDEO, threads );
-		if( status >= 0 )
+		hasAudio = av_find_best_stream( file, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0 ) >= 0;
+		if( tracks != AudioOnly )
+			status = video.Open( file, AVMEDIA_TYPE_VIDEO, threads );
+		if( status >= 0 && tracks != VideoOnly )
 			status = audio.Open( file, AVMEDIA_TYPE_AUDIO, 1 );
 		if( status < 0 )
 			return status;
 		if( !video.codec && !audio.codec )
 			return AVERROR_DECODER_NOT_FOUND;
+		/* Local split readers can let the demuxer skip the other
+		 * track without ever waiting on the other decoder. */
+		for( unsigned i = 0; i < file->nb_streams; ++i )
+			if( int( i ) != video.index && int( i ) != audio.index )
+				file->streams[i]->discard = AVDISCARD_ALL;
 		packet = av_packet_alloc();
 		decoded = av_frame_alloc();
 		if( !packet || !decoded )
@@ -384,7 +391,7 @@ void Playback::Close()
 	session = nullptr;
 }
 
-int Playback::Open( const char *path, int threads )
+int Playback::Open( const char *path, int threads, Tracks tracks )
 {
 	Close();
 	if( !path || !*path || threads < 0 || threads > 16 )
@@ -392,11 +399,13 @@ int Playback::Open( const char *path, int threads )
 	session = new( std::nothrow ) Session;
 	if( !session )
 		return AVERROR( ENOMEM );
-	int status = session->Open( path, threads );
+	int status = session->Open( path, threads, tracks );
 	if( status < 0 )
 		Close();
 	return status;
 }
+
+bool Playback::HasAudio() const { return session && session->hasAudio; }
 
 int64_t Playback::DurationUs() const
 {

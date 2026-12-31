@@ -47,7 +47,9 @@ public:
 	Playback( const Playback & ) = delete;
 	Playback &operator=( const Playback & ) = delete;
 
-	int Open( const char *path, int videoThreads = 0 );
+	enum Tracks { Both, VideoOnly, AudioOnly };
+	int Open( const char *path, int videoThreads = 0, Tracks tracks = Both );
+	bool HasAudio() const;
 	int64_t DurationUs() const;
 	int Next( PlaybackFrame &frame ); // 1 for a frame, 0 at EOF, negative on failure
 	int Seek( int64_t timeUs );
