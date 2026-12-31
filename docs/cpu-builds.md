@@ -14,6 +14,25 @@ profile has its own musl, GCC, libgcc and libstdc++. Both retain the existing
 MMX paths for conversions, blending and glyphs and the explicit SSE2 paths
 for opaque rectangles. Installing an image installs only one set of libraries.
 
+## Instruction sets for the planned 64-bit port
+
+Keep the existing SSE2 build. For the shared optimized x86_64 target,
+**SSE4.2 is the common ceiling** for the Pentium Silver N6000 and Xeon
+E5-2697A v4. A machine such as the Phenom II X6 can use the SSE2 path.
+The two 32-bit profiles above stay as they are.
+
+For the software renderer, benchmark SSSE3 byte shuffles first. Try
+SSE4.1 where it simplifies the pixel operations. Check the output against
+the existing renderer and measure the gain before retaining a faster path.
+
+Keep AVX2 and later extensions out of the shared target. Select optional
+implementations at runtime only when both the processor and the OS support
+the instructions and register state they need. Add the necessary kernel
+and runtime support for AVX2 and its successors as part of the port.
+That includes enabling the required extended state, preserving it across
+context switches and signal delivery, and exposing usable features to user
+code. Keep dispatch and fallback code safe on the baseline CPU.
+
 ## Building from the repository root in Arch Linux
 
 Choose a build root on a Linux filesystem. The scripts rebuild their own
