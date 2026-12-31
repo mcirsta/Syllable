@@ -269,8 +269,7 @@ status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int 
 	writel( psStream->nSgdPhysAddr, psStream->nIoBase + HDA_REG_SD_BDLPL );
 	writel( 0, psStream->nIoBase + HDA_REG_SD_BDLPU );
 	
-	/* Enable interrupts */
-	writel( readl( psStream->nIoBase + HDA_REG_SD_CTL ) | SD_INT_MASK, psStream->nIoBase + HDA_REG_SD_CTL );
+	/* hda_start enables stream interrupts with DMA. */
 	writeb( SD_INT_MASK, psStream->nIoBase + HDA_REG_SD_STS );
 	
 	/* Enable codec */
@@ -304,7 +303,13 @@ status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int 
 static status_t hda_create_buffers( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int nChannels, int nSampleRate, int nResolution )
 {
 	/* Keep the hardware ring much larger than the queued window. */
-	psStream->nFragSize = HDA_MAX_FRAG_SIZE / ( 2 * nChannels * 128 ) * ( 2 * nChannels * 128 );
+	/* Descriptors must start on 128-byte boundaries and hold whole
+	 * sample frames. Multiplying both alignments can exceed a page. */
+	psStream->nFragSize = HDA_MAX_FRAG_SIZE;
+	while( psStream->nFragSize % ( 2 * nChannels ) )
+		psStream->nFragSize -= 128;
+	if( !psStream->nFragSize )
+		return -EINVAL;
 	psStream->nFragNumber = HDA_MAX_FRAGS;
 
 	/* Delete areas */
@@ -476,6 +481,7 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 		case HDA_GET_CARD_INFO:
 		{
 			HDACardInfo_s sInfo;
+			memset( &sInfo, 0, sizeof( sInfo ) );
 			sInfo.nDeviceID = psDriver->nDeviceID;
 			sInfo.nDeviceHandle = psDriver->sPCI.nHandle;
 			strcpy( sInfo.zName, psStream->zName );

@@ -368,6 +368,8 @@ static status_t hda_find_output_paths( HDAAudioDriver_s* psDriver, int nCodec, i
 			
 			
 			/* Clear path */
+			if( psDriver->nOutputPaths == HDA_MAX_OUTPUT_PATHS )
+				return 0;
 			HDAOutputPath_s* psPath = &psDriver->pasOutputPaths[psDriver->nOutputPaths];
 			psPath->nDacNode = psPath->nVolNode = -1;
 			
