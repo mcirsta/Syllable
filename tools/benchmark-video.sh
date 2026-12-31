@@ -1,13 +1,13 @@
 #!/bin/sh
-# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|vhd]
+# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|vhd]
 # vhd prepares a separate, disposable Hyper-V disk with both workloads.
 set -eu
 tests=$(dirname "$(readlink -f "$0")")/../system/sys/kernel/kernel/tests
 build=$(realpath "$1")
 samples=$(realpath "$2")
 mode=${3:-check}
-case "$mode" in check|quick|bench|overlay|overlay-quick|vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick or vhd" >&2; exit 2 ;; esac
-cmake --build "$build" --target video_checks
+case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long] or vhd" >&2; exit 2 ;; esac
+cmake --build "$build" --target video_checks av_checks disk_image
 dir=$(mktemp -d "$build/video.XXXXXX")
 echo "Results in $dir"
 set -- "$build/playback/pixels" "$build/playback/videoref" "$build/playback/videotest" \
@@ -16,6 +16,20 @@ set -- "$build/playback/pixels" "$build/playback/videoref" "$build/playback/vide
 if [ "$mode" != check ]; then
     set -- "$@" "$samples/sd.mp4" "$samples/fullhd.mp4" "$samples/uhd.mp4" "$samples/fast.mp4"
 fi
+talk=talk_video.sh
+args=
+case "$mode" in
+    av*|hda*|vhd)
+        set -- "$@" "$build/playback/pcm" "$samples/sample.m4a" "$samples/mono.m4a" "$samples/short-a.mp4" "$samples/short-v.mp4"
+        talk=talk_av.sh
+        if [ "$mode" = vhd ] && [ -f "$samples/long.mp4" ] || [ "$mode" = av-long ] || [ "$mode" = hda-long ]; then
+            set -- "$@" "$samples/long.mp4"
+        fi
+        ;;
+esac
+case "$mode" in
+    hda*) args="-device intel-hda -device hda-duplex,audiodev=sound -audiodev wav,id=sound,path=$dir/output.wav" ;;
+esac
 disk=$build/image/syllable.img
 afscp=$build/host/afscp
 if [ "$mode" = vhd ]; then
@@ -29,6 +43,6 @@ if [ "$mode" = vhd ]; then
 fi
 IFS=';'
 cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
-    -DPROGRAMS="$*" -DTALK=talk_video.sh -DTALK_ENV="VIDEO_MODE=$mode" \
+    -DPROGRAMS="$*" -DTALK="$talk" -DQEMU_ARGS="$args" -DTALK_ENV="VIDEO_MODE=$mode" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
-grep -E 'passed|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"
+grep -E '^(av |pcm |mono |audio )|passed|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"

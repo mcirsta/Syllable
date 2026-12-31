@@ -99,6 +99,12 @@ function(add_playback)
             COMMAND ${SYLLABLE_STRIP} ${out}/${name}
             DEPENDS ${source} ${api} ${engine} ${view} VERBATIM)
     endforeach()
+    add_custom_command(OUTPUT ${out}/pcm
+        COMMAND ${SYLLABLE_GCC} ${SYLLABLE_OPT} -Wall -isystem ${SYLLABLE_KERNEL_HEADERS} -pie -fPIE
+            ${tests}/hda_pcm.c -o ${out}/pcm
+        COMMAND ${SYLLABLE_STRIP} ${out}/pcm
+        DEPENDS ${tests}/hda_pcm.c ${SYLLABLE_KERNEL_HEADERS}/syllable/hda.h ${SYLLABLE_GCC} VERBATIM)
+    add_custom_target(av_checks DEPENDS ${out}/pcm ${out}/videotest)
     add_custom_target(video_checks DEPENDS ${out}/pixels ${out}/videoref ${out}/videotest)
 endfunction()
 add_playback()

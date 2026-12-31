@@ -1,4 +1,4 @@
-/* Off-image silent player and manual end-to-end checks. */
+/* Off-image player and manual end-to-end checks. */
 #include <media/videocontrols.h>
 #include <media/playback.h>
 #include <gui/desktop.h>
@@ -10,6 +10,7 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <vector>
 #include <unistd.h>
 using namespace os;
 
@@ -23,12 +24,20 @@ public:
 	bool paused = false, full = false;
 	Rect saved;
 	bool animate = false, autoReveal = false;
+	bool measure = false;
+	int64_t measured = -1;
+	std::vector<int64_t> skew;
 	int step = 0;
 	int actions = 0;
 	int64_t target = -1;
 
 	void PaintOverlay( const VideoOverlayFrame &frame ) override
 	{
+		if( measure && measured != frame.positionUs )
+		{
+			measured = frame.positionUs;
+			skew.push_back( Stats().audio.timeUs - frame.positionUs );
+		}
 		if( autoReveal )
 		{
 			autoReveal = false;
@@ -63,7 +72,7 @@ public:
 		if( Stats().finished )
 		{
 			paused = false;
-			GetWindow()->SetTitle( "Silent video    |    Space pause    R restart    F fullscreen    Q quit" );
+			GetWindow()->SetTitle( "Video    M mute    +/- volume    |    Space pause    R restart    F fullscreen    Q quit" );
 			if( Open( file.c_str() ) < 0 || action == PlayPause )
 				return;
 		}
@@ -98,6 +107,9 @@ public:
 			case ' ': ControlInvoked( PlayPause, 0 ); break;
 			case 'r': ControlInvoked( SeekTo, 0 ); break;
 			case 'f': ControlInvoked( Fullscreen, 0 ); break;
+			case 'm': Volume( Stats().volume, !Stats().muted ); break;
+			case '+': case '=': Volume( Stats().volume+5, false ); break;
+			case '-': Volume( Stats().volume-5, false ); break;
 			case 'q': case 27: GetWindow()->PostMessage( M_QUIT ); return;
 			default: return;
 		}
@@ -110,7 +122,7 @@ class Player : public Window
 public:
 	Screen *screen;
 	Player( Rect frame, bool test ) : Window( frame, "video",
-		"Silent video    |    Space pause    R restart    F fullscreen    Q quit", test ? WND_NO_BORDER : 0 )
+		"Video    M mute    +/- volume    |    Space pause    R restart    F fullscreen    Q quit", test ? WND_NO_BORDER : 0 )
 	{
 		screen = new Screen( GetBounds() );
 		if( test ) screen->SetControls( VideoControls::Hidden );
@@ -140,6 +152,7 @@ static int64_t now()
 static VideoStats run( Player *win, const char *path, int frames, bool paced = false, bool server = true )
 {
 	VideoOptions options;
+	options.audio = false; // stable silent reference, even on an HDA machine
 	options.frameLimit = frames;
 	options.paced = paced;
 	options.serverUpscale = server;
@@ -383,19 +396,251 @@ static void controls( Player *win )
 	puts( "controls passed" );
 }
 
+// Test-only bounded output with a deliberately fast clock. A player
+// following wall time instead of played samples accumulates 20 ms/s.
+class TestOutput : public AudioOutput
+{
+	int64_t start = 0, held = 0, submitted = 0;
+	static constexpr int speed = 48960;
+	bool running = false;
+public:
+	int peak = 0;
+	bool stereo = true;
+	int Open( int ) override { Flush(); return 48000; }
+	int Flush() override
+	{
+		start = held = submitted = peak = 0;
+		running = false;
+		stereo = true;
+		return 0;
+	}
+	int Pause( bool paused ) override
+	{
+		if( paused && running )
+		{
+			held = now() - start;
+			running = false;
+		}
+		else if( !paused && !running && submitted )
+		{
+			start = now() - held;
+			running = true;
+		}
+		return 0;
+	}
+	int Position( AudioPosition &pos ) override
+	{
+		int64_t t = now();
+		int64_t played = std::min( submitted, ( running ? t-start : held ) * speed/1000000 );
+		pos = { uint64_t( played ), t, uint32_t( submitted-played ), 0, running };
+		return 0;
+	}
+	int Write( const int16_t *pcm, int frames ) override
+	{
+		for( int i = 0; i < frames; ++i )
+		{
+			peak = std::max( peak, std::abs( int( pcm[i*2] ) ) );
+			stereo &= pcm[i*2] == pcm[i*2+1];
+		}
+		submitted += frames;
+		if( !running )
+			Pause( false );
+		auto delay = start + ( submitted-2048 ) * 1000000 / speed - now();
+		if( delay > 0 )
+			usleep( delay );
+		return 0;
+	}
+	int Drain() override
+	{
+		held = ( submitted * 1000000 + speed-1 ) / speed;
+		auto delay = start + held - now();
+		if( delay > 0 )
+			usleep( delay );
+		running = false;
+		return 0;
+	}
+	void Close() override {}
+};
+
+static void audioChecks( Player *win, AudioOutput *sink )
+{
+	TestOutput test;
+	AudioSession audio;
+	for( int gain : { 100, 50, 0 } )
+	{
+		audio.Volume( gain ? gain : 100, !gain );
+		CHECK( audio.Open( "/boot/mono.m4a", &test ) == 0 && audio.WaitForEnd( 6 ) );
+		auto s = audio.Stats();
+		printf( "mono gain=%d peak=%d frames=%llu error=%d\n", gain, test.peak, (unsigned long long)s.played, s.error );
+		CHECK( s.played == 24000 && !s.error && test.stereo && test.peak >= gain*30 && test.peak <= gain*55 );
+		audio.Close();
+	}
+	audio.Volume( 100, false );
+	if( !sink )
+	{
+		CHECK( audio.Open( "/boot/mono.m4a" ) == 0 && audio.WaitForEnd( 6 ) );
+		auto mono = audio.Stats();
+		printf( "mono output rate=%d frames=%llu\n", mono.rate, (unsigned long long)mono.played );
+		CHECK( !mono.error && mono.played == uint64_t( mono.rate/2 ) );
+		audio.Close();
+	}
+	CHECK( audio.Open( "/boot/sample.m4a", sink, true ) == 0 );
+	usleep( 60000 );
+	CHECK( !audio.Stats().played );
+	audio.Pause( false );
+	usleep( 350000 );
+	audio.Pause( true );
+	usleep( 90000 );
+	auto a = audio.Stats();
+	usleep( 90000 );
+	CHECK( a.played && a.paused && audio.Stats().played == a.played );
+	CHECK( audio.Seek( 750000, true ) == 0 );
+	CHECK( audio.Stats().timeUs == 750000 );
+	audio.Pause( false );
+	CHECK( audio.WaitForEnd( 6 ) );
+	a = audio.Stats();
+	printf( "audio seek end=%lld frames=%llu error=%d\n", (long long)a.timeUs, (unsigned long long)a.played, a.error );
+	CHECK( !a.error && a.played == 60000 && !a.queued );
+	audio.Close();
+
+	auto v = win->screen;
+	VideoOptions options;
+	options.output = sink;
+	win->Lock();
+	v->SetControls( VideoControls::Visible );
+	CHECK( v->Open( "/boot/sample.mp4", options ) == 0 );
+	win->Unlock();
+	usleep( 700000 );
+	win->Lock();
+	auto before = v->Stats();
+	CHECK( before.displayed && before.audio.played );
+	v->Paint( v->GetBounds() );
+	v->MouseDown( Point( 320,333 ), 1 );
+	v->MouseUp( Point( 320,333 ), 1, nullptr );
+	CHECK( v->Stats().muted );
+	v->KeyDown( "-", "", 0 );
+	CHECK( v->Stats().volume == 95 && !v->Stats().muted );
+	v->KeyDown( "+", "", 0 );
+	v->SetActive( false );
+	win->Unlock();
+	usleep( 300000 );
+	auto hidden = v->Stats();
+	CHECK( hidden.audio.timeUs > before.audio.timeUs+200000 && hidden.displayed == before.displayed );
+	win->Lock();
+	v->SetActive( true );
+	v->Pause( true );
+	CHECK( v->Seek( 300000 ) && v->Seek( 1000000 ) );
+	win->Unlock();
+	usleep( 150000 );
+	win->Lock();
+	v->Pause( false );
+	win->Unlock();
+	CHECK( v->WaitForEnd( 12 ) );
+	auto end = v->Stats();
+	printf( "video seek end=%lld audio=%lld played=%llu errors=%d,%d\n", (long long)end.positionUs,
+	        (long long)end.audio.timeUs, (unsigned long long)end.audio.played, end.error, end.audio.error );
+	CHECK( !end.error && !end.audio.error && end.audio.played == 48000 && end.positionUs >= 1900000 );
+	win->Lock();
+	v->Close();
+	v->SetControls( VideoControls::Hidden );
+	win->Unlock();
+	// Both orders of stream completion, including the hand-off from
+	// device time to the monotonic clock when audio ends first.
+	for( auto path : { "/boot/short-a.mp4", "/boot/short-v.mp4" } )
+	{
+		auto start = now();
+		win->Lock();
+		CHECK( v->Open( path, options ) == 0 );
+		win->Unlock();
+		CHECK( v->WaitForEnd( 12 ) );
+		auto s = v->Stats();
+		printf( "tail %s audio=%lld video=%lld duration=%lld\n", path, (long long)s.audio.timeUs,
+		        (long long)s.positionUs, (long long)( now()-start ) );
+		CHECK( !s.error && !s.audio.error && s.audio.finished && now()-start >= 1850000 );
+		if( !strcmp( path, "/boot/short-a.mp4" ) )
+			CHECK( s.audio.timeUs < 1100000 && s.positionUs > 1900000 );
+		else
+			CHECK( s.audio.timeUs == 2000000 && s.positionUs < 1200000 );
+		win->Lock();
+		v->Close();
+		win->Unlock();
+	}
+	puts( "audio controls passed" );
+}
+
+static void avBench( Player *win, bool device, bool extended )
+{
+	TestOutput test;
+	auto sink = device ? nullptr : &test;
+	audioChecks( win, sink );
+	auto v = win->screen;
+	for( const char *path : { "/boot/sample.mp4", "/boot/hd.mp4", "/boot/fullhd.mp4", "/boot/long.mp4" } )
+	{
+		bool simple = !strcmp( path, "/boot/sample.mp4" ), longer = !strcmp( path, "/boot/long.mp4" );
+		if( longer && !extended )
+			continue;
+		for( bool audible : { false, true } )
+		{
+			if( longer && !audible )
+				continue;
+			VideoOptions options;
+			options.audio = audible;
+			options.output = sink;
+			system_info before, after;
+			get_system_info( &before );
+			int64_t start = now();
+			win->Lock();
+			v->measure = audible;
+			v->skew.clear();
+			v->measured = -1;
+			CHECK( v->Open( path, options ) == 0 );
+			win->Unlock();
+			CHECK( v->WaitForEnd( longer ? 210 : 90 ) );
+			int64_t elapsed = now() - start, active = 0;
+			get_system_info( &after );
+			auto s = v->Stats();
+			win->Lock();
+			v->measure = false;
+			v->Close();
+			win->Unlock();
+			for( int i = 0; i < after.nCPUCount; ++i )
+				active += after.asCPUInfo[i].nActiveTime - before.asCPUInfo[i].nActiveTime;
+			int64_t last = v->skew.empty() ? 0 : v->skew.back();
+			for( auto &us : v->skew )
+				us = std::abs( us );
+			std::sort( v->skew.begin(), v->skew.end() );
+			int64_t p95 = v->skew.empty() ? 0 : v->skew[( v->skew.size()*95-1 )/100];
+			printf( "av %s %s shown=%d dropped=%d cpu=%.1f elapsed_ms=%.1f first_ms=%.1f p95_us=%lld last_us=%lld "
+			        "played=%llu underruns=%u error=%d,%d\n", audible ? ( device ? "hda" : "timed" ) : "silent",
+			        path, s.displayed, s.dropped, 100.0*active/(elapsed*after.nCPUCount), elapsed/1e3, s.firstUs/1e3,
+			        (long long)p95, (long long)last, (unsigned long long)s.audio.played, s.audio.underruns, s.error, s.audio.error );
+			CHECK( !s.error && s.displayed && !s.audio.error );
+			if( audible )
+			{
+				CHECK( s.audio.played == ( longer ? 5760000 : 96000 ) && !s.audio.queued && !s.rebased );
+				if( simple || longer )
+					CHECK( !s.audio.underruns && p95 <= 41667 && v->skew.size() >= 40 );
+			}
+		}
+	}
+	puts( "av passed" );
+}
+
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
 	if( argc != 2 )
 	{
-		puts( "videotest FILE | --check | --quick | --bench | --overlay | --overlay-quick" );
+		puts( "videotest FILE | --check | --quick | --bench | --overlay | --overlay-quick | --av | --hda | --av-long | --hda-long" );
 		return 1;
 	}
-	auto app = new Application( "application/x-vnd.syllable-silent-video" );
+	auto app = new Application( "application/x-vnd.syllable-video" );
 	bool quick = !strcmp( argv[1], "--quick" ), check = !strcmp( argv[1], "--check" );
 	bool shortOverlay = !strcmp( argv[1], "--overlay-quick" );
 	bool overlay = shortOverlay || !strcmp( argv[1], "--overlay" );
-	bool test = overlay || quick || check || !strcmp( argv[1], "--bench" );
+	bool device = !strcmp( argv[1], "--hda" ) || !strcmp( argv[1], "--hda-long" );
+	bool av = device || !strcmp( argv[1], "--av" ) || !strcmp( argv[1], "--av-long" );
+	bool test = av || overlay || quick || check || !strcmp( argv[1], "--bench" );
 	auto win = new Player( home, test );
 	if( !test )
 	{
@@ -409,7 +654,9 @@ int main( int argc, char **argv )
 	app->Unlock(); // In manual mode main waits instead of entering Application::Run.
 	win->Show();
 	usleep( 250000 );
-	if( check )
+	if( av )
+		avBench( win, device, strstr( argv[1], "-long" ) );
+	else if( check )
 		controls( win );
 	else if( overlay )
 		overlayBench( win, shortOverlay );

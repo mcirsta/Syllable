@@ -97,9 +97,13 @@ timing changes alone do not justify another implementation.
 - [x] **On-screen video controls**. [Stage 3C.5](video-overlays.md)
   adds an optional shared transport bar and an overlay painting hook
   for other players. Keep hardware video planes a separate decision.
-- [ ] **High-performance video player** (items 150 and 159). Add sound
-  output and A/V sync to the shared platform, then port MediaPlayer.
-  Review the existing media server and screen driver for reusable parts.
+- [x] **Audio output and synchronization**. [Stage 3D](playback-audio.md)
+  adds HDA, shared audio sessions, audio-led video and volume controls.
+- [ ] **Stage 3E, on-demand audio mixer**. Support multiple clients behind
+  AudioOutput. Keep one stream inexpensive and preserve per-stream time.
+  Review the old shared buffers and gain handling. Avoid idle polling.
+- [ ] **High-performance video player** (items 150 and 159). Port MediaPlayer
+  to the shared platform. Validate sustained A/V playback on hardware.
   Keep overlays and server or kernel changes conditional on measurements.
 - [x] **Native graphics demo**. [Stage 3A](renderer-frames.md) covers
   sprites, scrolling, shared frame updates, overlap, resizing, fullscreen,
