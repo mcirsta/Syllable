@@ -1,12 +1,12 @@
 #!/bin/sh
-# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|vhd]
+# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|vhd]
 # vhd prepares a separate, disposable Hyper-V disk with both workloads.
 set -eu
 tests=$(dirname "$(readlink -f "$0")")/../system/sys/kernel/kernel/tests
 build=$(realpath "$1")
 samples=$(realpath "$2")
 mode=${3:-check}
-case "$mode" in check|quick|bench|vhd) ;; *) echo "expected check, quick, bench or vhd" >&2; exit 2 ;; esac
+case "$mode" in check|quick|bench|overlay|overlay-quick|vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick or vhd" >&2; exit 2 ;; esac
 cmake --build "$build" --target video_checks
 dir=$(mktemp -d "$build/video.XXXXXX")
 echo "Results in $dir"
@@ -31,4 +31,4 @@ IFS=';'
 cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
     -DPROGRAMS="$*" -DTALK=talk_video.sh -DTALK_ENV="VIDEO_MODE=$mode" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
-grep -E 'passed|video (before|after|paced|client) ' "$dir/run/run/test.out"
+grep -E 'passed|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"

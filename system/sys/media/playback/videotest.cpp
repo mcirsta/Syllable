@@ -1,5 +1,5 @@
 /* Off-image silent player and manual end-to-end checks. */
-#include <media/videoview.h>
+#include <media/videocontrols.h>
 #include <media/playback.h>
 #include <gui/desktop.h>
 #include <gui/window.h>
@@ -15,18 +15,76 @@ using namespace os;
 
 static const Rect home( 20,40,659,399 );
 
-class Screen : public VideoView
+class Screen : public VideoControls
 {
 public:
-	explicit Screen( const Rect &frame ) : VideoView( frame ) {}
+	explicit Screen( const Rect &frame ) : VideoControls( frame ) {}
 	std::string file;
 	bool paused = false, full = false;
 	Rect saved;
+	bool animate = false, autoReveal = false;
+	int step = 0;
+	int actions = 0;
+	int64_t target = -1;
+
+	void PaintOverlay( const VideoOverlayFrame &frame ) override
+	{
+		if( autoReveal )
+		{
+			autoReveal = false;
+			RevealControls();
+		}
+		if( animate )
+		{
+			// Sweep the same transition repeatedly, independent of host
+			// speed. Ten pictures in each direction at a nominal 60 Hz.
+			float reveal = 1.f - std::abs( ( step++ % 20 ) - 10 ) / 10.f;
+			DrawControls( frame, reveal );
+		}
+		else
+			VideoControls::PaintOverlay( frame );
+	}
+
+	void ControlInvoked( Action action, int64_t us ) override
+	{
+		++actions;
+		if( action == Fullscreen )
+		{
+			auto win = GetWindow();
+			if( !full )
+				saved = win->GetFrame();
+			full = !full;
+			IPoint size = Desktop().GetResolution();
+			win->SetFlags( full ? WND_NO_BORDER : 0 );
+			win->SetFrame( full ? Rect( 0,0,size.x-1,size.y-1 ) : saved );
+			puts( full ? "player fullscreen" : "player window" );
+			return;
+		}
+		if( Stats().finished )
+		{
+			paused = false;
+			GetWindow()->SetTitle( "Silent video    |    Space pause    R restart    F fullscreen    Q quit" );
+			if( Open( file.c_str() ) < 0 || action == PlayPause )
+				return;
+		}
+		if( action == PlayPause )
+		{
+			Pause( paused = !paused );
+			puts( paused ? "player paused" : "player resumed" );
+		}
+		else if( Seek( us ) )
+		{
+			target = us;
+			printf( "player seek %lld\n", (long long)us );
+		}
+	}
 
 	void PlaybackEnded( int error ) override
 	{
 		if( !file.empty() )
 		{
+			Invalidate();
+			Flush();
 			if( error )
 				printf( "playback failed %d\n", error );
 			GetWindow()->SetTitle( error ? "Cannot play video    |    Q quit" : "Video ended    |    R restart    Q quit" );
@@ -35,34 +93,15 @@ public:
 
 	void KeyDown( const char *key, const char *, uint32_t ) override
 	{
-		auto win = GetWindow();
 		switch( *key )
 		{
-			case ' ':
-				Pause( paused = !paused );
-				puts( paused ? "player paused" : "player resumed" );
-				break;
-			case 'r':
-				if( !Seek( 0 ) )
-				{
-					paused = false;
-					win->SetTitle( "Silent video    |    Space pause    R restart    F fullscreen    Q quit" );
-					Open( file.c_str() );
-				}
-				break;
-			case 'f':
-			{
-				if( !full )
-					saved = win->GetFrame();
-				full = !full;
-				IPoint size = Desktop().GetResolution();
-				win->SetFlags( full ? WND_NO_BORDER : 0 );
-				win->SetFrame( full ? Rect( 0,0,size.x-1,size.y-1 ) : saved );
-				puts( full ? "player fullscreen" : "player window" );
-				break;
-			}
-			case 'q': case 27: win->PostMessage( M_QUIT ); break;
+			case ' ': ControlInvoked( PlayPause, 0 ); break;
+			case 'r': ControlInvoked( SeekTo, 0 ); break;
+			case 'f': ControlInvoked( Fullscreen, 0 ); break;
+			case 'q': case 27: GetWindow()->PostMessage( M_QUIT ); return;
+			default: return;
 		}
+		RevealControls();
 	}
 };
 
@@ -74,6 +113,7 @@ public:
 		"Silent video    |    Space pause    R restart    F fullscreen    Q quit", test ? WND_NO_BORDER : 0 )
 	{
 		screen = new Screen( GetBounds() );
+		if( test ) screen->SetControls( VideoControls::Hidden );
 		AddChild( screen );
 		screen->MakeFocus();
 		SetSizeLimits( Point( 79,47 ), Point( 4095,4095 ) );
@@ -131,6 +171,77 @@ static VideoStats run( Player *win, const char *path, int frames, bool paced = f
 	return stats;
 }
 
+static void overlayBench( Player *win, bool quick )
+{
+	auto v = win->screen;
+	const char *names[] = { "hidden", "visible", "animated" };
+	auto select = [&]( int mode ) {
+		v->SetControls( mode == 1 ? VideoControls::Visible : VideoControls::Hidden );
+		v->animate = mode == 2;
+		v->step = 0;
+	};
+	for( bool full : { false, true } )
+	{
+		win->Lock();
+		if( full )
+		{
+			IPoint size = Desktop().GetResolution();
+			win->SetFrame( Rect( 0,0,size.x-1,size.y-1 ) );
+		}
+		auto bounds = win->GetBounds();
+		printf( "overlay window=%dx%d\n", int( bounds.Width()+1 ), int( bounds.Height()+1 ) );
+		// Prime the decoder and keep one picture for isolated paint timings.
+		VideoOptions one;
+		one.frameLimit = 1;
+		one.paced = false;
+		select( 0 );
+		CHECK( v->Open( "/boot/hd.mp4", one ) == 0 );
+		win->Unlock();
+		CHECK( v->WaitForEnd( 30 ) && v->Stats().displayed == 1 );
+		win->Lock();
+		const int batch = quick ? 20 : 100;
+		for( int pass = 0; pass < 3; ++pass )
+		for( int i = 0; i < 3; ++i )
+		{
+			int mode = ( pass+i ) % 3;
+			select( mode );
+			v->Paint( bounds );
+			v->step = 0;
+			auto start = now();
+			for( int j = 0; j < batch; ++j )
+				v->Paint( bounds );
+			auto elapsed = now() - start;
+			printf( "overlay paint=%s pass=%d frames=%d us=%.2f\n", names[mode], pass, batch, double( elapsed )/batch );
+			CHECK( v->GetDrawingMode() == DM_COPY && uint32_t( v->GetFgColor() ) == 0xff000000 );
+		}
+		v->Close();
+		win->Unlock();
+
+		for( int mode = 0; mode < 3; ++mode )
+		{
+			printf( "overlay playback=%s\n", names[mode] );
+			win->Lock();
+			select( mode );
+			win->Unlock();
+			run( win, "/boot/hd.mp4", quick ? 20 : 120 );
+			run( win, "/boot/hd.mp4", quick ? 30 : 120, true );
+			if( !quick )
+				run( win, "/boot/fullhd.mp4", 60, true );
+		}
+		// Include timer-driven redraws under load as well as deterministic
+		// transition samples. Start the reveal on the first decoded frame.
+		puts( "overlay playback=automatic" );
+		win->Lock();
+		v->animate = false;
+		v->SetControls( VideoControls::Automatic );
+		v->autoReveal = true;
+		win->Unlock();
+		auto live = run( win, "/boot/hd.mp4", quick ? 30 : 120, true );
+		printf( "overlay automatic_repaints=%d\n", live.repaints );
+	}
+	puts( "overlay passed" );
+}
+
 static void controls( Player *win )
 {
 	auto v = win->screen;
@@ -161,9 +272,43 @@ static void controls( Player *win )
 	win->Unlock();
 	usleep( 650000 );
 	win->Lock();
-	v->Pause( true );
+	v->SetControls( VideoControls::Visible );
+	v->Paint( v->GetBounds() );
+	v->MouseDown( Point( 44,316 ), 1 );
+	v->MouseUp( Point( 44,316 ), 1, nullptr );
+	CHECK( v->paused && v->actions == 1 );
+	v->actions = 0;
 	auto paused = v->Stats();
 	CHECK( paused.displayed && !paused.finished );
+	// Exercise the shared controls in both guests. A drag invokes
+	// exactly one seek, even if the pointer leaves the track.
+	v->SetControls( VideoControls::Hidden );
+	v->MouseDown( Point( 44,316 ), 1 );
+	v->MouseUp( Point( 44,316 ), 1, nullptr );
+	CHECK( !v->actions );
+	v->SetControls( VideoControls::Visible );
+	v->Paint( v->GetBounds() );
+	v->MouseDown( Point( 160,316 ), 1 );
+	v->MouseMove( Point( 320,316 ), MOUSE_INSIDE, 1, nullptr );
+	v->Paint( v->GetBounds() );
+	CHECK( !v->actions );
+	v->MouseUp( Point( 320,316 ), 1, nullptr );
+	CHECK( v->actions == 1 && v->target > 950000 && v->target < 1010000 );
+	v->MouseDown( Point( 44,316 ), 1 );
+	v->MouseUp( Point( 598,316 ), 1, nullptr );
+	CHECK( v->actions == 1 );
+	v->SetControls( VideoControls::Automatic );
+	v->MouseMove( Point( 300,200 ), MOUSE_INSIDE, 0, nullptr );
+	win->Unlock();
+	usleep( 400000 );
+	win->Lock();
+	CHECK( v->ControlsReveal() == 1 );
+	win->Unlock();
+	usleep( 2700000 );
+	win->Lock();
+	CHECK( v->ControlsReveal() == 0 && v->Stats().displayed == paused.displayed );
+	v->SetControls( VideoControls::Visible );
+	puts( "overlay controls passed" );
 	CHECK( v->Seek( 1000000 ) );
 	win->SetFrame( Rect( 50,50,369,289 ) );
 	v->Invalidate();
@@ -171,7 +316,9 @@ static void controls( Player *win )
 	usleep( 250000 );
 	CHECK( v->Stats().displayed == paused.displayed && v->Stats().repaints > paused.repaints );
 	win->Lock();
-	v->Pause( false );
+	v->MouseDown( Point( 44,196 ), 1 );
+	v->MouseUp( Point( 44,196 ), 1, nullptr );
+	CHECK( !v->paused && v->actions == 2 );
 	v->SetActive( false );
 	win->Unlock();
 	usleep( 100000 );
@@ -181,6 +328,10 @@ static void controls( Player *win )
 	win->Hide();
 	win->Unlock();
 	usleep( 350000 );
+	win->Lock();
+	// Simulate a paint queued before Hide, while a picture is pending.
+	v->Paint( v->GetBounds() );
+	win->Unlock();
 	CHECK( v->Stats().displayed == paused.displayed );
 	win->Lock();
 	win->Show();
@@ -195,8 +346,10 @@ static void controls( Player *win )
 	other->Hide();
 	other->Unlock();
 	win->Lock();
+	v->MouseDown( Point( 276,196 ), 1 );
+	v->MouseUp( Point( 276,196 ), 1, nullptr );
+	CHECK( v->full && v->actions == 3 );
 	v->Close();
-	v->KeyDown( "f", "", 0 );
 	win->Unlock();
 	auto stats = run( win, "/boot/hd.mp4", 6 );
 	CHECK( stats.width > 320 );
@@ -235,12 +388,14 @@ int main( int argc, char **argv )
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
 	if( argc != 2 )
 	{
-		puts( "videotest FILE | --check | --quick | --bench" );
+		puts( "videotest FILE | --check | --quick | --bench | --overlay | --overlay-quick" );
 		return 1;
 	}
 	auto app = new Application( "application/x-vnd.syllable-silent-video" );
 	bool quick = !strcmp( argv[1], "--quick" ), check = !strcmp( argv[1], "--check" );
-	bool test = quick || check || !strcmp( argv[1], "--bench" );
+	bool shortOverlay = !strcmp( argv[1], "--overlay-quick" );
+	bool overlay = shortOverlay || !strcmp( argv[1], "--overlay" );
+	bool test = overlay || quick || check || !strcmp( argv[1], "--bench" );
 	auto win = new Player( home, test );
 	if( !test )
 	{
@@ -256,6 +411,8 @@ int main( int argc, char **argv )
 	usleep( 250000 );
 	if( check )
 		controls( win );
+	else if( overlay )
+		overlayBench( win, shortOverlay );
 	else
 	{
 		run( win, "/boot/sd.mp4", 48 );
