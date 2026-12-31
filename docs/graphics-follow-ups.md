@@ -91,11 +91,13 @@ timing changes alone do not justify another implementation.
 - [x] **Optimized shared decoder**. [Stage 3B.1](playback.md#stage-3b1--position-independent-assembly)
   retains i386 assembly in one shared library with no text relocations.
   Review the image budget and distribution terms before installation.
-- [ ] **High-performance video player** (item 150). Port the media server
-  and `system/sys/media/drivers/screen/screen.cpp`. First play through its
-  shared bitmap path. Measure conversion, scaling, frame drops, CPU time
-  and audio sync. Reuse buffers. Try direct YUV overlays where supported.
-  Exercise resize, overlapping windows, seek, fullscreen and shutdown.
+- [x] **Silent video**. [Stage 3C.1–4](video-presentation.md) converts,
+  scales and schedules frames in a reusable view. The off-image test
+  program exercises native shared bitmaps, controls and fullscreen.
+- [ ] **High-performance video player** (items 150 and 159). Add sound
+  output and A/V sync to the shared platform, then port MediaPlayer.
+  Review the existing media server and screen driver for reusable parts.
+  Keep overlays and server or kernel changes conditional on measurements.
 - [x] **Native graphics demo**. [Stage 3A](renderer-frames.md) covers
   sprites, scrolling, shared frame updates, overlap, resizing, fullscreen,
   input and desktop switching on both CPU profiles in QEMU and Hyper-V.

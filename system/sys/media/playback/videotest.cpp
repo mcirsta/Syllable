@@ -1,0 +1,289 @@
+/* Off-image silent player and manual end-to-end checks. */
+#include <media/videoview.h>
+#include <media/playback.h>
+#include <gui/desktop.h>
+#include <gui/window.h>
+#include <util/application.h>
+#include <syllable/sysinfo.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <string>
+#include <unistd.h>
+using namespace os;
+
+static const Rect home( 20,40,659,399 );
+
+class Screen : public VideoView
+{
+public:
+	explicit Screen( const Rect &frame ) : VideoView( frame ) {}
+	std::string file;
+	bool paused = false, full = false;
+	Rect saved;
+
+	void PlaybackEnded( int error ) override
+	{
+		if( !file.empty() )
+		{
+			if( error )
+				printf( "playback failed %d\n", error );
+			GetWindow()->SetTitle( error ? "Cannot play video    |    Q quit" : "Video ended    |    R restart    Q quit" );
+		}
+	}
+
+	void KeyDown( const char *key, const char *, uint32_t ) override
+	{
+		auto win = GetWindow();
+		switch( *key )
+		{
+			case ' ':
+				Pause( paused = !paused );
+				puts( paused ? "player paused" : "player resumed" );
+				break;
+			case 'r':
+				if( !Seek( 0 ) )
+				{
+					paused = false;
+					win->SetTitle( "Silent video    |    Space pause    R restart    F fullscreen    Q quit" );
+					Open( file.c_str() );
+				}
+				break;
+			case 'f':
+			{
+				if( !full )
+					saved = win->GetFrame();
+				full = !full;
+				IPoint size = Desktop().GetResolution();
+				win->SetFlags( full ? WND_NO_BORDER : 0 );
+				win->SetFrame( full ? Rect( 0,0,size.x-1,size.y-1 ) : saved );
+				puts( full ? "player fullscreen" : "player window" );
+				break;
+			}
+			case 'q': case 27: win->PostMessage( M_QUIT ); break;
+		}
+	}
+};
+
+class Player : public Window
+{
+public:
+	Screen *screen;
+	Player( Rect frame, bool test ) : Window( frame, "video",
+		"Silent video    |    Space pause    R restart    F fullscreen    Q quit", test ? WND_NO_BORDER : 0 )
+	{
+		screen = new Screen( GetBounds() );
+		AddChild( screen );
+		screen->MakeFocus();
+		SetSizeLimits( Point( 79,47 ), Point( 4095,4095 ) );
+	}
+
+	void DesktopActivated( int, bool active ) override { screen->SetActive( active ); }
+	bool OkToQuit() override
+	{
+		screen->Close();
+		Application::GetInstance()->PostMessage( M_QUIT );
+		return true;
+	}
+};
+
+#define CHECK(x) do { if( !( x ) ) { printf( "video failure line %d\n", __LINE__ ); _exit( 1 ); } } while( 0 )
+
+static int64_t now()
+{
+	timespec t;
+	clock_gettime( CLOCK_MONOTONIC, &t );
+	return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+static VideoStats run( Player *win, const char *path, int frames, bool paced = false, bool server = true )
+{
+	VideoOptions options;
+	options.frameLimit = frames;
+	options.paced = paced;
+	options.serverUpscale = server;
+	system_info before, after;
+	get_system_info( &before );
+	auto start = now();
+	win->Lock();
+	auto v = win->screen;
+	CHECK( v->Open( path, options ) == 0 );
+	win->Unlock();
+	bool done = v->WaitForEnd( 90 );
+	auto stats = v->Stats();
+	int64_t elapsed = now() - start, active = 0;
+	get_system_info( &after );
+	for( int i = 0; i < after.nCPUCount; ++i )
+		active += after.asCPUInfo[i].nActiveTime - before.asCPUInfo[i].nActiveTime;
+	int count = stats.displayed;
+	printf( "video %s %s frames=%d fps=%.2f first_ms=%.2f rgb_ms=%.3f draw_ms=%.3f cpu=%.1f delta_KiB=%d "
+	        "drop=%d rebase=%d size=%dx%d error=%d done=%d elapsed_ms=%.2f\n",
+		paced ? "paced" : server ? "after" : "client", path, count, count * 1e6 / ( paced ? elapsed : stats.lastUs ),
+		stats.firstUs / 1e3, stats.convertUs / ( stats.converted * 1e3 ), stats.drawUs / ( count * 1e3 ),
+		100.0 * active / ( elapsed * after.nCPUCount ), ( before.nFreePages - after.nFreePages ) * 4,
+		stats.dropped, stats.rebased, stats.width, stats.height, stats.error, done, elapsed / 1e3 );
+	CHECK( done && !stats.error && count > 0 && count + stats.dropped == frames && stats.converted == count );
+	CHECK( paced || count == frames );
+	win->Lock();
+	v->Close();
+	win->Unlock();
+	return stats;
+}
+
+static void controls( Player *win )
+{
+	auto v = win->screen;
+	{
+		Playback decoder;
+		PlaybackFrame frame;
+		CHECK( decoder.Open( "/boot/variable.mp4" ) == 0 && decoder.Next( frame ) == 1 );
+		auto picture = frame.Picture();
+		CHECK( picture.matrix == VideoPicture::BT709 && picture.fullRange );
+		CHECK( picture.chromaX == 128 && picture.chromaY == 128 );
+		CHECK( picture.aspectNum == 4 && picture.aspectDen == 3 );
+	}
+	auto variable = run( win, "/boot/variable.mp4", 8, true );
+	CHECK( variable.positionUs == 1000000 && variable.lastUs - variable.firstUs >= 950000 );
+	CHECK( variable.width == 160 && variable.height == 96 );
+	win->Lock();
+	CHECK( v->Open( "/boot/broken.mp4" ) == 0 );
+	win->Unlock();
+	CHECK( v->WaitForEnd( 10 ) && v->Stats().error < 0 );
+	win->Lock();
+	CHECK( v->Open( "/boot/sample.mp4" ) == 0 );
+	v->Pause( true );
+	win->Unlock();
+	usleep( 150000 );
+	CHECK( !v->Stats().displayed );
+	win->Lock();
+	v->Pause( false );
+	win->Unlock();
+	usleep( 650000 );
+	win->Lock();
+	v->Pause( true );
+	auto paused = v->Stats();
+	CHECK( paused.displayed && !paused.finished );
+	CHECK( v->Seek( 1000000 ) );
+	win->SetFrame( Rect( 50,50,369,289 ) );
+	v->Invalidate();
+	win->Unlock();
+	usleep( 250000 );
+	CHECK( v->Stats().displayed == paused.displayed && v->Stats().repaints > paused.repaints );
+	win->Lock();
+	v->Pause( false );
+	v->SetActive( false );
+	win->Unlock();
+	usleep( 100000 );
+	CHECK( v->Stats().displayed == paused.displayed );
+	win->Lock();
+	v->SetActive( true );
+	win->Hide();
+	win->Unlock();
+	usleep( 350000 );
+	CHECK( v->Stats().displayed == paused.displayed );
+	win->Lock();
+	win->Show();
+	win->Unlock();
+	auto other = new Player( Rect( 240,90,559,329 ), true );
+	CHECK( other->screen->Open( "/boot/sample.mp4" ) == 0 );
+	other->Show();
+	CHECK( v->WaitForEnd( 15 ) && v->Stats().positionUs >= 1900000 && !v->Stats().error );
+	CHECK( other->screen->WaitForEnd( 15 ) && other->screen->Stats().displayed > 1 );
+	other->Lock();
+	other->screen->Close();
+	other->Hide();
+	other->Unlock();
+	win->Lock();
+	v->Close();
+	v->KeyDown( "f", "", 0 );
+	win->Unlock();
+	auto stats = run( win, "/boot/hd.mp4", 6 );
+	CHECK( stats.width > 320 );
+	win->Lock();
+	v->KeyDown( "f", "", 0 );
+	CHECK( v->Open( "/boot/hd.mp4" ) == 0 );
+	win->Unlock();
+	usleep( 90000 );
+	win->Lock();
+	v->Close();
+	CHECK( v->Open( "/boot/sample.mp4" ) == 0 );
+	v->Pause( true );
+	win->Sync();
+	win->Unlock();
+	// Only run --check on the disposable test desktop.
+	CHECK( Desktop().MinimizeAll() == 1 );
+	win->Lock();
+	v->Pause( false );
+	win->Unlock();
+	usleep( 450000 );
+	auto hidden = v->Stats();
+	CHECK( hidden.displayed == 0 && hidden.converted <= 1 );
+	win->Lock();
+	win->MakeFocus();
+	win->Unlock();
+	CHECK( v->WaitForEnd( 12 ) && v->Stats().displayed > 1 );
+	win->Lock();
+	CHECK( !v->Seek( 0 ) );
+	v->Close();
+	win->Unlock();
+	puts( "controls passed" );
+}
+
+int main( int argc, char **argv )
+{
+	setvbuf( stdout, nullptr, _IOLBF, 0 );
+	if( argc != 2 )
+	{
+		puts( "videotest FILE | --check | --quick | --bench" );
+		return 1;
+	}
+	auto app = new Application( "application/x-vnd.syllable-silent-video" );
+	bool quick = !strcmp( argv[1], "--quick" ), check = !strcmp( argv[1], "--check" );
+	bool test = quick || check || !strcmp( argv[1], "--bench" );
+	auto win = new Player( home, test );
+	if( !test )
+	{
+		win->screen->file = argv[1];
+		CHECK( win->screen->Open( argv[1] ) == 0 );
+		win->Show();
+		puts( "player ready" );
+		app->Run();
+		return 0;
+	}
+	app->Unlock(); // In manual mode main waits instead of entering Application::Run.
+	win->Show();
+	usleep( 250000 );
+	if( check )
+		controls( win );
+	else
+	{
+		run( win, "/boot/sd.mp4", 48 );
+		run( win, "/boot/hd.mp4", quick ? 18 : 120 );
+		run( win, "/boot/fullhd.mp4", quick ? 12 : 60 );
+		run( win, "/boot/uhd.mp4", quick ? 3 : 12 );
+		run( win, "/boot/sample.mp4", 24 );
+		run( win, "/boot/sample.mp4", 24, false, false );
+		run( win, "/boot/sd.mp4", 48, true );
+		run( win, "/boot/hd.mp4", quick ? 30 : 120, true );
+		run( win, "/boot/fullhd.mp4", quick ? 15 : 60, true );
+		run( win, "/boot/fast.mp4", quick ? 15 : 120, true );
+		win->Lock();
+		IPoint size = Desktop().GetResolution();
+		int scale = std::min( 80, std::min( size.x/16, size.y/9 ) );
+		win->SetFrame( Rect( 0,0,16*scale-1,9*scale-1 ) );
+		win->Unlock();
+		usleep( 100000 );
+		printf( "presentation %dx%d\n", 16*scale, 9*scale );
+		run( win, "/boot/hd.mp4", quick ? 12 : 120 );
+		run( win, "/boot/fullhd.mp4", quick ? 9 : 60 );
+		if( !quick )
+		{
+			run( win, "/boot/hd.mp4", 120, true );
+			run( win, "/boot/fullhd.mp4", 60, true );
+			run( win, "/boot/fast.mp4", 120, true );
+		}
+	}
+	puts( "video passed" );
+	_exit( 0 );
+}

@@ -78,5 +78,22 @@ function(add_playback)
         COMMAND ${SYLLABLE_STRIP} ${view}
         DEPENDS ${view_src} ${api} ${engine} ${SYLLABLE_LIBS}/lib/libsyllable.so.8 VERBATIM)
     add_custom_target(videoview DEPENDS ${view})
+    foreach(name pixels videoref videotest)
+        if(name STREQUAL pixels)
+            set(source ${tests}/video_check.cpp)
+            set(link ${engine})
+        elseif(name STREQUAL videoref)
+            set(source ${tests}/video_reference.cpp)
+            set(link ${engine} ${gui_libs})
+        else()
+            set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videotest.cpp)
+            set(link ${view} ${engine} ${gui_libs})
+        endif()
+        add_custom_command(OUTPUT ${out}/${name}
+            COMMAND ${gui} -pie -fPIE ${source} ${link} -o ${out}/${name}
+            COMMAND ${SYLLABLE_STRIP} ${out}/${name}
+            DEPENDS ${source} ${api} ${engine} ${view} VERBATIM)
+    endforeach()
+    add_custom_target(video_checks DEPENDS ${out}/pixels ${out}/videoref ${out}/videotest)
 endfunction()
 add_playback()
