@@ -71,10 +71,9 @@ The [original startup script](../system/other/init/start.sh) launched
 [mediaserver](../system/sys/media/mediaserver/mediaserver.cpp) at boot.
 It used per-stream shared buffers, per-stream gains, a 32-bit accumulator,
 clipping and a flush thread with millisecond sleeps. It is absent from
-the rebuilt image. Stage 3E should support simultaneous audible clients
-through the output interface, start on demand and sleep or exit when idle.
-Measure the one-stream cost and preserve the device clock through mixing.
-There is no resident mixer in Stage 3D.
+the rebuilt image. [Stage 3E](audio-mixer.md) now supplies the default
+shared output. The original Stage 3D measurements below used direct HDA.
+Current hda runs exercise the new default after a direct driver check.
 
 ## Manual reproduction
 

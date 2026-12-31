@@ -99,9 +99,10 @@ timing changes alone do not justify another implementation.
   for other players. Keep hardware video planes a separate decision.
 - [x] **Audio output and synchronization**. [Stage 3D](playback-audio.md)
   adds HDA, shared audio sessions, audio-led video and volume controls.
-- [ ] **Stage 3E, on-demand audio mixer**. Support multiple clients behind
-  AudioOutput. Keep one stream inexpensive and preserve per-stream time.
-  Review the old shared buffers and gain handling. Avoid idle polling.
+- [x] **[Stage 3E, on-demand audio mixer](audio-mixer.md)**. Shared PCM
+  output supports up to 16 clients with separate clocks, controls and
+  explicit area grants. The service exits when idle. See item 203 for
+  the remaining physical hardware and latency checks.
 - [ ] **High-performance video player** (items 150 and 159). Port MediaPlayer
   to the shared platform. Validate sustained A/V playback on hardware.
   Keep overlays and server or kernel changes conditional on measurements.
