@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <mutex>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <thread>
 #include <unistd.h>
 extern "C" {
@@ -291,6 +292,9 @@ struct AudioSession::State
 		try
 		{
 			thread = std::thread( [this, rc] {
+				// This worker sleeps on device space. Prefer it over CPU-bound
+				// decoding where permitted. Normal priority also remains usable.
+				setpriority( PRIO_PROCESS, 0, -10 );
 				int result = run( rc );
 				std::lock_guard lock( mutex );
 				stats.error = stop ? 0 : result;

@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <new>
 #include <pthread.h>
+#include <sys/resource.h>
 #include <syllable/sysinfo.h>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -124,7 +125,8 @@ struct Playback::Session
 	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 	pthread_t worker;
-	std::atomic<bool> stop { false };
+	std::atomic<bool> stop { false }, late { false };
+	Tracks tracks = Both;
 	bool running = false, finished = false, hasAudio = false;
 
 	~Session()
@@ -158,6 +160,7 @@ struct Playback::Session
 
 	int Open( const char *path, int threads, Tracks tracks )
 	{
+		this->tracks = tracks;
 		file = avformat_alloc_context();
 		if( !file )
 			return AVERROR( ENOMEM );
@@ -218,6 +221,10 @@ struct Playback::Session
 		result = 0;
 		int error = pthread_create( &worker, nullptr, []( void *p ) -> void * {
 			Session *s = static_cast<Session *>( p );
+			if( s->tracks == AudioOnly )
+				setpriority( PRIO_PROCESS, 0, -10 );
+			else if( s->tracks == VideoOnly )
+				setpriority( PRIO_PROCESS, 0, 5 );
 			int status = s->Decode();
 			pthread_mutex_lock( &s->lock );
 			s->result = status;
@@ -261,6 +268,7 @@ struct Playback::Session
 			track->nextTime = us;
 		}
 		target = us;
+		late = false;
 		return Start();
 	}
 
@@ -372,7 +380,11 @@ struct Playback::Session
 			if( status < 0 )
 				return status;
 			if( packet->stream_index == video.index )
+			{
+				if( tracks == VideoOnly )
+					video.codec->skip_frame = late ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
 				status = Feed( video, packet );
+			}
 			else if( packet->stream_index == audio.index )
 				status = Feed( audio, packet );
 			av_packet_unref( packet );
@@ -425,4 +437,10 @@ int Playback::Seek( int64_t us )
 	if( !session || us < 0 || ( DurationUs() >= 0 && us > DurationUs() ) )
 		return AVERROR( EINVAL );
 	return session->Seek( us );
+}
+
+void Playback::CatchUp( bool late )
+{
+	if( session )
+		session->late = late;
 }

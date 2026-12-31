@@ -3,6 +3,7 @@
 
 #include <gui/view.h>
 #include <media/video.h>
+#include <media/audio.h>
 
 namespace os
 {
@@ -11,6 +12,8 @@ struct VideoOptions
 	VideoConverter::Filter filter = VideoConverter::Area;
 	bool serverUpscale = true;
 	bool paced = true;
+	bool audio = true; // paced playback only. Fall back to silent video if unavailable.
+	AudioOutput *output = nullptr; // optional, borrowed through Close
 	int frameLimit = 0; // zero plays the whole file
 };
 
@@ -20,6 +23,9 @@ struct VideoStats
 	int width = 0, height = 0, error = 0;
 	int64_t firstUs = 0, lastUs = 0, convertUs = 0, drawUs = 0, positionUs = 0;
 	bool finished = false;
+	AudioStats audio;
+	int volume = 100;
+	bool muted = false;
 };
 
 // Information for the picture being painted, including paused redraws.
@@ -29,9 +35,11 @@ struct VideoOverlayFrame
 	int64_t positionUs, frameUs, durationUs; // duration <= 0 if unknown
 	int64_t seekUs; // target until a new picture arrives, otherwise -1
 	bool paused, finished;
+	int volume, audioError;
+	bool muted, hasAudio;
 };
 
-// One local silent session per view. Call controls on the window thread
+// One local session per view. Call controls on the window thread
 // or under its lock. Only Stats and WaitForEnd may be called independently.
 class VideoView : public View
 {
@@ -41,6 +49,7 @@ public:
 	int Open( const char *path, const VideoOptions &options = {} );
 	virtual void Close();
 	void Pause( bool paused );
+	void Volume( int percent, bool muted );
 	void SetActive( bool active ); // forward Window::DesktopActivated
 	bool Seek( int64_t us ); // false after completion, reopen to restart
 	virtual void PlaybackEnded( int error ) {} // window thread, zero at EOF

@@ -14,6 +14,7 @@ namespace
 {
 using Clock = std::chrono::steady_clock;
 constexpr int slideTimer = 0x56435001, hideTimer = 0x56435002;
+constexpr int quieter = 10, mute = 11, louder = 12;
 constexpr int height = 56, margin = 16;
 constexpr uint32_t accent = 0xff50e3c2, white = 0xfff6f9ff, ink = 0xff11232d;
 
@@ -41,6 +42,8 @@ struct Layout
 			return -1;
 		if( dx < 54 ) return VideoControls::PlayPause;
 		if( dx >= width-54 ) return VideoControls::Fullscreen;
+		if( labels && dy >= 36 && std::abs( dx - width/2 ) <= 60 )
+			return dx < width/2-30 ? quieter : dx > width/2+30 ? louder : mute;
 		if( dx >= left-8 && dx <= right+8 ) return VideoControls::SeekTo;
 		return -1;
 	}
@@ -298,7 +301,13 @@ void VideoControls::MouseUp( const Point &pos, uint32_t buttons, Message *data )
 	bar->preview = -1;
 	RevealControls();
 	UpdateBar();
-	if( action == SeekTo || action == l.hit( pos ) )
+	if( action >= quieter && action == l.hit( pos ) )
+	{
+		auto stats = Stats();
+		if( stats.audio.rate )
+			Volume( stats.volume + ( action - mute ) * 5, action == mute && !stats.muted );
+	}
+	else if( action == SeekTo || action == l.hit( pos ) )
 		ControlInvoked( Action( action ), action == SeekTo ? l.timeAt( pos, bar->duration ) : 0 );
 }
 
@@ -336,5 +345,15 @@ void VideoControls::DrawControls( const VideoOverlayFrame &frame, float reveal )
 		DrawString( Point( l.x+56,l.y+33 ), text );
 		formatTime( text, frame.durationUs );
 		DrawString( Point( l.x+l.right+14,l.y+33 ), text );
+		int center = l.x + l.width/2;
+		if( frame.hasAudio )
+		{
+			DrawString( Point( center-48,l.y+49 ), "-" );
+			DrawString( Point( center+42,l.y+49 ), "+" );
+			snprintf( text, sizeof text, "%d%%", frame.volume );
+			DrawString( Point( center-16,l.y+49 ), frame.muted ? "Mute" : text );
+		}
+		else if( frame.audioError )
+			DrawString( Point( center-38,l.y+49 ), frame.audioError == -EBUSY ? "Audio busy" : "No audio" );
 	}
 }
