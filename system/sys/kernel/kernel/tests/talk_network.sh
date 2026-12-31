@@ -93,7 +93,8 @@ empties 8
 press "box 1"
 apply
 shows password
-is text "505 358 250 12" "no window for the password"
+# by its title: the line with the card is behind its text
+is front "600 330 150 10" "no window for the password that has the keys"
 keys "syllable"
 shows wrong
 # right of the window for the password, which stays until that was looked at

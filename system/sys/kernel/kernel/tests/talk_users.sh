@@ -70,7 +70,7 @@ enter()
 proves()
 {
 	is drawn "505 385 50 8" "no window that asks for the password"
-	behind
+	is front "600 330 150 10" "the window for the password has not the keys"
 	keys "syllable"
 }
 

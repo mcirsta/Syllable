@@ -214,7 +214,8 @@ password()
 }
 
 # behind: waits until the settings, in the middle of the screen, have given the
-# keys to the window in front of them
+# keys to the window in front of them. With a third window before that one they
+# have long done so: front, on its title, is what says that it has them.
 behind()
 {
 	is back "700 152 100 10" "the settings still have the keys"
