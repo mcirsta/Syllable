@@ -20,6 +20,9 @@
 
 #include <stdio.h>
 
+#ifdef SYLLABLE_RENDER_STATS
+#include "monotonic_time.h"
+#endif
 #include "assertw.h"
 #include "ddriver.h"
 #include "server.h"
@@ -227,6 +230,80 @@ void Layer::DrawLine( const Point & cToPos )
 // SEE ALSO:
 //----------------------------------------------------------------------------
 
+/* Keep just the packed palette, and only on layers drawing DM_COPY text.
+ * The key is checked at draw time: intermediate pen changes during a
+ * background fill need not invalidate the next line of text. */
+const uint32_t *Layer::FontColors( uint32_t *fallback )
+{
+	if( m_nDrawingMode != DM_COPY )
+		return NULL;
+
+	const uint32_t fg = COL_TO_RGB32( m_sFgColor );
+	const uint32_t bg = COL_TO_RGB32( m_sBgColor );
+	const bool rgb16 = m_pcBitmap->m_eColorSpc == CS_RGB16;
+	if( m_pcFontPalette && m_pcFontPalette->fg == fg && m_pcFontPalette->bg == bg &&
+	    m_pcFontPalette->rgb16 == rgb16 )
+		return m_pcFontPalette->colors;
+
+	if( !m_pcFontPalette )
+		m_pcFontPalette.reset( new( std::nothrow ) FontPalette );
+	uint32_t *colors = fallback;
+	if( m_pcFontPalette )
+	{
+		m_pcFontPalette->fg = fg;
+		m_pcFontPalette->bg = bg;
+		m_pcFontPalette->rgb16 = rgb16;
+		colors = m_pcFontPalette->colors;
+	}
+	/* Zero coverage leaves the destination alone. Intermediate entries
+	 * historically have alpha 255, full coverage takes the pen alpha. */
+	/* For 0 <= n <= 255*254, floor(n/255) == (n+1)*257 >> 16.
+	 * Accumulate the numerators. Mirror the bias for falling channels
+	 * to preserve truncation towards zero, including exact multiples. */
+	auto start = []( int value, int step ) {
+		return ( value << 16 ) + ( step < 0 ? 65535 - 257 : 257 );
+	};
+	const int dr = ( m_sFgColor.red - m_sBgColor.red ) * 257;
+	const int dg = ( m_sFgColor.green - m_sBgColor.green ) * 257;
+	const int db = ( m_sFgColor.blue - m_sBgColor.blue ) * 257;
+	int r = start( m_sBgColor.red, dr );
+	int g = start( m_sBgColor.green, dg );
+	int b = start( m_sBgColor.blue, db );
+	for( int i = 1; i < NUM_FONT_GRAYS - 1; ++i )
+	{
+		r += dr;
+		g += dg;
+		b += db;
+		Color32_s c( r >> 16, g >> 16, b >> 16 );
+		colors[i] = rgb16 ? COL_TO_RGB16( c ) : COL_TO_RGB32( c );
+	}
+	colors[NUM_FONT_GRAYS - 1] = rgb16 ? COL_TO_RGB16( m_sFgColor ) : fg;
+	return colors;
+}
+
+/* The caller holds the font lock until it has finished with the glyph.
+ * Reject disjoint clips before entering the driver for fragmented views. */
+inline void Layer::DrawGlyph( Glyph *glyph, const IPoint &pos, const IPoint &origin, Region *region, const uint32_t *colors )
+{
+	SrvBitmap *bitmap = m_pcBitmap;
+	ClipRect *clip = region->m_cRects.m_pcFirst;
+	if( !clip )
+		return;
+	const bool fragmented = clip->m_pcNext != NULL;
+	IRect bounds = glyph->m_cBounds + ( pos - origin );
+	for( ; clip; clip = clip->m_pcNext )
+	{
+		if( fragmented && !bounds.DoIntersect( clip->m_cBounds ) )
+			continue;
+		if( colors )
+			bitmap->m_pcDriver->RenderGlyph( bitmap, glyph, pos, clip->m_cBounds + origin, colors );
+		else if( m_nDrawingMode == DM_BLEND && ( bitmap->m_eColorSpc == CS_RGB32 || bitmap->m_eColorSpc == CS_RGBA32 ) )
+			bitmap->m_pcDriver->RenderGlyphBlend( bitmap, glyph, pos, clip->m_cBounds + origin, m_sFgColor );
+		else
+			bitmap->m_pcDriver->RenderGlyph( bitmap, glyph, pos, clip->m_cBounds + origin, m_sFgColor );
+	}
+}
+
 void Layer::DrawString( const char *pzString, int nLength )
 {
 	if( m_pcBitmap == NULL )
@@ -248,43 +325,8 @@ void Layer::DrawString( const char *pzString, int nLength )
 		return;
 	}
 	
-	SrvBitmap* pcBitmap = m_pcBitmap;
-
-	if(m_nDrawingMode == DM_COPY && m_bFontPalletteValid == false )
-	{
-		m_asFontPallette[0] = m_sBgColor;
-		m_asFontPallette[NUM_FONT_GRAYS - 1] = m_sFgColor;
-
-
-		for( int i = 1; i < NUM_FONT_GRAYS - 1; ++i )
-		{
-			m_asFontPallette[i].red = m_sBgColor.red + int ( m_sFgColor.red - m_sBgColor.red ) * i / ( NUM_FONT_GRAYS - 1 );
-			m_asFontPallette[i].green = m_sBgColor.green + int ( m_sFgColor.green - m_sBgColor.green ) * i / ( NUM_FONT_GRAYS - 1 );
-			m_asFontPallette[i].blue = m_sBgColor.blue + int ( m_sFgColor.blue - m_sBgColor.blue ) * i / ( NUM_FONT_GRAYS - 1 );
-		}
-
-		/* Convert font pallette to colorspace */
-		switch ( pcBitmap->m_eColorSpc )
-		{
-		case CS_RGB16:
-			for( int i = 1; i < NUM_FONT_GRAYS; ++i )
-			{
-				m_anFontPalletteConverted[i] = COL_TO_RGB16( m_asFontPallette[i] );
-			}
-			break;
-		case CS_RGB32:
-		case CS_RGBA32:
-			for( int i = 1; i < NUM_FONT_GRAYS; ++i )
-			{
-				m_anFontPalletteConverted[i] = COL_TO_RGB32( m_asFontPallette[i] );
-			}
-			break;
-		default:
-			fprintf( stderr, "Layer::DrawString() unknown colour space %d\n", pcBitmap->m_eColorSpc );
-			break;
-		}
-		m_bFontPalletteValid = true;
-	}
+	uint32_t fallback[NUM_FONT_GRAYS];
+	const uint32_t *colors = FontColors( fallback );
 
 	if( nLength == -1 )
 	{
@@ -299,108 +341,47 @@ void Layer::DrawString( const char *pzString, int nLength )
 	{
 		SrvSprite::Hide( static_cast < IRect > ( GetBounds() + cTopLeft ) );
 	}
-	if( m_nDrawingMode == DM_COPY )
+#ifdef SYLLABLE_RENDER_STATS
+	const bigtime_t begin = monotonic_time();
+#endif
+	if( FontServer::Lock() )
 	{
-
-		if( FontServer::Lock() )
+#ifdef SYLLABLE_RENDER_STATS
+		const bigtime_t acquired = monotonic_time();
+#endif
+		while( nLength > 0 )
 		{
-			while( nLength > 0 )
+			unsigned char first = *pzString;
+			int nCharLen = first < 128 ? 1 : utf8_char_length( pzString );
+			if( nCharLen > nLength )
+				break;
+			Glyph *pcGlyph = m_pcFont->GetGlyph( first < 128 ? first : utf8_to_unicode( pzString ) );
+			pzString += nCharLen;
+			nLength -= nCharLen;
+			if( pcGlyph == NULL )
 			{
-				int nCharLen = utf8_char_length( pzString );
-
-				if( nCharLen > nLength )
-				{
-					break;
-				}
-				Glyph *pcGlyph = m_pcFont->GetGlyph( utf8_to_unicode( pzString ) );
-
-				pzString += nCharLen;
-				nLength -= nCharLen;
-				if( pcGlyph == NULL )
-				{
-					printf( "Error: Layer::DrawString:2() failed to load glyph\n" );
-					continue;
-				}
-
-				ClipRect *pcClip;
-
-				ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
-				{
-					pcBitmap->m_pcDriver->RenderGlyph( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_anFontPalletteConverted );
-				}
-				cPos.x += pcGlyph->m_nAdvance.x;
-				m_cPenPos.x += pcGlyph->m_nAdvance.x;
+				fprintf( stderr, "Layer::DrawString() failed to load glyph\n" );
+				continue;
 			}
-			FontServer::Unlock();
+			DrawGlyph( pcGlyph, cPos, cITopLeft, pcReg, colors );
+			cPos.x += pcGlyph->m_nAdvance.x;
+			m_cPenPos.x += pcGlyph->m_nAdvance.x;
 		}
-	}
-	else if( m_nDrawingMode == DM_BLEND && ( pcBitmap->m_eColorSpc == CS_RGB32 || pcBitmap->m_eColorSpc == CS_RGBA32 ) )
-	{
-		if( FontServer::Lock() )
+		FontServer::Unlock();
+#ifdef SYLLABLE_RENDER_STATS
+		/* Count per dispatch thread. Include scheduling delays in wait. */
+		static thread_local int calls;
+		static thread_local bigtime_t wait, total;
+		wait += acquired - begin;
+		total += monotonic_time() - begin;
+		if( ++calls == 256 )
 		{
-			while( nLength > 0 )
-			{
-				int nCharLen = utf8_char_length( pzString );
-
-				if( nCharLen > nLength )
-				{
-					break;
-				}
-				Glyph *pcGlyph = m_pcFont->GetGlyph( utf8_to_unicode( pzString ) );
-
-				pzString += nCharLen;
-				nLength -= nCharLen;
-				if( pcGlyph == NULL )
-				{
-					printf( "Error: Layer::DrawString:2() failed to load glyph\n" );
-					continue;
-				}
-
-				ClipRect *pcClip;
-
-				ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
-				{
-					pcBitmap->m_pcDriver->RenderGlyphBlend( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_sFgColor );
-				}
-				cPos.x += pcGlyph->m_nAdvance.x;
-				m_cPenPos.x += pcGlyph->m_nAdvance.x;
-			}
-			FontServer::Unlock();
+			fprintf( stderr, "font thread=%p calls=256 wait_us=%lld total_us=%lld\n",
+			         (void *)&calls, (long long)wait, (long long)total );
+			calls = 0;
+			wait = total = 0;
 		}
-	}
-	else
-	{
-		if( FontServer::Lock() )
-		{
-			while( nLength > 0 )
-			{
-				int nCharLen = utf8_char_length( pzString );
-
-				if( nCharLen > nLength )
-				{
-					break;
-				}
-				Glyph *pcGlyph = m_pcFont->GetGlyph( utf8_to_unicode( pzString ) );
-
-				pzString += nCharLen;
-				nLength -= nCharLen;
-				if( pcGlyph == NULL )
-				{
-					printf( "Error: Layer::DrawString:2() failed to load glyph\n" );
-					continue;
-				}
-
-				ClipRect *pcClip;
-
-				ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
-				{
-					pcBitmap->m_pcDriver->RenderGlyph( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_sFgColor );
-				}
-				cPos.x += pcGlyph->m_nAdvance.x;
-				m_cPenPos.x += pcGlyph->m_nAdvance.x;
-			}
-			FontServer::Unlock();
-		}
+#endif
 	}
 	if( ( m_pcWindow == NULL || m_pcWindow->IsOffScreen() == false ) && m_pcBitmap == g_pcScreenBitmap )
 	{
@@ -436,44 +417,8 @@ void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uin
 	// os::String doesn't have a clear() method?  Must fix. */
 	m_cSelectionBuffer = "";
 
-	if( m_nDrawingMode == DM_COPY && m_bFontPalletteValid == false )
-	{
-		m_asFontPallette[0] = m_sBgColor;
-		m_asFontPallette[NUM_FONT_GRAYS - 1] = m_sFgColor;
-
-		for( int i = 1; i < NUM_FONT_GRAYS - 1; ++i )
-		{
-			m_asFontPallette[i].red = m_sBgColor.red + int ( m_sFgColor.red - m_sBgColor.red ) * i / ( NUM_FONT_GRAYS - 1 );
-			m_asFontPallette[i].green = m_sBgColor.green + int ( m_sFgColor.green - m_sBgColor.green ) * i / ( NUM_FONT_GRAYS - 1 );
-			m_asFontPallette[i].blue = m_sBgColor.blue + int ( m_sFgColor.blue - m_sBgColor.blue ) * i / ( NUM_FONT_GRAYS - 1 );
-		}
-
-		/* Convert font pallette to colorspace */
-		switch ( pcBitmap->m_eColorSpc )
-		{
-			case CS_RGB16:
-			{
-				for( int i = 1; i < NUM_FONT_GRAYS; ++i )
-					m_anFontPalletteConverted[i] = COL_TO_RGB16( m_asFontPallette[i] );
-				break;
-			}
-
-			case CS_RGB32:
-			case CS_RGBA32:
-			{
-				for( int i = 1; i < NUM_FONT_GRAYS; ++i )
-					m_anFontPalletteConverted[i] = COL_TO_RGB32( m_asFontPallette[i] );
-				break;
-			}
-
-			default:
-			{
-				fprintf( stderr, "Layer::DrawString() unknown colour space %d\n", pcBitmap->m_eColorSpc );
-				break;
-			}
-		}
-		m_bFontPalletteValid = true;
-	}
+	uint32_t fallback[NUM_FONT_GRAYS];
+	const uint32_t *colors = FontColors( fallback );
 
 	if( nLength == -1 )
 		nLength = strlen( pzString );
@@ -808,40 +753,20 @@ void Layer::DrawText( const Rect & cRect, const char *pzString, int nLength, uin
 				}
 				else
 				{
-					/* XXXKV: If we want to draw selected text in DM_COPY we'll have to provide an inverted Font pallette */
-					if( m_nDrawingMode == DM_COPY && bSelected == false )
-					{
-						ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
-						{
-							pcBitmap->m_pcDriver->RenderGlyph( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_anFontPalletteConverted );
-						}
-					}
-					else if( m_nDrawingMode == DM_BLEND && ( pcBitmap->m_eColorSpc == CS_RGB32 || pcBitmap->m_eColorSpc == CS_RGBA32 ) && bSelected == false )
-					{
-						ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
-						{
-							pcBitmap->m_pcDriver->RenderGlyphBlend( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_sFgColor );
-						}
-					}
+					if( !bSelected )
+						DrawGlyph( pcGlyph, cPos, cITopLeft, pcReg, colors );
 					else
 					{
+						/* Invert selection by exchanging foreground and background. */
 						ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
 						{
-							if( bSelected )
-							{
-								/* Draw a rectangle then render the glyph, with the Fg & Bg swapped to invert it.  It would be much nicer
-								   if we could fill the rectangle over the glyph with DM_INVERT, but that isn't supported. */
+							IRect cInvert( cPos.x, ( cPos.y - m_pcFont->GetInstance()->GetAscender() ), ( cPos.x + pcGlyph->m_nAdvance.x ), 0 );
+							cInvert.bottom = cInvert.top + nLineHeight;
 
-								IRect cInvert( cPos.x, ( cPos.y - m_pcFont->GetInstance()->GetAscender() ), ( cPos.x + pcGlyph->m_nAdvance.x ), 0 );
-								cInvert.bottom = cInvert.top + nLineHeight;
-
-								IRect cFillRect = cInvert & ( pcClip->m_cBounds + cITopLeft );
-								if( cFillRect.IsValid() )
-									pcBitmap->m_pcDriver->FillRect( pcBitmap, cFillRect, m_sFgColor, m_nDrawingMode );
-								pcBitmap->m_pcDriver->RenderGlyph( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_sBgColor );
-							}
-							else
-								pcBitmap->m_pcDriver->RenderGlyph( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_sFgColor );
+							IRect cFillRect = cInvert & ( pcClip->m_cBounds + cITopLeft );
+							if( cFillRect.IsValid() )
+								pcBitmap->m_pcDriver->FillRect( pcBitmap, cFillRect, m_sFgColor, m_nDrawingMode );
+							pcBitmap->m_pcDriver->RenderGlyph( pcBitmap, pcGlyph, cPos, pcClip->m_cBounds + cITopLeft, m_sBgColor );
 						}
 					}
 

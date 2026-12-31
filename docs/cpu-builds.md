@@ -11,8 +11,10 @@ GCC with general registers only. Hardware support is tracked in open item 101.
 
 Both use generic tuning and optimize Release programs with `-O3`. Each
 profile has its own musl, GCC, libgcc and libstdc++. Both retain the existing
-MMX paths for conversions, blending and glyphs and the explicit SSE2 paths
-for opaque rectangles. Installing an image installs only one set of libraries.
+MMX paths for conversions, blending and glyphs. Both can select SSE2 for
+[opaque rectangles](renderer.md), [scaling](renderer-scaling.md) and
+[blending and text](renderer-blending.md). Installing an image installs
+only one set of libraries.
 
 ## Instruction sets for the planned 64-bit port
 

@@ -75,15 +75,8 @@ void Layer::Init()
 
 	m_pcFont = NULL;
 	m_nDrawingMode = DM_COPY;
-	m_sFgColor.red = 255;
-	m_sFgColor.green = 255;
-	m_sFgColor.blue = 255;
-
-	m_sBgColor.red = 170;
-	m_sBgColor.green = 170;
-	m_sBgColor.blue = 170;
-
-	m_bFontPalletteValid = false;
+	m_sFgColor = Color32_s( 255, 255, 255 );
+	m_sBgColor = Color32_s( 170, 170, 170 );
 	m_hHandle = g_pcLayers->Insert( this );
 	m_bBackdrop = false;
 
@@ -94,9 +87,6 @@ void Layer::Init()
 	m_pcVisibleDamageReg = NULL;
 	m_bForceRedraw = false;
 
-	for( int i = 0; i < NUM_FONT_GRAYS; ++i )
-		m_asFontPallette[i] = Color32_s( 255, 255, 255, 255 );
-	memset( m_anFontPalletteConverted, 0, sizeof( m_anFontPalletteConverted ) );
 }
 
 //----------------------------------------------------------------------------
@@ -574,7 +564,6 @@ void Layer::SetBitmap( SrvBitmap * pcBitmap )
 {
 	Layer *pcChild;
 	
-	m_bFontPalletteValid = false;
 	
 	m_pcBitmap = pcBitmap;
 
@@ -1062,7 +1051,6 @@ void Layer::Invalidate( bool bRecursive )
  *****************************************************************************/
 void Layer::ScreenModeChanged()
 {
-	m_bFontPalletteValid = false;
 
 	for( Layer * pcChild = m_pcBottomChild; NULL != pcChild; pcChild = pcChild->m_pcHigherSibling )
 	{
@@ -1692,7 +1680,6 @@ void Layer::SetFgColor( int nRed, int nGreen, int nBlue, int nAlpha )
 	m_sFgColor.green = nGreen;
 	m_sFgColor.blue = nBlue;
 	m_sFgColor.alpha = nAlpha;
-	m_bFontPalletteValid = false;
 }
 
 //----------------------------------------------------------------------------
@@ -1705,7 +1692,6 @@ void Layer::SetFgColor( int nRed, int nGreen, int nBlue, int nAlpha )
 void Layer::SetFgColor( Color32_s sColor )
 {
 	m_sFgColor = sColor;
-	m_bFontPalletteValid = false;
 }
 
 //----------------------------------------------------------------------------
@@ -1721,7 +1707,6 @@ void Layer::SetBgColor( int nRed, int nGreen, int nBlue, int nAlpha )
 	m_sBgColor.green = nGreen;
 	m_sBgColor.blue = nBlue;
 	m_sBgColor.alpha = nAlpha;
-	m_bFontPalletteValid = false;
 }
 
 //----------------------------------------------------------------------------
@@ -1734,7 +1719,6 @@ void Layer::SetBgColor( int nRed, int nGreen, int nBlue, int nAlpha )
 void Layer::SetBgColor( Color32_s sColor )
 {
 	m_sBgColor = sColor;
-	m_bFontPalletteValid = false;
 }
 
 //----------------------------------------------------------------------------

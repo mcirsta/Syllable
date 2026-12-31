@@ -119,6 +119,8 @@ private:
     FontFamily*					m_pcFamily;
     std::string					m_cStyle;
     FT_Face					m_psFace;
+    // Printable ASCII, shared by every size of this face. Zero means unknown.
+    uint16_t                    m_anCharIndex[95] = {};
     int32_t					m_nLoadFlags;
     int						m_nGlyphCount;
     bool					m_bFixedWidth;

@@ -43,6 +43,7 @@ using namespace os;
 #define RAS_OFFSET32( ptr, x, y, bpl ) ((uint32_t*)(((uint8_t*)(ptr)) + (x*4) + (y) * (bpl)))
 
 #include "scale.h"
+#include "blend.h"
 #include "ddriver_mmx.cpp"
 
 Color32_s g_asDefaultPallette[] = {
@@ -582,6 +583,10 @@ void DisplayDriver::FillAlpha16( uint16_t *pDst, int nMod, int W, int H, uint32_
 }
 void DisplayDriver::FillAlpha32( uint32_t *pDst, int nMod, int W, int H, uint32_t nColor, uint32_t nFlags )
 {
+	if( !( nColor >> 24 ) )
+		return;
+	if( g_psPixels == &pixels::sse2 && W >= 4 )
+		return pixels::fillAlphaSSE2( pDst, ( W + nMod ) * 4, W, H, nColor, nFlags & Bitmap::NO_ALPHA_CHANNEL );
 	if( g_bUseMMX )
 	{
 		mmx_fill_alpha32( pDst, nMod, W, H, nColor, nFlags );
@@ -1053,6 +1058,10 @@ static inline void blit_convert_alpha( SrvBitmap * pcDst, SrvBitmap * pcSrc, con
 			uint32_t *pDst = RAS_OFFSET32( pcDst->m_pRaster, cDstPos.x, cDstPos.y, pcDst->m_nBytesPerLine );
 			int nDstModulo = pcDst->m_nBytesPerLine - ( cSrcRect.Width() + 1 ) * 4;
 
+			/* In-place blits keep the existing forward sampling order. */
+			if( g_psPixels == &pixels::sse2 && pcSrc->m_pRaster != pcDst->m_pRaster && cSrcRect.Width() >= 3 )
+				return pixels::blitAlphaSSE2( pDst, pcDst->m_nBytesPerLine, pSrc, pcSrc->m_nBytesPerLine,
+				                             cSrcRect.Width() + 1, cSrcRect.Height() + 1, bNoAlphaChannel );
 			if( g_bUseMMX )
 			{
 				mmx_blit_alpha32( pDst, pSrc, cSrcRect.Width() + 1, cSrcRect.Height() + 1,
@@ -1354,6 +1363,13 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 
 		uint32_t nFgColor = COL_TO_RGB32( sFgColor );
 		
+		if( g_psPixels == &pixels::sse2 && nWidth >= 4 )
+		{
+			pixels::glyphSSE2( pDst, pcBitmap->m_nBytesPerLine, pSrc, pcGlyph->m_nBytesPerLine,
+			                   nWidth, nHeight, nFgColor, bNoAlphaChannel );
+			UnlockBitmap( pcBitmap, NULL, IRect(), cRect );
+			return;
+		}
 		if( g_bUseMMX )
 		{
 			mmx_render_glyph_over32( pDst, pSrc, nWidth, nHeight, nFgColor, nDstModulo, nSrcModulo,
@@ -1428,12 +1444,19 @@ void DisplayDriver::RenderGlyphBlend( SrvBitmap * pcBitmap, Glyph * pcGlyph, con
 	int nDstModulo = pcBitmap->m_nBytesPerLine / 4 - nWidth;
 	uint32_t *pDst = ( uint32_t * )pcBitmap->m_pRaster + cRect.left + cRect.top * pcBitmap->m_nBytesPerLine / 4;
 
+	/* DM_BLEND text writes a mask, including zero coverage. */
+	const uint32_t rgb = COL_TO_RGB32( sFgColor ) & 0xffffff;
 	for( int y = 0; y < nHeight; ++y )
 	{
-		for( int x = 0; x < nWidth; ++x )
+		if( sFgColor.alpha == 255 )
 		{
-			int nAlpha = *pSrc++;
-			*pDst++ = COL_TO_RGB32( Color32_s( sFgColor.red, sFgColor.green, sFgColor.blue, int ( sFgColor.alpha * nAlpha ) / 255 ) );
+			for( int x = 0; x < nWidth; ++x )
+				*pDst++ = rgb | ( (uint32_t)*pSrc++ << 24 );
+		}
+		else
+		{
+			for( int x = 0; x < nWidth; ++x )
+				*pDst++ = rgb | ( ( sFgColor.alpha * (uint32_t)*pSrc++ / 255 ) << 24 );
 		}
 		pSrc += nSrcModulo;
 		pDst += nDstModulo;
@@ -1515,16 +1538,22 @@ void DisplayDriver::RenderGlyph( SrvBitmap * pcBitmap, Glyph * pcGlyph, const IP
 
 		for( int y = 0; y < nHeight; ++y )
 		{
-			for( int x = 0; x < nWidth; ++x )
+			int x = 0;
+			for( ; x + 4 <= nWidth; x += 4 )
 			{
-				int nAlpha = *pSrc++;
-
-				if( nAlpha > 0 )
-				{
-					*pDst = anPallette[nAlpha];
-				}
-				pDst++;
+				uint32_t group;
+				memcpy( &group, pSrc + x, 4 );
+				if( !group )
+					continue;
+				for( int i = x; i < x + 4; ++i )
+					if( pSrc[i] )
+						pDst[i] = anPallette[pSrc[i]];
 			}
+			for( ; x < nWidth; ++x )
+				if( pSrc[x] )
+					pDst[x] = anPallette[pSrc[x]];
+			pSrc += nWidth;
+			pDst += nWidth;
 			pSrc += nSrcModulo;
 			pDst += nDstModulo;
 		}

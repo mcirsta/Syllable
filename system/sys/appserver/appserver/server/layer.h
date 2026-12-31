@@ -28,6 +28,7 @@
 #include <gui/font.h>
 #include <gui/point.h>
 #include <string>
+#include <memory>
 
 #include "fontnode.h"
 
@@ -37,6 +38,7 @@ namespace os {
 };
 
 class FontNode;
+struct Glyph;
 class SrvBitmap;
 class SrvWindow;
 
@@ -182,6 +184,16 @@ private:
     friend class TopLayer;
   
 
+    struct FontPalette
+    {
+        uint32_t fg, bg;
+        bool rgb16;
+        uint32_t colors[NUM_FONT_GRAYS];
+    };
+    std::unique_ptr<FontPalette> m_pcFontPalette;
+    const uint32_t *FontColors( uint32_t *fallback );
+    void DrawGlyph( Glyph *glyph, const os::IPoint &pos, const os::IPoint &origin, os::Region *region, const uint32_t *colors );
+
     void ClearDirtyRegFlags();
 	virtual void RebuildRegion( bool bForce );
     virtual void MoveChilds();
@@ -246,11 +258,8 @@ public:
     os::Color32_s	m_sFgColor;
     os::Color32_s	m_sBgColor;
     os::Color32_s	m_sEraseColor;
-    os::Color32_s	m_asFontPallette[NUM_FONT_GRAYS];
-	uint32_t 			m_anFontPalletteConverted[NUM_FONT_GRAYS];
     int				m_nDrawingMode;
     FontNode*		m_pcFont;
-    bool			m_bFontPalletteValid;
     bool			m_bIsAddedToFont;
     FontNode::DependencyList_t::iterator	m_cFontViewListIterator;
 

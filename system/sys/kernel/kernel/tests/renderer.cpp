@@ -12,6 +12,7 @@
 #include <gui/view.h>
 #include <util/application.h>
 #include "../../../appserver/appserver/server/scale.h"
+#include "../../../appserver/appserver/server/blend.h"
 #include "../../../appserver/appserver/server/ddriver_mmx.cpp"
 
 static uint32_t blend( uint32_t, uint32_t, int, bool );
@@ -305,6 +306,157 @@ static bool checkInPlace()
 	return true;
 }
 
+/* End the second row at the guard page. Mix masks with endpoint groups
+ * and vary the destination alpha independently of the source. */
+static bool checkAlphaSSE2()
+{
+	uint8_t *src = page(), *dst = page(), *mask = page();
+	uint32_t expected[1024];
+	for( bool opaque : { false, true } )
+		for( int w : { 1, 3, 4, 5, 7, 8, 10, 15, 17, 256 } )
+		{
+			int dp = w + 3, sp = w + 5, mp = w + 7;
+			auto d = (uint32_t *)( dst + 4096 ) - w - dp;
+			auto s = (uint32_t *)( src + 4096 ) - w - sp;
+			auto m = mask + 4096 - w - mp;
+			for( int op = 0; op < 2 + ( w == 5 ? 256 : 3 ); ++op )
+			{
+				unsigned a = w == 5 ? op - 2 : op == 2 ? 0 : op == 3 ? 127 : 255;
+				const uint32_t color = ( a << 24 ) | 0x4abc93;
+				memset( expected, 0x69, sizeof( expected ) );
+				for( int y = 0; y < 2; ++y )
+					for( int x = 0; x < w; ++x )
+					{
+						int i = 1024 - w - dp + y * dp + x;
+						expected[i] = i * 0x5aa5cd23u;
+						m[y * mp + x] = y ? ( x & 4 ? 255 : 0 ) : x;
+						s[y * sp + x] = (uint32_t)m[y * mp + x] << 24 | ( x * 61993 );
+					}
+				memcpy( dst, expected, 4096 );
+				for( int y = 0; y < 2; ++y )
+					for( int x = 0; x < w; ++x )
+					{
+						auto &v = expected[1024 - w - dp + y * dp + x];
+						v = blend( v, op == 0 ? s[y * sp + x] : color, op < 2 ? m[y * mp + x] : a, opaque );
+					}
+				if( op == 0 )
+					pixels::blitAlphaSSE2( d, dp * 4, s, sp * 4, w, 2, opaque );
+				else if( op == 1 )
+					pixels::glyphSSE2( d, dp * 4, m, mp, w, 2, color, opaque );
+				else
+					pixels::fillAlphaSSE2( d, dp * 4, w, 2, color, opaque );
+				if( memcmp( dst, expected, 4096 ) )
+					return false;
+			}
+		}
+	for( auto p : { src, dst, mask } )
+		munmap( p - 4096, 3 * 4096 );
+	return true;
+}
+
+/* Capture actual glyph coverage with a fully opaque pen. Check the same
+ * glyph independently in the three drawing modes, including pen changes. */
+static bool checkText()
+{
+	using namespace os;
+	Bitmap canvas( 153, 64, CS_RGBA32, Bitmap::ACCEPT_VIEWS | Bitmap::SHARE_FRAMEBUFFER );
+	View *v = new View( canvas.GetBounds(), "type" );
+	canvas.AddChild( v );
+	canvas.Sync();
+	uint8_t *out = canvas.LockRaster();
+	const int size = 64 * canvas.GetBytesPerRow();
+	std::vector<uint8_t> image( size );
+	memset( out, 0, size );
+	v->SetDrawingMode( DM_BLEND );
+	v->SetFgColor( Color32_s( 255, 255, 255 ) );
+	v->DrawString( Point( 4, 24 ), "W" );
+	canvas.Sync();
+	memcpy( image.data(), out, size );
+	bool ink = false;
+	for( auto mode : { DM_COPY, DM_OVER, DM_BLEND } )
+		for( int change : { 0, 0, 1 } )
+		{
+			Color32_s fg( 20 + change, 237, 17, 193 ), bg( 233, 3, 51 );
+			memset( out, 0x55, size );
+			v->SetDrawingMode( mode );
+			v->SetFgColor( fg );
+			v->SetBgColor( bg );
+			v->DrawString( Point( 4, 24 ), "W" );
+			canvas.Sync();
+			for( int i = 0; i < size; i += 4 )
+			{
+				unsigned cover = image[i + 3];
+				ink |= cover > 0;
+				uint32_t expected = 0x55555555;
+				if( mode == DM_BLEND && image[i] )
+					expected = ( (uint32_t)fg & 0xffffff ) | ( ( fg.alpha * cover / 255 ) << 24 );
+				else if( mode == DM_OVER )
+					expected = blend( expected, fg, cover, false );
+				else if( mode == DM_COPY && cover )
+				{
+					auto channel = [&]( int a, int b ) { return a + ( b - a ) * (int)cover / 255; };
+					expected = Color32_s( channel( bg.red, fg.red ), channel( bg.green, fg.green ),
+					                      channel( bg.blue, fg.blue ), cover == 255 ? fg.alpha : 255 );
+				}
+				if( memcmp( out + i, &expected, 4 ) )
+					return false;
+			}
+		}
+
+	/* RGB565 uses the same coverage but a different packed palette.
+	 * Change only the background between draws. */
+	Bitmap narrow( 153, 64, CS_RGB16, Bitmap::ACCEPT_VIEWS | Bitmap::SHARE_FRAMEBUFFER );
+	View *text = new View( narrow.GetBounds(), "type16" );
+	narrow.AddChild( text );
+	narrow.Sync();
+	uint8_t *raster = narrow.LockRaster();
+	text->SetFgColor( Color32_s( 27, 235, 13 ) );
+	for( int bg : { 0, 255 } )
+	{
+		memset( raster, 0x55, narrow.GetBytesPerRow() * 64 );
+		text->SetBgColor( Color32_s( bg, bg, bg ) );
+		text->DrawString( Point( 4, 24 ), "W" );
+		narrow.Sync();
+		for( int y = 0; y < 64; ++y )
+			for( int x = 0; x < 153; ++x )
+			{
+				int a = image[y * canvas.GetBytesPerRow() + x * 4 + 3];
+				auto channel = [&]( int fg ) { return bg + ( fg - bg ) * a / 255; };
+				Color32_s c( channel( 27 ), channel( 235 ), channel( 13 ) );
+				uint16_t value = a ? COL_TO_RGB16( c ) : 0x5555;
+				if( ( (uint16_t *)( raster + y * narrow.GetBytesPerRow() ) )[x] != value )
+					return false;
+			}
+	}
+	narrow.UnlockRaster();
+
+	Region clips[2];
+	for( int x = 0; x < 153; x += 7 )
+		clips[( x / 7 ) & 1].Include( IRect( x, 0, x + 6, 63 ) );
+	for( auto mode : { DM_COPY, DM_OVER, DM_BLEND } )
+		for( int n : { 1, 2 } )
+		{
+			memset( out, 0x55, size );
+			v->SetDrawingMode( mode );
+			for( int i = 0; i < n; ++i )
+			{
+				if( n == 2 )
+					v->SetDrawingRegion( clips[i] );
+				v->DrawString( Point( -3, 16 ), "Caf\xc3\xa9   0123" );
+				v->DrawText( Rect( 0, 20, 152, 40 ), "_Save as...", DTF_UNDERLINES );
+				v->DrawSelectedText( Rect( 0, 41, 152, 63 ), "left\tright", IPoint( 2, 44 ), IPoint( 43, 55 ) );
+			}
+			v->ClearDrawingRegion();
+			canvas.Sync();
+			if( n == 1 )
+				memcpy( image.data(), out, size );
+			else if( memcmp( image.data(), out, size ) )
+				return false;
+		}
+	canvas.UnlockRaster();
+	return ink;
+}
+
 static bool checkMMX()
 {
 	using namespace os;
@@ -538,6 +690,17 @@ int main( int argc, char **argv )
 			    !checkScaling( source16, false, true ) )
 				return 1;
 		puts( "scaled pixels passed" );
+		if( &selected == &pixels::sse2 && !checkAlphaSSE2() )
+		{
+			puts( "SSE2 alpha mismatch" );
+			return 1;
+		}
+		if( !checkText() )
+		{
+			puts( "text mismatch" );
+			return 1;
+		}
+		puts( "blend and text passed" );
 	}
 	if( argc == 2 )
 	{

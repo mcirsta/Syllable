@@ -2,8 +2,9 @@
 
 The application server selects an implementation when it initializes the
 display driver. SSE2 requires the reported SSE, SSE2 and FXSAVE bits. The
-fallback uses a C++ fill and musl row copies. This choice applies to opaque
-rectangles only. The SSE2 edition can use SSE2 throughout the desktop.
+fallback uses a C++ fill and musl row copies. This stage covers opaque
+rectangles. [Scaling](renderer-scaling.md) and [blending and text](renderer-blending.md)
+now share the CPU selection. The SSE2 edition can use SSE2 throughout the desktop.
 The [i686 edition](cpu-stage3.md) can also run without MMX or SSE. The display
 plugins, client API and framebuffer policy are unchanged.
 

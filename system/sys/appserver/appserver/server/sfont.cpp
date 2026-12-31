@@ -505,7 +505,7 @@ int SFontInstance::GetStringWidth( const char *pzString, int nLength )
 		{
 			break;
 		}
-		Glyph *pcGlyph = GetGlyph( FT_Get_Char_Index( m_pcFont->GetTTFace(), utf8_to_unicode( pzString ) ) );
+		Glyph *pcGlyph = GetGlyph( CharToUnicode( utf8_to_unicode( pzString ) ) );
 
 		pzString += nCharLen;
 		nLength -= nCharLen;
@@ -547,7 +547,7 @@ IPoint SFontInstance::GetTextExtent( const char *pzString, int nLength, uint32_t
 			i -= nCharLength;
 
 			// Get glyph width
-			Glyph *pcGlyph = GetGlyph( FT_Get_Char_Index( m_pcFont->GetTTFace(), utf8_to_unicode( p ) ) );
+			Glyph *pcGlyph = GetGlyph( CharToUnicode( utf8_to_unicode( p ) ) );
 			if( NULL == pcGlyph )
 				continue;
 			nWordWidth += pcGlyph->m_nAdvance.x;
@@ -664,7 +664,7 @@ IPoint SFontInstance::GetTextExtent( const char *pzString, int nLength, uint32_t
 			if( nCharLen > nLineLength )
 				break;
 
-			Glyph *pcGlyph = GetGlyph( FT_Get_Char_Index( m_pcFont->GetTTFace(), utf8_to_unicode( pzLine ) ) );
+			Glyph *pcGlyph = GetGlyph( CharToUnicode( utf8_to_unicode( pzLine ) ) );
 
 			pzLine += nCharLen;
 			nLineLength -= nCharLen;
@@ -710,7 +710,7 @@ int SFontInstance::GetStringLength( const char *pzString, int nLength, int nWidt
 		{
 			break;
 		}
-		Glyph *pcGlyph = GetGlyph( FT_Get_Char_Index( m_pcFont->GetTTFace(), utf8_to_unicode( pzString ) ) );
+		Glyph *pcGlyph = GetGlyph( CharToUnicode( utf8_to_unicode( pzString ) ) );
 
 		if( pcGlyph == NULL )
 		{
@@ -904,9 +904,19 @@ SFontInstance *SFont::OpenInstance( const FontProperty & cFP )
 
 int SFont::CharToUnicode( uint nChar )
 {
-	int nIndex = FT_Get_Char_Index( m_psFace, nChar );
-
-	return ( nIndex );
+	/* Drawing and measurement hold the font lock. The face keeps its
+	 * charmap for its lifetime. Only remember indices, never glyphs. */
+	if( nChar >= 32 && nChar <= 126 )
+	{
+		uint16_t &slot = m_anCharIndex[nChar - 32];
+		if( slot )
+			return slot - 1;
+		unsigned index = FT_Get_Char_Index( m_psFace, nChar );
+		if( index < 65535 )
+			slot = index + 1;
+		return index;
+	}
+	return FT_Get_Char_Index( m_psFace, nChar );
 }
 
 //----------------------------------------------------------------------------

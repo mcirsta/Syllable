@@ -33,8 +33,9 @@ per-pixel permission checks. Add a new interface when its first user needs it.
 - [x] **Opaque fills and copies**. [Stage 2A](renderer.md) covers CPU
   selection, RGB32 fills, same-format copies and overlapping moves.
   Keep the guarded pixel checks and the shared-bitmap integration test.
-- [ ] **Blending and text**. Compare alpha endpoints, destination alpha
-  and glyph coverage against the existing output before replacing MMX.
+- [x] **Blending and text**. [Stage 2D](renderer-blending.md) accelerates
+  alpha fills, bitmap blends and glyphs while retaining MMX and scalar
+  paths. Keep the coverage, palette and clipping comparisons.
 - [x] **Scaling**. [Stage 2C](renderer-scaling.md) replaces the generated
   row code and its shared lock with fixed-point sampling and optional
   SSE2 enlargement. Keep the guard-page and clipped-image comparisons.
@@ -43,6 +44,29 @@ per-pixel permission checks. Add a new interface when its first user needs it.
   command per subtree. Keep the pixel, clipping and mouse tests.
 - [ ] **Drawing overhead**. Measure the remaining cost of clipping and
   change notifications in applications with complex scenes.
+
+### Renderer follow-ups from Stage 2D
+
+- [ ] **Font lock contention** (item 150). On QEMU SSE2 Debug the second
+  text client spent 1.338 s of 2.708 s (49.4%) acquiring the global font
+  lock. The primary client's single-client intervals measured 13.0%.
+  These samples include scheduling and timing overhead and the clients
+  draw different mixes of text. See the [trace and reproduction
+  steps](renderer-blending.md#font-lock). Repeat with identical lines on
+  both clients, one alone and then both together. Compare wall time and
+  lock acquisition on physical multicore hardware. Separate waiting for
+  the lock from time spent in FreeType, clipping and drawing. If contention
+  persists, evaluate shortening the critical section. Protect face and
+  glyph lifetimes through drawing and verify pixels, memory and the
+  single-client budget before adopting a change.
+- [ ] **Palette and character index fallbacks**. Exercise the temporary
+  palette under allocation failure and the uncached lookup for indices
+  above 65534. Check rendering and measurement with the same font.
+- [ ] **Short drawing measurements**. Repeat the [short and long
+  batches](renderer-blending.md#longer-checks) on hardware. Track
+  per-frame latency alongside throughput, especially fills and scaling.
+  Record process memory separately from the whole-guest view-tree delta
+  when per-process accounting is available.
 
 ## Programs and presentation
 
@@ -90,8 +114,10 @@ per-pixel permission checks. Add a new interface when its first user needs it.
   code. Start with mode setting and measured blit or scaling bottlenecks.
   Add page flipping or GPU rendering only with a real workload and a working
   software fallback. Keep device management out of individual applications.
-- [ ] **Repeatable measurements**. Run `sh tools/benchmark-drawing.sh` and
-  `sh tools/benchmark-framebuffer.sh` on comparable Release builds.
+- [ ] **Repeatable measurements**. Run `sh tools/benchmark-drawing.sh`,
+  `sh tools/benchmark-framebuffer.sh` and the [blending, text and
+  scaling benchmarks](renderer-blending.md#reproducing-the-measurements)
+  on comparable Release builds.
   Keep the [5% budget](lightweight-policy.md).
   Add video, game, overlay and capture measurements as they become available.
   Record median and slow frames, CPU, bandwidth, resident memory and idle
