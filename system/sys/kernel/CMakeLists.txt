@@ -1688,6 +1688,7 @@ if(SYLLABLE_USERLAND)
         add_disk_program_test(renderer_test renderer renderer -DTALK_ENV=EXPECTED_RENDERER=SSE2)
         add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/renderer
             APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/scale.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/ddriver_mmx.cpp
                 ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/mmx.h)
         set_property(TARGET disk_program_scalebench PROPERTY EXCLUDE_FROM_ALL TRUE)

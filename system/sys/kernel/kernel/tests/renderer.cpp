@@ -1,4 +1,6 @@
 #include <initializer_list>
+#include <vector>
+#include <gui/region.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +11,7 @@
 #include <gui/bitmap.h>
 #include <gui/view.h>
 #include <util/application.h>
-#include "../../../appserver/appserver/server/pixels.h"
+#include "../../../appserver/appserver/server/scale.h"
 #include "../../../appserver/appserver/server/ddriver_mmx.cpp"
 
 static uint32_t blend( uint32_t, uint32_t, int, bool );
@@ -137,6 +139,170 @@ static uint32_t blend( uint32_t dst, uint32_t src, int alpha, bool opaque )
 		result |= ( ( d * ( 256 - alpha ) + s * alpha ) >> 8 ) << shift;
 	}
 	return result;
+}
+
+/* Put both rows right against a guard page. Compare the entire destination
+ * page so a vector store before a short, clipped row also fails. */
+template<class Pixel>
+static bool checkRows( const pixels::Ops &ops )
+{
+	uint8_t *input = page(), *output = page();
+	uint8_t expected[4096];
+	for( int i = 0; i < 4096; ++i )
+		input[i] = i * 37 + i / 256;
+	for( int w = 1; w <= 67; ++w )
+		for( int n : { 1, w, w * 2, w * 3, 83 } )
+			for( int factor : { 1, 2, 4 } )
+			{
+				int width = w * factor;
+				uint32_t step = ( n << 16 ) / width;
+				auto src = (Pixel *)( input + 4096 ) - n;
+				auto dst = (Pixel *)( output + 4096 ) - width;
+				memset( expected, 0x55, sizeof( expected ) );
+				memset( output, 0x55, 4096 );
+				int begin = ( w - 1 ) % 5;
+				for( int x = begin; x < width; ++x )
+					memcpy( expected + 4096 - ( width - x ) * sizeof( Pixel ), src + ( ( x * step ) >> 16 ), sizeof( Pixel ) );
+				pixels::scaleRow( ops, dst + begin, src, width - begin, begin * step, step );
+				if( memcmp( output, expected, 4096 ) )
+					return false;
+			}
+	munmap( input - 4096, 3 * 4096 );
+	munmap( output - 4096, 3 * 4096 );
+	return true;
+}
+
+/* Independent per-channel RGB565 reference, including its five-bit alpha. */
+static uint16_t blend565( uint16_t d, uint32_t source )
+{
+	using namespace os;
+	uint16_t s = COL_TO_RGB16( RGB32_TO_COL( source ) );
+	int a = source >> 27;
+	if( a == 31 )
+		return s;
+	int result = 0;
+	for( int shift : { 0, 5, 11 } )
+	{
+		int mask = shift == 5 ? 63 : 31;
+		int from = ( s >> shift ) & mask, to = ( d >> shift ) & mask;
+		result |= ( ( from * a + to * ( 32 - a ) ) >> 5 ) << shift;
+	}
+	return result;
+}
+
+static bool checkScaling( bool src16, bool dst16, bool opaque )
+{
+	using namespace os;
+	Bitmap src( 49, 37, src16 ? CS_RGB16 : CS_RGBA32 );
+	Bitmap dst( 83, 39, dst16 ? CS_RGB16 : CS_RGB32, Bitmap::ACCEPT_VIEWS | Bitmap::SHARE_FRAMEBUFFER |
+	            ( opaque ? Bitmap::NO_ALPHA_CHANNEL : 0 ) );
+	View *v = new View( dst.GetBounds(), "stretch" );
+	dst.AddChild( v );
+	dst.Sync();
+	uint8_t *in = src.LockRaster(), *out = dst.LockRaster();
+	const int pitch = dst.GetBytesPerRow();
+	const int size = pitch * 39;
+	std::vector<uint8_t> expected( size, 0x55 );
+	for( int y = 0; y < 37; ++y )
+		for( int x = 0; x < 49; ++x )
+		{
+			uint8_t *row = in + y * src.GetBytesPerRow();
+			uint32_t pixel = ( x * 41u + y * 17u ) * 2654435761u;
+			if( src16 )
+				( (uint16_t *)row )[x] = pixel;
+			else
+			{
+				const unsigned alpha[] = { 0, 1, 7, 8, 127, 128, 247, 248, 254, 255 };
+				( (uint32_t *)row )[x] = ( pixel & 0xffffff ) | ( alpha[( x + y ) % 10] << 24 );
+			}
+		}
+
+	Region tiles[2];
+	for( int y = 0; y < 39; y += 7 )
+		for( int x = 0; x < 83; x += 11 )
+			tiles[( x / 11 + y / 7 ) & 1].Include( IRect( x, y, x + 10, y + 6 ) );
+
+	struct Size { int w, h, dw, dh; };
+	const Size cases[] = { { 39, 18, 78, 36 }, { 19, 9, 76, 36 }, { 44, 32, 22, 16 },
+	                       { 38, 29, 65, 34 }, { 43, 31, 29, 17 }, { 41, 12, 41, 35 },
+	                       { 1, 1, 67, 33 }, { 31, 15, 1, 1 }, { 2, 1, 6, 3 } };
+	for( int mode = 0; mode <= ( src16 ? 0 : 1 ); ++mode )
+		for( auto c : cases )
+		{
+			memset( expected.data(), 0x55, size );
+			int left = c.dw > 50 ? -3 : 2, top = c.dh > 30 ? -1 : 3;
+			Rect srcRect( 2, 3, 1 + c.w, 2 + c.h );
+			Rect dstRect( left, top, left + c.dw - 1, top + c.dh - 1 );
+			for( int y = 0; y < c.dh; ++y )
+				for( int x = 0; x < c.dw; ++x )
+				{
+					if( x + left < 0 || y + top < 0 )
+						continue;
+					int sx = 2 + ( x * ( ( c.w << 16 ) / c.dw ) >> 16 );
+					int sy = 3 + ( y * ( ( c.h << 16 ) / c.dh ) >> 16 );
+					uint8_t *s = in + sy * src.GetBytesPerRow();
+					uint32_t sample = src16 ? COL_TO_RGB32( RGB16_TO_COL( ( (uint16_t *)s )[sx] ) ) : ( (uint32_t *)s )[sx];
+					uint8_t *d = expected.data() + ( y + top ) * pitch;
+					if( dst16 )
+						( (uint16_t *)d )[x + left] = mode ? blend565( 0x5555, sample ) : COL_TO_RGB16( RGB32_TO_COL( sample ) );
+					else
+						( (uint32_t *)d )[x + left] = mode ? blend( 0x55555555, sample, sample >> 24, opaque ) : sample;
+				}
+
+			v->SetDrawingMode( mode ? DM_BLEND : DM_COPY );
+			for( int parts : { 1, 2 } )
+			{
+				memset( out, 0x55, size );
+				for( int i = 0; i < parts; ++i )
+				{
+					if( parts > 1 )
+						v->SetDrawingRegion( tiles[i] );
+					v->DrawBitmap( &src, srcRect, dstRect );
+				}
+				v->ClearDrawingRegion();
+				dst.Sync();
+				if( memcmp( out, expected.data(), size ) )
+				{
+					printf( "scaling mismatch %d/%d opaque %d blend %d %dx%d to %dx%d parts %d\n",
+					        src16, dst16, opaque, mode, c.w, c.h, c.dw, c.dh, parts );
+					return false;
+				}
+			}
+		}
+	src.UnlockRaster();
+	dst.UnlockRaster();
+	return true;
+}
+
+/* The old scaler sampled an input pixel once before writing its copies.
+ * In-place blending must keep that value even across a write to the source. */
+static bool checkInPlace()
+{
+	using namespace os;
+	Bitmap canvas( 25, 2, CS_RGBA32, Bitmap::ACCEPT_VIEWS | Bitmap::SHARE_FRAMEBUFFER );
+	View *v = new View( canvas.GetBounds(), "overlap" );
+	canvas.AddChild( v );
+	canvas.Sync();
+	auto row = (uint32_t *)canvas.LockRaster();
+	uint32_t expected[25];
+	for( int mode = 0; mode < 2; ++mode )
+	{
+		for( int i = 0; i < 25; ++i )
+			row[i] = expected[i] = 0x80000000u + i * 0x070b09;
+		for( int i = 0; i < 10; ++i )
+		{
+			uint32_t sample = expected[6 + i];
+			for( int j = i * 2; j < i * 2 + 2; ++j )
+				expected[j] = mode ? blend( expected[j], sample, 128, false ) : sample;
+		}
+		v->SetDrawingMode( mode ? DM_BLEND : DM_COPY );
+		v->DrawBitmap( &canvas, Rect( 6, 0, 15, 0 ), Rect( 0, 0, 19, 0 ) );
+		canvas.Sync();
+		if( memcmp( row, expected, sizeof( expected ) ) )
+			return false;
+	}
+	canvas.UnlockRaster();
+	return true;
 }
 
 static bool checkMMX()
@@ -362,8 +528,17 @@ int main( int argc, char **argv )
 		puts( "MMX reference comparison failed" );
 		return 1;
 	}
-	if( argc == 1 && !checkServer() )
-		return 1;
+	if( argc == 1 )
+	{
+		if( !checkRows<uint16_t>( selected ) || !checkRows<uint32_t>( pixels::fallback ) ||
+		    !checkRows<uint32_t>( selected ) || !checkServer() || !checkInPlace() )
+			return 1;
+		for( bool source16 : { false, true } )
+			if( !checkScaling( source16, true, false ) || !checkScaling( source16, false, false ) ||
+			    !checkScaling( source16, false, true ) )
+				return 1;
+		puts( "scaled pixels passed" );
+	}
 	if( argc == 2 )
 	{
 		int count = atoi( argv[1] );

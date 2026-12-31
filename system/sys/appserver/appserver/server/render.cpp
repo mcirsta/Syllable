@@ -1169,6 +1169,8 @@ void Layer::DrawBitMap( SrvBitmap * pcBitMap, Rect cSrcRect, Rect cDstRect )
 
 	IRect cISrcRect( cSrcRect );
 	IRect cIDstRect( cDstRect + m_cScrollOffset );
+	if( !cISrcRect.IsValid() )
+		return;
 	bool bScaledBlit = ( cISrcRect.Size() != cIDstRect.Size() );
 
 	/* Only DM_COPY, and DM_BLEND from 32 bits a pixel, give a bitmap another
@@ -1180,6 +1182,8 @@ void Layer::DrawBitMap( SrvBitmap * pcBitMap, Rect cSrcRect, Rect cDstRect )
 		bScaledBlit = false;
 	}
 	
+	if( !cIDstRect.IsValid() )
+		return;
 	if( !pcBitMap->GetBounds().Includes( cISrcRect ) )
 	{
 		fprintf( stderr, "Error: Tried to draw bitmap with source rectangle larger than the bitmap size.\n" );
@@ -1194,6 +1198,14 @@ void Layer::DrawBitMap( SrvBitmap * pcBitMap, Rect cSrcRect, Rect cDstRect )
 	}
 	
 
+	/* Derive the sampling grid only once, even for a fragmented view. */
+	BitmapScale scale;
+	if( bScaledBlit )
+	{
+		scale.origin = cIDstRect.LeftTop() + cTopLeft;
+		scale.dx = ( (uint32_t)( cISrcRect.Width() + 1 ) << 16 ) / ( cIDstRect.Width() + 1 );
+		scale.dy = ( (uint32_t)( cISrcRect.Height() + 1 ) << 16 ) / ( cIDstRect.Height() + 1 );
+	}
 	ENUMCLIPLIST( &pcReg->m_cRects, pcClip )
 	{
 		IRect cRect = cIDstRect & pcClip->m_cBounds;
@@ -1202,7 +1214,7 @@ void Layer::DrawBitMap( SrvBitmap * pcBitMap, Rect cSrcRect, Rect cDstRect )
 		{
 			IRect cDst = cRect + cTopLeft;
 			if( bScaledBlit )
-				pcDstBitmap->m_pcDriver->StretchBitmap( pcDstBitmap, pcBitMap, cISrcRect, cIDstRect + cTopLeft, cDst, m_nDrawingMode );
+				pcDstBitmap->m_pcDriver->StretchBitmap( pcDstBitmap, pcBitMap, cISrcRect, scale, cDst, m_nDrawingMode );
 			else
 				pcDstBitmap->m_pcDriver->BltBitmap( pcDstBitmap, pcBitMap, cRect - cIDstRect.LeftTop() + cISrcRect.LeftTop(), cDst, m_nDrawingMode, 0xff );
 		}

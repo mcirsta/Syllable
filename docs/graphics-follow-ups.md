@@ -35,9 +35,9 @@ per-pixel permission checks. Add a new interface when its first user needs it.
   Keep the guarded pixel checks and the shared-bitmap integration test.
 - [ ] **Blending and text**. Compare alpha endpoints, destination alpha
   and glyph coverage against the existing output before replacing MMX.
-- [ ] **Scaling**. Compare a fixed-point loop with the generated row code
-  in `ddriver.cpp`. Retire the writable executable buffer and its shared lock.
-  Test fragments of a clipped image against the same image drawn in full.
+- [x] **Scaling**. [Stage 2C](renderer-scaling.md) replaces the generated
+  row code and its shared lock with fixed-point sampling and optional
+  SSE2 enlargement. Keep the guard-page and clipped-image comparisons.
 - [x] **Drawing command batching**. [Stage 2B](renderer-batching.md) batches
   compatible layout changes, coalesces damage and sends one visibility
   command per subtree. Keep the pixel, clipping and mouse tests.
