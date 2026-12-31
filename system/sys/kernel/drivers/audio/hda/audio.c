@@ -1,253 +1,208 @@
+/*
+ *
+ *  audio.c - Intel HD Audio driver. Derived from the hda alsa driver
+ *
+ *	Copyright(c) 2006 Arno Klenke
+ *
+ *  Copyright(c) 2004 Intel Corporation. All rights reserved.
+ *
+ *  Copyright (c) 2004 Takashi Iwai <tiwai@suse.de>
+ *                     PeiSen Hou <pshou@realtek.com.tw>
+ *
+ *
+ *
+ *  This program is free software; you can redistribute it and/or modify it
+ *  under the terms of the GNU General Public License as published by the Free
+ *  Software Foundation; either version 2 of the License, or (at your option)
+ *  any later version.
+ *
+ *  This program is distributed in the hope that it will be useful, but WITHOUT
+ *  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ *  FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+ *  more details.
+ *
+ *  You should have received a copy of the GNU General Public License along with
+ *  this program; if not, write to the Free Software Foundation, Inc., 59
+ *  Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ */
+
 #include <posix/errno.h>
+
 #include <kernel/malloc.h>
-//#include <kernel/string.h>
-//#include <kernel/stdlib.h>
+#include <kernel/string.h>
+#include <kernel/stdlib.h>
 #include <kernel/device.h>
 #include <kernel/kdebug.h>
-#include <kernel/string.h>
+#include <kernel/time.h>
+#include <kernel/pci.h>
+#include <kernel/irq.h>
 #include <kernel/semaphore.h>
 #include <kernel/signal.h>
-#include "audio.h"
+#include <kernel/isa_io.h>
 #include <macros.h>
 
-void generic_stream_init( GenericStream_s* psStream, bool bRecord )
+#include "hda.h"
+
+/* hLock serializes writers and control operations. The interrupt takes
+ * only the stream spinlock. Keep user copies and codec setup outside it. */
+void hda_clear( HDAStream_s *s )
 {
-	psStream->bRecord = bRecord;
-	psStream->nSwPtr = 0;
-	atomic_set( &psStream->nHwPtr, 0 );
-	if( bRecord )
-		atomic_set( &psStream->nAvailableFrags, 0 );
-	else
-		atomic_set( &psStream->nAvailableFrags, psStream->pfGetFragNumber( psStream->pDriverData ) );
-	psStream->nPartialBufSize = 0;
-	psStream->bRunning = false;
-	psStream->hWakeup = create_semaphore( "generic_stream_wakeup", 0, 0 );
+	spinlock_saveflags( &s->lock );
+	hda_stop( s );
+	s->nCIV = s->queued = s->partial = s->underruns = s->errors = 0;
+	s->completed = 0;
+	s->paused = s->draining = s->reset = false;
+	spinunlock_restoreflags( &s->lock );
 }
 
-void generic_stream_free( GenericStream_s* psStream )
+int hda_reset_pcm( HDAStream_s *s, int channels, int rate )
 {
-	delete_semaphore( psStream->hWakeup );
+	/* A controller can coast into the next descriptor before STOP.
+	 * Reset LPIB as well as software indices before reusing the ring. */
+	memset( s->pBuffer, 0, s->nFragSize * s->nFragNumber );
+	int rc = hda_set_format( s->psDriver, s, channels, rate, 16 );
+	s->reset = rc < 0;
+	s->nCIV = 0;
+	return rc;
 }
 
-ssize_t generic_stream_write( GenericStream_s* psStream, void* pBuffer, size_t nSize )
+static uint32 hda_progress( HDAStream_s *s )
 {
-	uint8* pSource = pBuffer;
-	size_t nBytesCopied = 0;
-	uint32 nAvailableFrags;
-	
-	
-again:	
-	
-	nAvailableFrags = atomic_read( &psStream->nAvailableFrags );
-	kassertw( nAvailableFrags >= 0 && nAvailableFrags <= psStream->pfGetFragNumber( psStream->pDriverData ) );
-	while( nAvailableFrags == 0 )
+	uint32 bytes = s->nFragSize * s->nFragNumber;
+	uint32 pos = readl( s->nIoBase + HDA_REG_SD_LPIB );
+	uint32 advance = ( pos + bytes - s->nCIV * s->nFragSize ) % bytes;
+	return advance < s->queued ? advance : s->queued;
+}
+
+HDAPosition_s hda_position( HDAStream_s *s )
+{
+	HDAPosition_s pos = { 0 };
+	spinlock_saveflags( &s->lock );
+	uint32 frame = 2 * s->nChannels;
+	uint32 advance = hda_progress( s );
+	pos.observed_us = get_system_time();
+	pos.played = s->completed + advance / frame;
+	pos.queued = ( s->queued + s->partial ) / frame - advance / frame;
+	pos.running = s->bIsActive;
+	pos.underruns = s->underruns;
+	pos.errors = s->errors;
+	spinunlock_restoreflags( &s->lock );
+	return pos;
+}
+
+void hda_pcm_interrupt( HDAStream_s *s )
+{
+	spinlock_saveflags( &s->lock );
+	uint8 status = readb( s->nIoBase + HDA_REG_SD_STS );
+	writeb( status & SD_INT_MASK, s->nIoBase + HDA_REG_SD_STS );
+	if( s->bIsActive )
 	{
-		//printk("Sleep...\n");
-		sleep_on_sem( psStream->hWakeup, INFINITE_TIMEOUT );
-		nAvailableFrags = atomic_read( &psStream->nAvailableFrags );
-		if( nAvailableFrags == 0 && is_signal_pending() )
-			return( nBytesCopied > 0 ? nBytesCopied : -EINTR );
+		if( status & ( SD_INT_DESC_ERR | SD_INT_FIFO_ERR ) )
+			++s->errors;
+		uint32 advance = hda_progress( s );
+		while( s->queued && ( advance >= s->nFragSize || advance == s->queued ) )
+		{
+			uint32 n = s->queued < s->nFragSize ? s->queued : s->nFragSize;
+			s->completed += n / ( 2 * s->nChannels );
+			s->queued -= n;
+			advance -= n;
+			s->nCIV = ( s->nCIV + 1 ) % s->nFragNumber;
+		}
+		if( !s->queued || s->errors )
+		{
+			hda_stop( s );
+			s->reset = true;
+			if( !s->draining )
+				++s->underruns;
+		}
+		wakeup_sem( s->wake, false );
 	}
-	
-	/* Copy data into the buffer */
-	while( ( nSize > 0 ) && ( psStream->nPartialBufSize < psStream->pfGetFragSize( psStream->pDriverData ) ) )
-	{
-		size_t nLeft = psStream->pfGetFragSize( psStream->pDriverData ) - psStream->nPartialBufSize;
-		if( nLeft > nSize )
-			nLeft = nSize;
-		//printk( "Put %i bytes at %i:%i\n", nLeft, (int)psStream->nSwPtr, (int)psStream->nPartialBufSize );
-		uint8* pTarget = psStream->pfGetBuffer( psStream->pDriverData ) + psStream->nSwPtr * psStream->pfGetFragSize( psStream->pDriverData ) + psStream->nPartialBufSize;
-		memcpy_from_user( pTarget, pSource, nLeft );
-		nSize -= nLeft;
-		psStream->nPartialBufSize += nLeft;
-		pSource += nLeft;
-		nBytesCopied += nLeft;
-	}
-	
-	/* We cannot start unless we have a full fragment */
-	if( psStream->nPartialBufSize < psStream->pfGetFragSize( psStream->pDriverData ) )
-		return( nBytesCopied );
-		
-	/* Update software pointer */
-	if( psStream->nSwPtr == ( psStream->pfGetFragNumber( psStream->pDriverData ) - 1 ) )
-		psStream->nSwPtr = 0;
-	else
-		psStream->nSwPtr++;
-	
-	
-	/* We have filled a complete buffer */
-	atomic_dec( &psStream->nAvailableFrags );
-	psStream->nPartialBufSize = 0;
-	
-//	printk( "Software pointer now %i %i\n", (int)psStream->nSwPtr, (int)atomic_read( &psStream->nAvailableFrags ) );
-	
-	
-	/* Start */
-	psStream->pfStart( psStream->pDriverData );
-	psStream->bRunning = true;
-	
-	if( nSize > 0 )
-		goto again;
-		
-	//printk( "Returning %i\n", nBytesCopied );
-	return( nBytesCopied );
+	spinunlock_restoreflags( &s->lock );
 }
 
-ssize_t generic_stream_read( GenericStream_s* psStream, void* pBuffer, size_t nSize )
+/* Submit one period. The last one may contain zero padding which does
+ * not count towards played frames. Sleep atomically with the space check. */
+static int hda_submit( HDAStream_s *s, bool last )
 {
-	uint8* pTarget = pBuffer;
-	size_t nBytesCopied = 0;
-	uint32 nAvailableFrags;
-
-	
-	/* Start stream */
-	psStream->pfStart( psStream->pDriverData );
-	psStream->bRunning = true;
-	
-	
-again:	
-	
-	nAvailableFrags = atomic_read( &psStream->nAvailableFrags );
-	kassertw( nAvailableFrags >= 0 && nAvailableFrags <= psStream->pfGetFragNumber( psStream->pDriverData ) );
-	while( nAvailableFrags == 0 )
+	for( ;; )
 	{
-		//printk("Sleep...\n");
-		sleep_on_sem( psStream->hWakeup, INFINITE_TIMEOUT );
-		nAvailableFrags = atomic_read( &psStream->nAvailableFrags );
-		if( nAvailableFrags == 0 && is_signal_pending() )
-			return( nBytesCopied > 0 ? nBytesCopied : -EINTR );
+		uint32 flags = spinlock_disable( &s->lock );
+		if( s->errors || s->paused )
+		{
+			spinunlock_enable( &s->lock, flags );
+			return s->paused ? -EAGAIN : -EIO;
+		}
+		if( s->reset && s->partial )
+		{
+			spinunlock_enable( &s->lock, flags );
+			int rc = hda_reset_pcm( s, s->nChannels, s->nSampleRate );
+			if( rc < 0 )
+				return rc;
+			continue;
+		}
+		if( s->queued < 5 * s->nFragSize )
+		{
+			if( s->partial )
+			{
+				uint32 slot = ( s->nCIV + s->queued / s->nFragSize ) % s->nFragNumber;
+				uint8 *dest = s->pBuffer + slot * s->nFragSize;
+				memcpy( dest, s->tail, s->partial );
+				memset( dest + s->partial, 0, s->nFragSize - s->partial );
+				s->queued += s->partial;
+				s->partial = 0;
+			}
+			s->draining = last;
+			if( s->queued >= 3 * s->nFragSize || ( last && s->queued ) )
+				hda_start( s );
+			spinunlock_enable( &s->lock, flags );
+			return 0;
+		}
+		int rc = spinunlock_and_suspend( s->wake, &s->lock, flags, 1000000 );
+		if( rc < 0 )
+			return rc;
 	}
-	
-	/* Copy data into the buffer */
-	while( ( nSize > 0 ) && ( psStream->nPartialBufSize < psStream->pfGetFragSize( psStream->pDriverData ) ) )
-	{
-		size_t nLeft = psStream->pfGetFragSize( psStream->pDriverData ) - psStream->nPartialBufSize;
-		if( nLeft > nSize )
-			nLeft = nSize;
-		//printk( "Read %i bytes at %i:%i\n", nLeft, (int)psStream->nSwPtr, (int)psStream->nPartialBufSize );
-		uint8* pSource = psStream->pfGetBuffer( psStream->pDriverData ) + psStream->nSwPtr * psStream->pfGetFragSize( psStream->pDriverData ) + psStream->nPartialBufSize;
-		memcpy_to_user( pTarget, pSource, nLeft );
-		nSize -= nLeft;
-		psStream->nPartialBufSize += nLeft;
-		pTarget += nLeft;
-		nBytesCopied += nLeft;
-	}
-	
-	/* Check if we have only partially copied the buffer */
-	if( psStream->nPartialBufSize < psStream->pfGetFragSize( psStream->pDriverData ) )
-		return( nBytesCopied );
-		
-	/* Update software pointer */
-	if( psStream->nSwPtr == ( psStream->pfGetFragNumber( psStream->pDriverData ) - 1 ) )
-		psStream->nSwPtr = 0;
-	else
-		psStream->nSwPtr++;
-	
-	
-	/* We have filled a complete buffer */
-	atomic_dec( &psStream->nAvailableFrags );
-	psStream->nPartialBufSize = 0;
-	
-	//printk( "Software pointer now %i %i\n", (int)psStream->nSwPtr, (int)atomic_read( &psStream->nAvailableFrags ) );
-	
-	
-	if( nSize > 0 )
-		goto again;
-		
-	//printk( "Returning %i\n", nBytesCopied );
-	return( nBytesCopied );
 }
 
-void generic_stream_fragment_processed( GenericStream_s* psStream )
+int hda_pcm_write( HDAStream_s *s, const uint8 *data, size_t size )
 {
-	/* Read hardware pointer */
-	uint32 nHwPtr = atomic_read( &psStream->nHwPtr );
-	
-	//if( psStream->bRecord )
-		//printk( "Fragment processed HW PTR:%i %i!\n", (int)atomic_read( &psStream->nHwPtr ), (int)atomic_read( &psStream->nAvailableFrags ) );
-	
-	/* Increase hardware pointer */
-	if( nHwPtr == ( psStream->pfGetFragNumber( psStream->pDriverData ) - 1 ) )
-		atomic_set( &psStream->nHwPtr, 0 );
-	else
-		atomic_inc( &psStream->nHwPtr );
-
-	if( (uint32)atomic_read( &psStream->nAvailableFrags ) < psStream->pfGetFragNumber( psStream->pDriverData ) )
-		atomic_inc( &psStream->nAvailableFrags );
-	if( (uint32)atomic_read( &psStream->nAvailableFrags ) == psStream->pfGetFragNumber( psStream->pDriverData ) )
+	if( size % ( 2 * s->nChannels ) || s->paused || s->draining )
+		return -EINVAL;
+	size_t done = 0;
+	while( done < size )
 	{
-		
-		psStream->pfStop( psStream->pDriverData );
-		printk("STOP!\n");
-		psStream->bRunning = false;
+		size_t n = s->nFragSize - s->partial;
+		if( n > size - done )
+			n = size - done;
+		if( memcpy_from_user( s->tail + s->partial, data + done, n ) < 0 )
+			return done ? (int)done : -EFAULT;
+		s->partial += n;
+		if( s->partial == s->nFragSize )
+		{
+			int rc = hda_submit( s, false );
+			if( rc < 0 )
+			{
+				s->partial -= n;
+				return done ? (int)done : rc;
+			}
+		}
+		done += n;
 	}
-	
-	wakeup_sem( psStream->hWakeup, false );
+	return done;
 }
 
-
-uint32 generic_stream_get_delay( GenericStream_s* psStream )
+int hda_drain( HDAStream_s *s )
 {
-	if( !psStream->bRunning )
-		return( 0 );
-		
-	uint32 nValue = psStream->pfGetFragNumber( psStream->pDriverData ) - atomic_read( &psStream->nAvailableFrags );
-	if( nValue > 0 )
+	int rc = hda_submit( s, true );
+	while( rc >= 0 )
 	{
-		nValue *= psStream->pfGetFragSize(psStream->pDriverData );
-		nValue -= psStream->pfGetCurrentPosition( psStream->pDriverData );
+		uint32 flags = spinlock_disable( &s->lock );
+		if( !s->queued || s->errors )
+		{
+			s->draining = false;
+			spinunlock_enable( &s->lock, flags );
+			return s->errors ? -EIO : 0;
+		}
+		rc = spinunlock_and_suspend( s->wake, &s->lock, flags, 1000000 );
 	}
-	nValue += psStream->nPartialBufSize;
-	
-	return( nValue );
+	return rc;
 }
-
-void generic_stream_clear( GenericStream_s* psStream )
-{
-	psStream->nSwPtr = 0;
-	atomic_set( &psStream->nHwPtr, 0 );
-	if( psStream->bRecord )
-		atomic_set( &psStream->nAvailableFrags, 0 );
-	else
-		atomic_set( &psStream->nAvailableFrags, psStream->pfGetFragNumber( psStream->pDriverData ) );
-	psStream->nPartialBufSize = 0;
-	psStream->bRunning = false;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

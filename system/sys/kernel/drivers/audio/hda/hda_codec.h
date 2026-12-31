@@ -422,12 +422,7 @@ typedef struct
 	int nMaxResolution;
 } HDACardInfo_s;
 
-typedef struct
-{
-	int nChannels;
-	int nSampleRate;
-	int nResolution;
-} HDAFormat_s;
+#include <syllable/hda.h>
 
 typedef struct
 {
@@ -439,33 +434,4 @@ typedef struct
 	uint32 nResult;
 } HDACmd_s;
 
-enum
-{
-	HDA_GET_CARD_INFO = 10000,
-	HDA_SET_FORMAT,
-	HDA_GET_BUFFER_SIZE,
-	HDA_GET_DELAY,
-	HDA_CLEAR,
-	HDA_GET_NODE,
-	HDA_GET_OUTPUT_PATH,
-	HDA_CODEC_SEND_CMD,
-	HDA_CODEC_READ
-};
-
 #endif
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

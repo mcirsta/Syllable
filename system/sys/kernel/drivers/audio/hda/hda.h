@@ -29,7 +29,8 @@
 #ifndef _HDA_H_
 #define _HDA_H_
 
-#include "audio.h"
+#include <kernel/spinlock.h>
+#define AUDIO_NAME_LENGTH 255
 
 #include "hda_codec.h"
 
@@ -201,14 +202,20 @@ typedef struct
 	uint32 nIoBase;
 	uint32 nIRQMask;
 	
-	GenericStream_s sGeneric;
+	SpinLock_s lock;
+	sem_id wake;
+	uint32 queued, partial, underruns, errors;
+	uint64 completed;
+	bool paused, draining, reset;
+	uint8 tail[HDA_MAX_FRAG_SIZE];
 } HDAStream_s;
 
 typedef struct _HDAAudioDriver
 {
 	int nDeviceID;
 	char zName[AUDIO_NAME_LENGTH];
-	sem_id hLock;
+	sem_id hLock, response;
+	SpinLock_s commandLock;
 	PCI_Info_s sPCI;
 	int nOpenCount;
 	int nIRQHandle;
@@ -238,20 +245,5 @@ int hda_send_cmd( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nDirect
 				int nVerb, int nPara );
 uint32 hda_get_response( HDAAudioDriver_s* psDriver );
 
+#include "audio.h"
 #endif
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

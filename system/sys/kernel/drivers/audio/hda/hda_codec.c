@@ -90,12 +90,10 @@ static int hda_get_subnodes( HDAAudioDriver_s* psDriver, int nCodec, int nNode, 
 static int hda_unmute_output( HDAAudioDriver_s* psDriver, int nCodec, int nNode )
 {
 	HDANode_s* psNode = &psDriver->pasNodes[nNode-psDriver->nNodesStart];
+	if( !( psNode->nWidCaps & AC_WCAP_OUT_AMP ) ) return 0;
 	uint32 nVal = ( psNode->nAmpOutCaps & AC_AMPCAP_NUM_STEPS) >> AC_AMPCAP_NUM_STEPS_SHIFT;
 	uint32 nOfs = ( psNode->nAmpOutCaps & AC_AMPCAP_OFFSET) >> AC_AMPCAP_OFFSET_SHIFT;
-	//printk( "Unmute output of node %i (%i, %i)\n", nNode, nVal, nOfs );
-	//if( nVal >= nOfs )
-	//	nVal -= nOfs;
-	nVal /= 2;
+	nVal = nOfs < nVal ? nOfs : nVal;
 	nVal |= AC_AMP_SET_LEFT | AC_AMP_SET_RIGHT | AC_AMP_SET_OUTPUT;
 	
 	hda_send_cmd( psDriver, nCodec, nNode, 0, AC_VERB_SET_AMP_GAIN_MUTE, nVal );
@@ -108,11 +106,8 @@ static int hda_unmute_output( HDAAudioDriver_s* psDriver, int nCodec, int nNode 
 static int hda_unmute_input( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nInput )
 {
 	HDANode_s* psNode = &psDriver->pasNodes[nNode-psDriver->nNodesStart];
+	if( !( psNode->nWidCaps & AC_WCAP_IN_AMP ) ) return 0;
 	uint32 nVal = ( psNode->nAmpInCaps & AC_AMPCAP_NUM_STEPS) >> AC_AMPCAP_NUM_STEPS_SHIFT;
-	uint32 nOfs = ( psNode->nAmpInCaps & AC_AMPCAP_OFFSET) >> AC_AMPCAP_OFFSET_SHIFT;
-	//printk( "Unmute input %i of node %i (%i, %i)\n", nInput, nNode, nVal, nOfs );	
-	//if( nVal >= nOfs )
-		//nVal -= nOfs;
 	nVal /= 2;
 	nVal |= AC_AMP_SET_LEFT | AC_AMP_SET_RIGHT | AC_AMP_SET_INPUT /*| ( nInput << AC_AMP_SET_INDEX_SHIFT )*/;
 	hda_send_cmd( psDriver, nCodec, nNode, 0, AC_VERB_SET_AMP_GAIN_MUTE, nVal );

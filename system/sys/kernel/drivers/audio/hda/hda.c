@@ -102,9 +102,11 @@ int hda_send_cmd( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nDirect
 	nWp %= HDA_MAX_CORB_ENTRIES;
 	
 	//printk( "Write pointer %x\n", nWp );
+	spinlock_saveflags( &psDriver->commandLock );
 	psDriver->sRirb.nCmds++;
 	psDriver->sCorb.pBuf[nWp] = nVal;
-	writel( nWp, psDriver->nBaseAddr + HDA_REG_CORBWP );
+	writew( nWp, psDriver->nBaseAddr + HDA_REG_CORBWP );
+	spinunlock_restoreflags( &psDriver->commandLock );
 	
 	UNLOCK( psDriver->hLock );
 	
@@ -145,21 +147,21 @@ void hda_update_rirb( HDAAudioDriver_s* psDriver )
 
 uint32 hda_get_response( HDAAudioDriver_s* psDriver )
 {
-	int nTimeout = 50;
 	for( ;; )
 	{
-		if( !nTimeout-- )
+		uint32 flags = spinlock_disable( &psDriver->commandLock );
+		if( !psDriver->sRirb.nCmds )
+		{
+			uint32 result = psDriver->sRirb.nResult;
+			spinunlock_enable( &psDriver->commandLock, flags );
+			return result;
+		}
+		if( spinunlock_and_suspend_ex( psDriver->response, &psDriver->commandLock, flags, SEM_NOSIG, 50000 ) < 0 )
 		{
 			printk( "HDA: Timeout waiting for response!\n" );
 			return 0;
 		}
-		if( psDriver->sRirb.nCmds == 0 )
-		{
-			return( psDriver->sRirb.nResult );
-		}
-		snooze( 1000 );
 	}
-	return( 0 );
 }
 
 /* Streams */
@@ -172,7 +174,7 @@ static status_t hda_check_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStr
 		return( -1 );
 		
 	/* Check if we support the number of channels */
-	if( nChannels < 2 )
+	if( nChannels < 2 || nChannels > 16 || nChannels % 2 )
 		return( -1 );
 		
 	if( nChannels > psDriver->nOutputPaths * 2 )
@@ -209,7 +211,7 @@ static status_t hda_check_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStr
 	return( 0 );
 }
 
-static status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int nChannels, int nSampleRate, int nResolution )
+status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int nChannels, int nSampleRate, int nResolution )
 {
 	int nTimeout;
 	uint8 nVal;
@@ -241,6 +243,7 @@ static status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStrea
 	while( !( ( nVal = readb( psStream->nIoBase + HDA_REG_SD_CTL ) ) & SD_CTL_STREAM_RESET ) && --nTimeout )
 	;
 	
+	if( !nTimeout ) { UNLOCK( psDriver->hLock ); return -EIO; }
 	nVal &= ~SD_CTL_STREAM_RESET;
 	writeb( nVal, psStream->nIoBase + HDA_REG_SD_CTL );
 	
@@ -248,6 +251,8 @@ static status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStrea
 	while( ( ( nVal = readb( psStream->nIoBase + HDA_REG_SD_CTL ) ) & SD_CTL_STREAM_RESET ) && --nTimeout )
 	;
 	
+	if( !nTimeout ) { UNLOCK( psDriver->hLock ); return -EIO; }
+
 	/* Stream tag */
 	writel( ( readl( psStream->nIoBase + HDA_REG_SD_CTL ) &~ SD_CTL_STREAM_TAG_MASK )
 			| ( psStream->nStreamTag << SD_CTL_STREAM_TAG_SHIFT ), psStream->nIoBase + HDA_REG_SD_CTL );
@@ -281,9 +286,10 @@ static status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStrea
 		{
 			hda_send_cmd( psDriver, 0, psPath->nDacNode, 0, AC_VERB_SET_CHANNEL_STREAMID,
 						( psStream->nStreamTag << 4 ) | nCh );
-			snooze( 1000 );
+			hda_get_response( psDriver );
 			hda_send_cmd( psDriver, 0, psPath->nDacNode, 0, AC_VERB_SET_STREAM_FORMAT,
 						nFormat );
+			hda_get_response( psDriver );
 		}
 	}
 	
@@ -297,24 +303,10 @@ static status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStrea
 
 static status_t hda_create_buffers( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int nChannels, int nSampleRate, int nResolution )
 {
-	/* Set fragments */
-	psStream->nFragSize = HDA_MAX_FRAG_SIZE / 2;
+	/* Keep the hardware ring much larger than the queued window. */
+	psStream->nFragSize = HDA_MAX_FRAG_SIZE / ( 2 * nChannels * 128 ) * ( 2 * nChannels * 128 );
 	psStream->nFragNumber = HDA_MAX_FRAGS;
-	
-	/* Align fragment size */
-	psStream->nFragSize /= 2 * nChannels;
-	psStream->nFragSize *= 2 * nChannels;
-	
-	int nShift = 0;
-	while( psStream->nFragSize )
-	{
-		psStream->nFragSize >>= 1;
-		nShift++;
-	}
-	psStream->nFragSize = 1 << nShift;
-	
-	printk( "Frag size %i Frag number %i\n", psStream->nFragSize, psStream->nFragNumber );
-	
+
 	/* Delete areas */
 	if( psStream->hBufArea > -1 )
 		delete_area( psStream->hBufArea );
@@ -324,6 +316,8 @@ static status_t hda_create_buffers( HDAAudioDriver_s* psDriver, HDAStream_s* psS
 	/* Create sgd table */
 	uint8* pAddress = NULL;
 	psStream->hSgdArea = create_area( "hda_dma", (void**)&pAddress, PAGE_SIZE, PAGE_SIZE, AREA_FULL_ACCESS | AREA_KERNEL, AREA_CONTIGUOUS );
+	if( psStream->hSgdArea < 0 )
+		return -ENOMEM;
 	psStream->pasSgTable = (volatile struct hda_sgd_table*)pAddress;
 	memset( pAddress, 0, sizeof( struct hda_sgd_table ) * psStream->nFragNumber );
 	
@@ -336,6 +330,8 @@ static status_t hda_create_buffers( HDAAudioDriver_s* psDriver, HDAStream_s* psS
 	/* Create audio buffer */
 	psStream->pBuffer = NULL;
 	psStream->hBufArea = create_area( "hda_buf", (void**)&psStream->pBuffer, PAGE_SIZE * psStream->nPageNumber, PAGE_SIZE * psStream->nPageNumber, AREA_FULL_ACCESS | AREA_KERNEL, AREA_CONTIGUOUS );
+	if( psStream->hBufArea < 0 )
+		return -ENOMEM;
 	memset( psStream->pBuffer, 0,  PAGE_SIZE * psStream->nPageNumber );
 	uint32 nPhysAddr;
 	get_area_physical_address( psStream->hBufArea, &nPhysAddr );
@@ -349,7 +345,6 @@ static status_t hda_create_buffers( HDAAudioDriver_s* psDriver, HDAStream_s* psS
 		psStream->pasSgTable[i].flags = 0x01;
 		psStream->pasSgTable[i].addr = nPhysAddr;
 		psStream->pasSgTable[i].addr_high = 0;
-		printk( "SG: %i -> 0x%x\n", i, (uint)nPhysAddr );
 		nPhysAddr += psStream->nFragSize;
 	}
 	
@@ -360,37 +355,7 @@ static status_t hda_create_buffers( HDAAudioDriver_s* psDriver, HDAStream_s* psS
 	psStream->nLVI = psStream->nFragNumber - 1;
 	psStream->nCIV = 0;
 	
-	generic_stream_clear( &psStream->sGeneric );
-	
-	return( 0 );
-}
-
-
-uint32 hda_get_frag_size( void* pDriverData )
-{
-	HDAStream_s* psStream = pDriverData;
-	return( psStream->nFragSize );
-}
-
-uint32 hda_get_frag_number( void* pDriverData )
-{
-	HDAStream_s* psStream = pDriverData;
-	return( psStream->nFragNumber );
-}
-
-uint8* hda_get_buffer( void* pDriverData )
-{
-	HDAStream_s* psStream = pDriverData;
-	return( psStream->pBuffer );
-}
-
-uint32 hda_get_current_position( void* pDriverData )
-{
-	HDAStream_s* psStream = pDriverData;
-	HDAAudioDriver_s* psDriver = psStream->psDriver;
-	uint32 nPos = readl( psStream->nIoBase + HDA_REG_SD_LPIB );
-	nPos %= psStream->nFragSize;
-	return( nPos );
+	return 0;
 }
 
 status_t hda_start( void* pDriverData )
@@ -399,7 +364,6 @@ status_t hda_start( void* pDriverData )
 	HDAAudioDriver_s* psDriver = psStream->psDriver;
 	if( !psStream->bIsActive )
 	{
-		printk( "Start!\n" );
 		psStream->bIsActive = true;
 		writeb( readb( psDriver->nBaseAddr + HDA_REG_INTCTL ) | psStream->nIRQMask,
 			psDriver->nBaseAddr + HDA_REG_INTCTL );
@@ -421,22 +385,8 @@ void hda_stop( void* pDriverData )
 			psStream->nIoBase + HDA_REG_SD_CTL );
 		writeb( readb( psDriver->nBaseAddr + HDA_REG_INTCTL ) & ~psStream->nIRQMask,
 			psDriver->nBaseAddr + HDA_REG_INTCTL );
-		printk( "stoped!\n" );
+		readb( psStream->nIoBase + HDA_REG_SD_CTL );
 	}
-}
-
-
-static void hda_clear( HDAAudioDriver_s* psDriver, HDAStream_s* psStream )
-{
-	LOCK( psDriver->hLock );
-	
-	hda_stop( psStream );
-	
-	// FIXME: We need to reset the playback pointer somehow!
-	
-	UNLOCK( psDriver->hLock );
-	
-	generic_stream_clear( &psStream->sGeneric );
 }
 
 
@@ -450,15 +400,16 @@ status_t hda_open( void *pNode, uint32 nFlags, void **pCookie )
 	{
 		/* This means that the application wants to read/write from the device
 		and not just use the ioctl commands for the mixer */
+		LOCK( psStream->psDriver->hLock );
 		if( psStream->bIsLocked )
 		{
-			printk( "Error: hda_open() stream already used\n" );
+			UNLOCK( psStream->psDriver->hLock );
 			return( -EBUSY );
 		}
 		psStream->bIsLocked = true;
 		psStream->hBufArea = -1;
 		psStream->hSgdArea = -1;
-		generic_stream_init( &psStream->sGeneric, psStream->bIsRecord );
+		UNLOCK( psStream->psDriver->hLock );
 		*((int*)pCookie) = 1;
 		printk( "hda_open() for writing\n" );
 	}
@@ -479,11 +430,9 @@ status_t hda_close( void *pNode, void *pCookie )
 	
 	if( (int)pCookie == 1 )
 	{
-		/* Stop playback */
-		hda_stop( psStream );
-	
-		// TODO: Reset
-	
+		LOCK( psStream->psDriver->hLock );
+		hda_clear( psStream );
+
 		/* Delete areas */
 		if( psStream->hBufArea > -1 )
 			delete_area( psStream->hBufArea );
@@ -493,8 +442,8 @@ status_t hda_close( void *pNode, void *pCookie )
 		psStream->hBufArea = psStream->hSgdArea = -1;
 		
 			
-		generic_stream_free( &psStream->sGeneric );
 		psStream->bIsLocked = false;
+		UNLOCK( psStream->psDriver->hLock );
 		printk( "hda_close() for writing\n");
 	} else
 		printk( "hda_close() for reading\n");
@@ -503,24 +452,18 @@ status_t hda_close( void *pNode, void *pCookie )
 }
 
 
-int	hda_read( void* pNode, void* pCookie, off_t nPosition, void* pBuffer, size_t nSize )
+int hda_write( void *node, void *cookie, off_t offset, const void *data, size_t size )
 {
-	HDAStream_s* psStream = pNode;
-	/* Opened for the mixer only, or no format set yet: there is no buffer */
-	if( !psStream->bIsRecord || (int)pCookie != 1 || psStream->hBufArea < 0 )
-		return( -EINVAL );
-	return( generic_stream_read( &psStream->sGeneric, (void*)pBuffer, nSize ) );
+	HDAStream_s *s = node;
+	if( (int)cookie != 1 )
+		return -EINVAL;
+	LOCK( s->psDriver->hLock );
+	int rc = s->hBufArea < 0 ? -EINVAL : hda_pcm_write( s, data, size );
+	UNLOCK( s->psDriver->hLock );
+	return rc;
 }
 
-int	hda_write( void* pNode, void* pCookie, off_t nPosition, const void* pBuffer, size_t nSize )
-{
-	HDAStream_s* psStream = pNode;
-	if( (int)pCookie != 1 || psStream->hBufArea < 0 )
-		return( -EINVAL );
-	return( generic_stream_write( &psStream->sGeneric, (void*)pBuffer, nSize ) );
-}
-
-status_t hda_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bool bFromKernel )
+static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bool bFromKernel )
 {
 	HDAStream_s* psStream = pNode;
 	HDAAudioDriver_s* psDriver = psStream->psDriver;
@@ -552,15 +495,24 @@ status_t hda_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bo
 		{
 			HDAFormat_s sFormat;
 			int nError;
-			memcpy_from_user( &sFormat, pArgs, sizeof( sFormat ) );
+			if( psStream->hBufArea >= 0 )
+				return -EBUSY;
+			if( memcpy_from_user( &sFormat, pArgs, sizeof( sFormat ) ) < 0 )
+				return -EFAULT;
 			
 			nError = hda_check_format( psStream->psDriver, psStream, sFormat.nChannels, sFormat.nSampleRate, sFormat.nResolution );
 			if( nError < 0 )
 				return( nError );
 			nError = hda_create_buffers( psStream->psDriver, psStream, sFormat.nChannels, sFormat.nSampleRate, sFormat.nResolution );
 			if( nError < 0 )
-				return( nError );
-			return( hda_set_format( psStream->psDriver, psStream, sFormat.nChannels, sFormat.nSampleRate, sFormat.nResolution ) );
+				return nError;
+			nError = hda_reset_pcm( psStream, sFormat.nChannels, sFormat.nSampleRate );
+			if( nError < 0 )
+			{
+				delete_area( psStream->hBufArea );
+				psStream->hBufArea = -1;
+			}
+			return nError;
 		}
 		break;
 		case HDA_GET_BUFFER_SIZE:
@@ -570,18 +522,30 @@ status_t hda_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bo
 			memcpy_to_user( pArgs, &nBufferSize, sizeof( uint32 ) );
 		}
 		break;
+		case HDA_POSITION:
 		case HDA_GET_DELAY:
 		{
-			//printk( "Get Delay\n");
-			uint32 nValue = generic_stream_get_delay( &psStream->sGeneric );
-			memcpy_to_user( pArgs, &nValue, sizeof( uint32 ) );
+			HDAPosition_s pos = hda_position( psStream );
+			if( nCommand == HDA_POSITION )
+				return memcpy_to_user( pArgs, &pos, sizeof( pos ) );
+			uint32 delay = pos.queued * 2 * psStream->nChannels;
+			return memcpy_to_user( pArgs, &delay, sizeof( delay ) );
 		}
-		break;
 		case HDA_CLEAR:
-		{
-			hda_clear( psDriver, psStream );
-		}
-		break;
+			hda_clear( psStream );
+			return hda_reset_pcm( psStream, psStream->nChannels, psStream->nSampleRate );
+		case HDA_PAUSE:
+		case HDA_RESUME:
+			spinlock_saveflags( &psStream->lock );
+			psStream->paused = nCommand == HDA_PAUSE;
+			if( psStream->paused )
+				hda_stop( psStream );
+			else if( psStream->queued )
+				hda_start( psStream );
+			spinunlock_restoreflags( &psStream->lock );
+			return 0;
+		case HDA_DRAIN:
+			return hda_drain( psStream );
 		case HDA_GET_NODE:
 		{
 			HDANode_s* psNode = ( HDANode_s* )pArgs;
@@ -618,11 +582,24 @@ status_t hda_ioctl( void *pNode, void *pCookie, uint32 nCommand, void *pArgs, bo
 }
 
 
+status_t hda_ioctl( void *node, void *cookie, uint32 cmd, void *args, bool kernel )
+{
+	HDAStream_s *s = node;
+	bool pcm = ( cmd >= HDA_SET_FORMAT && cmd <= HDA_CLEAR ) || ( cmd >= HDA_POSITION && cmd <= HDA_DRAIN );
+	if( pcm && (int)cookie != 1 )
+		return -EINVAL;
+	LOCK( s->psDriver->hLock );
+	int rc = pcm && cmd != HDA_SET_FORMAT && s->hBufArea < 0 ? -EINVAL :
+		hda_control( node, cookie, cmd, args, kernel );
+	UNLOCK( s->psDriver->hLock );
+	return rc;
+}
+
 DeviceOperations_s g_sOperations = {
 	hda_open,
 	hda_close,
 	hda_ioctl,
-	hda_read,
+	NULL,
 	hda_write
 };
 
@@ -643,16 +620,8 @@ static void hda_init_stream( HDAAudioDriver_s* psDriver, int nChannel, char* pzN
 	psDriver->sStream[nChannel].nSampleRate = 48000;
 	sprintf( psDriver->sStream[nChannel].zName, "%s %s", psDriver->zName, pzName );
 	
-	/* Create generic output interface */
-	GenericStream_s* psGeneric = &psDriver->sStream[nChannel].sGeneric;
-	psGeneric->pfGetFragSize = hda_get_frag_size;
-	psGeneric->pfGetFragNumber = hda_get_frag_number;
-	psGeneric->pfGetBuffer = hda_get_buffer;
-	psGeneric->pfGetCurrentPosition = hda_get_current_position;
-	psGeneric->pfStart = hda_start;
-	psGeneric->pfStop = hda_stop;
-	psGeneric->pDriverData = &psDriver->sStream[nChannel];
-	
+	spinlock_init( &psDriver->sStream[nChannel].lock, "hda_pcm" );
+
 	/* Create node */
 	char zNodePath[PATH_MAX];
 	sprintf( zNodePath, "audio/hda_%i_%s", psDriver->sPCI.nHandle, pzName );
@@ -668,33 +637,6 @@ static void hda_init_stream( HDAAudioDriver_s* psDriver, int nChannel, char* pzN
 }
 
 /* Interrupts */
-void hda_stream_interrupt( HDAAudioDriver_s* psDriver, HDAStream_s* psStream )
-{
-	uint32 nPos = readl( psStream->nIoBase + HDA_REG_SD_LPIB );
-	uint8 nCIV;
-	//printk( "Position %i\n", nPos );
-	nPos /= psStream->nFragSize;
-	nCIV = nPos;
-	//printk( "CIV %i %i\n", psStream->nCIV, nCIV );
-	/* Compare CIV with saved value */
-	while( nCIV != psStream->nCIV )
-	{
-		/* Increase CIV and LVI */
-		psStream->nCIV++;
-		psStream->nCIV &= HDA_LVI_MASK;
-
-		//psStream->nLVI++;
-		//psStream->nLVI &= HDA_LVI_MASK;
-		/* Tell the generic output */
-		generic_stream_fragment_processed( &psStream->sGeneric );
-	}	
-	
-	//printk( "CIV now at %i, LVI at %i\n", psStream->nCIV,  psStream->nLVI);
-	
-	/* Update LVI */
-	//writew( psStream->nLVI, psStream->nIoBase + HDA_REG_SD_LVI );		
-}
-
 int hda_interrupt( int irq, void *dev_id, SysCallRegs_s *regs )
 {
 	HDAAudioDriver_s* psDriver = dev_id;
@@ -712,19 +654,23 @@ int hda_interrupt( int irq, void *dev_id, SysCallRegs_s *regs )
 		HDAStream_s* psStream = &psDriver->sStream[i];
 		if( !( nStatus & ( psStream->nIRQMask ) ) )
 			continue;
-		//printk( "%x\n", readb( psStream->nIoBase + HDA_REG_SD_STS ) );
-		writeb( SD_INT_MASK, psStream->nIoBase + HDA_REG_SD_STS );
-		hda_stream_interrupt( psDriver, psStream );
+		hda_pcm_interrupt( psStream );
 	}
-	
+
 	/* Check RIRB status */
 	nStatus = readb( psDriver->nBaseAddr + HDA_REG_RIRBSTS );
 	if( nStatus & RIRB_INT_MASK )
 	{
 		//printk( "Got RIRB interrupt!\n" );
-		if( nStatus & RIRB_INT_RESPONSE )
-			hda_update_rirb( psDriver );
 		writeb( RIRB_INT_MASK, psDriver->nBaseAddr + HDA_REG_RIRBSTS );
+		if( nStatus & RIRB_INT_RESPONSE )
+		{
+			spinlock_saveflags( &psDriver->commandLock );
+			hda_update_rirb( psDriver );
+			if( !psDriver->sRirb.nCmds )
+				wakeup_sem( psDriver->response, false );
+			spinunlock_restoreflags( &psDriver->commandLock );
+		}
 	}
 	
 	return( 0 );
@@ -832,6 +778,17 @@ static status_t hda_init( int nDeviceID, PCI_Info_s sPCI, char* zName )
 		return( -ENOMEM );
 	}
 	
+	/* Both command rings and the PCM stream use bus-master DMA. */
+	uint16 nEnable = PCI_COMMAND_MASTER | PCI_COMMAND_MEMORY;
+	uint16 nCommand = g_psBus->read_pci_config( sPCI.nBus, sPCI.nDevice, sPCI.nFunction, PCI_COMMAND, 2 );
+	g_psBus->write_pci_config( sPCI.nBus, sPCI.nDevice, sPCI.nFunction, PCI_COMMAND, 2, nCommand | nEnable );
+	nCommand = g_psBus->read_pci_config( sPCI.nBus, sPCI.nDevice, sPCI.nFunction, PCI_COMMAND, 2 );
+	if( nCommand == 0xffff || ( nCommand & nEnable ) != nEnable )
+	{
+		kfree( psDriver );
+		return -EIO;
+	}
+
 	psDriver->nDeviceID = nDeviceID;
 	psDriver->sPCI = sPCI;
 	strcpy( psDriver->zName, zName );
@@ -843,7 +800,12 @@ static status_t hda_init( int nDeviceID, PCI_Info_s sPCI, char* zName )
 		
 	/* Remap registers. Be careful with page alignment */
 	psDriver->hBaseArea = create_area( "hda_mmio", &pAddr, PAGE_SIZE, PAGE_SIZE, AREA_KERNEL | AREA_ANY_ADDRESS, AREA_NO_LOCK );
-	remap_area( psDriver->hBaseArea, (void*)( ( sPCI.u.h0.nBase0 & PCI_ADDRESS_MEMORY_32_MASK ) & PAGE_MASK ) ); 
+	if( psDriver->hBaseArea < 0 || remap_area( psDriver->hBaseArea, (void*)( ( sPCI.u.h0.nBase0 & PCI_ADDRESS_MEMORY_32_MASK ) & PAGE_MASK ) ) < 0 )
+	{
+		if( psDriver->hBaseArea >= 0 ) delete_area( psDriver->hBaseArea );
+		kfree( psDriver );
+		return -EIO;
+	}
 	psDriver->nBaseAddr = (uint32)pAddr + ( ( sPCI.u.h0.nBase0 & PCI_ADDRESS_MEMORY_32_MASK ) - ( ( sPCI.u.h0.nBase0 & PCI_ADDRESS_MEMORY_32_MASK ) & PAGE_MASK ) );
 	
 	{
@@ -878,18 +840,28 @@ static status_t hda_init( int nDeviceID, PCI_Info_s sPCI, char* zName )
 	}
 	
 	
-	/* Enable interrupts */
-	hda_init_irq( psDriver );
-
-	/* Allocate and initialize command buffer */
+	spinlock_init( &psDriver->commandLock, "hda_commands" );
+	psDriver->response = create_semaphore( "hda_response", 0, 0 );
+	psDriver->hLock = create_semaphore( "hda_lock", 1, SEM_RECURSIVE );
 	psDriver->hCmdBufArea = create_area( "hda_cmd_buf", (void**)&psDriver->pCmdBufAddr, PAGE_SIZE, PAGE_SIZE, AREA_KERNEL | AREA_FULL_ACCESS, AREA_CONTIGUOUS );
+	psDriver->sStream[0].wake = create_semaphore( "hda_pcm", 0, 0 );
+	if( psDriver->hLock < 0 || psDriver->response < 0 || psDriver->sStream[0].wake < 0 || psDriver->hCmdBufArea < 0 )
+		goto fail;
+	if( claim_device( nDeviceID, sPCI.nHandle, zName, DEVICE_AUDIO ) != 0 )
+		goto fail;
+	psDriver->nIRQHandle = request_irq( sPCI.u.h0.nInterruptLine, hda_interrupt, NULL, SA_SHIRQ, "hda_audio", psDriver );
+	if( psDriver->nIRQHandle < 0 )
+	{
+		release_device( sPCI.nHandle );
+		goto fail;
+	}
+	set_device_data( sPCI.nHandle, psDriver );
+	hda_init_irq( psDriver );
 	hda_init_cmd_buf( psDriver );
-	
-	/* Disable position buffer */
 	writel( 0, psDriver->nBaseAddr + HDA_REG_DPLBASE );
 	writel( 0, psDriver->nBaseAddr + HDA_REG_DPUBASE );
-	
-	
+	hda_initialize_codec( psDriver, 0 );
+
 	/* Init streams */
 	if( sPCI.nVendorID == 0x10b9 )
 		hda_init_stream( psDriver, 0, "pcm", 0x120, 1 << 5, false, false );
@@ -897,26 +869,16 @@ static status_t hda_init( int nDeviceID, PCI_Info_s sPCI, char* zName )
 		hda_init_stream( psDriver, 0, "hdmi", 0x80, 1 << 0, false, false );
 	else 
 		hda_init_stream( psDriver, 0, "pcm", 0x100, 1 << 4, false, false );
-	
-	if ( claim_device( nDeviceID, sPCI.nHandle, zName, DEVICE_AUDIO ) != 0 )
-	{
-		kfree( psDriver );
-		return( -EIO );
-	}
-	
-	
-	set_device_data( sPCI.nHandle, psDriver );
-		
-	/* Request irq */
-	psDriver->nIRQHandle = request_irq( sPCI.u.h0.nInterruptLine, hda_interrupt, NULL, SA_SHIRQ, "hda_audio", psDriver );	
-	
-	/* Create lock */
-	psDriver->hLock = create_semaphore( "hda_lock", 1, SEM_RECURSIVE );
-	
-	/* Initialize codec */
-	hda_initialize_codec( psDriver, 0 );
-	
-	return( 0 );
+	return 0;
+
+fail:
+	if( psDriver->sStream[0].wake >= 0 ) delete_semaphore( psDriver->sStream[0].wake );
+	if( psDriver->hLock >= 0 ) delete_semaphore( psDriver->hLock );
+	if( psDriver->response >= 0 ) delete_semaphore( psDriver->response );
+	if( psDriver->hCmdBufArea >= 0 ) delete_area( psDriver->hCmdBufArea );
+	delete_area( psDriver->hBaseArea );
+	kfree( psDriver );
+	return -EIO;
 }
 
 /*****************************************************************************
@@ -957,7 +919,6 @@ status_t device_init( int nDeviceID )
 			}
 		}
 	}
-	end:
 
 	if ( !bDevFound )
 	{
@@ -1061,9 +1022,14 @@ status_t device_resume( int nDeviceID, int nDeviceHandle, void* pData )
 void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
 {
 	HDAAudioDriver_s* psDriver = pPrivateData;
+	/* Stop controller DMA before giving the command buffer back. */
+	writeb( 0, psDriver->nBaseAddr + HDA_REG_CORBCTL );
+	writeb( 0, psDriver->nBaseAddr + HDA_REG_RIRBCTL );
+	writel( 0, psDriver->nBaseAddr + HDA_REG_INTCTL );
 	/* Release IRQ */
 	release_irq( psDriver->sPCI.u.h0.nInterruptLine, psDriver->nIRQHandle );
-	/* Delete area */
+	for( int i = 0; i < psDriver->nNumStreams; ++i )
+		delete_semaphore( psDriver->sStream[i].wake );
 	delete_area( psDriver->hBaseArea );
 	/* Delete area */
 	delete_area( psDriver->hCmdBufArea );
@@ -1071,6 +1037,7 @@ void device_release( int nDeviceID, int nDeviceHandle, void* pPrivateData )
 	release_device( psDriver->sPCI.nHandle );
 	/* Delete private data */
 	delete_semaphore( psDriver->hLock );
+	delete_semaphore( psDriver->response );
 	if( psDriver->pasNodes != NULL )
 		kfree( psDriver->pasNodes );
 	kfree( psDriver );
