@@ -85,6 +85,10 @@ timing changes alone do not justify another implementation.
 - **Discarded ports.** The VLC and MPlayer ports are retired. Their old
   Builder recipes and patches remain historical references. Build future
   native players on the shared playback platform.
+- [x] **Local decoding and seeking**. [Stage 3B](playback.md) adds
+  FFmpeg 9.1, a bounded queue and reusable frame references. Both CPU
+  profiles passed the manual QEMU and Hyper-V checks. Resolve optimized
+  shared linking and image size before shipping the engine.
 - [ ] **High-performance video player** (item 150). Port the media server
   and `system/sys/media/drivers/screen/screen.cpp`. First play through its
   shared bitmap path. Measure conversion, scaling, frame drops, CPU time

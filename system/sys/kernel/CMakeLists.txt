@@ -1686,6 +1686,7 @@ if(SYLLABLE_USERLAND)
                 VERBATIM)
             add_custom_target(disk_program_${name} ALL DEPENDS ${program})
         endforeach()
+        include(${CMAKE_CURRENT_SOURCE_DIR}/../media/playback/build.cmake)
         add_disk_program_test(renderer_test renderer renderer -DTALK_ENV=EXPECTED_RENDERER=SSE2)
         add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/renderer
             APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h

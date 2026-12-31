@@ -1,0 +1,35 @@
+--- a/libavutil/x86/cpu.c
++++ b/libavutil/x86/cpu.c
+@@ -21,6 +21,7 @@
+  */
+
+ #include <stdlib.h>
++#include <syllable/sysinfo.h>
+ #include <string.h>
+
+ #include "libavutil/x86/asm.h"
+@@ -254,7 +255,23 @@
+
+ #endif /* cpuid */
+
+-    return rval;
++    /* Syllable exposes the common, context-switchable subset. CPUID
++     * alone can advertise XMM on systems without OS support for it. */
++    system_info sys;
++    int allowed = AV_CPU_FLAG_CMOV;
++    if (get_system_info(&sys) == 0) {
++        const int flags = sys.nCPUType;
++        if (flags & CPU_FEATURE_MMX)
++            allowed |= AV_CPU_FLAG_MMX;
++        if (flags & CPU_FEATURE_MMX2)
++            allowed |= AV_CPU_FLAG_MMXEXT;
++        if ((flags & CPU_FEATURE_FXSAVE) && (flags & CPU_FEATURE_SSE)) {
++            allowed |= AV_CPU_FLAG_SSE;
++            if (flags & CPU_FEATURE_SSE2)
++                allowed |= AV_CPU_FLAG_SSE2 | AV_CPU_FLAG_SSE2SLOW;
++        }
++    }
++    return rval & allowed;
+ }
+
+ size_t ff_get_cpu_max_align_x86(void)

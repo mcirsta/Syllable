@@ -1,0 +1,384 @@
+/* Local playback. No UI, device or application server dependency. */
+#include <media/playback.h>
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <new>
+#include <pthread.h>
+#include <syllable/sysinfo.h>
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+}
+
+using namespace os;
+
+PlaybackFrame::PlaybackFrame() : frame( av_frame_alloc() ) {}
+PlaybackFrame::~PlaybackFrame() { av_frame_free( &frame ); }
+void PlaybackFrame::Release() { if( frame ) av_frame_unref( frame ); }
+
+PlaybackFrame::Format PlaybackFrame::GetFormat() const
+{
+	if( !frame || !frame->data[0] )
+		return Empty;
+	return frame->nb_samples ? FloatPlanar : YUV420P;
+}
+
+const uint8_t *PlaybackFrame::Plane( int index ) const
+{
+	if( index < 0 || !frame || !frame->data[0] )
+		return nullptr;
+	if( frame->nb_samples )
+		return index < Channels() ? frame->extended_data[index] : nullptr;
+	return index < 3 ? frame->data[index] : nullptr;
+}
+
+int PlaybackFrame::Stride( int index ) const
+{
+	return GetFormat() == YUV420P && index >= 0 && index < 3 ? frame->linesize[index] : 0;
+}
+
+int PlaybackFrame::Width() const { return frame ? frame->width : 0; }
+int PlaybackFrame::Height() const { return frame ? frame->height : 0; }
+int PlaybackFrame::Channels() const { return frame ? frame->ch_layout.nb_channels : 0; }
+int PlaybackFrame::SampleRate() const { return frame ? frame->sample_rate : 0; }
+int PlaybackFrame::Samples() const { return frame ? frame->nb_samples : 0; }
+int64_t PlaybackFrame::TimeUs() const { return frame ? frame->pts : INT64_MIN; }
+int64_t PlaybackFrame::DurationUs() const { return frame ? frame->duration : 0; }
+
+namespace
+{
+struct Track
+{
+	AVCodecContext *codec = nullptr;
+	int index = -1;
+	int64_t nextTime = 0;
+	~Track() { avcodec_free_context( &codec ); }
+
+	int Open( AVFormatContext *file, AVMediaType type, int threads )
+	{
+		const AVCodec *decoder = nullptr;
+		int stream = av_find_best_stream( file, type, -1, -1, &decoder, 0 );
+		if( stream == AVERROR_STREAM_NOT_FOUND || stream == AVERROR_DECODER_NOT_FOUND )
+			return 0;
+		if( stream < 0 )
+			return stream;
+		index = stream;
+		codec = avcodec_alloc_context3( decoder );
+		if( !codec )
+			return AVERROR( ENOMEM );
+		AVStream *st = file->streams[index];
+		int status = avcodec_parameters_to_context( codec, st->codecpar );
+		if( status < 0 )
+			return status;
+		codec->pkt_timebase = st->time_base;
+		codec->thread_count = threads;
+		return avcodec_open2( codec, decoder, nullptr );
+	}
+};
+}
+
+struct Playback::Session
+{
+	AVFormatContext *file = nullptr;
+	Track video, audio;
+	AVPacket *packet = nullptr;
+	AVFrame *decoded = nullptr;
+	static constexpr int capacity = 6;
+	AVFrame *queue[capacity] = {};
+	int head = 0, count = 0, result = 0;
+	int64_t origin = 0, target = 0;
+	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+	pthread_t worker;
+	std::atomic<bool> stop { false };
+	bool running = false, finished = false;
+
+	~Session()
+	{
+		Stop();
+		for( auto &slot : queue )
+			av_frame_free( &slot );
+		av_frame_free( &decoded );
+		av_packet_free( &packet );
+		avformat_close_input( &file );
+		pthread_cond_destroy( &changed );
+		pthread_mutex_destroy( &lock );
+	}
+
+	/* MP4 and Matroska often supply complete decoder configuration.
+	 * Probing those streams can decode the first GOP a second time. */
+	bool NeedsProbe() const
+	{
+		if( !file->nb_streams || ( file->ctx_flags & AVFMTCTX_NOHEADER ) )
+			return true;
+		for( unsigned i = 0; i < file->nb_streams; ++i )
+		{
+			const AVCodecParameters *p = file->streams[i]->codecpar;
+			if( p->codec_id == AV_CODEC_ID_H264 && ( !p->width || !p->height || !p->extradata_size ) )
+				return true;
+			if( p->codec_id == AV_CODEC_ID_AAC && ( !p->sample_rate || !p->ch_layout.nb_channels || !p->extradata_size ) )
+				return true;
+		}
+		return false;
+	}
+
+	int Open( const char *path, int threads )
+	{
+		file = avformat_alloc_context();
+		if( !file )
+			return AVERROR( ENOMEM );
+		file->interrupt_callback = { []( void *p ) -> int { return static_cast<Session *>( p )->stop.load(); }, this };
+		int status = avformat_open_input( &file, path, nullptr, nullptr );
+		if( status < 0 )
+			return status;
+		if( NeedsProbe() )
+		{
+			status = avformat_find_stream_info( file, nullptr );
+			if( status < 0 )
+				return status;
+		}
+		if( file->start_time != AV_NOPTS_VALUE )
+			origin = file->start_time;
+		if( file->duration == AV_NOPTS_VALUE )
+		{
+			for( unsigned i = 0; i < file->nb_streams; ++i )
+			{
+				AVStream *st = file->streams[i];
+				if( st->duration > 0 )
+					file->duration = std::max( file->duration, av_rescale_q( st->duration, st->time_base, AV_TIME_BASE_Q ) );
+			}
+		}
+		if( !threads )
+		{
+			system_info info;
+			threads = get_system_info( &info ) == 0 ? std::clamp( info.nCPUCount, 1, 4 ) : 1;
+		}
+		status = video.Open( file, AVMEDIA_TYPE_VIDEO, threads );
+		if( status >= 0 )
+			status = audio.Open( file, AVMEDIA_TYPE_AUDIO, 1 );
+		if( status < 0 )
+			return status;
+		if( !video.codec && !audio.codec )
+			return AVERROR_DECODER_NOT_FOUND;
+		packet = av_packet_alloc();
+		decoded = av_frame_alloc();
+		if( !packet || !decoded )
+			return AVERROR( ENOMEM );
+		for( auto &slot : queue )
+			if( !( slot = av_frame_alloc() ) )
+				return AVERROR( ENOMEM );
+		return Start();
+	}
+
+	int Start()
+	{
+		finished = false;
+		stop = false;
+		result = 0;
+		int error = pthread_create( &worker, nullptr, []( void *p ) -> void * {
+			Session *s = static_cast<Session *>( p );
+			int status = s->Decode();
+			pthread_mutex_lock( &s->lock );
+			s->result = status;
+			s->finished = true;
+			pthread_cond_signal( &s->changed );
+			pthread_mutex_unlock( &s->lock );
+			return nullptr;
+		}, this );
+		running = error == 0;
+		return -error;
+	}
+
+	void Stop()
+	{
+		if( !running )
+			return;
+		pthread_mutex_lock( &lock );
+		stop = true;
+		pthread_cond_signal( &changed );
+		pthread_mutex_unlock( &lock );
+		pthread_join( worker, nullptr );
+		running = false;
+	}
+
+	int Seek( int64_t us )
+	{
+		Stop();
+		for( auto slot : queue )
+			av_frame_unref( slot );
+		count = head = 0;
+		av_frame_unref( decoded );
+		stop = false;
+		int64_t position = av_sat_add64( us, origin );
+		int status = avformat_seek_file( file, -1, INT64_MIN, position, position, 0 );
+		if( status < 0 )
+			return status;
+		for( Track *track : { &video, &audio } )
+		{
+			if( track->codec )
+				avcodec_flush_buffers( track->codec );
+			track->nextTime = us;
+		}
+		target = us;
+		return Start();
+	}
+
+	int Next( AVFrame *out )
+	{
+		pthread_mutex_lock( &lock );
+		while( !count && !finished )
+			pthread_cond_wait( &changed, &lock );
+		int status = result;
+		if( count )
+		{
+			av_frame_move_ref( out, queue[head] );
+			head = ( head + 1 ) % capacity;
+			--count;
+			pthread_cond_signal( &changed );
+			status = 1;
+		}
+		pthread_mutex_unlock( &lock );
+		return status;
+	}
+
+	int Publish( Track &track )
+	{
+		bool sound = &track == &audio;
+		if( sound ? ( decoded->format != AV_SAMPLE_FMT_FLTP || decoded->sample_rate <= 0 ) :
+		    decoded->format != AV_PIX_FMT_YUV420P )
+			return AVERROR( ENOTSUP );
+		AVRational base = file->streams[track.index]->time_base;
+		int64_t pts = decoded->best_effort_timestamp;
+		decoded->pts = pts == AV_NOPTS_VALUE ? track.nextTime :
+			av_sat_sub64( av_rescale_q( pts, base, AV_TIME_BASE_Q ), origin );
+		decoded->duration = sound ? av_rescale( decoded->nb_samples, AV_TIME_BASE, decoded->sample_rate ) :
+			av_rescale_q( decoded->duration, base, AV_TIME_BASE_Q );
+		if( decoded->duration <= 0 && !sound )
+		{
+			AVRational rate = av_guess_frame_rate( file, file->streams[track.index], decoded );
+			if( rate.num > 0 && rate.den > 0 )
+				decoded->duration = av_rescale( rate.den, AV_TIME_BASE, rate.num );
+		}
+		track.nextTime = av_sat_add64( decoded->pts, decoded->duration );
+		if( decoded->pts < target )
+		{
+			if( !sound || track.nextTime <= target )
+				return 0;
+			/* Retain the tail of the AAC frame that straddles the seek.
+			 * Move only the plane views. AVBufferRefs own the allocation. */
+			int skip = av_rescale( target - decoded->pts, decoded->sample_rate, AV_TIME_BASE );
+			if( skip >= decoded->nb_samples )
+				return 0;
+			for( int ch = 0; ch < decoded->ch_layout.nb_channels; ++ch )
+			{
+				decoded->extended_data[ch] += skip * sizeof( float );
+				if( ch < AV_NUM_DATA_POINTERS )
+					decoded->data[ch] = decoded->extended_data[ch];
+			}
+			decoded->nb_samples -= skip;
+			decoded->pts = target;
+			decoded->duration = track.nextTime - target;
+		}
+		pthread_mutex_lock( &lock );
+		while( count == capacity && !stop )
+			pthread_cond_wait( &changed, &lock );
+		if( !stop )
+		{
+			av_frame_move_ref( queue[( head + count ) % capacity], decoded );
+			++count;
+			pthread_cond_signal( &changed );
+		}
+		pthread_mutex_unlock( &lock );
+		return 0;
+	}
+
+	/* Drain all available output before the next send. A null packet
+	 * at EOF releases delayed frames, including reordered H.264 video. */
+	int Feed( Track &track, AVPacket *input )
+	{
+		int status = avcodec_send_packet( track.codec, input );
+		if( status < 0 )
+			return status;
+		while( !stop )
+		{
+			status = avcodec_receive_frame( track.codec, decoded );
+			if( status == AVERROR( EAGAIN ) || status == AVERROR_EOF )
+				return 0;
+			if( status < 0 )
+				return status;
+			status = Publish( track );
+			av_frame_unref( decoded );
+			if( status < 0 )
+				return status;
+		}
+		return 0;
+	}
+
+	int Decode()
+	{
+		while( !stop )
+		{
+			int status = av_read_frame( file, packet );
+			if( status == AVERROR_EOF )
+			{
+				for( Track *track : { &video, &audio } )
+					if( track->codec && ( status = Feed( *track, nullptr ) ) < 0 )
+						return status;
+				return 0;
+			}
+			if( status < 0 )
+				return status;
+			if( packet->stream_index == video.index )
+				status = Feed( video, packet );
+			else if( packet->stream_index == audio.index )
+				status = Feed( audio, packet );
+			av_packet_unref( packet );
+			if( status < 0 )
+				return status;
+		}
+		return 0;
+	}
+};
+
+Playback::Playback() = default;
+Playback::~Playback() { Close(); }
+void Playback::Close()
+{
+	delete session;
+	session = nullptr;
+}
+
+int Playback::Open( const char *path, int threads )
+{
+	Close();
+	if( !path || !*path || threads < 0 || threads > 16 )
+		return AVERROR( EINVAL );
+	session = new( std::nothrow ) Session;
+	if( !session )
+		return AVERROR( ENOMEM );
+	int status = session->Open( path, threads );
+	if( status < 0 )
+		Close();
+	return status;
+}
+
+int64_t Playback::DurationUs() const
+{
+	return session && session->file->duration != AV_NOPTS_VALUE ? session->file->duration : -1;
+}
+
+int Playback::Next( PlaybackFrame &out )
+{
+	out.Release();
+	if( !session || !session->running )
+		return AVERROR( EINVAL );
+	return out.frame ? session->Next( out.frame ) : AVERROR( ENOMEM );
+}
+
+int Playback::Seek( int64_t us )
+{
+	if( !session || us < 0 || ( DurationUs() >= 0 && us > DurationUs() ) )
+		return AVERROR( EINVAL );
+	return session->Seek( us );
+}

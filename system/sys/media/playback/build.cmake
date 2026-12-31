@@ -1,0 +1,58 @@
+# Stage 3B is built on request, off the boot image and outside CTest.
+# Use the same profile compiler and libc as the desktop.
+function(add_playback)
+    set(out ${CMAKE_CURRENT_BINARY_DIR}/playback)
+    set(tools ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools)
+    set(src ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/playback.cpp)
+    set(headers ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+    set(prefix ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-)
+    set(cc ${prefix}g++ ${SYLLABLE_OPT} -std=gnu++17 -Wall -idirafter ${headers} -isystem ${SYLLABLE_KERNEL_HEADERS})
+    set(ffmpeg ${SYLLABLE_LIBS_SOURCE}/ffmpeg-9.1)
+    include(ProcessorCount)
+    ProcessorCount(jobs)
+    if(NOT jobs OR jobs GREATER 12)
+        set(jobs 12)
+    endif()
+
+    foreach(mode shared native)
+        set(build ${out}/${mode})
+        set(sdk ${build}/sdk)
+        set(libs ${sdk}/lib/libavformat.a ${sdk}/lib/libavcodec.a ${sdk}/lib/libavutil.a)
+        add_custom_command(OUTPUT ${libs}
+            COMMAND sh ${tools}/build-playback-codecs.sh ${ffmpeg} ${build} ${prefix}
+                ${SYLLABLE_KERNEL_HEADERS} "${SYLLABLE_OPT_TEXT}" ${jobs} ${mode}
+            DEPENDS ${ffmpeg}/RELEASE ${tools}/build-playback-codecs.sh ${tools}/ffmpeg-cpu.patch
+                ${SYLLABLE_GCC} ${MUSL_PREFIX}/lib/libc.so ${SYLLABLE_KERNEL_HEADERS}/syllable/sysinfo.h
+            VERBATIM)
+        add_custom_command(OUTPUT ${build}/engine.o
+            COMMAND ${cc} -fvisibility-inlines-hidden -isystem ${sdk}/include -fPIC -c ${src} -o ${build}/engine.o
+            DEPENDS ${libs} ${src} ${headers}/media/playback.h VERBATIM)
+        if(mode STREQUAL shared)
+            set(product ${out}/libplayback.so.1)
+            add_custom_command(OUTPUT ${product}
+                COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
+                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${libs}
+                COMMAND ${SYLLABLE_STRIP} ${product}
+                DEPENDS ${build}/engine.o ${libs} VERBATIM)
+            add_custom_target(playback DEPENDS ${product})
+            set(client ${out}/playcheck)
+            set(link -pie -fPIE ${product})
+        else()
+            # FFmpeg's i386 NASM objects contain absolute references.
+            # Resolve them at static link time and reject text relocations.
+            set(product ${out}/libplayback-native.a)
+            add_custom_command(OUTPUT ${product}
+                COMMAND ${prefix}ar rcs ${product} ${build}/engine.o
+                DEPENDS ${build}/engine.o VERBATIM)
+            add_custom_target(playback_native DEPENDS ${product})
+            set(client ${out}/playfast)
+            set(link -DPLAYBACK_NATIVE -isystem ${sdk}/include ${SYLLABLE_NO_PIE} -Wl,-z,text,--gc-sections ${product} ${libs})
+        endif()
+        add_custom_command(OUTPUT ${client}
+            COMMAND ${cc} ${tests}/playback.cpp ${link} -o ${client}
+            COMMAND ${SYLLABLE_STRIP} ${client}
+            DEPENDS ${tests}/playback.cpp ${headers}/media/playback.h ${product} ${libs} VERBATIM)
+    endforeach()
+    add_custom_target(playback_checks DEPENDS ${out}/playcheck ${out}/playfast)
+endfunction()
+add_playback()
