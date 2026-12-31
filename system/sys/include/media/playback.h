@@ -2,6 +2,7 @@
 #define SYLLABLE_MEDIA_PLAYBACK_H
 
 #include <stdint.h>
+#include <media/video.h>
 
 struct AVFrame;
 
@@ -21,6 +22,7 @@ public:
 	Format GetFormat() const;
 	const uint8_t *Plane( int index ) const;
 	int Stride( int index ) const;
+	VideoPicture Picture() const; // borrowed until Release or the next Next
 	int Width() const;
 	int Height() const;
 	int Channels() const;

@@ -4,6 +4,7 @@ function(add_playback)
     set(out ${CMAKE_CURRENT_BINARY_DIR}/playback)
     set(tools ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools)
     set(src ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/playback.cpp)
+    set(video ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/video.cpp)
     set(headers ${CMAKE_CURRENT_SOURCE_DIR}/../include)
     set(prefix ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-)
     set(cc ${prefix}g++ ${SYLLABLE_OPT} -std=gnu++17 -Wall -idirafter ${headers} -isystem ${SYLLABLE_KERNEL_HEADERS})
@@ -13,6 +14,11 @@ function(add_playback)
     if(NOT jobs OR jobs GREATER 12)
         set(jobs 12)
     endif()
+
+    add_custom_command(OUTPUT ${out}/video.o
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${out}
+        COMMAND ${cc} -fvisibility-inlines-hidden -fPIC -c ${video} -o ${out}/video.o
+        DEPENDS ${video} ${headers}/media/video.h ${SYLLABLE_GCC} ${SYLLABLE_KERNEL_HEADERS}/syllable/sysinfo.h VERBATIM)
 
     foreach(mode shared native)
         set(pic_patch)
@@ -30,15 +36,15 @@ function(add_playback)
             VERBATIM)
         add_custom_command(OUTPUT ${build}/engine.o
             COMMAND ${cc} -fvisibility-inlines-hidden -isystem ${sdk}/include -fPIC -c ${src} -o ${build}/engine.o
-            DEPENDS ${libs} ${src} ${headers}/media/playback.h VERBATIM)
+            DEPENDS ${libs} ${src} ${headers}/media/playback.h ${headers}/media/video.h VERBATIM)
         if(mode STREQUAL shared)
             set(product ${out}/libplayback.so.1)
             add_custom_command(OUTPUT ${product}
                 COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
-                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${libs}
+                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${out}/video.o ${libs}
                 COMMAND sh ${tools}/check-playback-elf.sh ${prefix} ${product}
                 COMMAND ${SYLLABLE_STRIP} ${product}
-                DEPENDS ${build}/engine.o ${libs} ${tools}/check-playback-elf.sh VERBATIM)
+                DEPENDS ${build}/engine.o ${out}/video.o ${libs} ${tools}/check-playback-elf.sh VERBATIM)
             add_custom_target(playback DEPENDS ${product})
             set(client ${out}/playcheck)
             set(link -pie -fPIE ${product})
@@ -47,8 +53,8 @@ function(add_playback)
             # Resolve them at static link time and reject text relocations.
             set(product ${out}/libplayback-native.a)
             add_custom_command(OUTPUT ${product}
-                COMMAND ${prefix}ar rcs ${product} ${build}/engine.o
-                DEPENDS ${build}/engine.o VERBATIM)
+                COMMAND ${prefix}ar rcs ${product} ${build}/engine.o ${out}/video.o
+                DEPENDS ${build}/engine.o ${out}/video.o VERBATIM)
             add_custom_target(playback_native DEPENDS ${product})
             set(client ${out}/playfast)
             set(link -DPLAYBACK_NATIVE -isystem ${sdk}/include ${SYLLABLE_NO_PIE} -Wl,-z,text,--gc-sections ${product} ${libs})
@@ -56,7 +62,7 @@ function(add_playback)
         add_custom_command(OUTPUT ${client}
             COMMAND ${cc} ${tests}/playback.cpp ${link} -o ${client}
             COMMAND ${SYLLABLE_STRIP} ${client}
-            DEPENDS ${tests}/playback.cpp ${headers}/media/playback.h ${product} ${libs} VERBATIM)
+            DEPENDS ${tests}/playback.cpp ${headers}/media/playback.h ${headers}/media/video.h ${product} ${libs} VERBATIM)
     endforeach()
     add_custom_target(playback_checks DEPENDS ${out}/playcheck ${out}/playfast)
 endfunction()

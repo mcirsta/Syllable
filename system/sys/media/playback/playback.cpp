@@ -8,6 +8,7 @@
 #include <syllable/sysinfo.h>
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavutil/pixdesc.h>
 #include <libavformat/avformat.h>
 }
 
@@ -36,6 +37,38 @@ const uint8_t *PlaybackFrame::Plane( int index ) const
 int PlaybackFrame::Stride( int index ) const
 {
 	return GetFormat() == YUV420P && index >= 0 && index < 3 ? frame->linesize[index] : 0;
+}
+
+VideoPicture PlaybackFrame::Picture() const
+{
+	VideoPicture out;
+	if( GetFormat() != YUV420P )
+		return out;
+	out.width = Width();
+	out.height = Height();
+	for( int i = 0; i < 3; ++i )
+	{
+		out.plane[i] = Plane( i );
+		out.stride[i] = Stride( i );
+	}
+	switch( frame->colorspace )
+	{
+		case AVCOL_SPC_UNSPECIFIED: break;
+		case AVCOL_SPC_BT709: out.matrix = VideoPicture::BT709; break;
+		case AVCOL_SPC_BT470BG:
+		case AVCOL_SPC_SMPTE170M: out.matrix = VideoPicture::BT601; break;
+		default: out.matrix = VideoPicture::Unsupported; break;
+	}
+	out.fullRange = frame->color_range == AVCOL_RANGE_JPEG || frame->format == AV_PIX_FMT_YUVJ420P;
+	AVRational aspect = frame->sample_aspect_ratio;
+	if( aspect.num > 0 && aspect.den > 0 )
+	{
+		out.aspectNum = aspect.num;
+		out.aspectDen = aspect.den;
+	}
+	if( frame->chroma_location != AVCHROMA_LOC_UNSPECIFIED )
+		av_chroma_location_enum_to_pos( &out.chromaX, &out.chromaY, frame->chroma_location );
+	return out;
 }
 
 int PlaybackFrame::Width() const { return frame ? frame->width : 0; }
@@ -246,8 +279,10 @@ struct Playback::Session
 	{
 		bool sound = &track == &audio;
 		if( sound ? ( decoded->format != AV_SAMPLE_FMT_FLTP || decoded->sample_rate <= 0 ) :
-		    decoded->format != AV_PIX_FMT_YUV420P )
+		    ( decoded->format != AV_PIX_FMT_YUV420P && decoded->format != AV_PIX_FMT_YUVJ420P ) )
 			return AVERROR( ENOTSUP );
+		if( !sound )
+			decoded->sample_aspect_ratio = av_guess_sample_aspect_ratio( file, file->streams[track.index], decoded );
 		AVRational base = file->streams[track.index]->time_base;
 		int64_t pts = decoded->best_effort_timestamp;
 		decoded->pts = pts == AV_NOPTS_VALUE ? track.nextTime :
