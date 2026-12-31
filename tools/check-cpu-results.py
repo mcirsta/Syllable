@@ -53,10 +53,11 @@ sizes = {
     "ISO": (build / "image/syllable.iso").stat().st_size,
 }
 
-# Release baseline at 1859ace00, in bytes. Compare unrounded sizes.
+# Release bytes at 1859ace00. Stage 3F rebased only root files and ISO
+# for the approved installation of MediaPlayer (docs/budgets.md).
 baseline = {
-    "i686": (688500, 2010028, 459416, 1615428, 25074601, 26294272),
-    "sse2": (688500, 2010028, 475800, 1611332, 25479541, 26699776),
+    "i686": (688500, 2010028, 459416, 1615428, 28392855, 29626368),
+    "sse2": (688500, 2010028, 475800, 1611332, 29072227, 30306304),
 }
 regressions = []
 print(f"{cpu} {kind}, {len(passed)} tests passed, {len(modules)} drivers")

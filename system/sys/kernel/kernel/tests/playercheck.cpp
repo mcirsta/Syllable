@@ -1,0 +1,184 @@
+/* Off-image only. Use MediaPlayer's actual window with the guest device
+ * or mixcheck's private clock. Timing assertions stay out of CTest. */
+#include "MediaPlayer.h"
+#include <syllable/sysinfo.h>
+#include <util/application.h>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <unistd.h>
+
+using namespace os;
+using namespace std::chrono;
+#define CHECK(test) do { if( !(test) ) { printf( "player failure line %d: %s\n", __LINE__, #test ); _exit( 1 ); } } while( 0 )
+
+struct Locked
+{
+	MPWindow *win;
+	Locked( MPWindow *w ) : win( w ) { CHECK( !win->Lock() ); }
+	~Locked() { win->Unlock(); }
+};
+
+static int64_t now() { return duration_cast<microseconds>( steady_clock::now().time_since_epoch() ).count(); }
+
+template<class Test>
+static void expect( Test ok, int line )
+{
+	auto limit = now()+8000000;
+	while( !ok() )
+	{
+		if( now() >= limit )
+		{
+			printf( "player timeout line %d\n", line );
+			_exit( 1 );
+		}
+		usleep( 10000 );
+	}
+}
+#define EXPECT(test) expect( [&]{ return (test); }, __LINE__ )
+
+static void controls( MPWindow *win )
+{
+	auto view = win->screen;
+	{
+		Locked lock( win );
+		win->Files( { "/boot/multi.mkv" } );
+	}
+	EXPECT( view->Stats().displayed > 0 );
+	auto info = view->Info();
+	CHECK( info.video == 0 && info.audio == 1 && info.tracks.size() == 3 );
+	CHECK( info.tracks[2].language == "deu" && info.title == "Syllable tracks" && info.durationUs > 1900000 );
+	{
+		Locked lock( win );
+		win->Command( PickTrack, 2 );
+	}
+	EXPECT( view->Info().audio == 2 && view->Stats().audio.played > 0 );
+	{
+		Locked lock( win );
+		view->KeyDown( " ", "", 0 );
+		view->KeyDown( "-", "", 0 );
+		view->KeyDown( "m", "", 0 );
+		CHECK( view->Stats().paused && view->Stats().muted && view->Stats().volume == 95 );
+		auto saved = win->GetFrame();
+		view->MouseDown( Point( 40,40 ), 1 );
+		view->MouseDown( Point( 40,40 ), 1 );
+		CHECK( win->GetFlags() & WND_NO_BORDER );
+		view->KeyDown( "\033", "", 0 );
+		CHECK( win->GetFrame() == saved && !( win->GetFlags() & WND_NO_BORDER ) );
+		view->KeyDown( "+", "", 0 );
+		CHECK( view->Seek( 400000 ) && view->Seek( 1000000 ) );
+		view->KeyDown( " ", "", 0 );
+	}
+	CHECK( view->WaitForEnd( 8 ) && !view->Stats().error );
+	{
+		Locked lock( win );
+		Message drop( M_SIMPLE_DATA );
+		drop.AddString( "file/path", "/boot/sample.m4a" );
+		drop.AddString( "file/path", "/boot/sample.mkv" );
+		view->MouseUp( Point(), 1, &drop );
+	}
+	EXPECT( view->Stats().audioOnly && view->Stats().audio.played );
+	{
+		Locked lock( win );
+		CHECK( !view->Stats().converted && win->GetFrame().Height() < 200 );
+		win->Command( TogglePlay );
+		CHECK( view->Seek( 1200000 ) );
+		win->Command( TogglePlay );
+	}
+	EXPECT( view->Info().video == 0 && view->Stats().displayed > 0 );
+	{
+		Locked lock( win );
+		win->Command( PreviousFile );
+		win->Command( NextFile );
+		win->Command( PreviousFile );
+	}
+	EXPECT( view->Stats().audioOnly && view->Stats().audio.played );
+	{
+		Locked lock( win );
+		CHECK( view->ControlsReveal() == 1 );
+		win->Command( StopPlay );
+	}
+	EXPECT( view->Stats().finished );
+	{
+		Locked lock( win );
+		win->Command( Replay );
+	}
+	EXPECT( view->Stats().audioOnly && view->Stats().audio.played );
+	{
+		Locked lock( win );
+		win->Files( { "/boot/broken.mp4" } );
+	}
+	EXPECT( view->Stats().finished && view->Stats().error );
+	puts( "player tracks, metadata, keys, resize, seek, drop, playlist, replacement and errors passed" );
+}
+
+static void bench( MPWindow *win, const char *path )
+{
+	auto view = win->screen;
+	system_info before, during, after;
+	get_system_info( &before );
+	auto start = now();
+	{
+		Locked lock( win );
+		win->Files( { path } );
+	}
+	usleep( 800000 );
+	{
+		Locked lock( win );
+		CHECK( view->GetBounds().Width() == 639 && view->GetBounds().Height() == 359 );
+	}
+	get_system_info( &during );
+	CHECK( view->WaitForEnd( 30 ) );
+	auto elapsed = now()-start;
+	get_system_info( &after );
+	auto s = view->Stats();
+	int64_t active = 0;
+	for( int i = 0; i < after.nCPUCount; ++i )
+		active += after.asCPUInfo[i].nActiveTime-before.asCPUInfo[i].nActiveTime;
+	printf( "player %s shown=%d dropped=%d cpu=%.1f elapsed_ms=%.1f first_ms=%.1f delta_KiB=%d played=%llu underruns=%u error=%d,%d\n",
+	        path, s.displayed, s.dropped, 100.*active/(elapsed*after.nCPUCount), elapsed/1e3, s.firstUs/1e3,
+	        4*(before.nFreePages-during.nFreePages), (unsigned long long)s.audio.played,
+	        s.audio.underruns, s.error, s.audio.error );
+	CHECK( s.displayed && !s.error && !s.audio.error && s.audio.played == 96000 && !s.audio.queued );
+	if( !strcmp( path, "/boot/sample.mp4" ) )
+		CHECK( s.displayed >= 40 && !s.audio.underruns );
+}
+
+int main( int argc, char **argv )
+{
+	setvbuf( stdout, nullptr, _IOLBF, 0 );
+	bool timed = argc == 2 && !strcmp( argv[1], "--mixed" );
+	auto start = now();
+	auto app = new Application( "application/x-vnd.syllable-PlayerCheck" );
+	app->SetCatalog( "mediaplayer.catalog" );
+	std::unique_ptr<AudioOutput> out( timed ? AudioOutput::Shared( "/run/audio-test" ) : nullptr );
+	Settings settings;
+	auto win = new MPWindow( Rect( 20,40,659,416 ), settings, out.get() );
+	// Match the reference view after subtracting the native menu bar.
+	win->ResizeBy( 0, 359-win->screen->GetBounds().Height() );
+	app->Unlock();
+	win->Show();
+	printf( "player window_us=%lld\n", (long long)( now()-start ) );
+	usleep( 250000 );
+	controls( win );
+	for( auto path : { "/boot/sample.mp4", "/boot/hd.mp4", "/boot/fullhd.mp4" } )
+		bench( win, path );
+	std::unique_ptr<AudioOutput> second( timed ? AudioOutput::Shared( "/run/audio-test" ) : nullptr );
+	auto other = new MPWindow( Rect( 30,440,669,619 ), settings, second.get() );
+	other->Show();
+	for( auto w : { win, other } )
+	{
+		Locked lock( w );
+		w->Files( { "/boot/sample.m4a" } );
+	}
+	for( auto w : { win, other } )
+	{
+		CHECK( w->screen->WaitForEnd( 8 ) && w->screen->Stats().audio.played == 96000 );
+		Locked lock( w );
+		w->screen->Close();
+	}
+	puts( "player passed" );
+	_exit( 0 );
+}

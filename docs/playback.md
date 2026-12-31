@@ -1,12 +1,13 @@
 # Stages 3B and 3B.1 — shared playback
 
 The [native MediaPlayer](../system/apps/media/mediaplayer/MediaPlayer.cpp)
-will be the first client. Other players can use the same
+is the [first desktop client](mediaplayer.md). Other players can use the same
 [public header](../system/sys/include/media/playback.h) and
 [decoder](../system/sys/media/playback/playback.cpp) without a media server,
 window or sound device. Stage 3B stops at decoded frames.
 [Stage 3C](video-presentation.md) adds conversion and an optional shared
-view. Both stages stay outside the default image, boot and CTest suite.
+view. The desktop image now includes both shared libraries.
+The performance tests remain manual.
 
 ## Consumer contract
 
@@ -71,8 +72,8 @@ two ways to build the **same API and source** for this comparison.
   SSE or SSE2 is used. Neither build requires AVX.
 
 Players should link the shared object. The fixed-address build stays a
-manual performance and correctness reference. Both remain off the base
-image pending a size review and source, licensing and relinking plans.
+manual performance and correctness reference. Only the shared build goes on the
+[Stage 3F desktop image](mediaplayer.md).
 
 ## Manual reproduction
 
@@ -129,7 +130,7 @@ The shared library occupies 2,836,384 bytes on i686 and 3,053,472 on
 SSE2. The complete optimized test executable occupies 2,914,208 and
 3,131,296 bytes respectively. All variants passed the ELF check for
 text relocations and non-executable stacks. The extra code would exceed
-the normal image size budget. It is only staged on the disposable disks.
+the original image budget. See the [Stage 3F review](budgets.md) for the installed sizes.
 
 Throughput in decoded video frames per second includes file opening,
 AAC decoding and final draining. The two testsrc2 clips each last two

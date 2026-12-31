@@ -76,12 +76,10 @@ timing changes alone do not justify another implementation.
 
 ## Programs and presentation
 
-- [ ] **Shared playback platform**. Build a common playback engine for
-  multiple players. The port of Syllable's existing
-  [MediaPlayer](../system/apps/media/mediaplayer/MediaPlayer.cpp) will be
-  its first client. Keep decoding, buffering, seeking, audio/video sync
-  and presentation independent of the player UI so future players can
-  reuse them through the same API.
+- [x] **Shared playback platform**. Syllable's
+  [MediaPlayer](../system/apps/media/mediaplayer/MediaPlayer.cpp) is
+  the first desktop client. Other players can reuse decoding, buffering,
+  seeking, audio/video sync, transport controls and presentation.
 - **Discarded ports.** The VLC and MPlayer ports are retired. Their old
   Builder recipes and patches remain historical references. Build future
   native players on the shared playback platform.
@@ -103,8 +101,9 @@ timing changes alone do not justify another implementation.
   output supports up to 16 clients with separate clocks, controls and
   explicit area grants. The service exits when idle. See item 203 for
   the remaining physical hardware and latency checks.
-- [ ] **High-performance video player** (items 150 and 159). Port MediaPlayer
-  to the shared platform. Validate sustained A/V playback on hardware.
+- [x] **[Stage 3F, MediaPlayer](mediaplayer.md)**. The desktop image includes
+  a native client for local audio and video on both CPU profiles.
+- [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
   Keep overlays and server or kernel changes conditional on measurements.
 - [x] **Native graphics demo**. [Stage 3A](renderer-frames.md) covers
   sprites, scrolling, shared frame updates, overlap, resizing, fullscreen,

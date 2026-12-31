@@ -38,3 +38,24 @@ MSG_ALERTWND_NOMEDIASERVER_OK				_Ok
 
 MSG_TRACK_MENU_ITEM=2000					Track
 
+
+MSG_PLAYBACK=2100 Playback
+MSG_TOGGLE Play or pause
+MSG_STOP Stop
+MSG_RESTART Restart
+MSG_NEXT Next
+MSG_PREV Previous
+MSG_PLAYLIST Playlist
+MSG_ADD Add files...
+MSG_CLEAR Clear playlist
+MSG_KEEP Keep controls visible
+MSG_AUTO Hide controls automatically
+MSG_MUTE Mute or unmute
+MSG_EMPTY Open a file or drop it here
+MSG_OPENING Opening...
+MSG_ENDED Playback finished
+MSG_STOPPED Stopped
+MSG_DEVICE Audio output unavailable
+MSG_FORMAT Unsupported or damaged media
+MSG_MISSING File not found or inaccessible
+MSG_SILENT Video playing without sound

@@ -1,4 +1,4 @@
-# Stage 3B is built on request, off the boot image and outside CTest.
+# Shared desktop runtime. Native comparisons and benchmarks are manual targets.
 # Use the same profile compiler and libc as the desktop.
 function(add_playback)
     set(out ${CMAKE_CURRENT_BINARY_DIR}/playback)
@@ -44,11 +44,11 @@ function(add_playback)
                 VERBATIM)
         if(mode STREQUAL shared)
             set(product ${out}/libplayback.so.1)
-            add_custom_command(OUTPUT ${product}
+            add_custom_command(OUTPUT ${product} BYPRODUCTS ${product}.full
                 COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
-                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product} ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib}
-                COMMAND sh ${tools}/check-playback-elf.sh ${prefix} ${product}
-                COMMAND ${SYLLABLE_STRIP} ${product}
+                    -Wl,--exclude-libs,ALL,--gc-sections -o ${product}.full ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib}
+                COMMAND sh ${tools}/check-playback-elf.sh ${prefix} ${product}.full
+                COMMAND ${SYLLABLE_STRIP} -o ${product} ${product}.full
                 DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib} ${tools}/check-playback-elf.sh VERBATIM)
             add_custom_target(playback DEPENDS ${product})
             set(client ${out}/playcheck)

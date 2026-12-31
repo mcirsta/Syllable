@@ -78,6 +78,7 @@ jobs:
           tools/fetch-bash.sh deps
           tools/fetch-toybox.sh deps
           tools/fetch-libs.sh deps
+          sh tools/fetch-playback.sh deps
           tools/fetch-tzdata.sh deps
       - name: Keep the downloads
         if: steps.downloads.outputs.cache-hit != 'true'

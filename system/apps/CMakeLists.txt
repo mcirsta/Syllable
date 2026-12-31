@@ -86,6 +86,14 @@ function(add_app name dir)
     endif()
 endfunction()
 
+if(PLAYER_DIR)
+    add_app(mediaplayer media/mediaplayer SOURCES MediaPlayer.cpp main.cpp ICON images/icon48x48.png
+        DESKTOP MediaPlayer.desktop)
+    set_target_properties(mediaplayer PROPERTIES OUTPUT_NAME MediaPlayer)
+    target_include_directories(mediaplayer PRIVATE ../sys/include)
+    target_link_libraries(mediaplayer PRIVATE ${PLAYER_DIR}/libvideoview.so.1
+        ${PLAYER_DIR}/libplayback.so.1 ${PLAYER_DIR}/../audio/libaudio.so.1)
+endif()
 add_app(NightCourier other/nightcourier SOURCES main.cpp ICON icon48x48.png
     DESKTOP NightCourier.desktop)
 add_app(aclock utils/aclock SOURCES main.cpp gui/clockview.cpp ICON icon48x48.png

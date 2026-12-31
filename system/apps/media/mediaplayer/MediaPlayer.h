@@ -16,156 +16,74 @@
  *  Software Foundation, Inc., 59 Temple Place - Suite 330, Boston,
  *  MA 02111-1307, USA
  */
- 
-#ifndef _MEDIAPLAYER_H_
-#define _MEDIAPLAYER_H_ 
-
-#include <atheos/time.h>
-#include <gui/view.h>
+#pragma once
 #include <gui/window.h>
-#include <gui/imagebutton.h>
-#include <gui/requesters.h>
 #include <gui/menu.h>
-#include <gui/desktop.h>
 #include <gui/filerequester.h>
-#include <util/application.h>
-#include <util/locale.h>
-#include <atheos/threads.h>
-#include <storage/path.h>
-#include <media/manager.h>
-#include <media/input.h>
-#include <media/output.h>
-#include <media/codec.h>
-#include <media/format.h>
-#include <media/packet.h>
-#include <media/inputselector.h>
-#include "seekslider.h"
-#include "cimagebutton.h"
-#include "resources/mediaplayer.h"
+#include <media/videocontrols.h>
+#include <util/settings.h>
+#include <vector>
 
-/* Messages */
-enum {
-	/* Button / menu messages */
-	MP_GUI_PLAY_PAUSE,
-	MP_GUI_STOP,
-	MP_GUI_SEEK,
-	MP_GUI_TRACK_SELECTED,
-	MP_GUI_FULLSCREEN,
-	MP_GUI_ABOUT,
-	MP_GUI_QUIT,
-	MP_GUI_OPEN,
-	MP_GUI_OPEN_INPUT,
-	MP_GUI_FILE_INFO,
-		
-	/* Input selector messages */
-	MP_IS_OPEN,
-	MP_IS_CANCEL,
-	
-	/* Internal messages */
-	MP_CREATE_VIDEO,
-	MP_DELETE_VIDEO,
-	MP_UPDATE_VIDEO,
-	MP_STATE_CHANGED
+enum Command
+{
+	OpenFiles = 100, AddFiles, About, Details, TogglePlay, StopPlay, Replay,
+	NextFile, PreviousFile, PickFile, PickTrack, ClearList, ToggleFull,
+	ToggleControls, ToggleMute
 };
 
-enum {
-	MP_STATE_STOPPED,
-	MP_STATE_PLAYING,
-	MP_STATE_PAUSED,
+class MPWindow;
+class PlayerView : public os::VideoControls
+{
+	MPWindow &owner;
+	int64_t click = 0;
+	os::Point point;
+	bool hidden = false;
+	void Cursor( bool hide );
+	void Label( const os::String &text, float y, bool bright );
+public:
+	PlayerView( MPWindow &window, const os::Rect &frame );
+	void PlaybackChanged( Change change ) override;
+	void PlaybackEnded( int error ) override;
+	void ControlInvoked( Action action, int64_t us ) override;
+	void Paint( const os::Rect &rect ) override;
+	void PaintOverlay( const os::VideoOverlayFrame &frame ) override;
+	void KeyDown( const char *key, const char *raw, uint32_t qualifiers ) override;
+	void MouseDown( const os::Point &pos, uint32_t buttons ) override;
+	void MouseUp( const os::Point &pos, uint32_t buttons, os::Message *data ) override;
+	void MouseMove( const os::Point &pos, int code, uint32_t buttons, os::Message *data ) override;
+	void TimerTick( int id ) override;
+	void WindowActivated( bool active ) override;
+	void RestoreCursor();
+	void ScheduleHide();
 };
 
 class MPWindow : public os::Window
 {
+	friend class PlayerView;
+	os::Menu *bar, *tracks, *queue, *transport;
+	os::FileRequester *requester = nullptr;
+	os::Rect saved, videoFrame;
+	bool pinned = false, full = false, compact = false, append = false;
+	bool stopped = true, opening = false;
+	int current = -1;
+	std::vector<std::string> files;
+	os::MediaInfo info;
+	os::VideoOptions options;
+	os::String status;
+	void List();
+	void Tracks();
+	void Title();
+	void Select( int index );
+	void Start( int64_t us = 0, bool paused = false );
+	void Compact( bool audio );
+	void Controls();
+	void Information();
 public:
-	MPWindow( const os::Rect& cFrame, const std::string& cName, const std::string& cTitle );
-	~MPWindow();
-	void HandleMessage( os::Message* pcMessage );
-	bool OkToQuit();
-	void FrameMoved( const os::Point& cDelta );
-	void FrameSized( const os::Point& cDelta );
-	void SetState( uint8 nState ) { m_nState = nState; }
-	void SetVideo( os::View* pcView ) { m_pcVideo = pcView; }
-	os::View* GetControlView() { return( m_pcControls ); }
-	os::SeekSlider* GetSlider() { return( m_pcSlider ); } 
-	os::Menu* GetTracksMenu() { return( m_pcTracksMenu ); }
-private:
-	uint8 m_nState;
-	os::Menu* m_pcMenuBar;
-	os::Menu* m_pcTracksMenu;
-	os::View* m_pcVideoView;
-	os::View* m_pcControls;
-	os::View* m_pcVideo;
-	os::IPoint m_cVideoSize;
-	os::CImageButton* m_pcPlayPause;
-	os::CImageButton* m_pcStop;
-	os::CImageButton* m_pcFullScreen;
-	os::SeekSlider* m_pcSlider;
-	os::FileRequester* m_pcFileDialog;
+	PlayerView *screen;
+	MPWindow( os::Rect frame, os::Settings &settings, os::AudioOutput *output = nullptr );
+	void Files( std::vector<std::string> paths, bool add = false );
+	void Command( int code, int index = -1 );
+	void HandleMessage( os::Message *message ) override;
+	void DesktopActivated( int desktop, bool active ) override;
+	bool OkToQuit() override;
 };
-
-class MPApp : public os::Application
-{
-public:
-	MPApp( const char* pzMimeType, os::String zFileName, bool bLoad );
-	~MPApp();
-	void HandleMessage( os::Message* pcMessage );
-	bool OkToQuit();
-	void Open( os::String zFileName, os::String zInput );
-	void Close();
-	void PlayThread();
-	void ChangeFullScreen();
-private:
-	MPWindow* m_pcWin;
-	os::Rect  m_sSavedFrame;
-	bool m_bFullScreen;
-	uint8 m_nState;
-	bool m_bFileLoaded;
-	os::String m_zFileName;
-	os::MediaInputSelector* m_pcInputSelector;
-	os::MediaManager* m_pcManager;
-	os::MediaInput* m_pcInput;
-	bool m_bPacket;
-	bool m_bStream;
-	uint32 m_nTrackCount;
-	uint32 m_nTrack;
-	bool m_bAudio;
-	bool m_bVideo;
-	uint32 m_nAudioStream;
-	uint32 m_nVideoStream;
-	os::MediaFormat_s m_sAudioFormat;
-	os::MediaFormat_s m_sVideoFormat;
-	os::MediaCodec* m_pcAudioCodec;
-	os::MediaCodec* m_pcVideoCodec;
-	os::MediaOutput* m_pcAudioOutput;
-	os::MediaFormat_s m_sAudioOutFormat;
-	os::MediaOutput* m_pcVideoOutput;
-	
-	bool m_bPlayThread;
-	thread_id m_hPlayThread;
-	uint64 m_nLastPosition;
-	
-};
-
-#endif
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

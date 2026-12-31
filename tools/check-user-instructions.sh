@@ -39,6 +39,9 @@ check_code()
         if(kind=="jpeg" && parent ~ /^<jsimd_.*_avx2/) next
         if(kind=="cxx" && fn ~ /__x86_(rdrand|rdseed)/ && op ~ /^(rdseed|rdrand)$/) next
         if(kind=="gcc" && member=="cpuinfo.o:" && fn=="<__cpu_indicator_init>:" && op=="xgetbv") next
+        # FFmpeg links its CPUID helpers together. The AVX-disabled
+        # configuration has no caller of ff_cpu_xgetbv.
+        if(kind=="playback" && fn=="<ff_cpu_xgetbv>:" && op=="xgetbv") next
         if(newer || op ~ /^(rdrand|rdseed)$/) {
             print file,fn,$0
             bad=1
@@ -47,6 +50,13 @@ check_code()
         if(cpu=="sse2") next
         if($0 !~ /%xmm[0-9]|%mm[0-9]/ &&
            op !~ /^(femms|emms|ldmxcsr|stmxcsr|[lsm]fence|clflush|movnti|prefetch.*|fxsave|fxrstor)$/) next
+        # Runtime dispatch is masked by kernel capabilities in both
+        # video.cpp and ffmpeg-cpu.patch. emms_c checks AV_CPU_FLAG_MMX.
+        if(kind=="playback") {
+            if(fn ~ /^<ff_.*_(mmx|mmxext|sse|sse2)>:$/) next
+            if(fn ~ /^<_ZN12_GLOBAL__N_1L(6pair32|7halfMMX)E/) next
+            if(op=="emms" && fn ~ /^<(avcodec_default_execute2?|ff_decode_receive_frame_internal|ff_h264_draw_horiz_band|ff_h264_field_end)>:$/) next
+        }
         if(kind=="jpeg" && parent ~ /^<jsimd_/) next
         if(kind=="musl" && op ~ /^(ldmxcsr|stmxcsr)$/ &&
             fn ~ /^<(feclearexcept|__fesetround|fegetenv|fesetenv|fetestexcept)>/) next
@@ -74,6 +84,7 @@ do
     source=$file
     kind=ordinary
     case "$rel" in
+    usr/lib/libplayback.so.1) source=$build/playback/libplayback.so.1.full; kind=playback ;;
     usr/bin/appserver) source=$build/appserver-root/bin/appserver; kind=renderer ;;
     usr/lib/libjpeg.so.62) source=$build/libs/lib/libjpeg.so.62; kind=jpeg ;;
     usr/lib/libgcc_s.so.1) source=$gcc/i386-linux-musl/lib/libgcc_s.so.1; kind=gcc ;;

@@ -68,6 +68,10 @@ static const struct
 	{ "image/png", "PNG image", ICON( "filetypes/image_png" ), "png" },
 	{ "image/jpeg", "JPEG image", ICON( "filetypes/image_jpeg" ), "jpg jpeg" },
 	{ "image/gif", "GIF image", ICON( "filetypes/image_gif" ), "gif" },
+	{ "video/mp4", "MP4 video", ICON( "filetypes/video_mpeg" ), "mp4 m4v" },
+	{ "video/quicktime", "QuickTime video", ICON( "filetypes/video_mpeg" ), "mov" },
+	{ "video/x-matroska", "Matroska video", ICON( "filetypes/video_mpeg" ), "mkv" },
+	{ "audio/mp4", "MPEG-4 audio", ICON( "filetypes/audio_mp3" ), "m4a" },
 	{ "audio/mpeg", "MP3 audio", ICON( "filetypes/audio_mp3" ), "mp3" },
 	{ "video/mpeg", "MPEG video", ICON( "filetypes/video_mpeg" ), "mpg mpeg" },
 };

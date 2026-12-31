@@ -1,6 +1,7 @@
 # Stage 3D — shared audio output and A/V sync
 
-The off-image player plays local H.264/AAC files with sound. Use the
+[MediaPlayer](mediaplayer.md) and the manual test client play local
+H.264/AAC files with sound. Use the
 [Stage 3C controls](video-overlays.md) and M to toggle mute or +/- to
 change volume by five percentage points. The wide transport bar also
 accepts clicks on the level, minus and plus. The bar reports a busy or
@@ -176,6 +177,6 @@ Check sustained HD, real device latency and recovery on hardware.
 
 The stripped playback library grew from 2,910,096 to 3,024,900 bytes
 on i686 and 3,147,664 to 3,303,428 on SSE2. The view library went from
-46,860 and 50,956 to 59,196 bytes. Both stay off-image. HDA grew from
+46,860 and 50,956 to 59,196 bytes. Both were off-image at Stage 3D. HDA grew from
 28,096 to 32,092 bytes. The installed driver total is 0.20% above the
 [Release baseline](budgets.md), with all installed size budgets within 5%.

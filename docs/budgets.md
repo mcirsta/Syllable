@@ -24,6 +24,19 @@ per-boot values and dispersion even when the median passes. Record an
 accepted increase and its reason here before updating the CSV. Existing
 [Stage 4](cpu-stage4.md) CI size checks stay in place.
 
+## Stage 3F desktop image exception
+
+The owner accepted the one-time cost of installing [MediaPlayer](mediaplayer.md),
+the two shared libraries, the launcher and FFmpeg notices. The four root
+and ISO rows in the CSV and the corresponding limits in the CI size check
+now use the measured Stage 3F Release sizes. The 5% rule and every other
+baseline are unchanged. The earlier Stage 5 measurements below are historical.
+
+| Profile | Root bytes before 3F | Root bytes now | ISO bytes before 3F | ISO bytes now |
+| --- | ---: | ---: | ---: | ---: |
+| i686 | 25,170,894 | 28,392,855 | 26,394,624 | 29,626,368 |
+| SSE2 | 25,563,546 | 29,072,227 | 26,787,840 | 30,306,304 |
+
 ## Stage 5C decision
 
 Keep both CPU profiles, the existing compiler flags and the libraries as

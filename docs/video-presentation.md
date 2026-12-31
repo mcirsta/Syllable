@@ -2,8 +2,8 @@
 
 [Playback](playback.md) remains usable without the desktop. Link
 `libplayback.so.1` for decoding and conversion. Link `libvideoview.so.1`
-as well for a native view with its own local-file session. Both stay off
-the default image for now. The future MediaPlayer port and other clients
+as well for a native view with its own local-file session. Both ship on
+the desktop image. [MediaPlayer](mediaplayer.md) and other clients
 can use the same presentation code. [Stage 3C.5](video-overlays.md)
 adds an optional shared control bar and custom overlay hook.
 

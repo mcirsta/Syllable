@@ -46,6 +46,7 @@ deps=$HOME/toolchains
 tools/fetch-bash.sh "$deps"
 tools/fetch-toybox.sh "$deps"
 tools/fetch-libs.sh "$deps"
+sh tools/fetch-playback.sh "$deps"  # omit for -DSYLLABLE_MEDIAPLAYER=OFF
 tools/fetch-tzdata.sh "$deps"
 ```
 

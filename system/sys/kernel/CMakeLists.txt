@@ -1206,6 +1206,10 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
     add_custom_target(resource_tools ALL DEPENDS ${resource_tools}/catcomp ${resource_tools}/mkres ${keymaps})
     add_dependencies(libsyllable resource_tools)
 
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../media/audio/build.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../media/playback/build.cmake)
+    option(SYLLABLE_MEDIAPLAYER "Install MediaPlayer and the shared playback engine" ON)
+
     # The applications (../../apps), into apps_root/bin; the image has them
     # in /usr/bin, and in /usr/share/applications the .desktop files that put
     # them in the menu of the dock, whose plugins are in /usr/lib/syllable/dock.
@@ -1221,9 +1225,36 @@ Syriac|Tajik|Tatar|Thai|Tifinagh|Turkmen-Cyrillic|Ukrainian|Uzbek)[^/]*$")
         ${apps_root}/share/applications/aclock.desktop
         ${apps_root}/share/applications/aedit.desktop
         ${apps_root}/share/applications/aterm.desktop)
+    set(player_dir "")
+    if(SYLLABLE_MEDIAPLAYER)
+        set(player_dir ${CMAKE_CURRENT_BINARY_DIR}/playback)
+        set(player_libs ${player_dir}/libplayback.so.1 ${player_dir}/libvideoview.so.1)
+        list(APPEND app_files ${apps_root}/bin/MediaPlayer)
+        list(APPEND desktop_files ${apps_root}/share/applications/MediaPlayer.desktop)
+        set(ffmpeg_src ${SYLLABLE_LIBS_SOURCE}/ffmpeg-9.1)
+        if(NOT EXISTS "${ffmpeg_src}/RELEASE")
+            message(FATAL_ERROR "Run sh tools/fetch-playback.sh ${SYLLABLE_LIBS_SOURCE} or set SYLLABLE_MEDIAPLAYER=OFF")
+        endif()
+        set(player_docs ${ffmpeg_src}/COPYING.LGPLv2.1 ${ffmpeg_src}/LICENSE.md
+            ${CMAKE_CURRENT_SOURCE_DIR}/../media/playback/NOTICE)
+    endif()
     add_syllable_project(apps ${CMAKE_CURRENT_SOURCE_DIR}/../../apps ${apps_root} "${app_files};${dock_plugin_files};${desktop_files}"
-        -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres)
+        -DCATCOMP=${resource_tools}/catcomp -DMKRES=${resource_tools}/mkres -DPLAYER_DIR=${player_dir})
     add_dependencies(apps libsyllable resource_tools)
+    if(SYLLABLE_MEDIAPLAYER)
+        add_dependencies(apps videoview)
+        # Reuse the real window and its embedded resources in manual tests.
+        set(player_source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/media/mediaplayer)
+        set(player_build ${libs_build}/apps/media/mediaplayer)
+        add_custom_target(player_checks
+            COMMAND ${SYLLABLE_CXX_DYNAMIC} ${SYLLABLE_OPT} -std=gnu++17 -Wall -I${SYLLABLE_LIBS}/include
+                -idirafter ${CMAKE_CURRENT_SOURCE_DIR}/../include -I${player_source} -I${player_build}
+                -o ${player_dir}/playercheck ${player_source}/MediaPlayer.cpp ${tests}/playercheck.cpp
+                ${player_libs} ${audio_lib} -L${SYLLABLE_LIBS}/lib -lsyllable -Wl,--as-needed -lpng -ljpeg -lz
+            COMMAND ${SYLLABLE_STRIP} ${player_dir}/playercheck
+            COMMAND ${CMAKE_OBJCOPY} --add-section .aresources=${player_build}/mediaplayer.res ${player_dir}/playercheck
+            DEPENDS apps mixer_checks VERBATIM)
+    endif()
 endif()
 
 # bash, unchanged from upstream (tools/fetch-bash.sh), built against our
@@ -1317,7 +1348,6 @@ if(SYLLABLE_USERLAND)
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/check-user-instructions.sh
         ${CMAKE_CURRENT_BINARY_DIR} ${SYLLABLE_CPU} ${SYLLABLE_GCC_PREFIX} ${MUSL_PREFIX})
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu-profile" CONTENT "${SYLLABLE_CPU}\n")
-    include(${CMAKE_CURRENT_SOURCE_DIR}/../media/audio/build.cmake)
     set(init_source ${CMAKE_CURRENT_SOURCE_DIR}/../init/init.c)
     # Syllable's DHCP client
     set(dhcpc_source ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/utils/dhcpc/dhcpc.c)
@@ -1348,6 +1378,12 @@ if(SYLLABLE_USERLAND)
         list(APPEND appserver_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/${file} ${appserver_root}/${file})
     endforeach()
     set(app_commands)
+    if(SYLLABLE_MEDIAPLAYER)
+        list(APPEND app_commands
+            COMMAND ${CMAKE_COMMAND} -E copy ${player_libs} ${image_dir}/root/usr/lib
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${image_dir}/root/usr/share/doc/ffmpeg
+            COMMAND ${CMAKE_COMMAND} -E copy ${player_docs} ${image_dir}/root/usr/share/doc/ffmpeg)
+    endif()
     foreach(file ${translator_files})
         get_filename_component(name ${file} NAME)
         list(APPEND app_commands COMMAND ${SYLLABLE_STRIP} -o ${image_dir}/root/usr/lib/syllable/translators/${name} ${file})
@@ -1435,7 +1471,7 @@ if(SYLLABLE_USERLAND)
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpaper_files} ${image_dir}/root/usr/share/wallpapers
         COMMAND ${CMAKE_COMMAND} -E copy ${wallpapers_dir}/CREDITS ${image_dir}/root/usr/share/doc/wallpapers/CREDITS
         COMMAND xorriso -as mkisofs -quiet -R -uid 0 -gid 0 -o ${image_dir}/syllable.iso ${image_dir}/root
-        DEPENDS ${audiod} ${audio_lib} ${CMAKE_CURRENT_BINARY_DIR}/cpu-profile ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
+        DEPENDS ${player_libs} ${player_docs} ${audiod} ${audio_lib} ${CMAKE_CURRENT_BINARY_DIR}/cpu-profile ${init_source} ${CMAKE_CURRENT_SOURCE_DIR}/../init/admin.h ${CMAKE_CURRENT_SOURCE_DIR}/../init/admind.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/accounts.h ${dhcpc_source} ${CMAKE_CURRENT_BINARY_DIR}/host/limine ${CMAKE_CURRENT_SOURCE_DIR}/../init/format.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/attr.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/index.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/query.c ${tests}/hello.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/motd
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/hosts ${CMAKE_CURRENT_SOURCE_DIR}/../init/hostname
                 ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.c ${CMAKE_CURRENT_SOURCE_DIR}/../init/interfaces.h
@@ -1689,7 +1725,6 @@ if(SYLLABLE_USERLAND)
                 VERBATIM)
             add_custom_target(disk_program_${name} ALL DEPENDS ${program})
         endforeach()
-        include(${CMAKE_CURRENT_SOURCE_DIR}/../media/playback/build.cmake)
         add_disk_program_test(renderer_test renderer renderer -DTALK_ENV=EXPECTED_RENDERER=SSE2)
         add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/renderer
             APPEND DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../appserver/appserver/server/pixels.h

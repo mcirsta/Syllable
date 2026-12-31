@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Media Player
+Exec=MediaPlayer
+Icon=MediaPlayer
+Categories=AudioVideo;Player;
+MimeType=video/mp4;video/quicktime;video/x-matroska;audio/mp4;
