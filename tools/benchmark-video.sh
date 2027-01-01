@@ -117,4 +117,4 @@ cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
 # A console reset can precede a timing line, including on QEMU.
 sed 's/\x1b\[[0-9;]*m//g' "$dir/run/run/test.out" |
-    grep -E '^(delivery |decoder |refills |CPU state |pace |phases |profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) '
+    grep -E '^(delivery |decoder |refills |CPU state |pace |phases |resize |profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) '

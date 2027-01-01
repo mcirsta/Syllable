@@ -311,12 +311,47 @@ static void transitions( MPWindow *win, Settings &settings, bool timed )
 	EXPECT( other->screen->Stats().audio.played && !other->screen->Stats().finished );
 	auto joined = v->Stats();
 	CHECK( joined.audio.device == other->screen->Stats().audio.device );
+	auto startResize = now();
+	int64_t geometry = -1, paint = -1, cached = -1;
+	VideoStats before;
 	{
 		Locked lock( win );
 		win->MakeFocus();
+		before = v->Stats();
 		win->ResizeBy( -120,-60 );
 	}
-	EXPECT( v->Stats().displayed > joined.displayed && v->Stats().width <= 520 );
+	// One deadline for layout, painting and a new picture. A cached
+	// repaint is useful feedback but cannot satisfy frame progress.
+	for( ;; )
+	{
+		VideoStats s;
+		int w, h;
+		{
+			Locked lock( win );
+			w = v->GetBounds().Width()+1;
+			h = v->GetBounds().Height()+1;
+			s = v->Stats();
+		}
+		auto elapsed = now()-startResize;
+		if( w == 520 && h == 300 && geometry < 0 )
+			geometry = elapsed;
+		if( geometry >= 0 && cached < 0 && s.repaints > before.repaints )
+			cached = elapsed;
+		if( geometry >= 0 && paint < 0 && ( cached >= 0 || s.displayed > before.displayed ) )
+			paint = elapsed;
+		bool fresh = geometry >= 0 && s.displayed > before.displayed && s.width == 520 && s.positionUs > before.positionUs;
+		if( fresh || elapsed >= 8000000 || s.finished || s.error || s.audio.error )
+		{
+			printf( "resize geometry_us=%lld paint_us=%lld cached_us=%lld fresh_us=%lld view=%dx%d "
+			        "raster=%dx%d converted=%d dropped=%d pts=%lld audio=%lld error=%d,%d\n",
+			        (long long)geometry, (long long)paint, (long long)cached, (long long)( fresh ? elapsed : -1 ),
+			        w, h, s.width, s.height, s.converted-before.converted, s.dropped-before.dropped,
+			        (long long)s.positionUs, (long long)s.audio.timeUs, s.error, s.audio.error );
+			CHECK( fresh && !s.error && !s.audio.error );
+			break;
+		}
+		usleep( 10000 );
+	}
 	Rect saved;
 	{
 		Locked lock( win );

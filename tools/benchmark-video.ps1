@@ -62,6 +62,7 @@ if ($Mode -eq 'overload') {
     $sessions = if ($Mode -eq 'release') { 256 } else { 16 }
     Assert-PlaybackLines "resampling passed sessions=$sessions clips=\d+"
     Assert-PlaybackLines 'events passed' $(if ($audio -eq 'device') { 2 } else { 1 })
+    Assert-PlaybackLines 'resize geometry_us=\d+ paint_us=\d+ cached_us=-?\d+ fresh_us=\d+ .* error=0,0'
     Assert-PlaybackLines 'transitions passed .*'
     Assert-PlaybackLines 'background playlist, tail and minimized completion passed'
     if ($audio -eq 'device') { Assert-PlaybackLines 'recovery passed' }
