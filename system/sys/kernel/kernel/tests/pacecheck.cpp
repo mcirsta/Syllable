@@ -114,6 +114,7 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 	auto start = now();
 #ifdef PLAYBACK_TRACE
 	trace::stats = {};
+	trace::resumed = false;
 	trace::stats.start = start;
 #endif
 	CHECK( !v->Open( path, options ) );
@@ -155,9 +156,13 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 	puts( "" );
 #ifdef PLAYBACK_TRACE
 	trace::stats.report();
+	if( getenv( "PACE_USER" ) )
+		CHECK( getuid() == 1000 && geteuid() == 1000 && trace::stats.audioNice == 0 && trace::stats.feederNice == 0 );
 	CHECK( trace::stats.latePaint.count+trace::stats.lateDecode.count == s.dropped );
 	CHECK( trace::stats.conversion.count == s.converted && trace::stats.video.frames >= count );
 	CHECK( trace::stats.audio.read.count && trace::stats.video.read.count );
+	CHECK( trace::stats.buffers[0].wall.count + trace::stats.buffers[1].wall.count > 0 );
+	CHECK( trace::stats.codecNice == trace::stats.workerNice );
 	CHECK( trace::stats.conversion.count < 2 || trace::stats.second >= 0 );
 #endif
 	CHECK( count && count == s.displayed && !s.error && !s.audio.error && !s.audio.queued );
@@ -248,8 +253,13 @@ int main( int argc, char **argv )
 		timed.reset( AudioOutput::Shared( "/run/audio-test" ) );
 	VideoOptions options;
 	options.output = timed.get();
-	measure( v, options, 1280,720,60,false );
-	measure( v, options, 1280,720,60,true );
+#ifdef PLAYBACK_TRACE
+	if( !getenv( "PACE_HD" ) )
+#endif
+	{
+		measure( v, options, 1280,720,60,false );
+		measure( v, options, 1280,720,60,true );
+	}
 	measure( v, options, 1920,1080,30,true );
 	measure( v, options, 1920,1080,60,true );
 	auto size = Desktop().GetResolution();

@@ -4,6 +4,8 @@
 #include <algorithm>
 #ifdef MIX_TRACE
 #include <cstdio>
+#include <cstdlib>
+#include <sys/resource.h>
 #endif
 #include <cstring>
 #include <poll.h>
@@ -133,15 +135,17 @@ struct Mixer
 		unsigned low = UINT32_MAX, late = 0, empty = 0, jumps = 0;
 		uint64_t advance = 0;
 		unsigned ready = 0, prior = 0;
-		int64_t gapDelay = 0;
+		int64_t gapDelay = 0, gapAt = 0, lastAge = 0;
+		bool early = getenv( "PACE_EARLY" ) != nullptr;
 		void report( int period, int rate, unsigned gaps )
 		{
 			printf( "refills hz=%d period=%d low=%u below_period=%u late_us=%lld "
 			        "push_gap_us=%lld observe_gap_us=%lld advance=%llu leaps=%u gaps=%u empty=%u "
-			        "ready_at_gap=%u last_queue=%u last_gap_us=%lld\n",
+			        "ready_at_gap=%u last_queue=%u last_gap_us=%lld gap_at_us=%lld push_age_us=%lld nice=%d early=%d\n",
 			        rate, period, low == UINT32_MAX ? 0 : low, late, (long long)wake,
 			        (long long)pushGap, (long long)observed, (unsigned long long)advance, jumps, gaps, empty,
-			        ready, prior, (long long)gapDelay );
+			        ready, prior, (long long)gapDelay, (long long)gapAt, (long long)lastAge,
+			        getpriority( PRIO_PROCESS, 0 ), early );
 			fflush( stdout );
 			*this = {};
 		}
@@ -289,6 +293,8 @@ struct Mixer
 			{
 				timing.empty += !hw.running && !hw.queued;
 				timing.prior = previous.queued;
+				timing.gapAt = hw.observedUs;
+				timing.lastAge = hw.observedUs-timing.lastPush;
 				timing.gapDelay = hw.observedUs-previous.observedUs;
 				for( const auto &c : clients )
 					if( c.clock && c.available( period ) )
@@ -334,6 +340,10 @@ struct Mixer
 			else if( c.track.active && !c.pending )
 				missing = true;
 		}
+#ifdef MIX_TRACE
+		if( ready && !missing && timing.early )
+			return 3*period;
+#endif
 		return ready ? ( missing ? period : 2*period ) : 0;
 	}
 	bool finishing() const

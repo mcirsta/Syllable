@@ -144,6 +144,22 @@ struct Track
 		if( status < 0 )
 			return status;
 		codec->pkt_timebase = st->time_base;
+#ifdef PLAYBACK_TRACE
+		if( codec->codec_type == AVMEDIA_TYPE_VIDEO )
+		{
+			if( const char *n = getenv( "PACE_THREADS" ) )
+				threads = std::clamp( atoi( n ), 1, 4 );
+			trace::stats.threads = threads;
+			codec->get_buffer2 = []( AVCodecContext *ctx, AVFrame *frame, int flags ) {
+				auto &span = trace::stats.buffers[trace::resumed.load()];
+				trace::Stamp begin;
+				int rc = avcodec_default_get_buffer2( ctx, frame, flags );
+				span.finish( begin );
+				trace::stats.codecNice = getpriority( PRIO_PROCESS, 0 );
+				return rc;
+			};
+		}
+#endif
 		codec->thread_count = threads;
 		return defer ? 0 : avcodec_open2( codec, decoder, nullptr );
 	}
@@ -375,6 +391,10 @@ struct Playback::Session
 				setpriority( PRIO_PROCESS, 0, -10 );
 			else if( s->tracks == VideoOnly )
 				setpriority( PRIO_PROCESS, 0, 5 );
+#ifdef PLAYBACK_TRACE
+			( s->tracks == AudioOnly ? trace::stats.audioNice : trace::stats.workerNice ) =
+				getpriority( PRIO_PROCESS, 0 );
+#endif
 			if( s->opening )
 			{
 				int rc = avcodec_open2( s->video.codec, nullptr, nullptr );
@@ -547,11 +567,15 @@ struct Playback::Session
 	{
 #ifdef PLAYBACK_TRACE
 		auto &timing = &track == &video ? trace::stats.video : trace::stats.audio;
+		auto &span = trace::stats.submit[trace::resumed.load()];
+		trace::Stamp begin;
 		auto start = trace::now();
 #endif
 		int status = avcodec_send_packet( track.codec, input );
 #ifdef PLAYBACK_TRACE
 		timing.send.add( trace::now()-start );
+		if( &track == &video )
+			span.finish( begin );
 #endif
 		if( status < 0 )
 			return status;

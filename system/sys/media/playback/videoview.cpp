@@ -252,6 +252,7 @@ struct VideoView::State
 			rc = options.frameLimit && count >= options.frameLimit ? 0 : decoder.Next( frame );
 #ifdef PLAYBACK_TRACE
 			trace::stats.next.add( since( readStart ) );
+			trace::stats.waits[trace::resumed.load()].add( since( readStart ) );
 #endif
 			lock.lock();
 			if( interrupted() )
@@ -357,6 +358,7 @@ struct VideoView::State
 				{
 #ifdef PLAYBACK_TRACE
 					trace::stats.audioStart = trace::now();
+					trace::resumed = true;
 #endif
 					sound->Pause( false );
 					primed = true;

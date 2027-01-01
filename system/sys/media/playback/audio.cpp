@@ -141,7 +141,18 @@ struct AudioSession::State
 					scaled[i] = int( pcm[i] ) * volume / 100;
 				data = scaled;
 			}
+#ifdef PLAYBACK_TRACE
+			auto &timing = trace::stats;
+			trace::Stamp begin;
+			if( timing.lastPush )
+				timing.pushGap.add( begin.time-timing.lastPush );
+			timing.partial += n != stats.period;
+#endif
 			int rc = output( sink->Write( data, n ) );
+#ifdef PLAYBACK_TRACE
+			timing.writes.finish( begin );
+			timing.lastPush = trace::now();
+#endif
 			if( rc < 0 || ( rc = sample() ) < 0 )
 				return rc;
 			frames -= n;
@@ -253,7 +264,14 @@ struct AudioSession::State
 			}
 			if( ( rc = ready() ) < 0 )
 				return rc;
-		} while( ( rc = decoder.Next( frame ) ) > 0 );
+#ifdef PLAYBACK_TRACE
+			auto start = trace::now();
+#endif
+			rc = decoder.Next( frame );
+#ifdef PLAYBACK_TRACE
+			trace::stats.audioNext.add( trace::now()-start );
+#endif
+		} while( rc > 0 );
 		if( rc < 0 )
 			return rc;
 		if( swr )
@@ -342,6 +360,9 @@ struct AudioSession::State
 				// This worker sleeps on device space. Prefer it over CPU-bound
 				// decoding where permitted. Normal priority also remains usable.
 				setpriority( PRIO_PROCESS, 0, -10 );
+#ifdef PLAYBACK_TRACE
+				trace::stats.feederNice = getpriority( PRIO_PROCESS, 0 );
+#endif
 				int result = run( rc );
 				if( result < 0 && disconnected && own && !stats.recoveries )
 					result = recover();

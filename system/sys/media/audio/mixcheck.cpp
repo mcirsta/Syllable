@@ -10,6 +10,9 @@
 #include <cstring>
 #include <memory>
 #include <thread>
+#ifdef MIX_TRACE
+#include <grp.h>
+#endif
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -344,10 +347,21 @@ int main( int argc, char **argv )
 	    ( ( argc == 2 || argc == 3 ) && !strcmp( argv[1], "--player" ) ) )
 	{
 		auto pid = server( -1, trace && !strcmp( argv[1], "--trace" ) );
+		// In the disposable guest the private listener belongs to the test
+		// account. Only the player drops privileges, just before exec.
+#ifdef MIX_TRACE
+		bool user = trace && getenv( "PACE_USER" );
+		if( user )
+			CHECK( chown( testPath, 1000, 1000 ) == 0 );
+#endif
 		auto child = fork();
 		CHECK( child >= 0 );
 		if( !child )
 		{
+#ifdef MIX_TRACE
+			if( user )
+				CHECK( !setgroups( 0, nullptr ) && !setgid( 1000 ) && !setuid( 1000 ) );
+#endif
 			if( !strcmp( argv[1], "--player" ) )
 				execl( "/boot/playercheck", "playercheck", "--mixed", argv[2], nullptr );
 			else if( trace )

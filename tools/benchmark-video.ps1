@@ -60,6 +60,7 @@ if ($Mode -eq 'bench') {
     if ($audio -eq 'device') { Assert-PlaybackLines 'recovery passed' }
     Assert-PlaybackLines 'decoder video .*' 4
     Assert-PlaybackLines 'decoder audio .*' 4
+    Assert-PlaybackLines 'latency start_us=\d+ threads=\d+ .* writes=\d+/.*' 4
     Assert-PlaybackLines 'delivery .*' 4
     Assert-PlaybackLines 'refills .*' 4
 }

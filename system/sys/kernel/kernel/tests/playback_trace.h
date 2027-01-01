@@ -4,6 +4,10 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <sys/resource.h>
+#include <syllable/sysinfo.h>
+#include <atomic>
 
 namespace trace
 {
@@ -33,6 +37,52 @@ struct Metric
 	}
 };
 
+// Separate decoder-side startup from steady playback. Wall time includes
+// waits on other threads. Fault deltas cover the whole guest, not one task.
+inline std::atomic<bool> resumed;
+struct Stamp
+{
+	int64_t time = now();
+	rusage usage{};
+	unsigned faults;
+	Stamp()
+	{
+		getrusage( RUSAGE_THREAD, &usage );
+		system_info info;
+		get_system_info( &info );
+		faults = info.nPageFaults;
+	}
+	int64_t cpu() const
+	{
+		return ( usage.ru_utime.tv_sec+usage.ru_stime.tv_sec )*1000000LL
+		       + usage.ru_utime.tv_usec+usage.ru_stime.tv_usec;
+	}
+};
+
+struct Span
+{
+	Metric wall;
+	int64_t cpu = 0;
+	unsigned faults = 0, sleeps = 0;
+	void finish( const Stamp &begin )
+	{
+		Stamp end;
+		auto elapsed = end.time-begin.time;
+		if( elapsed > wall.peak )
+		{
+			cpu = end.cpu()-begin.cpu();
+			faults = end.faults-begin.faults;
+			sleeps = end.usage.ru_nvcsw-begin.usage.ru_nvcsw;
+		}
+		wall.add( elapsed );
+	}
+	void print( const char *name, int64_t start ) const
+	{
+		wall.print( name, start );
+		printf( "/%.1f/%u/%u", cpu/1e3, faults, sleeps );
+	}
+};
+
 struct Decoder
 {
 	Metric demux, read, send, receive;
@@ -51,10 +101,29 @@ struct Decoder
 struct Stats
 {
 	Decoder video, audio;
+	// FFmpeg serializes video get_buffer2 callbacks. The other fields
+	// belong to the packet worker, feeder and view respectively.
+	Span buffers[2], submit[2], writes;
+	Metric audioNext, pushGap, waits[2];
+	int workerNice = 0, codecNice = 0, feederNice = 0, audioNice = 0;
+	int threads = 0, partial = 0;
+	int64_t lastPush = 0;
 	Metric next, conversion, lateDecode, latePaint, wake, ahead, behind;
 	int64_t start = 0, audioStart = 0, second = -1000;
 	void report() const
 	{
+		printf( "latency start_us=%lld threads=%d nice=%d,%d,%d,%d partial=%d", (long long)start, threads, workerNice,
+		        codecNice, audioNice, feederNice, partial );
+		for( int i = 0; i < 2; ++i )
+		{
+			buffers[i].print( i ? "buffer" : "initial_buffer", start );
+			submit[i].print( i ? "submit" : "initial_submit", start );
+			waits[i].print( i ? "wait" : "initial_wait", start );
+		}
+		writes.print( "writes", start );
+		pushGap.print( "push_gap", start );
+		audioNext.print( "audio_wait", start );
+		puts( "" );
 		video.report( "video", start );
 		audio.report( "audio", start );
 		printf( "delivery audio_ms=%.1f second_ms=%.1f", audioStart ? (audioStart-start)/1e3 : 0., second/1e3 );
