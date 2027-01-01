@@ -43,31 +43,6 @@
 +    PIC_OP mova, m5, pdw_80000000
      shl             block_sized, 2
      add                    magq, block_sizeq
---- a/libavcodec/hpeldsp.c
-+++ b/libavcodec/hpeldsp.c
-@@ -361,5 +361,5 @@
- #elif ARCH_PPC
-     ff_hpeldsp_init_ppc(c, flags);
--#elif ARCH_X86 && HAVE_X86ASM
-+#elif ARCH_X86_64 && HAVE_X86ASM
-     ff_hpeldsp_init_x86(c, flags);
- #elif ARCH_MIPS
---- a/libavcodec/idctdsp.c
-+++ b/libavcodec/idctdsp.c
-@@ -42,5 +42,5 @@
-     int i;
-
--#if ARCH_X86 && HAVE_X86ASM
-+#if ARCH_X86_64 && HAVE_X86ASM
-     if (ff_init_scantable_permutation_x86(idct_permutation,
-                                           perm_type))
-@@ -302,5 +302,5 @@
- #elif ARCH_RISCV
-     ff_idctdsp_init_riscv(c, avctx, high_bit_depth);
--#elif ARCH_X86 && HAVE_X86ASM
-+#elif ARCH_X86_64 && HAVE_X86ASM
-     ff_idctdsp_init_x86(c, avctx, high_bit_depth);
- #elif ARCH_MIPS
 --- a/libavcodec/h263dsp.c
 +++ b/libavcodec/h263dsp.c
 @@ -122,5 +122,5 @@
@@ -95,22 +70,6 @@
 +#if ARCH_X86_64 && HAVE_X86ASM
      ff_xvid_idct_init_x86(c);
  #elif ARCH_MIPS
---- a/libavcodec/vp8dsp.c
-+++ b/libavcodec/vp8dsp.c
-@@ -683,5 +683,5 @@
- #elif ARCH_RISCV
-     ff_vp78dsp_init_riscv(dsp);
--#elif ARCH_X86 && HAVE_X86ASM
-+#elif ARCH_X86_64 && HAVE_X86ASM
-     ff_vp78dsp_init_x86(dsp);
- #endif
-@@ -750,5 +750,5 @@
- #elif ARCH_RISCV
-     ff_vp8dsp_init_riscv(dsp);
--#elif ARCH_X86 && HAVE_X86ASM
-+#elif ARCH_X86_64 && HAVE_X86ASM
-     ff_vp8dsp_init_x86(dsp);
- #elif ARCH_MIPS
 --- a/libavcodec/hevc/pred.c
 +++ b/libavcodec/hevc/pred.c
 @@ -86,5 +86,5 @@
@@ -122,40 +81,59 @@
  #endif
 --- a/libavcodec/x86/vp9dsp_init.c
 +++ b/libavcodec/x86/vp9dsp_init.c
-@@ -214,4 +214,28 @@
+@@ -214,4 +214,8 @@
      int cpu_flags;
 
 +#if ARCH_X86_32
-+    // i386 PIC has 8-bit motion compensation. Keep the portable
-+    // inverse transforms, prediction, loop filters and higher depths.
 +    if (bpp != 8)
 +        return;
-+    cpu_flags = av_get_cpu_flags();
-+    if (EXTERNAL_SSE(cpu_flags)) {
-+        init_fpel_func(2, 0, 16, put, , sse);
-+        init_fpel_func(1, 0, 32, put, , sse);
-+        init_fpel_func(0, 0, 64, put, , sse);
-+    }
-+
-+    if (EXTERNAL_SSE2(cpu_flags)) {
-+        init_subpel3_8to64(0, put, 8, sse2);
-+        init_subpel3_8to64(1, avg, 8, sse2);
-+        init_fpel_func(4, 0,  4, put, , sse2);
-+        init_fpel_func(3, 0,  8, put, , sse2);
-+        init_fpel_func(4, 1,  4, avg, _8, sse2);
-+        init_fpel_func(3, 1,  8, avg, _8, sse2);
-+        init_fpel_func(2, 1, 16, avg,  _8, sse2);
-+        init_fpel_func(1, 1, 32, avg,  _8, sse2);
-+        init_fpel_func(0, 1, 64, avg,  _8, sse2);
-+    }
 +#else
      if (bpp == 10) {
          ff_vp9dsp_init_10bpp_x86(dsp, bitexact);
-@@ -418,3 +442,4 @@
- #undef init_subpel2
- #undef init_subpel3
+@@ -222,4 +226,5 @@
+     }
+
 +#endif
- }
+     cpu_flags = av_get_cpu_flags();
+
+@@ -272,5 +277,7 @@
+             dsp->itxfm_add[4 /* lossless */][ADST_ADST] = ff_vp9_iwht_iwht_4x4_add_mmx;
+         }
++#if ARCH_X86_64
+         init_ipred(8, mmx, v, VERT);
++#endif
+     }
+
+@@ -280,6 +287,8 @@
+         dsp->loop_filter_8[1][0] = ff_vp9_loop_filter_h_8_8_mmxext;
+         dsp->loop_filter_8[1][1] = ff_vp9_loop_filter_v_8_8_mmxext;
++#if ARCH_X86_64
+         dsp->intra_pred[TX_4X4][HOR_DOWN_PRED] = ff_vp9_ipred_hd_4x4_mmxext;
+         dsp->intra_pred[TX_4X4][VERT_LEFT_PRED] = ff_vp9_ipred_vl_4x4_mmxext;
++#endif
+     }
+
+@@ -288,6 +297,8 @@
+         init_fpel_func(1, 0, 32, put, , sse);
+         init_fpel_func(0, 0, 64, put, , sse);
++#if ARCH_X86_64
+         init_ipred(16, sse, v, VERT);
+         init_ipred(32, sse, v, VERT);
++#endif
+     }
+
+@@ -318,4 +329,5 @@
+         dsp->itxfm_add[TX_32X32][DCT_ADST] =
+         dsp->itxfm_add[TX_32X32][DCT_DCT] = ff_vp9_idct_idct_32x32_add_sse2;
++#if ARCH_X86_64
+         init_dc_ipred(16, sse2);
+         init_dc_ipred(32, sse2);
+@@ -324,4 +336,5 @@
+         init_dir_tm_h_ipred(32, sse2);
+         init_ipred(4, sse2, h, HOR);
++#endif
+     }
+
 --- a/libavcodec/x86/vp9mc.asm
 +++ b/libavcodec/x86/vp9mc.asm
 @@ -179,5 +179,5 @@
@@ -253,3 +231,270 @@
 +    PIC_OP mova, m5, max_pixels_10
 
      mov               r4d, 16
+--- a/libavcodec/x86/hpeldsp.asm
++++ b/libavcodec/x86/hpeldsp.asm
+@@ -107,5 +107,5 @@
+ INIT_XMM sse2
+ cglobal put_no_rnd_pixels8_x2_approx, 4,5,5
+-    mova         m4, [pb_1]
++    PIC_OP mova, m4, pb_1
+     lea          r4, [r2*2]
+ .loop:
+@@ -285,5 +285,5 @@
+ INIT_XMM sse2
+ cglobal put_no_rnd_pixels8_y2_approx, 4,5,4
+-    mova         m3, [pb_1]
++    PIC_OP mova, m3, pb_1
+     movq         m0, [r1]
+     lea          r4, [r2+r2]
+@@ -365,9 +365,9 @@
+ %macro SET_PIXELS8_XY2 1-2
+ cglobal %1%2_pixels8_xy2, 4,5,5
+-    mova        m4, [pb_1]
++    PIC_OP mova, m4, pb_1
+ %ifidn %2, _no_rnd
+     pcmpeqw     m3, m3
+ %else
+-    mova        m3, [pw_8192]
++    PIC_OP mova, m3, pw_8192
+ %endif
+     movh        m0, [r1]
+@@ -519,6 +519,6 @@
+     movu        m1, [r1+1]
+     movu        m0, [r1]
+-    mova        m5, [pb_1]
+-    mova        m4, [pw_8192]
++    PIC_OP mova, m5, pb_1
++    PIC_OP mova, m4, pw_8192
+     pmaddubsw   m1, m5
+     pmaddubsw   m0, m5
+--- a/libavcodec/x86/idctdsp.asm
++++ b/libavcodec/x86/idctdsp.asm
+@@ -50,5 +50,5 @@
+ INIT_XMM sse2
+ cglobal put_signed_pixels_clamped, 3, 4, 3, block, pixels, lsize, lsize3
+-    mova     m0, [pb_80]
++    PIC_OP mova, m0, pb_80
+     lea      lsize3q, [lsizeq*3]
+     PUT_SIGNED_PIXELS_CLAMPED_HALF 0
+--- a/libavcodec/x86/vp8dsp.asm
++++ b/libavcodec/x86/vp8dsp.asm
+@@ -115,5 +115,5 @@
+                       times 8 db 1, 7
+
+-%if PIC
++%if ARCH_X86_32 || PIC
+ %define fourtap_filter_b   picregq
+ %define fourtap_filter4_b  picregq
+@@ -177,7 +177,6 @@
+ %if %1 == 4
+     mova      m3, [filter4_h6_shuf]
+-%if PIC
+-    lea  picregq, [sixtap_filter4_hb_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + sixtap_filter4_hb_m]
+     shl      mxd, 4
+     mova      m4, [sixtap_filter4_hb+mxq-32]
+@@ -187,7 +186,6 @@
+     mova      m3, [filter_h6_shuf2]
+     mova      m4, [filter_h6_shuf3]
+-%if PIC
+-    lea  picregq, [sixtap_filter_b_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + sixtap_filter_b_m]
+     mova      m5, [sixtap_filter_b+mxq*8-48] ; set up 6tap filter in bytes
+     mova      m6, [sixtap_filter_b+mxq*8-32]
+@@ -230,12 +228,11 @@
+
+ cglobal put_vp8_epel%1_h4, 6, 6 + npicregs, 6+!!(%1 == 8), dst, dststride, src, srcstride, height, mx, picreg
+-    mova      m2, [pw_256]
++    PIC_OP mova, m2, pw_256
+ %if %1 == 8
+     shl      mxd, 4
+     mova      m3, [filter_h4_shuf1]
+     mova      m4, [filter_h4_shuf2]
+-%if PIC
+-    lea  picregq, [fourtap_filter_b_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + fourtap_filter_b_m]
+     mova      m5, [fourtap_filter_b+mxq-16] ; set up 4tap filter in bytes
+     mova      m6, [fourtap_filter_b+mxq]
+@@ -243,7 +240,6 @@
+     shl      mxd, 3
+     mova      m3, [filter4_h4_shuf]
+-%if PIC
+-    lea  picregq, [fourtap_filter4_b_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + fourtap_filter4_b_m]
+     mova      m5, [fourtap_filter4_b+mxq-8]
+ %endif
+@@ -277,10 +273,9 @@
+ cglobal put_vp8_epel%1_v4, 7, 7, 8, dst, dststride, src, srcstride, height, picreg, my
+     shl      myd, 4
+-%if PIC
+-    lea  picregq, [fourtap_filter_b_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + fourtap_filter_b_m]
+     mova      m5, [fourtap_filter_b+myq-16]
+     mova      m6, [fourtap_filter_b+myq]
+-    mova      m7, [pw_256]
++    PIC_OP mova, m7, pw_256
+
+     ; read 3 lines
+@@ -340,7 +335,6 @@
+ cglobal put_vp8_epel%1_v6, 7, 7, 8, dst, dststride, src, srcstride, height, picreg, my
+     lea      myd, [myq*3]
+-%if PIC
+-    lea  picregq, [sixtap_filter_b_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + sixtap_filter_b_m]
+     lea      myq, [sixtap_filter_b+myq*8]
+
+@@ -420,10 +414,9 @@
+ cglobal put_vp8_epel8_h4, 6, 6 + npicregs, 10, dst, dststride, src, srcstride, height, mx, picreg
+     shl      mxd, 5
+-%if PIC
+-    lea  picregq, [fourtap_filter_v_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + fourtap_filter_v_m]
+     lea      mxq, [fourtap_filter_v+mxq-32]
+     pxor      m7, m7
+-    mova      m4, [pw_64]
++    PIC_OP mova, m4, pw_64
+     mova      m5, [mxq+ 0]
+     mova      m6, [mxq+16]
+@@ -469,10 +462,9 @@
+     lea      mxd, [mxq*3]
+     shl      mxd, 4
+-%if PIC
+-    lea  picregq, [sixtap_filter_v_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + sixtap_filter_v_m]
+     lea      mxq, [sixtap_filter_v+mxq-96]
+     pxor      m7, m7
+-    mova      m6, [pw_64]
++    PIC_OP mova, m6, pw_64
+ %ifdef m8
+     mova      m8, [mxq+ 0]
+@@ -532,9 +524,8 @@
+ cglobal put_vp8_epel8_v4, 7, 7, 8, dst, dststride, src, srcstride, height, picreg, my
+     shl      myd, 5
+-%if PIC
+-    lea  picregq, [fourtap_filter_v_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + fourtap_filter_v_m]
+     lea      myq, [fourtap_filter_v+myq-32]
+-    mova      m6, [pw_64]
++    PIC_OP mova, m6, pw_64
+     pxor      m7, m7
+     mova      m5, [myq+48]
+@@ -586,7 +577,6 @@
+     shl      myd, 4
+     lea      myq, [myq*3]
+-%if PIC
+-    lea  picregq, [sixtap_filter_v_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + sixtap_filter_v_m]
+     lea      myq, [sixtap_filter_v+myq-96]
+     pxor      m7, m7
+@@ -619,5 +609,5 @@
+     punpcklbw m5, m7
+     pmullw    m0, [myq+0]
+-    paddw     m6, [pw_64]
++    PIC_OP paddw, m6, pw_64
+     paddw     m6, m0
+     mova      m0, m1
+@@ -649,7 +639,6 @@
+ cglobal put_vp8_bilinear%1_v, 7, 7, 5, dst, dststride, src, srcstride, height, picreg, my
+     shl      myd, 4
+-%if PIC
+-    lea  picregq, [bilinear_filter_vb_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + bilinear_filter_vb_m]
+     pxor      m4, m4
+     mova      m3, [bilinear_filter_vb+myq-16]
+@@ -681,7 +670,6 @@
+ cglobal put_vp8_bilinear%1_v, 7, 7, 7, dst, dststride, src, srcstride, height, picreg, my
+     shl      myd, 4
+-%if PIC
+-    lea  picregq, [bilinear_filter_vw_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + bilinear_filter_vw_m]
+     pxor      m6, m6
+     mova      m5, [bilinear_filter_vw+myq-1*16]
+@@ -720,7 +708,6 @@
+ cglobal put_vp8_bilinear%1_h, 6, 6 + npicregs, 5, dst, dststride, src, srcstride, height, mx, picreg
+     shl      mxd, 4
+-%if PIC
+-    lea  picregq, [bilinear_filter_vb_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + bilinear_filter_vb_m]
+     pxor      m4, m4
+     mova      m2, [filter_h2_shuf]
+@@ -751,7 +738,6 @@
+ cglobal put_vp8_bilinear%1_h, 6, 6 + npicregs, 7, dst, dststride, src, srcstride, height, mx, picreg
+     shl      mxd, 4
+-%if PIC
+-    lea  picregq, [bilinear_filter_vw_m]
+-%endif
++    PIC_BASE picregq
++    lea  picregq, [picaddr + bilinear_filter_vw_m]
+     pxor      m6, m6
+     mova      m5, [bilinear_filter_vw+mxq-1*16]
+@@ -860,5 +846,5 @@
+
+     ; calculate DC
+-    paddw      m0, [pw_4]
++    PIC_OP paddw, m0, pw_4
+     movd [blockq], m1
+     DEFINE_ARGS dst1, dst2, stride
+@@ -914,5 +900,5 @@
+
+     ; calculate DC
+-    paddw     m0, [pw_4]
++    PIC_OP paddw, m0, pw_4
+     movd [blockq+32*0], m1
+     movd [blockq+32*1], m1
+@@ -949,5 +935,5 @@
+
+     ; calculate DC
+-    paddw     m0, [pw_4]
++    PIC_OP paddw, m0, pw_4
+     movd [blockq+32*0], m1
+     movd [blockq+32*1], m1
+@@ -1016,6 +1002,6 @@
+     movq         m2, [blockq+16]
+     movq         m3, [blockq+24]
+-    movq         m6, [pw_20091]
+-    movq         m7, [pw_17734]
++    PIC_OP movq, m6, pw_20091
++    PIC_OP movq, m7, pw_17734
+     xorps      xmm0, xmm0
+     movaps [blockq+ 0], xmm0
+@@ -1025,5 +1011,5 @@
+     VP8_IDCT_TRANSFORM4x4_1D 0, 1, 2, 3, 4, 5
+     TRANSPOSE4x4W            0, 1, 2, 3, 4
+-    paddw        m0, [pw_4]
++    PIC_OP paddw, m0, pw_4
+     VP8_IDCT_TRANSFORM4x4_1D 0, 1, 2, 3, 4, 5
+     TRANSPOSE4x4W            0, 1, 2, 3, 4
+@@ -1066,5 +1052,5 @@
+     ; m0: 0,0;  1,0;  0,1;  1,1;  2,0;  3,0;  2,1;  3,1
+     ; m2: 0,3;  1,3;  0,2;  1,2;  2,3;  3,3;  2,2;  3,2
+-    paddw         m0, [pw_3_3_0_0]
++    PIC_OP paddw, m0, pw_3_3_0_0
+     SUMSUB_BA      w, 2, 0, 3
+     ; m2: t0[0] t0[1] t1[0] t1[1] t0[2] t0[3] t1[2] t1[3]

@@ -24,6 +24,20 @@ if [ "$7" = shared ]; then
     # Keep upstream assembly untouched in the fixed-address reference.
     patch -F0 -p1 < "$here/ffmpeg-i386-pic.patch"
     patch -F0 -p1 < "$here/ffmpeg-codecs-pic.patch"
+    # These four i386 kernels use at most six GP registers. Reserve
+    # r6 for one PC base per entry, including macro-generated routines.
+    for file in simple_idct vp8dsp_loopfilter vp9itxfm vp9lpf; do
+        sed -E -i '
+            /^cglobal / {
+                s/^(cglobal [^,]+, [0-9]+, )[^,]+,/\17,/
+                a\    PIC_BASE r6
+            }
+            s/\[(coeffs|wm1010|d40000|p[bwd]_|mask_mix)/[picaddr + \1/g
+        ' "libavcodec/x86/$file.asm"
+    done
+    # Keep the 16-bit transform's shared template untouched.
+    sed 's/\[pw_/[picaddr + pw_/g' libavcodec/x86/vp9itxfm_template.asm >libavcodec/x86/vp9itxfm_pic.asm
+    sed -i 's/vp9itxfm_template.asm/vp9itxfm_pic.asm/' libavcodec/x86/vp9itxfm.asm
     # Each MPEG audio transform reserves a register for the same PIC base.
     sed -i -e 's/\[ps_/[picaddr + ps_/g' -e 's/\[costabs/[picaddr + costabs/g' \
         libavcodec/x86/dct32.asm libavcodec/x86/imdct36.asm
