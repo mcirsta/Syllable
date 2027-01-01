@@ -347,6 +347,19 @@ void handle_divide_exception( SysCallRegs_s * psRegs, int nErrorCode )
 void handle_fpu_exception( SysCallRegs_s * psRegs, int nErrorCode )
 {
 	Thread_s *psThread = CURRENT_THREAD;
+	/* #MF may be raised on a later waiting instruction. Capture the
+	 * owner's saved x87 instruction pointer before printing or signaling. */
+	if ( !from_kernel( psRegs ) && ( psThread->tr_nFlags & TF_FPU_USED ) )
+	{
+		union i3FPURegs_u *psState = &psThread->tc_FPUState;
+		snapshot_fpu_state();
+		bool bFX = g_asProcessorDescs[g_nBootCPU].pi_bHaveFXSR;
+		uint32 nControl = bFX ? psState->fpu_sFXSave.cwd : psState->fpu_sFSave.cwd;
+		uint32 nStatus = bFX ? psState->fpu_sFXSave.swd : psState->fpu_sFSave.swd;
+		uint32 nIP = bFX ? psState->fpu_sFXSave.fip : psState->fpu_sFSave.fip;
+		printk( "x87 CW=%04x SW=%04x FIP=%08x pending=%02x\n",
+			nControl & 0xffff, nStatus & 0xffff, nIP, nStatus & ~nControl & 0x3f );
+	}
 	printk( "**Floating-point error**\n" );
 	printk( "ERROR CODE = %08x\n", nErrorCode );
 	print_registers( psRegs );

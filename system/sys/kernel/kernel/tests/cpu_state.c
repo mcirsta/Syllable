@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
+#include <string.h>
 #include <stdio.h>
 #include <sys/auxv.h>
 #include <sys/syscall.h>
@@ -28,6 +29,9 @@ static unsigned int mxcsr(void)
 
 static void rounding(int mode)
 {
+	unsigned short control;
+	__asm__ volatile ("fnstcw %0" : "=m"(control));
+	assert((control & 0x3f) == 0x3f);
 	assert(fegetround() == mode);
 	if (features & CPU_FEATURE_SSE)
 		assert(((mxcsr() >> 3) & 0xc00) == (unsigned)mode);
@@ -111,6 +115,14 @@ static void *worker(void *arg)
 	return NULL;
 }
 
+/* Off-image diagnostic only. Verify both the exception and the state
+ * that arrived in the signal frame. Never resume the faulting operation. */
+static void divide_signal(int sig, siginfo_t *info, void *ctx)
+{
+	fpregset_t fp = ((ucontext_t *)ctx)->uc_mcontext.fpregs;
+	_exit(sig == SIGFPE && fp && !(fp->cw & 4) && (fp->sw & 4) ? 0 : 25);
+}
+
 int main(int argc, char **argv)
 {
 	system_info sys;
@@ -125,6 +137,15 @@ int main(int argc, char **argv)
 	assert(!!(hw & bit_FXSAVE) == !!(features & CPU_FEATURE_FXSAVE));
 	assert(!!(hw & bit_SSE) == !!(features & CPU_FEATURE_SSE));
 	assert(!!(hw & bit_SSE2) == !!(features & CPU_FEATURE_SSE2));
+	if (argc == 2 && !strcmp(argv[1], "--trap")) {
+		struct sigaction trap = { .sa_sigaction = divide_signal, .sa_flags = SA_SIGINFO };
+		assert(sigaction(SIGFPE, &trap, NULL) == 0);
+		unsigned short control = 0x037b;
+		int zero = 0;
+		__asm__ volatile ("fnclex; fldcw %0; fld1; fdivs %1; fwait"
+			: : "m"(control), "m"(zero) : "memory");
+		return 26;
+	}
 	if (argc > 1) {
 		rounding(FE_TONEAREST);
 		return 0;
