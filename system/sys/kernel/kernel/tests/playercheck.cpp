@@ -335,6 +335,7 @@ static void transitions( MPWindow *win, Settings &settings, bool timed )
 	usleep( 300000 );
 	auto hidden = v->Stats();
 	CHECK( hidden.audio.played > background.audio.played && hidden.displayed == background.displayed );
+	CHECK( hidden.playbackUs == hidden.audio.timeUs && hidden.playbackUs > hidden.positionUs );
 	{
 		Locked lock( win );
 		win->DesktopActivated( 0, true );
@@ -366,6 +367,32 @@ static void transitions( MPWindow *win, Settings &settings, bool timed )
 		win->Command( StopPlay );
 	}
 	EXPECT( v->Stats().finished );
+	// The first entry must advance the playlist while off desktop. The
+	// second has a real video tail that must not end with its audio.
+	{
+		Locked lock( win );
+		win->DesktopActivated( 0, false );
+		win->Files( { "/boot/short-v.mp4", "/boot/short-a.mp4" } );
+	}
+	EXPECT( v->Stats().audio.played && !v->Stats().finished );
+	auto start = now();
+	EXPECT( v->Stats().audio.timeUs > 1400000 );
+	EXPECT( v->Stats().audio.timeUs < 1100000 && v->Stats().audio.played && !v->Stats().finished );
+	CHECK( v->WaitForEnd( 8 ) );
+	auto tail = v->Stats();
+	CHECK( !tail.error && !tail.audio.error && !tail.displayed && tail.audio.finished &&
+	       tail.audio.timeUs < 1100000 && now()-start >= 3300000 );
+	{
+		Locked lock( win );
+		win->DesktopActivated( 0, true );
+		win->Files( { "/boot/sample.mp4" } );
+	}
+	EXPECT( v->Stats().displayed && v->Stats().audio.played );
+	CHECK( Desktop().MinimizeAll() >= 1 );
+	CHECK( v->WaitForEnd( 8 ) );
+	auto done = v->Stats();
+	CHECK( !done.error && !done.audio.error && done.audio.finished && done.playbackUs >= 1900000 );
+	puts( "background playlist, tail and minimized completion passed" );
 	printf( "transitions passed rate=%d peer=%llu shown=%d dropped=%d gaps=%u\n",
 	        peer.rate, (unsigned long long)peer.played, restored.displayed, restored.dropped, restored.audio.underruns );
 }

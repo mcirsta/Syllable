@@ -39,6 +39,8 @@ struct AudioSession::State
 	std::thread thread;
 	std::mutex mutex;
 	std::condition_variable changed;
+	void (*notify)( void * ) = nullptr;
+	void *context = nullptr;
 	AudioPosition position;
 	AudioStats stats;
 	int64_t base = 0;
@@ -366,7 +368,7 @@ struct AudioSession::State
 				int result = run( rc );
 				if( result < 0 && disconnected && own && !stats.recoveries )
 					result = recover();
-				std::lock_guard lock( mutex );
+				std::unique_lock lock( mutex );
 #ifdef PLAYBACK_TRACE
 				if( !stop && !result )
 					trace::drained = trace::now();
@@ -374,6 +376,11 @@ struct AudioSession::State
 				stats.error = stop ? 0 : result;
 				stats.finished = true;
 				changed.notify_all();
+				if( notify && !stop )
+				{
+					lock.unlock();
+					notify( context );
+				}
 			} );
 		}
 		catch( const std::exception & ) { return -EAGAIN; }
@@ -383,6 +390,11 @@ struct AudioSession::State
 
 AudioSession::AudioSession() : state( new State ) {}
 AudioSession::~AudioSession() { Close(); delete state; }
+void AudioSession::OnFinish( void (*notify)( void * ), void *context )
+{
+	state->notify = notify;
+	state->context = context;
+}
 void AudioSession::Close()
 {
 	state->join();

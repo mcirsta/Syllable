@@ -56,11 +56,13 @@ if ($Mode -eq 'overload') {
     else { Assert-PlaybackLines 'mix passed' 3 }
 } else {
     Assert-PlaybackLines "playback checks passed $audio"
+    Assert-PlaybackLines 'indexed recovery, pixels, rewind and fallback passed'
     Assert-PlaybackLines 'CPU state .* migrations \d+'
     $sessions = if ($Mode -eq 'release') { 256 } else { 16 }
     Assert-PlaybackLines "resampling passed sessions=$sessions clips=\d+"
     Assert-PlaybackLines 'events passed' $(if ($audio -eq 'device') { 2 } else { 1 })
     Assert-PlaybackLines 'transitions passed .*'
+    Assert-PlaybackLines 'background playlist, tail and minimized completion passed'
     if ($audio -eq 'device') { Assert-PlaybackLines 'recovery passed' }
     Assert-PlaybackLines 'decoder video .*' 4
     Assert-PlaybackLines 'decoder audio .*' 4

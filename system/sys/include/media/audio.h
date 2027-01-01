@@ -105,6 +105,9 @@ public:
 	bool WaitForEnd( int seconds ) const;
 	void WaitForTail( int64_t second = -1 ) const; // returns on EOF, pause or stop
 private:
+	friend class VideoView;
+	// Install before Open. Called outside the audio lock, joined by Close.
+	void OnFinish( void (*notify)( void * ), void *context );
 	struct State;
 	State *state;
 };

@@ -26,6 +26,8 @@ struct VideoStats
 	int displayed = 0, dropped = 0, converted = 0, repaints = 0, rebased = 0;
 	int width = 0, height = 0, error = 0;
 	int64_t firstUs = 0, lastUs = 0, convertUs = 0, drawUs = 0, positionUs = 0;
+	// positionUs is the last picture PTS for A/V sync measurements.
+	int64_t playbackUs = 0; // master clock for controls and stream changes
 	bool finished = false, paused = false, audioOnly = false;
 	AudioStats audio;
 	int volume = 100;
@@ -42,6 +44,7 @@ struct VideoOverlayFrame
 	int volume, audioError;
 	bool muted, hasAudio;
 	bool audioOnly = false;
+	int64_t playbackUs = 0;
 };
 
 // One local session per view. Call controls on the window thread

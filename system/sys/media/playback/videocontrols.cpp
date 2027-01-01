@@ -329,7 +329,7 @@ void VideoControls::DrawControls( const VideoOverlayFrame &frame, float reveal )
 		return;
 	// Leave a frame at the end so seek preroll can find a picture.
 	bar->duration = std::max<int64_t>( 0, frame.durationUs - frame.frameUs - 1 );
-	int64_t time = frame.seekUs >= 0 ? frame.seekUs : frame.positionUs;
+	int64_t time = frame.seekUs >= 0 ? frame.seekUs : frame.playbackUs;
 	if( bar->preview >= 0 )
 		time = bar->preview;
 	double fraction = frame.durationUs > 0 ? std::clamp( double( time ) / frame.durationUs, 0., 1. ) : 0;

@@ -332,7 +332,7 @@ void MPWindow::Command( int code, int index )
 			{
 				options.audioDevice = index;
 				if( !stopped && !stats.finished )
-					Start( stats.positionUs, stats.paused );
+					Start( stats.playbackUs, stats.paused );
 				else
 					Tracks();
 			}
@@ -342,7 +342,7 @@ void MPWindow::Command( int code, int index )
 				if( t.index == index && t.supported )
 				{
 					( t.video ? options.videoIndex : options.audioIndex ) = index;
-					Start( stats.finished || stopped ? 0 : stats.positionUs, stats.paused && !stopped );
+					Start( stats.finished || stopped ? 0 : stats.playbackUs, stats.paused && !stopped );
 					break;
 				}
 			break;
@@ -568,7 +568,7 @@ void PlayerView::KeyDown( const char *key, const char *raw, uint32_t qualifiers 
 		case '-': Volume( stats.volume-5, false ); break;
 		case VK_LEFT_ARROW: case VK_RIGHT_ARROW:
 			if( owner.info.durationUs > 0 )
-				ControlInvoked( SeekTo, std::clamp<int64_t>( stats.positionUs + ( *key == VK_LEFT_ARROW ? -5000000 : 5000000 ),
+				ControlInvoked( SeekTo, std::clamp<int64_t>( stats.playbackUs + ( *key == VK_LEFT_ARROW ? -5000000 : 5000000 ),
 					0, std::max<int64_t>( 0, owner.info.durationUs - 50000 ) ) );
 			break;
 		case 27: if( owner.full ) owner.Command( ToggleFull ); break;

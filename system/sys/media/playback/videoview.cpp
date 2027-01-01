@@ -59,7 +59,7 @@ struct VideoView::State
 	bool retiring = false, announced = false;
 	std::unique_ptr<AudioSession> sound;
 	std::atomic<bool> cancel{ false };
-	bool primed = false, tail = false, preview = false;
+	bool primed = false, tail = false, preview = false, drained = false;
 	bool notified = false;
 	bool stop = false, paused = false, active = true, reset = true;
 	int64_t seek = -1, requested = -1;
@@ -68,6 +68,21 @@ struct VideoView::State
 
 	bool interrupted() const { return stop || seek >= 0 || stats.error; }
 	bool playing() const { return active && ( !paused || preview ); }
+	bool advancing() const
+	{
+		// Prime the first picture even on an inactive desktop. Once the
+		// audio ends, a genuine video tail can advance independently.
+		return playing() || ( sound && !paused && ( !primed || drained ) );
+	}
+
+	int64_t playbackTime( const AudioStats &audio, int64_t picture ) const
+	{
+		if( requested >= 0 && ( seek >= 0 || !primed || paused ) )
+			return requested;
+		if( !audio.rate || !audio.finished )
+			return audio.rate ? audio.timeUs : picture;
+		return std::max( audio.timeUs, picture );
+	}
 
 	bool post( Lock &lock, uint32_t code )
 	{
@@ -79,11 +94,28 @@ struct VideoView::State
 		return rc >= 0;
 	}
 
-	// Do not let a long occlusion build up a backlog. There is no timer
-	// while a frame is waiting for an expose or the user has paused.
+	// Keep just one pending picture. Audio completion wakes the view
+	// even if no expose arrives. A paused view has no deadline.
 	void ready( Lock &lock )
 	{
-		changed.wait( lock, [&]{ return interrupted() || ( playing() && pending < 0 ); } );
+		while( !interrupted() && ( !advancing() || pending >= 0 ) )
+		{
+			// A covered window may never acknowledge the last picture.
+			// Never retire a slot already in Paint, or a paused preview.
+			if( drained && !paused && pending >= 0 && pending != front )
+			{
+				auto &slot = slots[pending];
+				auto expires = deadline( slot.pts ) + microseconds( slot.frameUs );
+				if( expires <= Clock::now() )
+				{
+					pending = -1;
+					continue;
+				}
+				changed.wait_until( lock, expires );
+			}
+			else
+				changed.wait( lock );
+		}
 	}
 
 	// Collapse bursts of preview requests. A replacement
@@ -187,6 +219,13 @@ struct VideoView::State
 		{
 			try { session.reset( new AudioSession ); }
 			catch( const std::exception & ) { return -ENOMEM; }
+			if( !audioFile )
+				session->OnFinish( []( void *context ) {
+					auto s = static_cast<State *>( context );
+					Lock guard( s->mutex );
+					s->drained = true;
+					s->changed.notify_all();
+				}, this );
 			rc = session->Open( path.c_str(), options.output, true, decoder.Info().audio, &cancel, options.audioDevice );
 			if( rc < 0 )
 				session.reset();
@@ -196,7 +235,7 @@ struct VideoView::State
 			return 0;
 		info = decoder.Info();
 		stats.audioOnly = audioFile;
-		primed = tail = false;
+		primed = tail = drained = false;
 		sound = std::move( session );
 		if( sound )
 			sound->Volume( stats.volume, stats.muted );
@@ -215,6 +254,8 @@ struct VideoView::State
 		PlaybackFrame frame;
 		VideoConverter converter;
 		int count = 0;
+		int64_t observed = -1, previousLag = 0;
+		auto videoEnd = decoder.VideoEndUs();
 		auto end = Clock::now();
 		auto last = end;
 		while( !stop && !stats.error )
@@ -229,10 +270,12 @@ struct VideoView::State
 					break;
 				reset = preview = true;
 				primed = tail = false;
+				observed = -1;
 				count = 0;
 				lock.unlock();
 				rc = sound ? sound->Seek( target, true ) : 0;
 				lock.lock();
+				drained = sound && sound->Stats().finished;
 				if( interrupted() )
 					continue;
 				if( rc >= 0 )
@@ -262,15 +305,15 @@ struct VideoView::State
 				if( rc < 0 || !count )
 					return rc < 0 ? rc : -ENODATA;
 				if( options.paced )
-					changed.wait_until( lock, end, [&]{ return interrupted() || !playing(); } );
-				if( interrupted() || !playing() )
+					changed.wait_until( lock, end, [&]{ return interrupted() || !advancing(); } );
+				if( interrupted() || !advancing() )
 					continue;
 				if( sound && !options.frameLimit )
 				{
 					lock.unlock();
 					sound->WaitForTail();
 					lock.lock();
-					if( interrupted() || !playing() || !sound->Stats().finished )
+					if( interrupted() || !advancing() || !sound->Stats().finished )
 						continue;
 					return sound->Stats().error;
 				}
@@ -286,9 +329,39 @@ struct VideoView::State
 			if( sound && ( pts < 0 || pts > 86400000000LL ) )
 				return -ERANGE;
 			auto duration = microseconds( frame.DurationUs() > 0 ? std::min<int64_t>( frame.DurationUs(), 86400000000LL ) : 40000 );
-			auto overdue = !preview && options.paced && Clock::now() >= deadline( pts ) + duration;
+			auto lag = !preview && options.paced ? since( deadline( pts ) ) : int64_t( 0 );
+			bool overdue = lag >= duration.count();
+			if( drained && primed && !paused && !preview && !options.frameLimit )
+			{
+				auto clock = sound->Stats();
+				if( clock.error )
+					return clock.error;
+				// Only abandon an obsolete backlog when the selected track
+				// is known to have ended. Unknown lengths decode through EOF.
+				if( ( overdue || !active ) && videoEnd > 0 && clock.timeUs >= videoEnd )
+					return 0;
+			}
 			if( sound )
-				decoder.CatchUp( overdue );
+			{
+				// Flushing references can be slower than decoding after one
+				// stall. Only jump if lag persists without shrinking over
+				// 200 ms of actual audio progress.
+				int64_t recover = -1;
+				if( !overdue || lag < 500000 || tail || options.frameLimit )
+					observed = -1;
+				else
+				{
+					auto clock = sound->Stats().timeUs;
+					if( observed < 0 || clock-observed >= 200000 )
+					{
+						if( observed >= 0 && lag >= previousLag )
+							recover = clock;
+						observed = clock;
+						previousLag = lag;
+					}
+				}
+				decoder.CatchUp( overdue, recover );
+			}
 			if( overdue )
 			{
 				// A silent session can slow its clock if decoding alone
@@ -303,6 +376,16 @@ struct VideoView::State
 				}
 				++stats.rebased;
 				reset = true;
+			}
+			if( drained && !active )
+			{
+				end = deadline( pts ) + duration;
+				changed.wait_until( lock, end, [&]{ return interrupted() || paused || active; } );
+				if( interrupted() || ( !active && !paused ) )
+					continue;
+				ready( lock );
+				if( interrupted() )
+					continue;
 			}
 			auto src = frame.Picture();
 			int w = width, h = height;
@@ -612,6 +695,7 @@ VideoStats VideoView::Stats() const
 		stats.audio = state->sound->Stats();
 	if( stats.audioOnly )
 		stats.positionUs = stats.audio.timeUs;
+	stats.playbackUs = state->playbackTime( stats.audio, stats.positionUs );
 	return stats;
 }
 
@@ -689,15 +773,16 @@ void VideoView::Paint( const Rect &update )
 	auto s = state;
 	Lock lock( s->mutex );
 	bool fresh = !s->stop && s->pending >= 0 && s->playing();
+	auto audio = s->sound ? s->sound->Stats() : s->stats.audio;
 	if( fresh && !s->preview && s->sound && s->front >= 0 )
 	{
 		auto &next = s->slots[s->pending];
 		// A queued paint can be arbitrarily stale after restore.
-		if( s->sound->Stats().timeUs >= next.pts + next.frameUs )
+		if( audio.timeUs >= next.pts + next.frameUs )
 		{
 			s->pending = -1;
 #ifdef PLAYBACK_TRACE
-			trace::stats.latePaint.add( s->sound->Stats().timeUs-next.pts );
+			trace::stats.latePaint.add( audio.timeUs-next.pts );
 #endif
 			++s->stats.dropped;
 			s->changed.notify_all();
@@ -720,9 +805,9 @@ void VideoView::Paint( const Rect &update )
 		FillRect( bounds );
 		if( !s->stop && s->stats.audioOnly )
 		{
-			auto audio = s->sound ? s->sound->Stats() : s->stats.audio;
 			VideoOverlayFrame overlay{ bounds, audio.timeUs, 0, s->durationUs, s->requested, s->paused,
 				s->stats.finished, s->stats.volume, audio.error, s->stats.muted, audio.rate > 0, true };
+			overlay.playbackUs = audio.timeUs;
 			lock.unlock();
 			PaintOverlay( overlay );
 			SetDrawingMode( DM_COPY );
@@ -734,6 +819,7 @@ void VideoView::Paint( const Rect &update )
 	auto &slot = s->slots[s->front];
 	VideoOverlayFrame overlay{ {}, slot.pts, slot.frameUs, s->durationUs, s->requested, s->paused, s->stats.finished,
 	                           s->stats.volume, s->stats.audio.error, s->stats.muted, bool( s->sound ) || s->stats.audio.rate > 0 };
+	overlay.playbackUs = s->playbackTime( audio, slot.pts );
 	auto start = Clock::now();
 	lock.unlock();
 	int w = bounds.Width()+1, h = bounds.Height()+1;
