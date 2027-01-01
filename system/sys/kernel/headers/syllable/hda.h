@@ -3,7 +3,9 @@
 #include <stdint.h>
 
 /* /dev/audio/hda_*_pcm. Exclusive writer, signed little-endian PCM.
- * All counts are sample frames (one sample per channel). */
+ * All counts are sample frames (one sample per channel).
+ * POLLOUT on the writer signals refill at two or fewer outstanding
+ * periods. Recheck HDA_POSITION on wake, including after a reset. */
 typedef struct {
 	int nChannels;
 	int nSampleRate;

@@ -208,16 +208,23 @@ typedef struct
 	sem_id wake;
 	uint32 queued, partial, underruns, errors;
 	uint64 completed;
+	struct _SelectRequest *writers;
 #ifdef HDA_TIMINGS
 	struct {
-		int64 last, longest, gap_at, gap_interval;
-		uint32 gap_frames;
+		int64 last, longest, observed;
+		uint32 remaining;
+		struct {
+			int64 at, interval, observed;
+			uint32 frames, remaining;
+		} gap[8];
 		uint32 interrupts, stalled, coalesced, pending, deepest, gaps;
 	} timing;
 #endif
 	bool paused, draining, reset, interrupted;
 	uint8 tail[HDA_MAX_FRAG_SIZE];
 } HDAStream_s;
+
+void hda_signal_refill( HDAStream_s *s );
 
 typedef struct _HDAAudioDriver
 {

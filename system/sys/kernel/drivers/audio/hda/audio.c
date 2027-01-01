@@ -50,21 +50,24 @@ void hda_clear( HDAStream_s *s )
 	spinlock_saveflags( &s->lock );
 	hda_stop( s );
 #ifdef HDA_TIMINGS
-	typeof( s->timing ) timing = s->timing;
+	typeof( s->timing ) timing;
+	memcpy( &timing, &s->timing, sizeof( timing ) );
 	memset( &s->timing, 0, sizeof( s->timing ) );
 #endif
 	s->nCIV = s->queued = s->partial = s->underruns = s->errors = 0;
 	s->completed = 0;
 	s->paused = s->draining = s->reset = false;
+	hda_signal_refill( s );
 	spinunlock_restoreflags( &s->lock );
 #ifdef HDA_TIMINGS
 	if( timing.interrupts )
 		printk( "HDA irq=%u max_us=%u stalled=%u multi=%u pending=%u max_frames=%u gaps=%u\n",
 			timing.interrupts, (uint32)timing.longest, timing.stalled, timing.coalesced,
 			timing.pending, timing.deepest, timing.gaps );
-	if( timing.gaps )
-		printk( "HDA gap_us=%Ld irq_interval_us=%Ld frames=%u\n",
-			timing.gap_at, timing.gap_interval, timing.gap_frames );
+	for( uint32 i = 0; i < timing.gaps && i < 8; ++i )
+		printk( "HDA gap_us=%Ld irq_interval_us=%Ld frames=%u id=%u sample_us=%Ld queued=%u\n",
+			timing.gap[i].at, timing.gap[i].interval, timing.gap[i].frames,
+			i+1, timing.gap[i].observed, timing.gap[i].remaining );
 #endif
 }
 
@@ -103,6 +106,10 @@ HDAPosition_s hda_position( HDAStream_s *s )
 #endif
 	pos.played = s->completed + advance / frame;
 	pos.queued = ( s->queued + s->partial ) / frame - advance / frame;
+#ifdef HDA_TIMINGS
+	s->timing.observed = pos.observed_us;
+	s->timing.remaining = pos.queued;
+#endif
 	pos.running = s->bIsActive;
 	pos.underruns = s->underruns;
 	pos.errors = s->errors;
@@ -151,14 +158,21 @@ void hda_pcm_interrupt( HDAStream_s *s )
 #ifdef HDA_TIMINGS
 			if( s->underruns != s->timing.gaps )
 			{
+				uint32 i = s->timing.gaps;
+				if( i < 8 )
+				{
+					s->timing.gap[i].at = stamp;
+					s->timing.gap[i].interval = interval;
+					s->timing.gap[i].frames = frames;
+					s->timing.gap[i].observed = s->timing.observed;
+					s->timing.gap[i].remaining = s->timing.remaining;
+				}
 				s->timing.gaps = s->underruns;
-				s->timing.gap_at = stamp;
-				s->timing.gap_interval = interval;
-				s->timing.gap_frames = frames;
 			}
 			s->timing.last = 0;
 #endif
 		}
+		hda_signal_refill( s );
 		/* A stuck controller can repeat an interrupt without moving LPIB.
 		 * Leave the writer's timeout intact until there is actual space. */
 		if( before != s->queued || s->errors )

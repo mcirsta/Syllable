@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <signal.h>
+#include <poll.h>
 #include <string.h>
 #include <sys/wait.h>
 
@@ -49,10 +50,15 @@ int main( int argc, char **argv )
 		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm );
 	CHECK( ioctl( fd, HDA_PAUSE, NULL ) == 0 );
 	CHECK( ioctl( fd, HDA_POSITION, &pos ) == 0 && !pos.running && pos.played + pos.queued == 2560 );
+	struct pollfd waits[2] = { { fd, POLLOUT, 0 }, { fd, POLLOUT, 0 } };
+	CHECK( poll( waits, 2, 0 ) == 0 && poll( waits, 2, 5 ) == 0 );
 	uint64_t paused = pos.played;
 	usleep( 90000 );
 	CHECK( ioctl( fd, HDA_POSITION, &pos ) == 0 && paused == pos.played );
 	CHECK( ioctl( fd, HDA_RESUME, NULL ) == 0 );
+	CHECK( poll( waits, 2, 500 ) == 2 );
+	CHECK( waits[0].revents == POLLOUT && waits[1].revents == POLLOUT );
+	CHECK( !ioctl( fd, HDA_POSITION, &pos ) && pos.queued <= 2*period );
 	usleep( 150000 );
 	CHECK( ioctl( fd, HDA_POSITION, &pos ) == 0 );
 	printf( "pcm starvation played=%llu queued=%u underruns=%u errors=%u\n", (unsigned long long)pos.played, pos.queued, pos.underruns, pos.errors );
@@ -60,8 +66,20 @@ int main( int argc, char **argv )
 	CHECK( write( fd, pcm, 80 ) == 80 && ioctl( fd, HDA_DRAIN, NULL ) == 0 );
 	CHECK( ioctl( fd, HDA_POSITION, &pos ) == 0 && pos.played == 2580 );
 	CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm );
-	CHECK( ioctl( fd, HDA_CLEAR, NULL ) == 0 );
+	/* Clear cancels a pause and must wake a registered waiter. */
+	CHECK( !ioctl( fd, HDA_PAUSE, NULL ) && !poll( waits, 1, 0 ) );
+	pid_t reset = fork();
+	CHECK( reset >= 0 );
+	if( !reset )
+	{
+		usleep( 20000 );
+		_exit( ioctl( fd, HDA_CLEAR, NULL ) != 0 );
+	}
+	int resetStatus;
+	CHECK( poll( waits, 1, 1000 ) == 1 && waits[0].revents == POLLOUT );
+	CHECK( waitpid( reset, &resetStatus, 0 ) == reset && !resetStatus );
 	CHECK( ioctl( fd, HDA_POSITION, &pos ) == 0 && !pos.played && !pos.queued );
+	CHECK( poll( waits, 1, 0 ) == 1 && waits[0].revents == POLLOUT );
 	for( int i = 0; i < 93; ++i )
 		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm );
 	CHECK( write( fd, pcm, 384*4 ) == 384*4 );

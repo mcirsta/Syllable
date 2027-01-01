@@ -517,6 +517,7 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 				hda_stop( psStream );
 			else if( psStream->queued )
 				hda_start( psStream );
+			hda_signal_refill( psStream );
 			spinunlock_restoreflags( &psStream->lock );
 			return 0;
 		case HDA_DRAIN:
@@ -543,12 +544,63 @@ status_t hda_ioctl( void *node, void *cookie, uint32 cmd, void *args, bool kerne
 	return rc;
 }
 
+/* The mixer replenishes at two descriptors. Registration and interrupt
+ * retirement share the stream lock. Detach waiters before signalling
+ * them, including when a reset or suspend ends the wait. */
+void hda_signal_refill( HDAStream_s *s )
+{
+	if( !s->writers )
+		return;
+	if( !s->interrupted && !s->errors &&
+	    ( s->paused || ( s->bIsActive && s->queued > 2*s->nFragSize ) ) )
+		return;
+	while( s->writers )
+	{
+		SelectRequest_s *r = s->writers;
+		s->writers = r->sr_psNext;
+		r->sr_bReady = true;
+		unlock_semaphore( r->sr_hSema );
+	}
+}
+
+static int hda_add_select( void *node, void *cookie, SelectRequest_s *r )
+{
+	HDAStream_s *s = node;
+	if( cookie && r->sr_nMode == SELECT_WRITE )
+	{
+		spinlock_saveflags( &s->lock );
+		r->sr_psNext = s->writers;
+		s->writers = r;
+		hda_signal_refill( s );
+		spinunlock_restoreflags( &s->lock );
+	}
+	return 0;
+}
+
+static int hda_rem_select( void *node, void *cookie, SelectRequest_s *r )
+{
+	HDAStream_s *s = node;
+	if( cookie && r->sr_nMode == SELECT_WRITE )
+	{
+		spinlock_saveflags( &s->lock );
+		SelectRequest_s **link = &s->writers;
+		while( *link && *link != r )
+			link = &( *link )->sr_psNext;
+		if( *link )
+			*link = r->sr_psNext;
+		spinunlock_restoreflags( &s->lock );
+	}
+	return 0;
+}
+
 DeviceOperations_s g_sOperations = {
 	hda_open,
 	hda_close,
 	hda_ioctl,
 	NULL,
-	hda_write
+	hda_write,
+	.add_select_req = hda_add_select,
+	.rem_select_req = hda_rem_select
 };
 
 
@@ -951,6 +1003,7 @@ status_t device_suspend( int id, int handle, void *data )
 	spinlock_saveflags( &s->lock );
 	s->interrupted = true;
 	hda_stop( s );
+	hda_signal_refill( s );
 	wakeup_sem( s->wake, true );
 	spinunlock_restoreflags( &s->lock );
 	LOCK( d->hLock );
