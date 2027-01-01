@@ -172,8 +172,17 @@ class MemoryOutput final : public AudioOutput
 {
 	uint64_t played = 0;
 public:
-	int Open( int ) override { played = 0; return 44100; }
-	int Write( const int16_t *, int n ) override { played += n; return 0; }
+	int writes = 0, shortWrites = 0, period = 512;
+	int Period() const override { return period; }
+	int Open( int ) override { played = writes = shortWrites = 0; return 44100; }
+	int Write( const int16_t *, int n ) override
+	{
+		CHECK( n > 0 && n <= 512 && !shortWrites );
+		++writes;
+		shortWrites += n%period != 0;
+		played += n;
+		return 0;
+	}
 	int Position( AudioPosition &pos ) override { pos = { played, now(), 0, 0, false }; return 0; }
 	int Pause( bool ) override { return 0; }
 	int Flush() override { played = 0; return 0; }
@@ -189,9 +198,11 @@ static void stress( int rounds )
 		MemoryOutput out;
 		for( int i = 0; i < rounds; ++i )
 		{
+			out.period = 512 >> ( i%3 );
 			CHECK( !audio.Open( "/boot/sample.m4a", &out ) && audio.WaitForEnd( 15 ) );
 			auto s = audio.Stats();
 			CHECK( s.played == 88200 && !s.error && !s.queued );
+			CHECK( out.shortWrites == 1 && ( i%3 || out.writes == 173 ) );
 			audio.Close();
 		}
 		++done;

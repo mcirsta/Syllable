@@ -174,8 +174,29 @@ struct AudioSession::State
 			if( rc < 0 || ( rc = swr_init( swr ) ) < 0 )
 				return rc;
 		}
+		// Reuse the conversion buffer for the unfinished device period.
+		// Never carry samples across a gap, seek or device reopen.
 		int16_t pcm[2*2048];
-		uint8_t *out = reinterpret_cast<uint8_t *>( pcm );
+		int pending = 0;
+		const int period = std::clamp( stats.period, 1, 512 );
+		auto convert = [&]( const uint8_t **src, int count ) {
+			auto out = reinterpret_cast<uint8_t *>( pcm + 2*pending );
+			int made = swr_convert( swr, &out, 2048-pending, src, count );
+			if( made < 0 )
+				return made;
+			pending += made;
+			int full = pending - pending%period;
+			if( full )
+			{
+				int result = send( pcm, full );
+				if( result < 0 )
+					return result;
+				pending -= full;
+				if( pending )
+					memmove( pcm, pcm+2*full, pending*4 );
+			}
+			return made;
+		};
 		int64_t input = 0;
 		do
 		{
@@ -195,6 +216,9 @@ struct AudioSession::State
 			{
 				input += offset;
 				int64_t gap = ( offset * stats.rate + rate/2 ) / rate;
+				if( pending && ( rc = send( pcm, pending ) ) < 0 )
+					return rc;
+				pending = 0;
 				memset( pcm, 0, sizeof pcm );
 				while( gap )
 				{
@@ -219,10 +243,9 @@ struct AudioSession::State
 			}
 			while( count > 0 )
 			{
-				int n = std::min( count, rate >= stats.rate ? 512 : 256 );
-				int made = swr_convert( swr, &out, 2048, src, n );
-				if( made < 0 || ( rc = send( pcm, made ) ) < 0 )
-					return made < 0 ? made : rc;
+				int n = std::min( count, rate >= stats.rate ? 1024 : 256 );
+				if( ( rc = convert( src, n ) ) < 0 )
+					return rc;
 				count -= n;
 				src[0] += n*stride;
 				if( src[1] )
@@ -233,9 +256,12 @@ struct AudioSession::State
 		} while( ( rc = decoder.Next( frame ) ) > 0 );
 		if( rc < 0 )
 			return rc;
-		while( swr && ( rc = swr_convert( swr, &out, 2048, nullptr, 0 ) ) > 0 )
-			if( ( rc = send( pcm, rc ) ) < 0 )
+		if( swr )
+		{
+			do { rc = convert( nullptr, 0 ); } while( rc > 0 );
+			if( rc < 0 || ( pending && ( rc = send( pcm, pending ) ) < 0 ) )
 				return rc;
+		}
 		if( rc < 0 || ( rc = output( sink->Drain() ) ) < 0 )
 			return rc;
 		return sample();
