@@ -40,15 +40,22 @@ static void pressure( void )
 	int nPages = sInfo.nFreePages + sInfo.nBlockCacheSize / PAGE + 128;
 	printf( "touching %d pages with %d free\n", nPages, sInfo.nFreePages );
 	CHECK( nPages > 512 );
-	volatile uint32_t *p = mmap( NULL, nPages * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	volatile uint32_t *p = mmap( NULL, ( nPages + 1 ) * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
 	CHECK( p != MAP_FAILED );
+	void *pGuard = ( char * )p + nPages * PAGE;
+	CHECK( mprotect( pGuard, PAGE, PROT_NONE ) == 0 );
 	/* Check the entire page, including each of its four disk blocks. */
 	int nWords = nPages * ( PAGE / sizeof( *p ) );
 	for ( int i = 0; i < nWords; ++i )
 		p[i] = 0x9e3779b9U * i;
+	/* Move the live working set while parts of it are on disk. */
+	void *pMoved = mremap( ( void * )p, nPages * PAGE, ( nPages + 1 ) * PAGE, MREMAP_MAYMOVE );
+	CHECK( pMoved != MAP_FAILED && pMoved != p && munmap( pGuard, PAGE ) == 0 );
+	p = pMoved;
+	CHECK( p[nWords] == 0 );
 	for ( int i = nWords - 1; i >= 0; --i )
 		CHECK( p[i] == 0x9e3779b9U * i );
-	CHECK( munmap( ( void * )p, nPages * PAGE ) == 0 );
+	CHECK( munmap( ( void * )p, ( nPages + 1 ) * PAGE ) == 0 );
 }
 
 enum { USED, EVICT, FAIL_WRITE, FAIL_READ, FAIL_BATCH, BATCH };
@@ -106,6 +113,24 @@ static void full_file( void )
 	CHECK( TEST( pLast, EVICT ) == 0 && *pLast == nPages );
 	CHECK( munmap( ( void * )p, nPages * PAGE ) == 0 && TEST( NULL, USED ) == 0 );
 	puts( "swap exhaustion passed" );
+}
+
+/* Moving must transfer the slots without reading them in. Shrinking
+ * must release just the discarded slot. */
+static void remap_swapped( void )
+{
+	unsigned char *p = mmap( NULL, 3 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0 );
+	CHECK( p != MAP_FAILED && mprotect( p + 2*PAGE, PAGE, PROT_NONE ) == 0 );
+	p[0] = 18;
+	p[PAGE] = 36;
+	CHECK( TEST( p, EVICT ) == 0 && TEST( p + PAGE, EVICT ) == 0 );
+	CHECK( mprotect( p, 2*PAGE, PROT_READ ) == 0 && TEST( NULL, USED ) == 2 );
+	CHECK( mremap( p, 2*PAGE, 3*PAGE, 0 ) == MAP_FAILED && errno == ENOMEM );
+	unsigned char *q = mremap( p, 2*PAGE, 3*PAGE, MREMAP_MAYMOVE );
+	CHECK( q != MAP_FAILED && q != p && TEST( NULL, USED ) == 2 );
+	CHECK( mremap( q, 3*PAGE, PAGE, 0 ) == q && TEST( NULL, USED ) == 1 );
+	CHECK( *q == 18 && access_denied( q, 1 ) && TEST( NULL, USED ) == 0 );
+	CHECK( munmap( q, PAGE ) == 0 && munmap( p + 2*PAGE, PAGE ) == 0 );
 }
 
 static void faults( void )
@@ -180,6 +205,7 @@ static void faults( void )
 	p = mmap( NULL, PAGE, PROT_READ, MAP_PRIVATE, nFile, 0 );
 	CHECK( p != MAP_FAILED && *p == 0x7f && TEST( p, EVICT ) == -1 && errno == EBUSY );
 	CHECK( munmap( p, PAGE ) == 0 && close( nFile ) == 0 );
+	remap_swapped();
 	full_file();
 }
 

@@ -1667,6 +1667,9 @@ if(SYLLABLE_USERLAND)
                 -DTALK=talk_${talk}.sh -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${test} ${ARGN}
                 -P ${tests}/disk_program_test.cmake)
         endfunction()
+        add_disk_program_test(remap_test remap remap)
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/disk_programs/remap
+            APPEND DEPENDS ${tests}/access_fault.h)
         # Exercise paging on a disposable disk. Only an explicit test build
         # can evict a chosen page or simulate a disk error.
         add_disk_program_test(swap_test swap swap -DSWAP=ON -DRAM=96)

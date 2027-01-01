@@ -36,3 +36,49 @@ validation and commit.
   `SYLLABLE_SWAP_TEST=ON` also forces two pages out, checks that a move
   preserves both slots and that shrinking releases just one. Disk swap
   remains off by default.
+
+## M1 manual measurement
+
+Performance tests are excluded from the default build and CTest.
+Run the same benchmark source on each kernel, once per CPU profile.
+
+```sh
+sh tools/benchmark-remap.sh ~/build-i686 qemu
+sh tools/benchmark-remap.sh ~/build-i686 vhd
+```
+
+The second command creates a fixed remap.vhd. Boot a disposable copy
+on Hyper-V and run `/boot/remapbench`. Use two CPUs and 512 MiB on
+both hypervisors. The baseline uses the kernel from 812bf31cd, which
+returns ENOSYS. For direct calls the program then maps a new region,
+copies the retained prefix and unmaps the old one. The allocator case
+uses real musl on both kernels. All source pages are touched before
+timing and checked afterwards. The caller does not touch the new tail
+during timing. A guard page forces relocation in the move case.
+
+Milliseconds per resize, before → after. Each number is the median
+of three batch averages of five operations. A fast resize can complete
+within one guest tick. On the tested guests, divide each batch's TSC
+delta by the full run's ticks per microsecond and by 5,000. The
+clock calibration spans setup and verification too. The reported
+resize costs exclude both. The results are estimates on virtual CPUs.
+
+| Guest | Build | Grow 16→24 MiB | Move 16→24 MiB | Shrink 16→8 MiB | musl realloc 16→24 MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Hyper-V | i686 | 105.80 → 0.030 | 104.06 → 0.233 | 51.72 → 0.276 | 107.56 → 0.055 |
+| Hyper-V | sse2 | 102.80 → 0.028 | 104.30 → 0.223 | 51.97 → 0.272 | 106.19 → 0.056 |
+| QEMU TCG | i686 | 705.52 → 0.155 | 389.29 → 1.289 | 337.94 → 0.973 | 387.75 → 0.254 |
+| QEMU TCG | sse2 | 716.86 → 0.137 | 379.96 → 0.867 | 352.68 → 1.094 | 406.88 → 0.264 |
+
+Each new allocator run kept the original address in all 15 trials.
+Forced moves always changed address. The large gains include avoiding
+first-write page faults on the copy. They do not predict a video frame
+rate change. Release kernel size went from 688,500 to 689,844 bytes
+(+0.20%). Installed root and ISO sizes were unchanged.
+
+Both Release profiles passed the QEMU and Hyper-V checks including
+pressure with 96 MiB and swap enabled on disposable disks. The Debug
+QEMU kernel used KASAN and lock-order checks. Both CPU profiles also
+ran the [Stage 3G format suite](playback-formats.md). The benchmarks
+cover synthetic allocations. Physical hardware and forced page-table
+allocation failure remain to be tested.
