@@ -108,6 +108,9 @@ timing changes alone do not justify another implementation.
 - [x] **[Stage 3H, playback and performance](playback-performance.md)**.
   Smaller video queues, paused previews, cooperative cancellation, track
   selection, damaged streams, MPEG and VPx assembly and manual release runs.
+- [x] **[Stage 3I, audio outputs](audio-outputs.md)**. HDA discovery and
+  routing, shared device selection, recovery and playback diagnostics.
+  Physical machine validation remains under items 160 and 203.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
