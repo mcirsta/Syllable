@@ -11,4 +11,4 @@ EtherExpress Pro100 82559ER
 Create node: net/eth/tulip-0
 found es1370 at io
 es1370_release
-Codec mask 1
+HDA: stream 4, codec 0 (1af40022), routes 1 rates 60
