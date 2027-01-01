@@ -127,6 +127,10 @@ timing changes alone do not justify another implementation.
   Catch up on indexed video when decoding cannot recover unaided.
   Drive controls and background completion from playback progress.
   Retain the current mixer deadlines. Item 203 tracks remaining limits.
+- [x] **[Stage 3N, audio continuity and startup](playback-startup.md)**.
+  Prepare the shared PCM pages at open, account for the age of the device
+  position and separate startup intervals from steady playback. Keep extra
+  video pre-roll in the manual trace. Item 203 tracks late mixer wakeups.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
