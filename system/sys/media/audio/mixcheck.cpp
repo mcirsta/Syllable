@@ -243,6 +243,8 @@ static void bench( int count, int period, AudioOutput *direct = nullptr )
 {
 	Output clients[audio::limit];
 	std::thread threads[audio::limit];
+	int rate = 0;
+	auto opened = now();
 	AudioPosition positions[audio::limit];
 	std::atomic<int> waiting{ 0 };
 	std::atomic<bool> go{ false };
@@ -251,13 +253,16 @@ static void bench( int count, int period, AudioOutput *direct = nullptr )
 		if( !direct )
 			clients[i] = stream();
 		auto out = direct ? direct : clients[i].get();
-		CHECK( !out->SetPeriod( period ) && out->Open( 48000 ) == 48000 && out->Period() == period );
-		threads[i] = std::thread( [&,out,i] {
+		CHECK( !out->SetPeriod( period ) );
+		int hz = out->Open( 48000 );
+		CHECK( ( hz == 44100 || hz == 48000 ) && ( !i || hz == rate ) && out->Period() == period );
+		rate = hz;
+		threads[i] = std::thread( [&,out,i,hz] {
 			++waiting;
 			while( !go )
 				usleep( 200 );
-			for( int n = 0; n < 48000; n += period )
-				CHECK( !out->Write( samples, std::min( period, 48000-n ) ) );
+			for( int n = 0; n < hz; n += period )
+				CHECK( !out->Write( samples, std::min( period, hz-n ) ) );
 			CHECK( !out->Drain() && !out->Position( positions[i] ) );
 		} );
 	}
@@ -273,7 +278,7 @@ static void bench( int count, int period, AudioOutput *direct = nullptr )
 	for( int i = 0; i < count; ++i )
 	{
 		threads[i].join();
-		CHECK( positions[i].played == 48000 && !positions[i].queued );
+		CHECK( positions[i].played == unsigned( rate ) && !positions[i].queued );
 		gaps += positions[i].underruns;
 	}
 	auto elapsed = now()-start;
@@ -281,8 +286,8 @@ static void bench( int count, int period, AudioOutput *direct = nullptr )
 	int64_t active = 0;
 	for( int i = 0; i < after.nCPUCount; ++i )
 		active += after.asCPUInfo[i].nActiveTime-before.asCPUInfo[i].nActiveTime;
-	printf( "mix %s n=%d period=%d ms=%.1f cpu=%.2f gaps=%d\n", direct ? "direct" : "shared",
-	        count, period, elapsed/1e3, 100.0*active/(elapsed*after.nCPUCount), gaps );
+	printf( "mix %s n=%d period=%d ms=%.1f cpu=%.2f gaps=%d rate=%d setup_us=%lld\n", direct ? "direct" : "shared",
+	        count, period, elapsed/1e3, 100.0*active/(elapsed*after.nCPUCount), gaps, rate, (long long)( start-opened ) );
 	if( direct )
 		direct->Close();
 }
@@ -309,6 +314,46 @@ int main( int argc, char **argv )
 		CHECK( waitpid( child, &status, 0 ) == child );
 		stop( pid );
 		return status != 0;
+	}
+	if( argc == 2 && !strcmp( argv[1], "--select" ) )
+	{
+		path = "/run/audio";
+		AudioDevice list[16];
+		int count = AudioOutput::Devices( list, 16 );
+		CHECK( count >= 0 && count <= 16 && count == AudioOutput::Devices( nullptr, 0 ) );
+		auto bad = stream();
+		CHECK( bad->SelectDevice( -2 ) == -EINVAL && !bad->SelectDevice( 99999 ) );
+		CHECK( bad->Open( 48000 ) == -ENODEV );
+		for( int i = 0; i < count; ++i )
+		{
+			auto out = stream(), other = stream();
+			CHECK( !out->SelectDevice( list[i].id ) );
+			int rate = out->Open( 48000 );
+			CHECK( rate == ( list[i].hz48000 ? 48000 : 44100 ) && out->Device() == list[i].id );
+			CHECK( out->SelectDevice( -1 ) == -EBUSY );
+			CHECK( !other->SelectDevice( count > 1 ? list[(i+1)%count].id : 99999 ) );
+			CHECK( other->Open( 48000 ) == -EBUSY );
+			CHECK( !other->SelectDevice( -1 ) && other->Open( 48000 ) == rate && other->Device() == out->Device() );
+			CHECK( !out->Write( samples, 2048 ) && !out->Drain() );
+			printf( "selected %s #%d rate=%d\n", list[i].name, out->Device(), rate );
+			other->Close();
+			out->Close();
+			usleep( 100000 );
+		}
+		printf( "selection passed count=%d\n", count );
+		return 0;
+	}
+	if( argc == 2 && !strcmp( argv[1], "--device" ) )
+	{
+		path = "/run/audio";
+		Output direct( AudioOutput::DirectDevice() );
+		bench( 1, 512, direct.get() );
+		for( int count : { 1, 2, 4, 8, 16 } )
+			bench( count, 512 );
+		for( int n : { 256, 128 } )
+			bench( 1, n );
+		puts( "device passed" );
+		return 0;
 	}
 	bool hda = argc == 2 && !strcmp( argv[1], "--hda" );
 	pid_t pid = -1;

@@ -44,10 +44,21 @@ struct AudioSession::State
 	bool localGain = false;
 	SwrContext *swr = nullptr;
 
+	// Only transport/device failures justify reopening. A decoder error
+	// must never turn into a second pass over the same file.
+	bool disconnected = false;
+	int output( int rc )
+	{
+		if( rc == -EPIPE || rc == -EIO || rc == -ENODEV || rc == -ECONNRESET ||
+		    rc == -ETIMEDOUT || rc == -ENOTCONN )
+			disconnected = true;
+		return rc;
+	}
+
 	int sample()
 	{
 		AudioPosition p;
-		int rc = sink->Position( p );
+		int rc = output( sink->Position( p ) );
 		if( rc < 0 )
 			return rc;
 		std::lock_guard lock( mutex );
@@ -71,7 +82,7 @@ struct AudioSession::State
 		while( paused && !stop )
 		{
 			lock.unlock();
-			int rc = sink->Pause( true );
+			int rc = output( sink->Pause( true ) );
 			if( rc < 0 || ( rc = sample() ) < 0 )
 				return rc;
 			lock.lock();
@@ -80,7 +91,7 @@ struct AudioSession::State
 			if( stop )
 				break;
 			lock.unlock();
-			rc = sink->Pause( false );
+			rc = output( sink->Pause( false ) );
 			if( rc < 0 || ( rc = sample() ) < 0 )
 				return rc;
 			lock.lock();
@@ -99,7 +110,7 @@ struct AudioSession::State
 			int n = std::min( frames, 512 );
 			if( volume != applied && !localGain )
 			{
-				int rc = sink->Gain( volume, !volume );
+				int rc = output( sink->Gain( volume, !volume ) );
 				if( rc == -ENOTSUP )
 					localGain = true;
 				else if( rc < 0 )
@@ -114,7 +125,7 @@ struct AudioSession::State
 					scaled[i] = int( pcm[i] ) * volume / 100;
 				data = scaled;
 			}
-			int rc = sink->Write( data, n );
+			int rc = output( sink->Write( data, n ) );
 			if( rc < 0 || ( rc = sample() ) < 0 )
 				return rc;
 			frames -= n;
@@ -209,9 +220,48 @@ struct AudioSession::State
 		while( swr && ( rc = swr_convert( swr, &out, 2048, nullptr, 0 ) ) > 0 )
 			if( ( rc = send( pcm, rc ) ) < 0 )
 				return rc;
-		if( rc < 0 || ( rc = sink->Drain() ) < 0 )
+		if( rc < 0 || ( rc = output( sink->Drain() ) ) < 0 )
 			return rc;
 		return sample();
+	}
+
+	void format( int rate )
+	{
+		stats.rate = rate;
+		stats.period = sink->Period();
+		stats.device = sink->Device();
+	}
+
+	// At most one recovery per open/seek. Resume from the last hardware
+	// observation, never from the decoder's prefetched position.
+	int recover()
+	{
+		{
+			std::lock_guard lock( mutex );
+			if( stop )
+				return -ECANCELED;
+			position = {};
+			base = stats.timeUs;
+			stats.queued = 0;
+		}
+		sink->Close();
+		swr_free( &swr );
+		frame.Release();
+		int rc = decoder.Seek( base );
+		if( rc < 0 || ( rc = decoder.Next( frame ) ) <= 0 )
+			return rc;
+		int rate = sink->Open( frame.SampleRate() );
+		if( rate <= 0 )
+			return rate ? rate : -EIO;
+		{
+			std::lock_guard lock( mutex );
+			format( rate );
+			++stats.recoveries;
+			stats.played = 0;
+			stats.paused = false;
+			applied = -1;
+		}
+		return run( rc );
 	}
 
 	void join()
@@ -227,12 +277,12 @@ struct AudioSession::State
 		frame.Release();
 	}
 
-	int start( int64_t at, bool hold, bool opening )
+	int start( int64_t at, bool hold, bool opening, bool reconnect = false )
 	{
 		int rc = decoder.Next( frame );
 		if( rc < 0 || ( !rc && opening ) )
 			return rc < 0 ? rc : -ENODATA;
-		int rate = opening ? sink->Open( frame.SampleRate() ) : stats.rate;
+		int rate = opening || reconnect ? sink->Open( rc ? frame.SampleRate() : stats.rate ) : stats.rate;
 		if( rate <= 0 )
 			return rate ? rate : -EINVAL;
 		std::lock_guard lock( mutex );
@@ -241,7 +291,9 @@ struct AudioSession::State
 		position = {};
 		stats = {};
 		stats.timeUs = base = at;
-		stats.rate = rate;
+		format( rate );
+		stats.recoveries = reconnect;
+		disconnected = false;
 		try
 		{
 			thread = std::thread( [this, rc] {
@@ -249,6 +301,8 @@ struct AudioSession::State
 				// decoding where permitted. Normal priority also remains usable.
 				setpriority( PRIO_PROCESS, 0, -10 );
 				int result = run( rc );
+				if( result < 0 && disconnected && own && !stats.recoveries )
+					result = recover();
 				std::lock_guard lock( mutex );
 				stats.error = stop ? 0 : result;
 				stats.finished = true;
@@ -272,7 +326,7 @@ void AudioSession::Close()
 	state->own.reset();
 }
 int AudioSession::Open( const char *path, AudioOutput *output, bool paused, int stream,
-                        const std::atomic<bool> *cancel )
+                        const std::atomic<bool> *cancel, int device )
 {
 	Close();
 	int rc = state->decoder.Open( path, 1, Playback::AudioOnly, -1, stream, 0, cancel );
@@ -287,6 +341,11 @@ int AudioSession::Open( const char *path, AudioOutput *output, bool paused, int 
 			return -ENOMEM;
 		}
 		output = state->own.get();
+		if( ( rc = output->SelectDevice( device ) ) < 0 )
+		{
+			Close();
+			return rc;
+		}
 	}
 	state->applied = -1;
 	state->localGain = false;
@@ -301,10 +360,19 @@ int AudioSession::Seek( int64_t us, bool paused )
 	if( !state->sink || us < 0 || us > 86400000000LL )
 		return -EINVAL;
 	state->join();
-	int rc = state->sink->Flush();
-	if( rc < 0 || ( rc = state->decoder.Seek( us ) ) < 0 )
+	// A paused stream may first notice a dead mixer on Flush.
+	int rc = state->output( state->sink->Flush() );
+	bool reconnect = rc < 0 && state->own && state->disconnected;
+	if( reconnect )
+	{
+		state->sink->Close();
+		state->applied = -1;
+	}
+	else if( rc < 0 )
 		return rc;
-	return state->start( us, paused, false );
+	if( ( rc = state->decoder.Seek( us ) ) < 0 )
+		return rc;
+	return state->start( us, paused, false, reconnect );
 }
 void AudioSession::Pause( bool paused )
 {

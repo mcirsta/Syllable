@@ -7,6 +7,16 @@
 
 namespace os
 {
+// IDs are valid for this boot. A negative ID means automatic selection.
+struct AudioDevice
+{
+	int id = -1;
+	uint32_t codec = 0;
+	bool hz44100 = false, hz48000 = false;
+	bool speakers = false, headphones = false, line = false;
+	char name[64]{};
+};
+
 struct AudioPosition
 {
 	uint64_t played = 0;
@@ -22,6 +32,10 @@ class AudioOutput
 {
 public:
 	virtual ~AudioOutput() = default;
+	// Returns the total found. Writes up to capacity records.
+	static int Devices( AudioDevice *out, int capacity );
+	virtual int SelectDevice( int id ) { return id == -1 ? 0 : -ENOTSUP; }
+	virtual int Device() const { return -1; }
 	static AudioOutput *Create(); // caller owns the returned object
 	static AudioOutput *Shared( const char *endpoint = "/run/audio" );
 	virtual int Gain( int percent, bool mute, bool master = false ) { return -ENOTSUP; }
@@ -55,7 +69,8 @@ struct AudioStats
 {
 	int64_t timeUs = 0; // interpolated, limited to submitted samples
 	uint64_t played = 0;
-	int rate = 0, error = 0;
+	int rate = 0, error = 0, device = -1, period = 0;
+	unsigned recoveries = 0;
 	uint32_t queued = 0, underruns = 0;
 	bool started = false, finished = false, paused = false;
 };
@@ -71,7 +86,7 @@ public:
 	AudioSession &operator=( const AudioSession & ) = delete;
 	// Optional cancellation flag must remain alive through Close.
 	int Open( const char *path, AudioOutput *borrowed = nullptr, bool paused = false, int stream = -1,
-	          const std::atomic<bool> *cancel = nullptr );
+	          const std::atomic<bool> *cancel = nullptr, int device = -1 );
 	int Seek( int64_t us, bool paused = false );
 	void Close();
 	void Pause( bool paused );

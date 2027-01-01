@@ -14,15 +14,35 @@
 using namespace os;
 namespace
 {
+bool endpoint( const char *name, char *path )
+{
+	if( strncmp( name, "hda_", 4 ) )
+		return false;
+	const char *end = name + 4 + strspn( name+4, "0123456789" );
+	if( end == name+4 || strcmp( end, "_pcm" ) )
+		return false;
+	return snprintf( path, 300, "/dev/audio/%s", name ) < 300;
+}
+
 class Direct final : public AudioOutput
 {
-	int fd = -1, period = 512;
+	int fd = -1, period = 512, selected = -1, active = -1;
 	int command( int cmd, void *arg = nullptr )
 	{
 		return ioctl( fd, cmd, arg ) < 0 ? -errno : 0;
 	}
 public:
 	~Direct() override { Close(); }
+	int Device() const override { return active; }
+	int SelectDevice( int id ) override
+	{
+		if( fd >= 0 )
+			return -EBUSY;
+		if( id < -1 )
+			return -EINVAL;
+		selected = id;
+		return 0;
+	}
 	int SetPeriod( int frames ) override
 	{
 		if( fd >= 0 )
@@ -42,15 +62,28 @@ public:
 		int result = -ENODEV;
 		while( auto entry = readdir( dir ) )
 		{
-			const char *name = entry->d_name;
-			if( strncmp( name, "hda_", 4 ) || !strstr( name, "_pcm" ) )
-				continue;
 			char path[300];
-			snprintf( path, sizeof path, "/dev/audio/%s", name );
+			if( !endpoint( entry->d_name, path ) )
+				continue;
+			if( selected >= 0 )
+			{
+				char wanted[64];
+				snprintf( wanted, sizeof wanted, "/dev/audio/hda_%d_pcm", selected );
+				if( strcmp( wanted, path ) )
+					continue;
+			}
 			fd = open( path, O_WRONLY | O_CLOEXEC );
 			if( fd < 0 )
 			{
 				result = -errno;
+				continue;
+			}
+			HDAOutputInfo_s info;
+			if( ( result = command( HDA_GET_OUTPUT_INFO, &info ) ) < 0 ||
+			    ( selected >= 0 && info.device != selected ) )
+			{
+				Close();
+				result = -ENODEV;
 				continue;
 			}
 			if( period != 512 && ( result = command( HDA_SET_PERIOD, &period ) ) < 0 )
@@ -61,12 +94,13 @@ public:
 			int first = preferred == 44100 ? 44100 : 48000;
 			for( int rate : { first, first == 48000 ? 44100 : 48000 } )
 			{
-				if( rate != 44100 && rate != 48000 )
+				if( !( info.rates & ( rate == 44100 ? HDA_44100 : HDA_48000 ) ) )
 					continue;
 				HDAFormat_s format{ 2, rate, 16 };
 				result = command( HDA_SET_FORMAT, &format );
 				if( !result )
 				{
+					active = info.device;
 					closedir( dir );
 					return rate;
 				}
@@ -108,9 +142,49 @@ public:
 	{
 		if( fd >= 0 )
 			close( fd );
-		fd = -1;
+		fd = active = -1;
 	}
 };
 }
 
 AudioOutput *AudioOutput::DirectDevice() { return new( std::nothrow ) Direct; }
+
+int AudioOutput::Devices( AudioDevice *out, int capacity )
+{
+	if( capacity < 0 || ( capacity && !out ) )
+		return -EINVAL;
+	DIR *dir = opendir( "/dev/audio" );
+	if( !dir )
+		return errno == ENOENT ? 0 : -errno;
+	int count = 0;
+	while( auto entry = readdir( dir ) )
+	{
+		char path[300];
+		if( !endpoint( entry->d_name, path ) )
+			continue;
+		int fd = open( path, O_RDONLY | O_CLOEXEC );
+		if( fd < 0 )
+			continue;
+		HDAOutputInfo_s info;
+		int rc = ioctl( fd, HDA_GET_OUTPUT_INFO, &info );
+		close( fd );
+		if( rc < 0 )
+			continue;
+		if( count < capacity )
+		{
+			auto &d = out[count];
+			d.id = info.device;
+			d.codec = info.codec_id;
+			d.hz44100 = info.rates & HDA_44100;
+			d.hz48000 = info.rates & HDA_48000;
+			d.speakers = info.routes & HDA_SPEAKER;
+			d.headphones = info.routes & HDA_HEADPHONE;
+			d.line = info.routes & HDA_LINE;
+			memcpy( d.name, info.name, sizeof d.name );
+			d.name[sizeof d.name-1] = 0;
+		}
+		++count;
+	}
+	closedir( dir );
+	return count;
+}

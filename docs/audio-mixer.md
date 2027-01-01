@@ -6,6 +6,28 @@ and libaudio.so.1. The library links libc, libgcc and libstdc++. It has no
 FFmpeg, toolkit or application server dependency. AudioSession remains
 in libplayback and continues to use FFmpeg for decoding and resampling.
 
+## Selecting an output (Stage 3I)
+
+Call `AudioOutput::Devices(array, capacity)` when building a device list.
+It returns the total number found or a negative error. Only the first
+`capacity` records are filled. A null array with zero capacity counts
+devices. Querying the kernel takes no writer and starts no mixer.
+
+Call `SelectDevice(id)` before `Open`. IDs are local to this boot.
+Automatic (-1) joins the active output or tries the available HDA
+controllers. Explicit selection never redirects another client. Opening
+a different controller while the mixer has active streams returns
+`-EBUSY`. Once open, `Device()` gives the actual ID. The mixer sends
+this once through the read-only status page. Push requests and PCM
+buffers are unchanged. Check the returned rate even for stereo output.
+
+An owned AudioSession retries a lost output once per open or seek.
+It reopens the requested device, seeks the local file to the last
+confirmed playback time and rebuilds resampling and gain state. With
+automatic selection a different available controller can take over.
+A borrowed output stays under its caller's control. Raw PCM producers
+own any replay policy because the mixer cannot reconstruct their input.
+
 ## Using the sink
 
 Serialize calls on each stream. Different streams can use different

@@ -6,6 +6,8 @@ namespace audio
 {
 constexpr int capacity = 4096, limit = 16;
 enum Operation : int { Open = 1, Push, Pause, Resume, Flush, Drain, Gain, Master, Sync };
+// Only Open uses the upper bits, leaving the hot Push message unchanged.
+constexpr int deviceUnit = 1024;
 struct Request { int op, value; };
 struct Reply { int result, period, data, status; };
 
@@ -13,6 +15,7 @@ struct Reply { int result, period, data, status; };
 // nor a client-supplied ring index can reach the clock or DMA engine.
 struct Status
 {
+	int device; // immutable after Open
 	uint32_t sequence, words[7];
 	void publish( const os::AudioPosition &p )
 	{

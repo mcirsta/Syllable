@@ -143,17 +143,26 @@ struct Mixer
 		auto &t = c.track;
 		if( !c.clock )
 		{
+			int selected = value / deviceUnit - 1;
+			value %= deviceUnit;
 			if( op != Open || ( value != 512 && value != 256 && value != 128 ) )
 				return -EINVAL;
 			if( !rate )
 			{
-				int rc = device.SetPeriod( value );
+				int rc = device.SelectDevice( selected );
+				if( rc < 0 )
+					return rc;
+				rc = device.SetPeriod( value );
 				if( rc < 0 || ( rc = device.Open( 48000 ) ) < 0 )
 					return rc;
 				rate = rc;
 				period = device.Period();
 			}
+			else if( selected >= 0 && selected != device.Device() )
+				return -EBUSY;
 			int rc = c.share();
+			if( rc >= 0 )
+				c.clock->device = device.Device();
 			return rc < 0 ? rc : rate;
 		}
 		switch( op )

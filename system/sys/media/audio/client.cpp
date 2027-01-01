@@ -15,6 +15,7 @@ class Stream final : public os::AudioOutput
 {
 	sockaddr_un address{};
 	int fd = -1, data = -1, status = -1, offset = 0, requested = 512, period = 512;
+	int selected = -1;
 	int16_t *samples = nullptr;
 	const audio::Status *clock = nullptr;
 	audio::Reply reply{};
@@ -71,6 +72,16 @@ public:
 		clock = nullptr;
 		offset = 0;
 	}
+	int Device() const override { return clock ? clock->device : -1; }
+	int SelectDevice( int id ) override
+	{
+		if( fd >= 0 )
+			return -EBUSY;
+		if( id < -1 || id >= INT32_MAX/audio::deviceUnit )
+			return -EINVAL;
+		selected = id;
+		return 0;
+	}
 	int SetPeriod( int frames ) override
 	{
 		if( fd >= 0 )
@@ -89,7 +100,7 @@ public:
 		fd = socket( AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0 );
 		if( fd < 0 || connect( fd, (sockaddr *)&address, sizeof address ) < 0 )
 			return fail( errno );
-		int rate = command( audio::Open, requested );
+		int rate = command( audio::Open, requested + ( selected+1 ) * audio::deviceUnit );
 		if( rate < 0 )
 			return fail( -rate );
 		period = reply.period;
