@@ -40,6 +40,7 @@ struct Metric
 // Separate decoder-side startup from steady playback. Wall time includes
 // waits on other threads. Fault deltas cover the whole guest, not one task.
 inline std::atomic<bool> resumed;
+inline std::atomic<int64_t> drained;
 struct Stamp
 {
 	int64_t time = now();
@@ -107,6 +108,8 @@ struct Stats
 	Metric audioNext, pushGap, waits[2];
 	int workerNice = 0, codecNice = 0, feederNice = 0, audioNice = 0;
 	int threads = 0, partial = 0;
+	int jumps = 0, bypassed = 0, postDrain = 0;
+	int64_t stall = 0, completed = 0;
 	int64_t lastPush = 0;
 	Metric next, conversion, lateDecode, latePaint, wake, ahead, behind;
 	int64_t start = 0, audioStart = 0, second = -1000;
@@ -124,6 +127,10 @@ struct Stats
 		pushGap.print( "push_gap", start );
 		audioNext.print( "audio_wait", start );
 		puts( "" );
+		auto end = drained.load();
+		printf( "backlog stall=%d jumps=%d bypassed=%d decoded_after=%d audio_end_ms=%.1f finish_ms=%.1f tail_ms=%.1f\n",
+		        stall != 0, jumps, bypassed, postDrain, end ? (end-start)/1e3 : -1.,
+		        (completed-start)/1e3, end ? (completed-end)/1e3 : -1. );
 		video.report( "video", start );
 		audio.report( "audio", start );
 		printf( "delivery audio_ms=%.1f second_ms=%.1f", audioStart ? (audioStart-start)/1e3 : 0., second/1e3 );

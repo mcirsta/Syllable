@@ -273,7 +273,7 @@ static void events()
 	puts( "events passed" );
 }
 
-static void bench( int count, int period, AudioOutput *direct = nullptr )
+static void bench( int count, int period, AudioOutput *direct = nullptr, int seconds = 1 )
 {
 	Output clients[audio::limit];
 	std::thread threads[audio::limit];
@@ -295,8 +295,8 @@ static void bench( int count, int period, AudioOutput *direct = nullptr )
 			++waiting;
 			while( !go )
 				usleep( 200 );
-			for( int n = 0; n < hz; n += period )
-				CHECK( !out->Write( samples, std::min( period, hz-n ) ) );
+			for( int n = 0; n < hz*seconds; n += period )
+				CHECK( !out->Write( samples, std::min( period, hz*seconds-n ) ) );
 			CHECK( !out->Drain() && !out->Position( positions[i] ) );
 		} );
 	}
@@ -313,7 +313,7 @@ static void bench( int count, int period, AudioOutput *direct = nullptr )
 	for( int i = 0; i < count; ++i )
 	{
 		threads[i].join();
-		CHECK( positions[i].played == unsigned( rate ) && !positions[i].queued );
+		CHECK( positions[i].played == unsigned( rate*seconds ) && !positions[i].queued );
 		gaps += positions[i].underruns;
 		auto &e = positions[i].events;
 		events.deviceUnderruns += e.deviceUnderruns;
@@ -414,6 +414,15 @@ int main( int argc, char **argv )
 			usleep( 100000 );
 		}
 		printf( "selection passed count=%d\n", count );
+		return 0;
+	}
+	if( argc == 2 && !strcmp( argv[1], "--steady" ) )
+	{
+		path = "/run/audio";
+		for( int i = 0; i < 3; ++i )
+			for( int count : { 1, 8 } )
+				bench( count, 512, nullptr, 5 );
+		puts( "steady passed" );
 		return 0;
 	}
 	if( argc == 2 && !strcmp( argv[1], "--device" ) )

@@ -2,7 +2,7 @@
 # markers are mandatory even when the VM shut down successfully.
 param(
     [Parameter(Mandatory)][string]$Out,
-    [ValidateSet('bench','short','release')][string]$Mode = 'short',
+    [ValidateSet('bench','short','release','overload')][string]$Mode = 'short',
     [string]$Disk,
     [string]$VirtualBoxRunner,
     [switch]$VerifyOnly,
@@ -44,7 +44,11 @@ Assert-PlaybackLines 'pacing passed'
 foreach ($clip in '1280x720p60 window','1280x720p60 full','1920x1080p30 full','1920x1080p60 full') {
     Assert-PlaybackLines "pace $clip .* error=0,0.*"
 }
-if ($Mode -eq 'bench') {
+if ($Mode -ne 'bench') { Assert-PlaybackLines 'backlog .* audio_end_ms=\d+.*' 4 }
+if ($Mode -eq 'overload') {
+    Assert-PlaybackLines "overload passed $audio"
+    Assert-PlaybackLines 'backlog stall=1 .*' 4
+} elseif ($Mode -eq 'bench') {
     Assert-PlaybackLines "playback benchmark passed $audio"
     Assert-PlaybackLines 'mix direct .*' 3
     Assert-PlaybackLines 'mix shared .*' 21

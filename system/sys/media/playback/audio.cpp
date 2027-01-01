@@ -367,6 +367,10 @@ struct AudioSession::State
 				if( result < 0 && disconnected && own && !stats.recoveries )
 					result = recover();
 				std::lock_guard lock( mutex );
+#ifdef PLAYBACK_TRACE
+				if( !stop && !result )
+					trace::drained = trace::now();
+#endif
 				stats.error = stop ? 0 : result;
 				stats.finished = true;
 				changed.notify_all();

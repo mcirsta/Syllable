@@ -1,6 +1,7 @@
 /* Local playback. No UI, device or application server dependency. */
 #ifdef PLAYBACK_TRACE
 #include "playback_trace.h"
+#include <thread>
 #endif
 #include <media/playback.h>
 #include <algorithm>
@@ -588,7 +589,11 @@ struct Playback::Session
 #ifdef PLAYBACK_TRACE
 			timing.receive.add( trace::now()-start );
 			if( !status )
+			{
 				++timing.frames;
+				if( &track == &video && trace::drained.load() )
+					++trace::stats.postDrain;
+			}
 #endif
 			if( status == AVERROR( EAGAIN ) || status == AVERROR_EOF )
 				return 0;
@@ -656,6 +661,11 @@ struct Playback::Session
 				if( tracks == VideoOnly )
 					video.codec->skip_frame = late ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
 #ifdef PLAYBACK_TRACE
+				if( timing.send.count == 30 && getenv( "PACE_STALL" ) )
+				{
+					trace::stats.stall = trace::now();
+					std::this_thread::sleep_for( std::chrono::milliseconds( 1700 ) );
+				}
 				if( video.codec->skip_frame == AVDISCARD_NONREF )
 					++timing.late;
 #endif

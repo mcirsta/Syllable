@@ -115,6 +115,7 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 #ifdef PLAYBACK_TRACE
 	trace::stats = {};
 	trace::resumed = false;
+	trace::drained = 0;
 	trace::stats.start = start;
 #endif
 	CHECK( !v->Open( path, options ) );
@@ -155,9 +156,11 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 	report( "age", &Sample::age );
 	puts( "" );
 #ifdef PLAYBACK_TRACE
+	trace::stats.completed = start+elapsed;
 	trace::stats.report();
 	if( getenv( "PACE_USER" ) )
 		CHECK( getuid() == 1000 && geteuid() == 1000 && trace::stats.audioNice == 0 && trace::stats.feederNice == 0 );
+	CHECK( trace::drained.load() && !!trace::stats.stall == !!getenv( "PACE_STALL" ) );
 	CHECK( trace::stats.latePaint.count+trace::stats.lateDecode.count == s.dropped );
 	CHECK( trace::stats.conversion.count == s.converted && trace::stats.video.frames >= count );
 	CHECK( trace::stats.audio.read.count && trace::stats.video.read.count );

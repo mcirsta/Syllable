@@ -8,6 +8,10 @@ case "$1" in
     *) exit 2 ;;
 esac
 case "${2:-short}" in
+    overload)
+        PACE_STALL=1 /boot/mixtrace "$trace"
+        echo "overload passed $1"
+        exit 0 ;;
     bench)
         for i in 1 2 3; do
             if [ "$1" = device ]; then
