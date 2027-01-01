@@ -133,6 +133,32 @@ void MPWindow::Tracks()
 		indexed( tracks, name, PickTrack, t.index );
 		tracks->GetItemAt( tracks->GetItemCount()-1 )->SetEnable( t.supported && !selected );
 	}
+	if( ( info.audio >= 0 || options.audioDevice >= 0 ) && !options.output )
+	{
+		auto menu = new Menu( Rect(), MSG_OUTPUT, ITEMS_IN_COLUMN );
+		auto add = [&]( int id, const char *name ) {
+			std::string label = options.audioDevice == id ? "> " : "   ";
+			indexed( menu, label + name, PickDevice, id );
+		};
+		add( -1, MSG_DEFAULT.c_str() );
+		AudioDevice local[4];
+		AudioDevice *devices = local;
+		int count = AudioOutput::Devices( local, 4 );
+		std::vector<AudioDevice> extra;
+		if( count > 4 )
+		{
+			extra.resize( count );
+			devices = extra.data();
+			count = std::min( count, AudioOutput::Devices( devices, count ) );
+		}
+		for( int i = 0; i < count; ++i )
+		{
+			auto &d = devices[i];
+			add( d.id, ( std::string( d.name ) + " #" + std::to_string( d.id ) ).c_str() );
+		}
+		menu->SetTargetForItems( this );
+		tracks->AddItem( menu );
+	}
 	if( !tracks->GetItemCount() )
 	{
 		tracks->AddItem( MSG_MAINWND_MENU_FILE_INFO, new Message( Details ) );
@@ -172,6 +198,27 @@ void MPWindow::Information()
 		else
 			snprintf( line, sizeof line, "\n%s   %s   %d %s   %d Hz", MSG_INFOWND_AUDIO.c_str(), t.codec.c_str(), t.channels, MSG_INFOWND_CHANNELS.c_str(), t.rate );
 		text += line;
+	}
+	auto s = screen->Stats();
+	auto &a = s.audio;
+	char line[384];
+	if( a.rate )
+	{
+		snprintf( line, sizeof line, "\n%s #%d   S16 LE   2 ch   %d Hz\n%s %d   %s %.1f ms   %s %u   %s %u",
+		          MSG_OUTPUT.c_str(), a.device, a.rate, MSG_PERIOD.c_str(), a.period, MSG_QUEUED.c_str(),
+		          1000.0*a.queued/a.rate, MSG_UNDERRUNS.c_str(), a.underruns, MSG_RECONNECTS.c_str(), a.recoveries );
+		text += line;
+	}
+	if( a.error )
+		text += std::string( "\n" ) + MSG_DEVICE.c_str() + " (" + std::to_string( a.error ) + ")";
+	if( !s.audioOnly )
+	{
+		text += std::string( "\n" ) + MSG_DROPPED.c_str() + " " + std::to_string( s.dropped );
+		if( a.started && s.displayed && !a.finished )
+		{
+			snprintf( line, sizeof line, "   %s %+.1f ms", MSG_SYNC.c_str(), ( s.positionUs-a.timeUs ) / 1e3 );
+			text += line;
+		}
 	}
 	alert( MSG_INFOWND_TITLE, text );
 }
@@ -275,6 +322,16 @@ void MPWindow::Command( int code, int index )
 		case PreviousFile: Select( current-1 ); break;
 		case NextFile: Select( current+1 ); break;
 		case PickFile: Select( index ); break;
+		case PickDevice:
+			if( !options.output && !opening && index >= -1 )
+			{
+				options.audioDevice = index;
+				if( !stopped && !stats.finished )
+					Start( stats.positionUs, stats.paused );
+				else
+					Tracks();
+			}
+			break;
 		case PickTrack:
 			for( auto &t : info.tracks )
 				if( t.index == index && t.supported )
@@ -420,8 +477,13 @@ void PlayerView::PlaybackEnded( int error )
 	if( error )
 	{
 		owner.stopped = true;
+		if( Stats().audio.error )
+		{
+			owner.info = Info();
+			owner.Tracks();
+		}
 		owner.status = error == -ENOENT || error == -EACCES ? MSG_MISSING :
-		               error == -ENODEV || error == -EBUSY || error == -EPIPE ? MSG_DEVICE : MSG_FORMAT;
+		               Stats().audio.error || error == -ENODEV || error == -EBUSY || error == -EPIPE ? MSG_DEVICE : MSG_FORMAT;
 	}
 	else
 	{

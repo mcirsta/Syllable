@@ -15,7 +15,7 @@ struct VideoOptions
 	bool paced = true;
 	bool audio = true; // paced playback only. Fall back to silent video if unavailable.
 	AudioOutput *output = nullptr; // optional, borrowed through Close
-	int videoIndex = -1, audioIndex = -1;
+	int videoIndex = -1, audioIndex = -1, audioDevice = -1;
 	int64_t startUs = 0;
 	bool startPaused = false;
 	int frameLimit = 0; // zero plays the whole file

@@ -175,7 +175,7 @@ struct VideoView::State
 		{
 			try { session.reset( new AudioSession ); }
 			catch( const std::exception & ) { return -ENOMEM; }
-			rc = session->Open( path.c_str(), options.output, true, decoder.Info().audio, &cancel );
+			rc = session->Open( path.c_str(), options.output, true, decoder.Info().audio, &cancel, options.audioDevice );
 			if( rc < 0 )
 				session.reset();
 		}

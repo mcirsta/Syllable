@@ -59,3 +59,11 @@ MSG_DEVICE Audio output unavailable
 MSG_FORMAT Unsupported or damaged media
 MSG_MISSING File not found or inaccessible
 MSG_SILENT Video playing without sound
+MSG_OUTPUT Audio output
+MSG_DEFAULT Automatic
+MSG_DROPPED Dropped frames
+MSG_UNDERRUNS Underruns
+MSG_RECONNECTS Reconnects
+MSG_QUEUED Queued
+MSG_PERIOD Period
+MSG_SYNC Picture minus audio

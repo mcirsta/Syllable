@@ -27,7 +27,7 @@
 enum Command
 {
 	OpenFiles = 100, AddFiles, About, Details, TogglePlay, StopPlay, Replay,
-	NextFile, PreviousFile, PickFile, PickTrack, ClearList, ToggleFull,
+	NextFile, PreviousFile, PickFile, PickTrack, PickDevice, ClearList, ToggleFull,
 	ToggleControls, ToggleMute
 };
 

@@ -7,6 +7,20 @@ Matroska, WebM, AVI, MPEG, MP3, FLAC, WAV and Ogg. A container can hold
 codecs this build cannot decode. Video can play silently without a sound device.
 Audio-only playback needs a working output.
 
+## Output and diagnostics
+
+Choose **Tracks → Audio output** to follow the current mixer or request
+a specific controller. The player reopens at the current position and
+preserves pause. This choice lasts for the window. Device IDs can
+change on reboot.
+
+Press **I** for a snapshot of the negotiated PCM format, actual device
+ID, period in frames, queued milliseconds, underruns, reconnects and
+dropped pictures. During playback the signed difference is the last
+displayed picture timestamp minus the audio clock. Negative means the
+picture is behind. Physical display and speaker latency are excluded.
+There is no background diagnostics timer.
+
 ## Using the player
 
 | Input | Action |
