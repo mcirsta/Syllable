@@ -123,6 +123,10 @@ timing changes alone do not justify another implementation.
   Populate large video planes without pinning them, apply the packet
   worker priority to codec threads and submit complete resampled periods.
   Keep the existing mixer deadlines. See item 203 for remaining gaps.
+- [x] **[Stage 3M, playback under overload](playback-overload.md)**.
+  Catch up on indexed video when decoding cannot recover unaided.
+  Drive controls and background completion from playback progress.
+  Retain the current mixer deadlines. Item 203 tracks remaining limits.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
