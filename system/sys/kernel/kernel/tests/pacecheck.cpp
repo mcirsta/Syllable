@@ -198,6 +198,38 @@ public:
 	void Close() override {}
 };
 
+// A complete sample table permits a forward jump. Compare its first
+// picture with a normal seek, then check that a rewind clears the policy.
+static void recovery()
+{
+	Playback video;
+	PlaybackFrame frame, reference;
+	CHECK( !video.Open( "/boot/j-1280x720-60.mp4", 2, Playback::VideoOnly ) );
+	CHECK( video.VideoEndUs() >= 10000000 && video.Next( frame ) == 1 );
+	video.CatchUp( true, 4200000 );
+	int n = 0;
+	do
+	{
+		CHECK( ++n < 24 && video.Next( frame ) == 1 );
+	} while( frame.TimeUs() < 3500000 );
+	CHECK( frame.TimeUs() == 4000000 );
+	CHECK( !video.Seek( 4000000 ) && video.Next( reference ) == 1 && reference.TimeUs() == frame.TimeUs() );
+	for( int i = 0; i < 3; ++i )
+		for( int y = 0; y < ( i ? 360 : 720 ); ++y )
+			CHECK( !memcmp( frame.Plane( i )+y*frame.Stride( i ),
+			                reference.Plane( i )+y*reference.Stride( i ), i ? 640 : 1280 ) );
+	CHECK( !video.Seek( 0 ) );
+	for( int i = 0; i < 12; ++i )
+		CHECK( video.Next( frame ) == 1 && frame.TimeUs() == ( i*1000000+30 )/60 );
+	// Matroska cues do not prove a complete sample table.
+	CHECK( !video.Open( "/boot/sample.mkv", 1, Playback::VideoOnly ) && video.VideoEndUs() < 0 );
+	video.CatchUp( true, 1800000 );
+	while( ( n = video.Next( frame ) ) == 1 )
+		CHECK( frame.TimeUs() >= 0 );
+	CHECK( !n && !video.Seek( 0 ) && video.Next( frame ) == 1 );
+	puts( "indexed recovery, pixels, rewind and fallback passed" );
+}
+
 static void stress( int rounds )
 {
 	std::atomic<int> done{};
@@ -239,6 +271,7 @@ int main( int argc, char **argv )
 #ifndef PLAYBACK_TRACE
 	if( argc == 2 && ( !strcmp( argv[1], "--stress" ) || !strcmp( argv[1], "--release" ) ) )
 	{
+		recovery();
 		stress( !strcmp( argv[1], "--release" ) ? 128 : 8 );
 		return 0;
 	}

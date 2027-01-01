@@ -183,13 +183,19 @@ struct Playback::Session
 	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 	pthread_t worker;
-	std::atomic<bool> stop { false }, late { false };
+	std::atomic<bool> stop { false };
 	const std::atomic<bool> *cancel = nullptr;
 	bool interrupted() const { return stop || ( cancel && cancel->load() ); }
 	Tracks tracks = Both;
 	bool running = false, finished = false, hasAudio = false;
 	bool needKey = false;
 	int audioSync = 0;
+	// One publication per picture. Normal, non-reference discard or
+	// a nonnegative audio clock in milliseconds for indexed recovery.
+	static constexpr int normal = -2, late = -1;
+	std::atomic<int> policy{ normal };
+	int64_t resumeDts = AV_NOPTS_VALUE, videoEnd = -1;
+	int lastJumpMs = -1000;
 	std::atomic<int> damaged{ 0 };
 
 	~Session()
@@ -352,6 +358,16 @@ struct Playback::Session
 			status = audio.Open( file, audioStream, 1 );
 		if( status < 0 )
 			return status;
+		// A container duration can include another, longer track. Use a
+		// complete sample table with a known start and end for this one.
+		if( video.codec && !strncmp( file->iformat->name, "mov,", 4 ) )
+		{
+			auto st = file->streams[video.index];
+			if( st->duration > 0 && st->start_time != AV_NOPTS_VALUE && st->nb_frames > 0 &&
+			    avformat_index_get_entries_count( st ) == st->nb_frames )
+				videoEnd = av_sat_sub64( av_rescale_q( av_sat_add64( st->start_time, st->duration ),
+				                            st->time_base, AV_TIME_BASE_Q ), origin );
+		}
 		info.video = video.index;
 		info.audio = audio.index;
 		if( tracks == Presentation )
@@ -472,7 +488,9 @@ struct Playback::Session
 			track->correction = 0;
 		}
 		target = us;
-		late = false;
+		policy = normal;
+		resumeDts = AV_NOPTS_VALUE;
+		lastJumpMs = -1000;
 		return Start();
 	}
 
@@ -622,6 +640,44 @@ struct Playback::Session
 		return status;
 	}
 
+	// Stay on the video reader and scan packets, never seek the audio
+	// clock or restart a worker. Only abandon references if an indexed
+	// random access point is close to the clock and saves real work.
+	bool bypass( int ms )
+	{
+		if( resumeDts == AV_NOPTS_VALUE )
+		{
+			if( ms-lastJumpMs < 500 || videoEnd <= 0 ||
+			    packet->dts == AV_NOPTS_VALUE || video.badPackets )
+				return false;
+			auto st = file->streams[video.index];
+			auto at = av_sat_add64( origin, int64_t( ms )*1000 );
+			// A future keyframe would extend a short freeze even when
+			// the CPU could catch up from the preceding keyframe.
+			auto key = avformat_index_get_entry_from_timestamp( st,
+				av_rescale_q( at, AV_TIME_BASE_Q, st->time_base ), AVSEEK_FLAG_BACKWARD );
+			if( !key || !( key->flags & AVINDEX_KEYFRAME ) || ( key->flags & AVINDEX_DISCARD_FRAME ) ||
+			    av_sat_sub64( at, av_rescale_q( key->timestamp, st->time_base, AV_TIME_BASE_Q ) ) > 1000000 ||
+			    av_rescale_q( av_sat_sub64( key->timestamp, packet->dts ), st->time_base, AV_TIME_BASE_Q ) < 250000 )
+				return false;
+			resumeDts = key->timestamp;
+			lastJumpMs = ms;
+		}
+		if( packet->dts < resumeDts || !( packet->flags & AV_PKT_FLAG_KEY ) )
+		{
+#ifdef PLAYBACK_TRACE
+			++trace::stats.bypassed;
+#endif
+			return true;
+		}
+		avcodec_flush_buffers( video.codec );
+		resumeDts = AV_NOPTS_VALUE;
+#ifdef PLAYBACK_TRACE
+		++trace::stats.jumps;
+#endif
+		return false;
+	}
+
 	int Decode()
 	{
 		while( !interrupted() )
@@ -640,7 +696,7 @@ struct Playback::Session
 			{
 				if( file->pb && file->pb->error < 0 && file->pb->error != AVERROR_EOF )
 					return file->pb->error;
-				if( video.badPackets || audio.badPackets )
+				if( video.badPackets || audio.badPackets || resumeDts != AV_NOPTS_VALUE )
 					return AVERROR_INVALIDDATA;
 				for( Track *track : { &video, &audio } )
 					if( track->codec && ( status = Feed( *track, nullptr ) ) < 0 )
@@ -659,7 +715,21 @@ struct Playback::Session
 				}
 				needKey = false;
 				if( tracks == VideoOnly )
-					video.codec->skip_frame = late ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+				{
+					int mode = policy.load( std::memory_order_relaxed );
+					bool skipping = resumeDts != AV_NOPTS_VALUE;
+					if( skipping && ( packet->flags & AV_PKT_FLAG_CORRUPT ) )
+					{
+						av_packet_unref( packet );
+						return AVERROR_INVALIDDATA;
+					}
+					if( ( skipping || mode >= 0 ) && !( packet->flags & AV_PKT_FLAG_CORRUPT ) && bypass( mode ) )
+					{
+						av_packet_unref( packet );
+						continue;
+					}
+					video.codec->skip_frame = mode == normal ? AVDISCARD_DEFAULT : AVDISCARD_NONREF;
+				}
 #ifdef PLAYBACK_TRACE
 				if( timing.send.count == 30 && getenv( "PACE_STALL" ) )
 				{
@@ -763,8 +833,17 @@ int Playback::Seek( int64_t us )
 	return session->Seek( us );
 }
 
-void Playback::CatchUp( bool late )
+void Playback::CatchUp( bool late, int64_t clockUs )
 {
 	if( session )
-		session->late = late;
+	{
+		int mode = !late ? Session::normal : clockUs >= 0 && clockUs <= 86400000000LL ?
+		           int( clockUs/1000 ) : Session::late;
+		session->policy.store( mode, std::memory_order_relaxed );
+	}
+}
+
+int64_t Playback::VideoEndUs() const
+{
+	return session ? session->videoEnd : -1;
 }

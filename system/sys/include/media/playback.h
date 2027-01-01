@@ -82,7 +82,10 @@ public:
 	Buffer Queued() const;
 	const MediaInfo &Info() const; // valid until Close
 	bool HasAudio() const;
-	void CatchUp( bool late ); // VideoOnly may omit non-reference pictures
+	// VideoOnly may omit non-reference pictures. Supply the audio clock
+	// only for sustained lateness where indexed recovery is useful.
+	void CatchUp( bool late, int64_t clockUs = -1 );
+	int64_t VideoEndUs() const; // selected, fully indexed track or -1
 	int64_t DurationUs() const;
 	int Next( PlaybackFrame &frame ); // 1 for a frame, 0 at EOF, negative on failure
 	int Seek( int64_t timeUs );
