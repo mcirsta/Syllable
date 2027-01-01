@@ -41,6 +41,7 @@ function Assert-PlaybackLines([string]$Pattern, [int]$Count = 1) {
 }
 Assert-PlaybackLines 'playback_rc=0'
 Assert-PlaybackLines 'pacing passed'
+Assert-PlaybackLines 'phases startup=\d+ startup_slow=\d+ startup_max_ms=[\d.]+ steady=\d+ steady_slow=\d+( steady_ms=[\d./]+)?' 4
 foreach ($clip in '1280x720p60 window','1280x720p60 full','1920x1080p30 full','1920x1080p60 full') {
     Assert-PlaybackLines "pace $clip .* error=0,0.*"
 }
@@ -68,6 +69,6 @@ if ($Mode -eq 'overload') {
     Assert-PlaybackLines 'decoder audio .*' 4
     Assert-PlaybackLines 'latency start_us=\d+ threads=\d+ .* writes=\d+/.*' 4
     Assert-PlaybackLines 'delivery .*' 4
-    Assert-PlaybackLines 'refills .*' 4
+    Assert-PlaybackLines 'refills .* gap_step=\d+ before_poll_us=-?\d+ poll_us=-?\d+ excess_us=-?\d+' 4
 }
 Write-Output "Verified $Mode playback on $audio output in $Out"

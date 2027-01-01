@@ -67,6 +67,32 @@ static void report( const char *name, int64_t Sample::*field, int first = 0 )
 	        values[(99*n-1)/100]/1e3 );
 }
 
+// Assign the interval crossing one second to startup. A warm interval
+// must begin at least one second after the first completed presentation.
+static void phases( int fps )
+{
+	int first = 1, slow = 0, early = 0;
+	int64_t elapsed = 0, peak = 0;
+	for( int i = 1; i < count; ++i )
+	{
+		auto gap = samples[i].interval;
+		bool late = gap*fps > 1500000;
+		if( elapsed < 1000000 )
+		{
+			first = i+1;
+			early += late;
+			peak = std::max( peak, gap );
+		}
+		else
+			slow += late;
+		elapsed += gap;
+	}
+	printf( "phases startup=%d startup_slow=%d startup_max_ms=%.2f steady=%d steady_slow=%d",
+	        first-1, early, peak/1e3, count-first, slow );
+	report( "steady_ms", &Sample::interval, first );
+	puts( "" );
+}
+
 // Prefer an exact mode, then the smallest one fitting the picture.
 // If none fits, report the actual downscaled output of the largest mode.
 static IPoint selectMode( int w, int h )
@@ -155,6 +181,7 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 	report( "interval", &Sample::interval, 1 );
 	report( "age", &Sample::age );
 	puts( "" );
+	phases( fps );
 #ifdef PLAYBACK_TRACE
 	trace::stats.completed = start+elapsed;
 	trace::stats.report();
@@ -166,6 +193,7 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 	CHECK( trace::stats.audio.read.count && trace::stats.video.read.count );
 	CHECK( trace::stats.buffers[0].wall.count + trace::stats.buffers[1].wall.count > 0 );
 	CHECK( trace::stats.codecNice == trace::stats.workerNice );
+	CHECK( ( trace::stats.primed >= 0 ) == !!getenv( "PACE_PRIME" ) );
 	CHECK( trace::stats.conversion.count < 2 || trace::stats.second >= 0 );
 #endif
 	CHECK( count && count == s.displayed && !s.error && !s.audio.error && !s.audio.queued );

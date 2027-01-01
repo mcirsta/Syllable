@@ -440,6 +440,16 @@ struct VideoView::State
 				if( sound && !primed )
 				{
 #ifdef PLAYBACK_TRACE
+					if( count == 1 && getenv( "PACE_PRIME" ) )
+					{
+						lock.unlock();
+						auto begin = trace::now();
+						trace::stats.primed = decoder.PrimeVideo();
+						trace::stats.prime = trace::now()-begin;
+						lock.lock();
+						if( interrupted() || paused )
+							break;
+					}
 					trace::stats.audioStart = trace::now();
 					trace::resumed = true;
 #endif

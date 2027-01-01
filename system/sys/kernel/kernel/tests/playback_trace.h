@@ -113,6 +113,8 @@ struct Stats
 	int64_t lastPush = 0;
 	Metric next, conversion, lateDecode, latePaint, wake, ahead, behind;
 	int64_t start = 0, audioStart = 0, second = -1000;
+	int64_t prime = 0;
+	int primed = -1;
 	void report() const
 	{
 		printf( "latency start_us=%lld threads=%d nice=%d,%d,%d,%d partial=%d", (long long)start, threads, workerNice,
@@ -134,6 +136,7 @@ struct Stats
 		video.report( "video", start );
 		audio.report( "audio", start );
 		printf( "delivery audio_ms=%.1f second_ms=%.1f", audioStart ? (audioStart-start)/1e3 : 0., second/1e3 );
+		printf( " prime_ms=%.1f primed=%d", prime/1e3, primed );
 		next.print( "next", start );
 		conversion.print( "convert_all", start );
 		lateDecode.print( "drop_before", start );

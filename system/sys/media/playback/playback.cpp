@@ -2,6 +2,7 @@
 #ifdef PLAYBACK_TRACE
 #include "playback_trace.h"
 #include <thread>
+#include <time.h>
 #endif
 #include <media/playback.h>
 #include <algorithm>
@@ -772,6 +773,29 @@ void Playback::Close()
 	delete session;
 	session = nullptr;
 }
+
+#ifdef PLAYBACK_TRACE
+// Test whether more decoded pictures at resume justify delaying playback.
+int Playback::PrimeVideo()
+{
+	auto &s = *session;
+	timespec until;
+	clock_gettime( CLOCK_REALTIME, &until );
+	until.tv_nsec += 80000000;
+	if( until.tv_nsec >= 1000000000 )
+	{
+		until.tv_nsec -= 1000000000;
+		++until.tv_sec;
+	}
+	pthread_mutex_lock( &s.lock );
+	while( s.count < std::min( 2, s.capacity ) && !s.finished && !s.interrupted() )
+		if( pthread_cond_timedwait( &s.changed, &s.lock, &until ) )
+			break;
+	int queued = s.count;
+	pthread_mutex_unlock( &s.lock );
+	return queued;
+}
+#endif
 
 Playback::Buffer Playback::Queued() const
 {

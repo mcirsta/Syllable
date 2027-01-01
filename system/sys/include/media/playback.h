@@ -80,6 +80,9 @@ public:
 	          const std::atomic<bool> *cancel = nullptr );
 	struct Buffer { int capacity, queued, peak, damaged; };
 	Buffer Queued() const;
+#ifdef PLAYBACK_TRACE
+	int PrimeVideo();
+#endif
 	const MediaInfo &Info() const; // valid until Close
 	bool HasAudio() const;
 	// VideoOnly may omit non-reference pictures. Supply the audio clock
