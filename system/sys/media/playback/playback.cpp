@@ -7,6 +7,7 @@
 #include <cstring>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <syllable/sysinfo.h>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -122,18 +123,16 @@ struct Track
 	int64_t nextTime = 0;
 	~Track() { avcodec_free_context( &codec ); }
 
-	int Open( AVFormatContext *file, AVMediaType type, int threads, int selected )
+	int badPackets = 0;
+	int64_t correction = 0;
+	bool started = false;
+
+	int Open( AVFormatContext *file, int stream, int threads )
 	{
-		const AVCodec *decoder = nullptr;
-		if( selected < -1 || ( selected >= 0 && ( unsigned( selected ) >= file->nb_streams ||
-		    file->streams[selected]->codecpar->codec_type != type ) ) )
-			return -EINVAL;
-		int stream = av_find_best_stream( file, type, selected, -1, &decoder, 0 );
-		if( selected < 0 && ( stream == AVERROR_STREAM_NOT_FOUND || stream == AVERROR_DECODER_NOT_FOUND ) )
-			return 0;
 		if( stream < 0 )
-			return stream;
+			return stream == -1 ? 0 : stream;
 		index = stream;
+		auto decoder = avcodec_find_decoder( file->streams[index]->codecpar->codec_id );
 		codec = avcodec_alloc_context3( decoder );
 		if( !codec )
 			return AVERROR( ENOMEM );
@@ -155,18 +154,22 @@ struct Playback::Session
 	MediaInfo info;
 	AVPacket *packet = nullptr;
 	AVFrame *decoded = nullptr;
-	static constexpr int capacity = 6;
-	AVFrame *queue[capacity] = {};
+	static constexpr int maximum = 6;
+	int capacity = maximum, peak = 0;
+	AVFrame *queue[maximum] = {};
 	int head = 0, count = 0, result = 0;
 	int64_t origin = 0, target = 0;
 	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 	pthread_t worker;
 	std::atomic<bool> stop { false }, late { false };
+	const std::atomic<bool> *cancel = nullptr;
+	bool interrupted() const { return stop || ( cancel && cancel->load() ); }
 	Tracks tracks = Both;
 	bool running = false, finished = false, hasAudio = false;
 	bool needKey = false;
 	int audioSync = 0;
+	std::atomic<int> damaged{ 0 };
 
 	~Session()
 	{
@@ -202,7 +205,37 @@ struct Playback::Session
 	static std::string tag( AVDictionary *tags, const char *name )
 	{
 		auto entry = av_dict_get( tags, name, nullptr, 0 );
-		return entry ? std::string( entry->value, strnlen( entry->value, 512 ) ) : "";
+		if( !entry )
+			return {};
+		size_t length = strnlen( entry->value, 512 );
+		// Avoid splitting a multibyte character at the menu label limit.
+		while( length && ( entry->value[length] & 0xc0 ) == 0x80 )
+			--length;
+		std::string text( entry->value, length );
+		for( char &c : text )
+			if( static_cast<unsigned char>( c ) < 32 || c == 127 )
+				c = ' ';
+		return text;
+	}
+
+	// Use FFmpeg's ranking when playable. The menu and both readers
+	// must agree on attached pictures and unsupported channel layouts.
+	int choose( AVMediaType type, int requested ) const
+	{
+		if( requested < -1 )
+			return -EINVAL;
+		int best = requested < 0 ? av_find_best_stream( file, type, -1, -1, nullptr, 0 ) : requested;
+		int fallback = -1;
+		for( auto &t : info.tracks )
+		{
+			if( t.video != ( type == AVMEDIA_TYPE_VIDEO ) )
+				continue;
+			if( t.index == best && ( t.supported || requested >= 0 ) )
+				return t.supported ? t.index : -ENOTSUP;
+			if( t.supported && ( fallback < 0 || ( file->streams[t.index]->disposition & AV_DISPOSITION_DEFAULT ) ) )
+				fallback = t.index;
+		}
+		return requested < 0 ? fallback : -EINVAL;
 	}
 
 	void describe()
@@ -230,6 +263,9 @@ struct Playback::Session
 			t.rate = p->sample_rate;
 			if( t.video )
 			{
+				if( p->format != AV_PIX_FMT_NONE && p->format != AV_PIX_FMT_YUV420P &&
+				    p->format != AV_PIX_FMT_YUVJ420P && p->format != AV_PIX_FMT_YUV420P10LE )
+					t.supported = false;
 				auto fps = av_guess_frame_rate( file, stream, nullptr );
 				if( fps.den )
 					t.fps = av_q2d( fps );
@@ -242,11 +278,18 @@ struct Playback::Session
 
 	int Open( const char *path, int threads, Tracks tracks, int videoIndex, int audioIndex )
 	{
+		if( interrupted() )
+			return -ECANCELED;
+		struct stat st;
+		if( stat( path, &st ) < 0 )
+			return -errno;
+		if( !S_ISREG( st.st_mode ) )
+			return -EINVAL;
 		this->tracks = tracks;
 		file = avformat_alloc_context();
 		if( !file )
 			return AVERROR( ENOMEM );
-		file->interrupt_callback = { []( void *p ) -> int { return static_cast<Session *>( p )->stop.load(); }, this };
+		file->interrupt_callback = { []( void *p ) -> int { return static_cast<Session *>( p )->interrupted(); }, this };
 		int status = avformat_open_input( &file, path, nullptr, nullptr );
 		if( status < 0 )
 			return status;
@@ -267,17 +310,22 @@ struct Playback::Session
 					file->duration = std::max( file->duration, av_rescale_q( st->duration, st->time_base, AV_TIME_BASE_Q ) );
 			}
 		}
+		if( interrupted() )
+			return -ECANCELED;
 		if( !threads )
 		{
 			system_info info;
 			threads = get_system_info( &info ) == 0 ? std::clamp( info.nCPUCount, 1, 4 ) : 1;
 		}
-		hasAudio = av_find_best_stream( file, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0 ) >= 0;
 		describe();
+		int audioStream = choose( AVMEDIA_TYPE_AUDIO, tracks == VideoOnly ? -1 : audioIndex );
+		if( audioStream < -1 )
+			return audioStream;
+		hasAudio = audioStream >= 0;
 		if( tracks != AudioOnly )
-			status = video.Open( file, AVMEDIA_TYPE_VIDEO, threads, videoIndex );
+			status = video.Open( file, choose( AVMEDIA_TYPE_VIDEO, videoIndex ), threads );
 		if( status >= 0 && ( tracks == Both || tracks == AudioOnly ) )
-			status = audio.Open( file, AVMEDIA_TYPE_AUDIO, 1, audioIndex );
+			status = audio.Open( file, audioStream, 1 );
 		if( status < 0 )
 			return status;
 		info.video = video.index;
@@ -285,16 +333,8 @@ struct Playback::Session
 		if( tracks == Presentation )
 		{
 			this->tracks = VideoOnly;
-			if( audioIndex < -1 || ( audioIndex >= 0 && ( unsigned( audioIndex ) >= file->nb_streams ||
-			    file->streams[audioIndex]->codecpar->codec_type != AVMEDIA_TYPE_AUDIO ) ) )
-				return -EINVAL;
-			const AVCodec *codec = nullptr;
-			int selected = av_find_best_stream( file, AVMEDIA_TYPE_AUDIO, audioIndex, -1, &codec, 0 );
-			if( selected >= 0 )
-				info.audio = selected;
-			else if( audioIndex >= 0 )
-				return selected;
-			if( !video.codec && info.audio >= 0 )
+			info.audio = audioStream;
+			if( !video.codec && hasAudio )
 				return 0;
 		}
 		if( !video.codec && !audio.codec )
@@ -308,14 +348,16 @@ struct Playback::Session
 		decoded = av_frame_alloc();
 		if( !packet || !decoded )
 			return AVERROR( ENOMEM );
-		for( auto &slot : queue )
-			if( !( slot = av_frame_alloc() ) )
+		for( int i = 0; i < capacity; ++i )
+			if( !( queue[i] = av_frame_alloc() ) )
 				return AVERROR( ENOMEM );
 		return Start();
 	}
 
 	int Start()
 	{
+		if( interrupted() )
+			return -ECANCELED;
 		finished = false;
 		stop = false;
 		result = 0;
@@ -352,8 +394,8 @@ struct Playback::Session
 	int Seek( int64_t us )
 	{
 		Stop();
-		for( auto slot : queue )
-			av_frame_unref( slot );
+		for( int i = 0; i < capacity; ++i )
+			av_frame_unref( queue[i] );
 		count = head = 0;
 		av_frame_unref( decoded );
 		stop = false;
@@ -378,6 +420,9 @@ struct Playback::Session
 			if( track->codec )
 				avcodec_flush_buffers( track->codec );
 			track->nextTime = us-preroll;
+			track->started = false;
+			track->badPackets = 0;
+			track->correction = 0;
 		}
 		target = us;
 		late = false;
@@ -387,10 +432,10 @@ struct Playback::Session
 	int Next( AVFrame *out )
 	{
 		pthread_mutex_lock( &lock );
-		while( !count && !finished )
+		while( !count && !finished && !interrupted() )
 			pthread_cond_wait( &changed, &lock );
-		int status = result;
-		if( count )
+		int status = interrupted() ? -ECANCELED : result;
+		if( count && status != -ECANCELED )
 		{
 			av_frame_move_ref( out, queue[head] );
 			head = ( head + 1 ) % capacity;
@@ -416,6 +461,19 @@ struct Playback::Session
 		int64_t pts = decoded->best_effort_timestamp;
 		decoded->pts = pts == AV_NOPTS_VALUE ? track.nextTime :
 			av_sat_sub64( av_rescale_q( pts, base, AV_TIME_BASE_Q ), origin );
+		if( pts != AV_NOPTS_VALUE && ( file->iformat->flags & AVFMT_TS_DISCONT ) )
+		{
+			// Retain ordinary gaps for the audio silence filler. A restarted
+			// transport clock or a jump beyond its limit starts a new span.
+			decoded->pts = av_sat_add64( decoded->pts, track.correction );
+			int64_t delta = av_sat_sub64( decoded->pts, track.nextTime );
+			if( track.started && ( delta < -1000000 || delta > 60000000 ) )
+			{
+				track.correction = av_sat_sub64( track.correction, delta );
+				decoded->pts = track.nextTime;
+			}
+		}
+		track.started = true;
 		decoded->duration = sound ? av_rescale( decoded->nb_samples, AV_TIME_BASE, decoded->sample_rate ) :
 			av_rescale_q( decoded->duration, base, AV_TIME_BASE_Q );
 		if( decoded->duration <= 0 && !sound )
@@ -445,12 +503,12 @@ struct Playback::Session
 			decoded->duration = track.nextTime - target;
 		}
 		pthread_mutex_lock( &lock );
-		while( count == capacity && !stop )
+		while( count == capacity && !interrupted() )
 			pthread_cond_wait( &changed, &lock );
-		if( !stop )
+		if( !interrupted() )
 		{
 			av_frame_move_ref( queue[( head + count ) % capacity], decoded );
-			++count;
+			peak = std::max( peak, ++count );
 			pthread_cond_signal( &changed );
 		}
 		pthread_mutex_unlock( &lock );
@@ -464,7 +522,7 @@ struct Playback::Session
 		int status = avcodec_send_packet( track.codec, input );
 		if( status < 0 )
 			return status;
-		while( !stop )
+		while( !interrupted() )
 		{
 			status = avcodec_receive_frame( track.codec, decoded );
 			if( status == AVERROR( EAGAIN ) || status == AVERROR_EOF )
@@ -479,13 +537,32 @@ struct Playback::Session
 		return 0;
 	}
 
+	// Recover only from isolated data errors in an established stream.
+	// An unresolved damaged tail, I/O errors and failed opens stay fatal.
+	int packetResult( Track &track, int status )
+	{
+		if( status == AVERROR_INVALIDDATA || ( status >= 0 && ( packet->flags & AV_PKT_FLAG_CORRUPT ) ) )
+		{
+			if( !track.started || ++track.badPackets > 8 )
+				return AVERROR_INVALIDDATA;
+			++damaged;
+			return 0;
+		}
+		track.badPackets = 0;
+		return status;
+	}
+
 	int Decode()
 	{
-		while( !stop )
+		while( !interrupted() )
 		{
 			int status = av_read_frame( file, packet );
 			if( status == AVERROR_EOF )
 			{
+				if( file->pb && file->pb->error < 0 && file->pb->error != AVERROR_EOF )
+					return file->pb->error;
+				if( video.badPackets || audio.badPackets )
+					return AVERROR_INVALIDDATA;
 				for( Track *track : { &video, &audio } )
 					if( track->codec && ( status = Feed( *track, nullptr ) ) < 0 )
 						return status;
@@ -504,7 +581,7 @@ struct Playback::Session
 				needKey = false;
 				if( tracks == VideoOnly )
 					video.codec->skip_frame = late ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
-				status = Feed( video, packet );
+				status = packetResult( video, Feed( video, packet ) );
 			}
 			else if( packet->stream_index == audio.index )
 			{
@@ -517,7 +594,10 @@ struct Playback::Session
 					status = 0;
 				}
 				else
+				{
 					audioSync = 0;
+					status = packetResult( audio, status );
+				}
 			}
 			av_packet_unref( packet );
 			if( status < 0 )
@@ -535,14 +615,30 @@ void Playback::Close()
 	session = nullptr;
 }
 
-int Playback::Open( const char *path, int threads, Tracks tracks, int videoIndex, int audioIndex )
+Playback::Buffer Playback::Queued() const
+{
+	if( !session )
+		return {};
+	pthread_mutex_lock( &session->lock );
+	Buffer result{ session->capacity, session->count, session->peak, session->damaged.load() };
+	pthread_mutex_unlock( &session->lock );
+	return result;
+}
+
+int Playback::Open( const char *path, int threads, Tracks tracks, int videoIndex, int audioIndex, int queueDepth,
+                    const std::atomic<bool> *cancel )
 {
 	Close();
-	if( !path || !*path || threads < 0 || threads > 16 )
+	if( !path || !*path || threads < 0 || threads > 16 || queueDepth < 0 || queueDepth > Session::maximum )
 		return AVERROR( EINVAL );
 	session = new( std::nothrow ) Session;
 	if( !session )
 		return AVERROR( ENOMEM );
+	session->cancel = cancel;
+	// Split video has its own consumer. Keep more headroom for small PCM
+	// blocks and for consumers interleaving audio and video on one queue.
+	session->capacity = queueDepth ? queueDepth :
+		( tracks == VideoOnly || tracks == Presentation ? 3 : Session::maximum );
 	int status;
 	try { status = session->Open( path, threads, tracks, videoIndex, audioIndex ); }
 	catch( const std::bad_alloc & ) { status = -ENOMEM; }

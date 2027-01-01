@@ -2,6 +2,7 @@
 #define SYLLABLE_MEDIA_AUDIO_H
 
 #include <stdint.h>
+#include <atomic>
 #include <errno.h>
 
 namespace os
@@ -68,7 +69,9 @@ public:
 	~AudioSession();
 	AudioSession( const AudioSession & ) = delete;
 	AudioSession &operator=( const AudioSession & ) = delete;
-	int Open( const char *path, AudioOutput *borrowed = nullptr, bool paused = false, int stream = -1 );
+	// Optional cancellation flag must remain alive through Close.
+	int Open( const char *path, AudioOutput *borrowed = nullptr, bool paused = false, int stream = -1,
+	          const std::atomic<bool> *cancel = nullptr );
 	int Seek( int64_t us, bool paused = false );
 	void Close();
 	void Pause( bool paused );

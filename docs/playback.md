@@ -29,10 +29,16 @@ seek, negative on failure. `Next` returns 1 for a frame and 0 at EOF.
   monotonic clock.
   With audio, [playback progress](playback-audio.md) drives presentation.
 - The worker feeds a reusable compressed packet directly to FFmpeg.
-  It moves decoded frame references into six slots. When full, it waits
-  on a condition variable. Codec reference pictures, FFmpeg packet
-  buffers and frames held by the client are additional memory. The
-  six-slot limit bounds queued frames, not total process memory.
+  VideoOnly and Presentation now queue three frame references. AudioOnly
+  and Both keep six. The producer waits on a condition variable when
+  full. Codec references, packet buffers and client frames use additional
+  memory. Playback::Queued reports capacity, current occupancy, peak
+  occupancy and damaged packets since open. Depth zero selects the
+  default. The manual comparison accepts one through six slots.
+- Pass an optional atomic cancellation flag through Open. Set it to stop
+  probing and reading, keep it alive until Close and serialize all other
+  operations. FFmpeg checks the flag cooperatively. A synchronous
+  filesystem call must return before its caller can observe cancellation.
 - Opening uses container headers when complete. Otherwise it asks
   FFmpeg to probe streams. The default H.264 thread count is the number
   of guest CPUs up to four. Audio uses one thread. EOF drains delayed

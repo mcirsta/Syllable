@@ -320,15 +320,20 @@ static void controls( Player *win )
 	win->Unlock();
 	usleep( 2700000 );
 	win->Lock();
-	CHECK( v->ControlsReveal() == 0 && v->Stats().displayed == paused.displayed );
+	CHECK( v->ControlsReveal() == 0 && v->Stats().displayed == paused.displayed+1 );
+	paused = v->Stats();
+	CHECK( paused.paused && paused.positionUs == 1000000 );
 	v->SetControls( VideoControls::Visible );
 	puts( "overlay controls passed" );
-	CHECK( v->Seek( 1000000 ) );
+	CHECK( v->Seek( 750000 ) );
 	win->SetFrame( Rect( 50,50,369,289 ) );
 	v->Invalidate();
 	win->Unlock();
-	usleep( 250000 );
-	CHECK( v->Stats().displayed == paused.displayed && v->Stats().repaints > paused.repaints );
+	for( int i = 0; i < 200 && v->Stats().displayed == paused.displayed; ++i )
+		usleep( 10000 );
+	CHECK( v->Stats().displayed == paused.displayed+1 && v->Stats().repaints > paused.repaints );
+	CHECK( v->Stats().positionUs == 750000 && v->Stats().paused );
+	paused = v->Stats();
 	win->Lock();
 	v->MouseDown( Point( 44,196 ), 1 );
 	v->MouseUp( Point( 44,196 ), 1, nullptr );

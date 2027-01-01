@@ -64,6 +64,7 @@ public:
 	void Pause( bool paused );
 	void Volume( int percent, bool muted );
 	void SetActive( bool active ); // forward Window::DesktopActivated
+	// While paused, paint one preview and keep audio frozen.
 	bool Seek( int64_t us ); // false after completion, reopen to restart
 	virtual void PlaybackEnded( int error ) {} // window thread, zero at EOF
 	VideoStats Stats() const;

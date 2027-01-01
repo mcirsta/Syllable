@@ -38,7 +38,13 @@ For MPEG program and transport streams the reader seeks up to two
 seconds early, waits for a video keyframe and discards preroll. A PES
 boundary may split MPEG audio. Only at seek startup, before a successful
 feed, allow up to eight invalid MP2/MP3 packets to resynchronize. FFmpeg
-can log a missing header at that boundary. Other errors still propagate.
+can log a missing header at that boundary. After a stream has
+started, Stage 3H also counts isolated damaged packets and can continue
+when clean packets resume. More than eight consecutive bad packets,
+unresolved damage at EOF and I/O errors terminate playback. MPEG clock
+restarts over a second backwards and jumps beyond the 60-second audio
+gap limit start a new span on each track. Smaller forward gaps remain
+on the timeline.
 
 ## 3G.3 — presentation and CPU paths
 
@@ -54,8 +60,11 @@ fallback are supported. PQ and HLG transfer tags are rejected.
 The [i386 changes](../tools/ffmpeg-codecs-pic.patch) retain runtime
 dispatch for MPEG audio transforms, Vorbis, FLAC, 8-bit VP9 motion
 compensation, HEVC residual addition (8 and 10 bits) and 8-bit HEVC
-band filtering. Parts of MPEG, VP8, VP9 and HEVC with absolute table
-addresses use portable implementations in the shared build. The manual
+band filtering. Stage 3H restores MPEG half-pixel and simple inverse
+transform paths, VP8 filtering and transforms, and VP9 8-bit transforms
+and loop filters. The i386 build reserves a PC base in routines with a
+spare register. VP9 intra prediction, some MPEG-4 paths and parts of
+HEVC still use portable implementations in the shared build. The manual
 fixed-address reference retains upstream assembly for comparison.
 Both links reject text relocations. The installed library is checked
 for retained functions, instruction guards and executable permissions.
@@ -185,5 +194,5 @@ For a separate indication of the cost of the portable paths, one
 Hyper-V pass of the 320×180 fixtures on i686 took 45 ms for MPEG-2
 and 27 ms for VP8 in the shared build, against 30 ms and 18 ms in the
 fixed-address reference. This includes opening, decoding, conversion
-to 160×90 and hashing. Profile longer recordings before moving more
-assembly into the DSO. See [item 159](open-items.md) for what remains.
+to 160×90 and hashing. These are historical Stage 3G results. See
+[item 159](open-items.md) for remaining work.

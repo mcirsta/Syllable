@@ -64,7 +64,7 @@ class MPWindow : public os::Window
 	os::FileRequester *requester = nullptr;
 	os::Rect saved, videoFrame;
 	bool pinned = false, full = false, compact = false, append = false;
-	bool stopped = true, opening = false;
+	bool stopped = true, opening = false, quitting = false, retired = false;
 	int current = -1;
 	std::vector<std::string> files;
 	os::MediaInfo info;

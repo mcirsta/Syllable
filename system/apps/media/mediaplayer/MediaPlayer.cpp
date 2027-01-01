@@ -204,7 +204,7 @@ void MPWindow::Select( int index )
 
 void MPWindow::Start( int64_t us, bool paused )
 {
-	if( current < 0 )
+	if( current < 0 || quitting )
 		return;
 	stopped = false;
 	opening = true;
@@ -357,6 +357,15 @@ void MPWindow::DesktopActivated( int, bool active )
 
 bool MPWindow::OkToQuit()
 {
+	// Keep the window dispatching messages while both readers retire.
+	if( !quitting )
+	{
+		quitting = true;
+		screen->Stop();
+		return false;
+	}
+	if( !retired )
+		return false;
 	Settings settings;
 	settings.AddRect( "frame", full ? saved : compact ? videoFrame : GetFrame() );
 	settings.AddInt32( "volume", screen->Stats().volume );
@@ -375,6 +384,12 @@ PlayerView::PlayerView( MPWindow &window, const Rect &frame )
 
 void PlayerView::PlaybackChanged( Change change )
 {
+	if( change == Stopped && owner.quitting )
+	{
+		owner.retired = true;
+		owner.PostMessage( M_QUIT );
+		return;
+	}
 	if( change == Ready )
 	{
 		owner.opening = false;

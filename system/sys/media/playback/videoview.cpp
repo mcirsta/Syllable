@@ -46,7 +46,8 @@ struct VideoView::State
 	VideoOptions nextOptions;
 	bool retiring = false, announced = false;
 	std::unique_ptr<AudioSession> sound;
-	bool primed = false, tail = false;
+	std::atomic<bool> cancel{ false };
+	bool primed = false, tail = false, preview = false;
 	bool notified = false;
 	bool stop = false, paused = false, active = true, reset = true;
 	int64_t seek = -1, requested = -1;
@@ -54,7 +55,7 @@ struct VideoView::State
 	int64_t base = 0, durationUs = 0;
 
 	bool interrupted() const { return stop || seek >= 0 || stats.error; }
-	bool playing() const { return active && !paused; }
+	bool playing() const { return active && ( !paused || preview ); }
 
 	bool post( Lock &lock, uint32_t code )
 	{
@@ -71,6 +72,18 @@ struct VideoView::State
 	void ready( Lock &lock )
 	{
 		changed.wait( lock, [&]{ return interrupted() || ( playing() && pending < 0 ); } );
+	}
+
+	// Collapse bursts of preview requests. A replacement
+	// or stop wakes this wait immediately. Never postpone the first seek
+	// by more than one short interval. Playing seeks run immediately.
+	int64_t takeSeek( Lock &lock )
+	{
+		if( paused )
+			changed.wait_for( lock, milliseconds( 15 ), [&]{ return stop || stats.error; } );
+		auto target = seek;
+		seek = -1;
+		return stop || stats.error ? -1 : target;
 	}
 
 	Clock::time_point deadline( int64_t pts )
@@ -115,8 +128,9 @@ struct VideoView::State
 		{
 			if( seek >= 0 )
 			{
-				auto target = seek;
-				seek = -1;
+				auto target = takeSeek( lock );
+				if( target < 0 )
+					break;
 				lock.unlock();
 				int rc = sound->Seek( target, true );
 				lock.lock();
@@ -152,7 +166,7 @@ struct VideoView::State
 		Playback decoder;
 		bool audible = options.paced && options.audio;
 		int rc = decoder.Open( path.c_str(), 0, audible ? Playback::Presentation : Playback::VideoOnly,
-		                       options.videoIndex, options.audioIndex );
+		                       options.videoIndex, options.audioIndex, 0, &cancel );
 		if( rc < 0 )
 			return rc;
 		std::unique_ptr<AudioSession> session;
@@ -161,7 +175,7 @@ struct VideoView::State
 		{
 			try { session.reset( new AudioSession ); }
 			catch( const std::exception & ) { return -ENOMEM; }
-			rc = session->Open( path.c_str(), options.output, true, decoder.Info().audio );
+			rc = session->Open( path.c_str(), options.output, true, decoder.Info().audio, &cancel );
 			if( rc < 0 )
 				session.reset();
 		}
@@ -198,16 +212,23 @@ struct VideoView::State
 				break;
 			if( seek >= 0 )
 			{
-				auto target = seek;
-				seek = -1;
-				reset = true;
+				auto target = takeSeek( lock );
+				if( target < 0 )
+					break;
+				reset = preview = true;
 				primed = tail = false;
 				count = 0;
 				lock.unlock();
 				rc = sound ? sound->Seek( target, true ) : 0;
-				if( rc >= 0 )
-					rc = decoder.Seek( target );
 				lock.lock();
+				if( interrupted() )
+					continue;
+				if( rc >= 0 )
+				{
+					lock.unlock();
+					rc = decoder.Seek( target );
+					lock.lock();
+				}
 				if( rc < 0 )
 					return rc;
 				continue;
@@ -246,7 +267,7 @@ struct VideoView::State
 			if( sound && ( pts < 0 || pts > 86400000000LL ) )
 				return -ERANGE;
 			auto duration = microseconds( frame.DurationUs() > 0 ? std::min<int64_t>( frame.DurationUs(), 86400000000LL ) : 40000 );
-			auto overdue = options.paced && Clock::now() >= deadline( pts ) + duration;
+			auto overdue = !preview && options.paced && Clock::now() >= deadline( pts ) + duration;
 			if( sound )
 				decoder.CatchUp( overdue );
 			if( overdue )
@@ -304,7 +325,7 @@ struct VideoView::State
 			while( !interrupted() )
 			{
 				ready( lock );
-				if( interrupted() || !options.paced )
+				if( interrupted() || !options.paced || paused )
 					break;
 				if( sound && !primed )
 				{
@@ -350,7 +371,9 @@ int VideoView::Open( const char *path, const VideoOptions &options )
 	auto s = state;
 	Lock lock( s->mutex );
 	s->notified = s->stop = s->announced = false;
+	s->cancel = false;
 	s->paused = options.startPaused;
+	s->preview = options.startPaused;
 	s->info = {};
 	s->file = path;
 	s->reset = true;
@@ -387,7 +410,7 @@ int VideoView::Open( const char *path, const VideoOptions &options )
 				// A seek can arrive while the decoder is closing at EOF.
 				if( !result && !s->stop && s->seek >= 0 )
 					continue;
-				s->stats.error = result;
+				s->stats.error = s->stop ? 0 : result;
 				s->stats.finished = true;
 				s->changed.notify_all();
 				if( !s->stop )
@@ -419,6 +442,7 @@ void VideoView::Load( const char *path, const VideoOptions &options )
 		s->nextFile = path ? path : "";
 		s->nextOptions = options;
 		s->retiring = s->stop = true;
+		s->cancel = true;
 		if( s->sound )
 			s->sound->Pause( true );
 		s->changed.notify_all();
@@ -460,6 +484,7 @@ void VideoView::Close()
 		s->retiring = false;
 		s->nextFile.clear();
 		s->stop = true;
+		s->cancel = true;
 		if( s->sound )
 			s->sound->Pause( true );
 		s->changed.notify_all();
@@ -624,8 +649,8 @@ void VideoView::Paint( const Rect &update )
 		return;
 	auto s = state;
 	Lock lock( s->mutex );
-	bool fresh = s->pending >= 0 && s->playing();
-	if( fresh && s->sound && s->front >= 0 )
+	bool fresh = !s->stop && s->pending >= 0 && s->playing();
+	if( fresh && !s->preview && s->sound && s->front >= 0 )
 	{
 		auto &next = s->slots[s->pending];
 		// A queued paint can be arbitrarily stale after restore.
@@ -639,6 +664,11 @@ void VideoView::Paint( const Rect &update )
 	}
 	if( fresh )
 	{
+		// Paused previews consume exactly one picture. Leave the audio
+		// endpoint frozen until Pause(false), even on the last frame.
+		if( s->preview && s->paused )
+			s->primed = true;
+		s->preview = false;
 		s->front = s->pending;
 		s->requested = -1;
 	}

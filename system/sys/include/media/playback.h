@@ -2,6 +2,7 @@
 #define SYLLABLE_MEDIA_PLAYBACK_H
 
 #include <stdint.h>
+#include <atomic>
 #include <string>
 #include <vector>
 #include <media/video.h>
@@ -72,8 +73,13 @@ public:
 	// Presentation opens video when present and permits an audio-only
 	// file without starting an unused decoder. AudioSession owns audio.
 	enum Tracks { Both, VideoOnly, AudioOnly, Presentation };
+	// Queue depth zero selects the default. Override with 1..6 frames.
+	// Optional cancellation flag must remain alive through Close.
 	int Open( const char *path, int videoThreads = 0, Tracks tracks = Both,
-	          int videoIndex = -1, int audioIndex = -1 );
+	          int videoIndex = -1, int audioIndex = -1, int queueDepth = 0,
+	          const std::atomic<bool> *cancel = nullptr );
+	struct Buffer { int capacity, queued, peak, damaged; };
+	Buffer Queued() const;
 	const MediaInfo &Info() const; // valid until Close
 	bool HasAudio() const;
 	void CatchUp( bool late ); // VideoOnly may omit non-reference pictures

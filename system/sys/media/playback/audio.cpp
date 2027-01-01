@@ -271,10 +271,11 @@ void AudioSession::Close()
 	state->sink = nullptr;
 	state->own.reset();
 }
-int AudioSession::Open( const char *path, AudioOutput *output, bool paused, int stream )
+int AudioSession::Open( const char *path, AudioOutput *output, bool paused, int stream,
+                        const std::atomic<bool> *cancel )
 {
 	Close();
-	int rc = state->decoder.Open( path, 1, Playback::AudioOnly, -1, stream );
+	int rc = state->decoder.Open( path, 1, Playback::AudioOnly, -1, stream, 0, cancel );
 	if( rc < 0 )
 		return rc;
 	if( !output )
