@@ -154,7 +154,7 @@ void empty_mem_context( MemContext_s *psCtx );
 void delete_mem_context( MemContext_s *psCtx );
 
 status_t resize_mapping( uintptr_t *pnAddress, size_t nOldSize, size_t nNewSize, bool bMayMove );
-status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed, File_s *psFile, off_t nOffset, size_t nFileSize );
+status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed, bool bPopulate, File_s *psFile, off_t nOffset, size_t nFileSize );
 status_t unmap_memory( uintptr_t nAddress, size_t nSize );
 status_t protect_memory( uintptr_t nAddress, size_t nSize, flags_t nProtection );
 

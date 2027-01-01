@@ -51,6 +51,8 @@ extern "C" {
 #define MAP_FIXED		0x10		/* Interpret addr exactly.  */
 #if defined(__USE_MISC)
 # define MAP_FILE		0
+# define MAP_POPULATE 0x8000
+# define MAP_NONBLOCK 0x10000
 # define MAP_ANONYMOUS	0x20		/* Don't use a file.  */
 # define MAP_ANON	MAP_ANONYMOUS
 #endif

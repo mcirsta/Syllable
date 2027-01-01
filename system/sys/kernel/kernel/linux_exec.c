@@ -178,11 +178,11 @@ static int map_segments( ElfFile_s *psElf, uint32 nBias, uint32 *pnHeaders )
 		 */
 		if ( psSegment->ph_nFileSize > 0 )
 		{
-			nError = map_memory( &nStart, nSize, nProtection, true, psElf->psFile, psSegment->ph_nOffset - nPageOffset, nPageOffset + psSegment->ph_nFileSize );
+			nError = map_memory( &nStart, nSize, nProtection, true, false, psElf->psFile, psSegment->ph_nOffset - nPageOffset, nPageOffset + psSegment->ph_nFileSize );
 		}
 		else
 		{
-			nError = map_memory( &nStart, nSize, nProtection, true, NULL, 0, 0 );
+			nError = map_memory( &nStart, nSize, nProtection, true, false, NULL, 0, 0 );
 		}
 		if ( nError < 0 )
 		{
@@ -235,7 +235,7 @@ static int map_segments_anywhere( ElfFile_s *psElf, uint32 *pnBias, uint32 *pnHe
 		return ( -ENOEXEC );
 	}
 	/* find room for the whole of it, then map the segments into that room */
-	nError = map_memory( &nAddress, ( nLast - nFirst + PAGE_SIZE ) & PAGE_MASK, 0, false, NULL, 0, 0 );
+	nError = map_memory( &nAddress, ( nLast - nFirst + PAGE_SIZE ) & PAGE_MASK, 0, false, false, NULL, 0, 0 );
 	if ( nError < 0 )
 	{
 		return ( nError );

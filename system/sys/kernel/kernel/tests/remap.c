@@ -172,9 +172,38 @@ static void reuse( void )
 	pthread_barrier_destroy( &g_sBarrier );
 }
 
+/* The hint must leave an ordinary, movable, private mapping. */
+static void populated( void )
+{
+	size_t n = 512 * PAGE;
+	unsigned char *p = mmap( NULL, n, RW, MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE, -1, 0 );
+	CHECK( p != MAP_FAILED );
+	for ( size_t i = 0; i < n; i += PAGE )
+	{
+		CHECK( !p[i] && !p[i+PAGE-1] );
+		p[i] = 27;
+	}
+	pid_t child = fork();
+	CHECK( child >= 0 );
+	if ( !child )
+	{
+		p[0] = 39;
+		_exit( p[0] != 39 || p[n-PAGE] != 27 );
+	}
+	int status;
+	CHECK( waitpid( child, &status, 0 ) == child && status == 0 && p[0] == 27 );
+	p = mremap( p, n, n+PAGE, MREMAP_MAYMOVE );
+	CHECK( p != MAP_FAILED && p[0] == 27 && p[n-PAGE] == 27 && !p[n] );
+	CHECK( munmap( p, n+PAGE ) == 0 );
+	p = mmap( NULL, PAGE, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE, -1, 0 );
+	CHECK( p != MAP_FAILED && !*p && access_denied( p, 1 ) );
+	CHECK( munmap( p, PAGE ) == 0 );
+}
+
 int main( void )
 {
 	setvbuf( stdout, NULL, _IOLBF, 0 );
+	populated();
 	inplace();
 	permissions( PROT_READ );
 	permissions( PROT_NONE );

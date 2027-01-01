@@ -704,9 +704,9 @@ static status_t alloc_area_pages( MemArea_s *psArea, uintptr_t nStart,
 }
 
 
-/* Allocate locked pages with their final permissions. A read-only
+/* Populate a fresh area with its final permissions. A read-only
  * area cannot be populated by simulating a write fault. */
-static status_t alloc_locked_pages( MemArea_s *psArea )
+static status_t populate_area_pages( MemArea_s *psArea )
 {
 	bool bContiguous = psArea->a_nLockMode == AREA_CONTIGUOUS;
 	size_t nPages = ( psArea->a_nEnd - psArea->a_nStart + 1 ) >> PAGE_SHIFT;
@@ -734,7 +734,11 @@ static status_t alloc_locked_pages( MemArea_s *psArea )
 		{
 			nPhysAddr = get_free_page( MEMF_CLEAR );
 			if ( nPhysAddr == 0 )
+			{
+				/* A best-effort mapping may keep its populated prefix. */
+				flush_tlb_global();
 				return ( -ENOMEM );
+			}
 		}
 		PTE_VALUE( *pPte ) = nPhysAddr | nFlags;
 	}
@@ -810,7 +814,7 @@ static MemArea_s *do_create_area( MemContext_s *psCtx, uintptr_t nAddress,
 		}
 		if ( nLockMode == AREA_CONTIGUOUS || nLockMode == AREA_FULL_LOCK )
 		{
-			nError = alloc_locked_pages( psArea );
+			nError = populate_area_pages( psArea );
 			if ( nError < 0 )
 				goto error4;
 		}
@@ -3376,6 +3380,7 @@ out:
  * \param nSize the size in bytes, a multiple of the page size.
  * \param nProtection any of AREA_READ, AREA_WRITE and AREA_EXEC.
  * \param bFixed map at *pnAddress, in place of whatever is mapped there.
+ * \param bPopulate hint for a private anonymous mapping to be written in full.
  * \param psFile the file, or NULL.
  * \param nOffset where in the file the memory starts, a multiple of the
  *     page size.
@@ -3383,7 +3388,7 @@ out:
  * \return 0, -EINVAL if an area in the way cannot be cut, -ENOADDRSPC or
  *     -ENOMEM.
  */
-status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed, File_s *psFile, off_t nOffset, size_t nFileSize )
+status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed, bool bPopulate, File_s *psFile, off_t nOffset, size_t nFileSize )
 {
 	MemContext_s *psCtx;
 	MemArea_s *psArea;
@@ -3405,6 +3410,12 @@ status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bo
 		psArea = get_area_from_handle( hArea );
 		*pnAddress = psArea->a_nStart;
 		psArea->a_bAnonymousMap = psFile == NULL;
+		/* MAP_POPULATE is a hint, never a lock. Keep the normal zero
+		 * mappings under pressure or for any pages we cannot allocate. */
+		if ( bPopulate && !psFile && nProtection == ( AREA_READ | AREA_WRITE ) &&
+		     nSize <= 4 * 1024 * 1024 &&
+		     atomic_read( &g_sSysBase.ex_nFreePageCount ) > ( int )( nSize >> PAGE_SHIFT ) + SWAP_RESERVE )
+			populate_area_pages( psArea );
 		if ( ( nProtection & AREA_READ ) == 0 )
 		{
 			protect_area_pages( psArea );

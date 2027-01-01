@@ -34,6 +34,12 @@ static void reserve_access( void )
 
 static void pressure( void )
 {
+	/* Keep a populated plane alive across ordinary disk pressure. */
+	volatile unsigned char *plane = mmap( NULL, 128 * PAGE, PROT_READ | PROT_WRITE,
+	                                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE, -1, 0 );
+	CHECK( plane != MAP_FAILED );
+	for ( int i = 0; i < 128; ++i )
+		plane[i*PAGE] = i+1;
 	system_info sInfo;
 	CHECK( get_system_info( &sInfo ) == 0 );
 	/* Leave enough demand to force disk I/O even after cache reclaim. */
@@ -56,6 +62,9 @@ static void pressure( void )
 	for ( int i = nWords - 1; i >= 0; --i )
 		CHECK( p[i] == 0x9e3779b9U * i );
 	CHECK( munmap( ( void * )p, ( nPages + 1 ) * PAGE ) == 0 );
+	for ( int i = 0; i < 128; ++i )
+		CHECK( plane[i*PAGE] == i+1 && !plane[i*PAGE+1] );
+	CHECK( munmap( ( void * )plane, 128 * PAGE ) == 0 );
 }
 
 enum { USED, EVICT, FAIL_WRITE, FAIL_READ, FAIL_BATCH, BATCH };

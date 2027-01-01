@@ -936,7 +936,10 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 			nFileSize = min( ( off_t )nSize, sStat.st_size - nOffset );
 		}
 	}
-	nError = map_memory( &nMapped, nSize, nProtection & AREA_FULL_ACCESS, ( nFlags & MAP_FIXED ) != 0, psFile, ( off_t )nPageOffset << PAGE_SHIFT, nFileSize );
+	bool bPopulate = ( nFlags & ( MAP_TYPE | MAP_ANONYMOUS | MAP_POPULATE | MAP_NONBLOCK ) ) ==
+	                 ( MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE );
+	nError = map_memory( &nMapped, nSize, nProtection & AREA_FULL_ACCESS, ( nFlags & MAP_FIXED ) != 0,
+	                     bPopulate, psFile, ( off_t )nPageOffset << PAGE_SHIFT, nFileSize );
 	if ( psFile != NULL )
 	{
 		put_fd( psFile );
