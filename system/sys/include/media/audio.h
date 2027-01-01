@@ -17,12 +17,21 @@ struct AudioDevice
 	char name[64]{};
 };
 
+// Shared-stream events since Open or Flush. One hardware underrun may
+// affect several active streams. Starts and drains are not failures.
+struct AudioEvents
+{
+	uint32_t deviceUnderruns = 0, starvations = 0, emptyStops = 0;
+	uint32_t primes = 0, drains = 0;
+};
+
 struct AudioPosition
 {
 	uint64_t played = 0;
 	int64_t observedUs = 0; // CLOCK_MONOTONIC
 	uint32_t queued = 0, underruns = 0;
 	bool running = false;
+	AudioEvents events{};
 };
 
 // One sink per stream. Calls are serialized. Open returns the negotiated
@@ -71,6 +80,7 @@ struct AudioStats
 	uint64_t played = 0;
 	int rate = 0, error = 0, device = -1, period = 0;
 	unsigned recoveries = 0;
+	AudioEvents events{};
 	uint32_t queued = 0, underruns = 0;
 	bool started = false, finished = false, paused = false;
 };

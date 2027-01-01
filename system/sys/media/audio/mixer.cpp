@@ -30,7 +30,7 @@ struct Track
 	uint64_t sent = 0, taken = 0, played = 0;
 	Span spans[8];
 	int count = 0;
-	uint32_t underruns = 0;
+	os::AudioEvents events;
 	bool paused = false, active = false;
 
 	void advance( uint64_t cursor )
@@ -98,7 +98,9 @@ struct Client
 		auto &t = track;
 		t.advance( hw.played );
 		bool running = hw.running && t.count && t.spans[0].start <= hw.played;
-		clock->publish( { t.played, hw.observedUs, uint32_t( t.sent-t.played ), t.underruns, running } );
+		auto &e = t.events;
+		clock->publish( { t.played, hw.observedUs, uint32_t( t.sent-t.played ),
+		                  e.deviceUnderruns + e.starvations + e.emptyStops, running, e } );
 	}
 	int available( int period ) const
 	{
@@ -200,7 +202,10 @@ struct Mixer
 					return -EAGAIN;
 				t.active = false;
 				if( t.sent != t.played )
+				{
+					++t.events.drains;
 					c.pending = Drain;
+				}
 				break;
 			case Gain:
 			case Master:
@@ -243,7 +248,10 @@ struct Mixer
 			auto &t = c.track;
 			if( t.active && ( hw.underruns > old || ( running && !hw.running && !hw.queued ) ) )
 			{
-				++t.underruns;
+				if( hw.underruns > old )
+					t.events.deviceUnderruns += hw.underruns-old;
+				else
+					++t.events.emptyStops;
 				t.active = false;
 			}
 			c.publish( hw );
@@ -254,12 +262,21 @@ struct Mixer
 		}
 		return true;
 	}
-	bool ready() const
+	// Normally replenish at two periods. If a peer is late, let its next
+	// Push or Drain wake us before inserting silence. Keep at least one
+	// period in reserve and never wait for a new or paused stream.
+	int refillTarget( Client *const *map, int count ) const
 	{
-		for( auto &c : clients )
+		bool ready = false, missing = false;
+		for( int i = 1; i < count; ++i )
+		{
+			const auto &c = *map[i];
 			if( c.available( period ) )
-				return true;
-		return false;
+				ready = true;
+			else if( c.track.active && !c.pending )
+				missing = true;
+		}
+		return ready ? ( missing ? period : 2*period ) : 0;
 	}
 	bool finishing() const
 	{
@@ -291,7 +308,7 @@ struct Mixer
 			{
 				if( t.active && !c.pending )
 				{
-					++t.underruns;
+					++t.events.starvations;
 					t.active = false;
 				}
 				continue;
@@ -301,6 +318,8 @@ struct Mixer
 			t.spans[t.count++] = { hw.played+hw.queued, n };
 			int start = t.taken % capacity;
 			t.taken += n;
+			if( !t.active && c.pending != Drain )
+				++t.events.primes;
 			t.active = c.pending != Drain;
 			if( unity )
 			{
@@ -353,11 +372,12 @@ int run( int listener, os::AudioOutput &device )
 			delay = 10000000;
 		// Wait for a socket or the next output deadline. No device timer
 		// runs with empty queues, including when all streams are paused.
-		if( m.hw.queued || m.ready() )
+		int target = m.refillTarget( map, count );
+		if( m.hw.queued || target )
 		{
-			int remaining = int( m.hw.queued ) - 2*m.period;
+			int remaining = int( m.hw.queued ) - target;
 			delay = remaining > 0 && m.hw.running ? ( int64_t( remaining )*1000000+m.rate-1 )/m.rate : 0;
-			if( !m.ready() && m.hw.running )
+			if( !target && m.hw.running )
 				delay = std::min( int( m.hw.queued ), m.period )*1000000/m.rate + 1;
 		}
 		timespec timeout{ long( delay/1000000 ), long( delay%1000000 )*1000 };
@@ -401,9 +421,10 @@ int run( int listener, os::AudioOutput &device )
 				}
 			}
 		}
-		if( m.ready() )
+		target = m.refillTarget( map, count );
+		if( target )
 		{
-			if( ( !m.hw.running || m.hw.queued <= unsigned( 2*m.period ) ) && m.mix() < 0 )
+			if( ( !m.hw.running || m.hw.queued <= unsigned( target ) ) && m.mix() < 0 )
 				return 1;
 		}
 		else if( m.hw.queued && ( !m.hw.running || m.finishing() ) && m.device.Drain() < 0 )

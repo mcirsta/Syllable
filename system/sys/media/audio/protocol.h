@@ -16,32 +16,35 @@ struct Reply { int result, period, data, status; };
 struct Status
 {
 	int device; // immutable after Open
-	uint32_t sequence, words[7];
+	static constexpr int fields = 12;
+	uint32_t sequence, words[fields];
 	void publish( const os::AudioPosition &p )
 	{
 		uint32_t value[] = { uint32_t( p.played ), uint32_t( p.played >> 32 ),
 			uint32_t( p.observedUs ), uint32_t( p.observedUs >> 32 ),
-			p.queued, p.underruns, p.running };
+			p.queued, p.underruns, p.running, p.events.deviceUnderruns, p.events.starvations,
+			p.events.emptyStops, p.events.primes, p.events.drains };
+		static_assert( sizeof value == sizeof words );
 		auto seq = __atomic_load_n( &sequence, __ATOMIC_RELAXED );
 		__atomic_store_n( &sequence, seq+1, __ATOMIC_RELAXED );
 		__atomic_thread_fence( __ATOMIC_RELEASE );
-		for( int i = 0; i < 7; ++i )
+		for( int i = 0; i < fields; ++i )
 			__atomic_store_n( words+i, value[i], __ATOMIC_RELAXED );
 		__atomic_store_n( &sequence, seq+2, __ATOMIC_RELEASE );
 	}
 	bool read( os::AudioPosition &p ) const
 	{
-		uint32_t v[7];
+		uint32_t v[fields];
 		auto seq = __atomic_load_n( &sequence, __ATOMIC_ACQUIRE );
 		if( seq & 1 )
 			return false;
-		for( int i = 0; i < 7; ++i )
+		for( int i = 0; i < fields; ++i )
 			v[i] = __atomic_load_n( words+i, __ATOMIC_RELAXED );
 		__atomic_thread_fence( __ATOMIC_ACQUIRE );
 		if( seq != __atomic_load_n( &sequence, __ATOMIC_RELAXED ) )
 			return false;
 		p = { v[0] | uint64_t( v[1] ) << 32, int64_t( v[2] | uint64_t( v[3] ) << 32 ),
-			v[4], v[5], bool( v[6] ) };
+			v[4], v[5], bool( v[6] ), { v[7], v[8], v[9], v[10], v[11] } };
 		return true;
 	}
 };

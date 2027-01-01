@@ -208,6 +208,11 @@ void MPWindow::Information()
 		          MSG_OUTPUT.c_str(), a.device, a.rate, MSG_PERIOD.c_str(), a.period, MSG_QUEUED.c_str(),
 		          1000.0*a.queued/a.rate, MSG_UNDERRUNS.c_str(), a.underruns, MSG_RECONNECTS.c_str(), a.recoveries );
 		text += line;
+		auto &e = a.events;
+		snprintf( line, sizeof line, "\n%s %u   %s %u   %s %u\n%s %u   %s %u",
+		          MSG_OUTPUT_GAPS.c_str(), e.deviceUnderruns, MSG_STREAM_GAPS.c_str(), e.starvations,
+		          MSG_EMPTY_STOPS.c_str(), e.emptyStops, MSG_PRIMES.c_str(), e.primes, MSG_DRAINS.c_str(), e.drains );
+		text += line;
 	}
 	if( a.error )
 		text += std::string( "\n" ) + MSG_DEVICE.c_str() + " (" + std::to_string( a.error ) + ")";

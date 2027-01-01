@@ -66,6 +66,7 @@ struct AudioSession::State
 		stats.played = p.played;
 		stats.queued = p.queued;
 		stats.underruns = p.underruns;
+		stats.events = p.events;
 		stats.started |= p.running || p.played != 0;
 		auto previous = stats.timeUs / 1000000;
 		stats.timeUs = base + int64_t( p.played ) * 1000000 / stats.rate;

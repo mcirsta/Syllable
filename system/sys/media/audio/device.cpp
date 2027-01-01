@@ -132,7 +132,7 @@ public:
 		int rc = command( HDA_POSITION, &p );
 		if( rc < 0 || p.errors )
 			return rc < 0 ? rc : -EIO;
-		pos = { p.played, p.observed_us, p.queued, p.underruns, bool( p.running ) };
+		pos = { p.played, p.observed_us, p.queued, p.underruns, bool( p.running ), { p.underruns } };
 		return 0;
 	}
 	int Pause( bool paused ) override { return command( paused ? HDA_PAUSE : HDA_RESUME ); }

@@ -67,3 +67,8 @@ MSG_RECONNECTS Reconnects
 MSG_QUEUED Queued
 MSG_PERIOD Period
 MSG_SYNC Picture minus audio
+MSG_OUTPUT_GAPS Device underruns
+MSG_STREAM_GAPS Stream starvation
+MSG_EMPTY_STOPS Empty stops
+MSG_PRIMES Primes
+MSG_DRAINS Drains
