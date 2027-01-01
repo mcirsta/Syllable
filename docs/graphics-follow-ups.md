@@ -105,6 +105,9 @@ timing changes alone do not justify another implementation.
   a native client for local audio and video on both CPU profiles.
 - [x] **[Stage 3G, local media formats](playback-formats.md)**. Shared
   audio and video decoders, SDR 10-bit presentation and desktop associations.
+- [x] **[Stage 3H, playback and performance](playback-performance.md)**.
+  Smaller video queues, paused previews, cooperative cancellation, track
+  selection, damaged streams, MPEG and VPx assembly and manual release runs.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.

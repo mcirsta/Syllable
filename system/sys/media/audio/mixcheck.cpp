@@ -291,7 +291,8 @@ int main( int argc, char **argv )
 {
 	for( int i = 0; i < 8192; ++i )
 		samples[i] = i%2 ? -20000 : 20000;
-	if( argc == 2 && ( !strcmp( argv[1], "--video" ) || !strcmp( argv[1], "--player" ) ) )
+	if( ( argc == 2 && !strcmp( argv[1], "--video" ) ) ||
+	    ( ( argc == 2 || argc == 3 ) && !strcmp( argv[1], "--player" ) ) )
 	{
 		auto pid = server();
 		auto child = fork();
@@ -299,7 +300,7 @@ int main( int argc, char **argv )
 		if( !child )
 		{
 			if( !strcmp( argv[1], "--player" ) )
-				execl( "/boot/playercheck", "playercheck", "--mixed", nullptr );
+				execl( "/boot/playercheck", "playercheck", "--mixed", argv[2], nullptr );
 			else
 				execl( "/boot/videotest", "videotest", "--mixed", nullptr );
 			_exit( 1 );

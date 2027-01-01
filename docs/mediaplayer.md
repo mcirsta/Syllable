@@ -31,7 +31,8 @@ and available names or languages. Selecting a stream reopens the file
 near the current position and preserves pause. While paused, seeking
 or switching video or audio tracks paints one new frame and holds
 audio. A burst of preview requests uses the last target. The queue
-lasts until exit.
+lasts until exit. See [Stage 3H](playback-performance.md) for the
+manual release checks and performance measurements.
 
 ## Shared playback and desktop integration
 

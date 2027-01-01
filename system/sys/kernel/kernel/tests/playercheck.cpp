@@ -74,7 +74,24 @@ static void controls( MPWindow *win )
 		view->KeyDown( "\033", "", 0 );
 		CHECK( win->GetFrame() == saved && !( win->GetFlags() & WND_NO_BORDER ) );
 		view->KeyDown( "+", "", 0 );
-		CHECK( view->Seek( 400000 ) && view->Seek( 1000000 ) );
+		for( int i = 1; i <= 20; ++i )
+			CHECK( view->Seek( i*50000 ) );
+	}
+	auto previewStart = now();
+	EXPECT( view->Stats().positionUs >= 1000000 );
+	auto preview = view->Stats();
+	CHECK( preview.paused && preview.positionUs < 1100000 );
+	printf( "preview latency_ms=%.1f pts=%lld\n", ( now()-previewStart )/1e3, (long long)preview.positionUs );
+	usleep( 160000 );
+	CHECK( view->Stats().displayed == preview.displayed && view->Stats().audio.played == preview.audio.played );
+	{
+		Locked lock( win );
+		win->Command( PickTrack, 1 );
+	}
+	EXPECT( view->Info().audio == 1 && view->Stats().displayed );
+	CHECK( view->Stats().paused && view->Stats().positionUs >= preview.positionUs && !view->Stats().audio.played );
+	{
+		Locked lock( win );
 		view->KeyDown( " ", "", 0 );
 	}
 	CHECK( view->WaitForEnd( 8 ) && !view->Stats().error );
@@ -120,6 +137,37 @@ static void controls( MPWindow *win )
 	puts( "player tracks, metadata, keys, resize, seek, drop, playlist, replacement and errors passed" );
 }
 
+static void replacement( MPWindow *win )
+{
+	auto view = win->screen;
+	{
+		Locked lock( win );
+		for( int i = 0; i < 10; ++i )
+			win->Files( { i%2 ? "/boot/broken.mp4" : "/boot/h-long.mp4" } );
+		win->Files( { "/boot/h-switch.mkv" } );
+	}
+	EXPECT( view->Info().audio == 3 && view->Stats().displayed );
+	{
+		Locked lock( win );
+		view->Pause( true );
+		CHECK( view->Seek( 700000 ) );
+	}
+	EXPECT( view->Stats().positionUs >= 700000 && view->Stats().positionUs < 800000 );
+	auto at = view->Stats().positionUs;
+	{
+		Locked lock( win );
+		win->Command( PickTrack, 1 );
+	}
+	EXPECT( view->Info().video == 1 && view->Stats().displayed );
+	auto s = view->Stats();
+	CHECK( s.paused && !s.audio.played && s.positionUs >= at && s.positionUs < at+50000 );
+	{
+		Locked lock( win );
+		view->Close();
+	}
+	puts( "replacement and paused video switch passed" );
+}
+
 static void bench( MPWindow *win, const char *path )
 {
 	auto view = win->screen;
@@ -152,10 +200,99 @@ static void bench( MPWindow *win, const char *path )
 		CHECK( s.displayed >= 40 && !s.audio.underruns );
 }
 
+// Sample from the off-image test process only. Measure the age of the
+// visible frame on the audio timeline, including normal frame hold time.
+static void sustained( MPWindow *win, int seconds )
+{
+	auto view = win->screen;
+	system_info before, sample;
+	get_system_info( &before );
+	auto start = now();
+	{
+		Locked lock( win );
+		win->Files( { seconds == 30 ? "/boot/h-hd.mp4" : "/boot/h-long.mp4" } );
+	}
+	int peak = 0, first = -1, last = -1;
+	int64_t worst = 0, begin = 0, end = 0;
+	int nb = 0, ne = 0;
+	for( ;; )
+	{
+		auto s = view->Stats();
+		get_system_info( &sample );
+		int used = 4*( before.nFreePages - sample.nFreePages );
+		peak = std::max( peak, used );
+		if( s.finished )
+			break;
+		if( s.displayed && s.audio.started && !s.audio.finished )
+		{
+			auto age = s.audio.timeUs - s.positionUs;
+			auto sec = s.audio.timeUs / 1000000;
+			worst = std::max( worst, std::abs( age ) );
+			if( sec >= 3 && sec < 8 ) { begin += age; ++nb; first = used; }
+			if( sec >= seconds-6 && sec < seconds-1 ) { end += age; ++ne; last = used; }
+		}
+		CHECK( now()-start < seconds*6000000LL );
+		usleep( 50000 );
+	}
+	auto elapsed = now()-start;
+	auto s = view->Stats();
+	int64_t active = 0;
+	for( int i = 0; i < before.nCPUCount; ++i )
+		active += sample.asCPUInfo[i].nActiveTime-before.asCPUInfo[i].nActiveTime;
+	printf( "sustained seconds=%d shown=%d dropped=%d cpu=%.1f elapsed_ms=%.1f first_ms=%.1f "
+	        "peak_KiB=%d early_KiB=%d late_KiB=%d age_ms=%.1f,%.1f worst_ms=%.1f played=%llu underruns=%u error=%d,%d\n",
+	        seconds, s.displayed, s.dropped, 100.*active/(elapsed*sample.nCPUCount), elapsed/1e3, s.firstUs/1e3,
+	        peak, first, last, nb ? begin/1e3/nb : -1., ne ? end/1e3/ne : -1., worst/1e3,
+	        (unsigned long long)s.audio.played, s.audio.underruns, s.error, s.audio.error );
+	CHECK( s.displayed && !s.error && !s.audio.error && s.audio.played == seconds*48000u && !s.audio.queued );
+	Locked lock( win );
+	view->Close();
+}
+
+static void cycles( MPWindow *win, int count )
+{
+	auto view = win->screen;
+	system_info before, sample;
+	int64_t total = 0, slowest = 0;
+	for( int i = 1; i <= count; ++i )
+	{
+		{
+			Locked lock( win );
+			win->Files( { "/boot/multi.mkv" } );
+		}
+		EXPECT( view->Stats().displayed && view->Stats().audio.played && !view->Stats().finished );
+		auto start = now();
+		{
+			Locked lock( win );
+			CHECK( view->Seek( 900000 ) );
+		}
+		EXPECT( view->Stats().positionUs >= 900000 && !view->Stats().finished );
+		auto elapsed = now()-start;
+		total += elapsed;
+		slowest = std::max( slowest, elapsed );
+		{
+			Locked lock( win );
+			win->Command( PickTrack, 2 );
+		}
+		EXPECT( view->Info().audio == 2 && view->Stats().displayed && view->Stats().audio.played );
+		{
+			Locked lock( win );
+			view->Close();
+		}
+		get_system_info( &sample );
+		if( i == 1 )
+			before = sample;
+		if( i == 1 || i%10 == 0 )
+			printf( "cycles n=%d seek_ms=%.1f max_ms=%.1f retained_KiB=%d cache_KiB=%d\n",
+			        i, total/1e3/i, slowest/1e3, 4*( before.nFreePages-sample.nFreePages ),
+			        ( sample.nBlockCacheSize-before.nBlockCacheSize )/1024 );
+	}
+}
+
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
-	bool timed = argc == 2 && !strcmp( argv[1], "--mixed" );
+	bool timed = argc >= 2 && !strcmp( argv[1], "--mixed" );
 	auto start = now();
 	auto app = new Application( "application/x-vnd.syllable-PlayerCheck" );
 	app->SetCatalog( "mediaplayer.catalog" );
@@ -168,6 +305,28 @@ int main( int argc, char **argv )
 	win->Show();
 	printf( "player window_us=%lld\n", (long long)( now()-start ) );
 	usleep( 250000 );
+	const char *mode = argv[1+timed];
+	if( mode && ( !strcmp( mode, "--sustained" ) || !strcmp( mode, "--release" ) ) )
+	{
+		sustained( win, !strcmp( mode, "--release" ) ? 300 : 30 );
+		_exit( 0 );
+	}
+	if( mode && ( !strcmp( mode, "--cycles" ) || !strcmp( mode, "--repeat" ) ) )
+	{
+		cycles( win, !strcmp( mode, "--cycles" ) ? 100 : 10 );
+		_exit( 0 );
+	}
+	if( mode && !strcmp( mode, "--hd" ) )
+	{
+		for( auto path : { "/boot/hd.mp4", "/boot/fullhd.mp4", "/boot/g-hd-hevc.mp4", "/boot/g-hd-main10.mp4" } )
+			bench( win, path );
+		_exit( 0 );
+	}
+	if( mode && !strcmp( mode, "--switch" ) )
+	{
+		replacement( win );
+		_exit( 0 );
+	}
 	controls( win );
 	for( auto path : { "/boot/sample.mp4", "/boot/hd.mp4", "/boot/fullhd.mp4" } )
 		bench( win, path );

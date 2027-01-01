@@ -1,18 +1,26 @@
 #!/bin/sh
-# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd]
+# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|release|associations|large]
 # vhd prepares a separate, disposable Hyper-V disk with both workloads.
 set -eu
 tests=$(dirname "$(readlink -f "$0")")/../system/sys/kernel/kernel/tests
 build=$(realpath "$1")
 samples=$(realpath "$2")
 mode=${3:-check}
-case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd] or formats[-vhd]" >&2; exit 2 ;; esac
+request=$mode
+desktop=OFF
+case "$request" in
+    stress-vhd) mode=formats-vhd ;;
+    stress|release|large) mode=formats ;;
+    associations) mode=formats; desktop=ON ;;
+esac
+case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], release, associations or large" >&2; exit 2 ;; esac
 set -- video_checks av_checks disk_image
 case "$mode" in
     player|player-vhd|formats|formats-vhd) set -- "$@" player_checks ;;
     mix|vhd) set -- "$@" mixer_checks ;;
 esac
 case "$mode" in formats*) set -- "$@" format_checks ;; esac
+[ "$desktop" = OFF ] || set -- "$@" disk_program_desk
 cmake --build "$build" --target "$@"
 dir=$(mktemp -d "$build/video.XXXXXX")
 echo "Results in $dir"
@@ -51,6 +59,19 @@ esac
 case "$mode" in
     hda*|mix|player|formats) args="-device intel-hda -device hda-duplex,audiodev=sound -audiodev wav,id=sound,path=$dir/output.wav" ;;
 esac
+case "$request" in
+    stress|stress-vhd|release|associations|large)
+        set -- "$@" "$samples"/h-*
+        talk=talk_playback_stress.sh
+        ;;
+esac
+case "$request" in
+    associations) set -- "$@" "$build/disk_programs/desk"; args= ;;
+    large)
+        sh "$(dirname "$0")/playback-large-sample.sh" "$samples" "$dir/cd"
+        args="-drive file=$dir/cd.iso,media=cdrom,if=ide,index=1,readonly=on"
+        ;;
+esac
 disk=$build/image/syllable.img
 afscp=$build/host/afscp
 if [ "$mode" = vhd ] || [ "$mode" = player-vhd ] || [ "$mode" = formats-vhd ]; then
@@ -64,6 +85,6 @@ if [ "$mode" = vhd ] || [ "$mode" = player-vhd ] || [ "$mode" = formats-vhd ]; t
 fi
 IFS=';'
 cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
-    -DPROGRAMS="$*" -DTALK="$talk" -DQEMU_ARGS="$args" -DTALK_ENV="VIDEO_MODE=$mode" \
+    -DPROGRAMS="$*" -DTALK="$talk" -DQEMU_ARGS="$args" -DDESKTOP="$desktop" -DTALK_ENV="VIDEO_MODE=$request" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
-grep -E '^(av |format |formats |player |pcm |mono |audio |mix )|passed|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"
+grep -E '^(profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"

@@ -195,4 +195,5 @@ Hyper-V pass of the 320×180 fixtures on i686 took 45 ms for MPEG-2
 and 27 ms for VP8 in the shared build, against 30 ms and 18 ms in the
 fixed-address reference. This includes opening, decoding, conversion
 to 160×90 and hashing. These are historical Stage 3G results. See
-[item 159](open-items.md) for remaining work.
+[Stage 3H performance](playback-performance.md) for longer measurements
+and [item 159](open-items.md) for remaining work.
