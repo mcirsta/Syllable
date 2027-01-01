@@ -77,5 +77,30 @@ int main()
 	CHECK( out[16] == 120 );
 	p.stride[0] = 1;
 	CHECK( c.Convert( p, out, sizeof out, 8, 2, 2 ) < 0 );
+	// Odd width and negative strides, including the SSE2 tail. Preserve
+	// the full 10-bit values until after filtering and saturate white.
+	uint16_t ten[3][48*24];
+	for( int i = 0; i < 48*24; ++i )
+	{
+		ten[0][i] = ( i%19 == 18 ? 1023 : 4*( i%240 )+2 );
+		ten[1][i] = ten[2][i] = 512;
+	}
+	p = { 19,9,{}, {-96,96,96} };
+	p.depth = 10;
+	p.fullRange = true;
+	for( int i = 0; i < 3; ++i )
+		p.plane[i] = reinterpret_cast<const uint8_t *>( ten[i] + ( i ? 0 : 48*8 ) );
+	CHECK( !c.Convert( p, out, sizeof out, 76, 19,9 ) );
+	for( int j = 0; j < 9; ++j )
+		for( int i = 0; i < 19; ++i )
+			CHECK( out[j*76+i*4] == std::min( ( ten[0][(8-j)*48+i]+2 )/4, 255 ) );
+	p.stride[0] = 19;
+	CHECK( c.Convert( p, out, sizeof out, 76, 19,9 ) < 0 );
+	p.stride[0] = 96;
+	p.plane[0] = reinterpret_cast<const uint8_t *>( ten[0] );
+	p.width = p.height = 4;
+	ten[0][0] = 1; ten[0][1] = 2; ten[0][48] = 1; ten[0][49] = 2;
+	CHECK( !c.Convert( p, out, sizeof out, 8, 2,2 ) && out[0] == 0 );
+	CHECK( !c.Convert( p, out, sizeof out, 8, 2,2, VideoConverter::RGB32, VideoConverter::Bilinear ) && out[0] == 0 );
 	puts( "pixels passed" );
 }

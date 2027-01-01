@@ -24,15 +24,27 @@ per-boot values and dispersion even when the median passes. Record an
 accepted increase and its reason here before updating the CSV. Existing
 [Stage 4](cpu-stage4.md) CI size checks stay in place.
 
+## Stage 3G local formats exception
+
+The owner accepted the additional [shared codecs](playback-formats.md).
+Only the Release root and ISO measurements below replace the four Stage
+3F baselines in the CSV and the CI size check. The 5% limit remains in
+force for subsequent changes. No playback timing runs in normal CI.
+
+| Profile | Root bytes after 3F | Root bytes after 3G | ISO bytes after 3F | ISO bytes after 3G |
+| --- | ---: | ---: | ---: | ---: |
+| i686 | 28,392,855 | 31,187,589 | 29,626,368 | 32,419,840 |
+| SSE2 | 29,072,227 | 32,915,409 | 30,306,304 | 34,148,352 |
+
 ## Stage 3F desktop image exception
 
 The owner accepted the one-time cost of installing [MediaPlayer](mediaplayer.md),
 the two shared libraries, the launcher and FFmpeg notices. The four root
 and ISO rows in the CSV and the corresponding limits in the CI size check
-now use the measured Stage 3F Release sizes. The 5% rule and every other
+used the measured Stage 3F Release sizes. The 5% rule and every other
 baseline are unchanged. The earlier Stage 5 measurements below are historical.
 
-| Profile | Root bytes before 3F | Root bytes now | ISO bytes before 3F | ISO bytes now |
+| Profile | Root bytes before 3F | Root bytes after 3F | ISO bytes before 3F | ISO bytes after 3F |
 | --- | ---: | ---: | ---: | ---: |
 | i686 | 25,170,894 | 28,392,855 | 26,394,624 | 29,626,368 |
 | SSE2 | 25,563,546 | 29,072,227 | 26,787,840 | 30,306,304 |

@@ -1,0 +1,255 @@
+--- a/libavcodec/x86/dct32.asm
++++ b/libavcodec/x86/dct32.asm
+@@ -193,5 +193,6 @@
+ %if HAVE_AVX_EXTERNAL
+ ; void ff_dct32_float_avx(FFTSample *out, const FFTSample *in)
+-cglobal dct32_float, 2,3,8, out, in, tmp
++cglobal dct32_float, 2,4,8, out, in, tmp
++    PIC_BASE r3
+     ; pass 1
+     vmovaps    xm5, [inq+112]
+@@ -390,5 +391,6 @@
+ ; void ff_dct32_float(FFTSample *out, const FFTSample *in)
+ %macro DCT32_FUNC 0
+-cglobal dct32_float, 2, 3, 16, out, in, tmp
++cglobal dct32_float, 2, 4, 16, out, in, tmp
++    PIC_BASE r3
+     ; pass 1
+
+--- a/libavcodec/x86/imdct36.asm
++++ b/libavcodec/x86/imdct36.asm
+@@ -177,5 +177,6 @@
+
+ %macro DEFINE_IMDCT 0
+-cglobal imdct36_float, 4,4,9, out, buf, in, win
++cglobal imdct36_float, 4,5,9, out, buf, in, win
++    PIC_BASE r4
+
+     ; for(i=17;i>=1;i--) in[i] += in[i-1];
+@@ -405,5 +406,6 @@
+
+ %macro DEFINE_FOUR_IMDCT 0
+-cglobal four_imdct36_float, 5,5,16, out, buf, in, win, tmp
++cglobal four_imdct36_float, 5,6,16, out, buf, in, win, tmp
++    PIC_BASE r5
+     movlps  m0, [inq+64]
+     movhps  m0, [inq+64 +   72]
+--- a/libavcodec/x86/vorbisdsp.asm
++++ b/libavcodec/x86/vorbisdsp.asm
+@@ -30,5 +30,5 @@
+ INIT_XMM sse
+ cglobal vorbis_inverse_coupling, 3, 3, 6, mag, ang, block_size
+-    mova                     m5, [pdw_80000000]
++    PIC_OP mova, m5, pdw_80000000
+     shl             block_sized, 2
+     add                    magq, block_sizeq
+--- a/libavcodec/hpeldsp.c
++++ b/libavcodec/hpeldsp.c
+@@ -361,5 +361,5 @@
+ #elif ARCH_PPC
+     ff_hpeldsp_init_ppc(c, flags);
+-#elif ARCH_X86 && HAVE_X86ASM
++#elif ARCH_X86_64 && HAVE_X86ASM
+     ff_hpeldsp_init_x86(c, flags);
+ #elif ARCH_MIPS
+--- a/libavcodec/idctdsp.c
++++ b/libavcodec/idctdsp.c
+@@ -42,5 +42,5 @@
+     int i;
+
+-#if ARCH_X86 && HAVE_X86ASM
++#if ARCH_X86_64 && HAVE_X86ASM
+     if (ff_init_scantable_permutation_x86(idct_permutation,
+                                           perm_type))
+@@ -302,5 +302,5 @@
+ #elif ARCH_RISCV
+     ff_idctdsp_init_riscv(c, avctx, high_bit_depth);
+-#elif ARCH_X86 && HAVE_X86ASM
++#elif ARCH_X86_64 && HAVE_X86ASM
+     ff_idctdsp_init_x86(c, avctx, high_bit_depth);
+ #elif ARCH_MIPS
+--- a/libavcodec/h263dsp.c
++++ b/libavcodec/h263dsp.c
+@@ -122,5 +122,5 @@
+ #if ARCH_RISCV
+     ff_h263dsp_init_riscv(ctx);
+-#elif ARCH_X86 && HAVE_X86ASM
++#elif ARCH_X86_64 && HAVE_X86ASM
+     ff_h263dsp_init_x86(ctx);
+ #elif ARCH_MIPS
+--- a/libavcodec/qpeldsp.c
++++ b/libavcodec/qpeldsp.c
+@@ -811,5 +811,5 @@
+     dspfunc(avg_qpel, 1, 8);
+
+-#if ARCH_X86 && HAVE_X86ASM
++#if ARCH_X86_64 && HAVE_X86ASM
+     ff_qpeldsp_init_x86(c);
+ #elif ARCH_MIPS
+--- a/libavcodec/xvididct.c
++++ b/libavcodec/xvididct.c
+@@ -337,5 +337,5 @@
+     c->perm_type = FF_IDCT_PERM_NONE;
+
+-#if ARCH_X86 && HAVE_X86ASM
++#if ARCH_X86_64 && HAVE_X86ASM
+     ff_xvid_idct_init_x86(c);
+ #elif ARCH_MIPS
+--- a/libavcodec/vp8dsp.c
++++ b/libavcodec/vp8dsp.c
+@@ -683,5 +683,5 @@
+ #elif ARCH_RISCV
+     ff_vp78dsp_init_riscv(dsp);
+-#elif ARCH_X86 && HAVE_X86ASM
++#elif ARCH_X86_64 && HAVE_X86ASM
+     ff_vp78dsp_init_x86(dsp);
+ #endif
+@@ -750,5 +750,5 @@
+ #elif ARCH_RISCV
+     ff_vp8dsp_init_riscv(dsp);
+-#elif ARCH_X86 && HAVE_X86ASM
++#elif ARCH_X86_64 && HAVE_X86ASM
+     ff_vp8dsp_init_x86(dsp);
+ #elif ARCH_MIPS
+--- a/libavcodec/hevc/pred.c
++++ b/libavcodec/hevc/pred.c
+@@ -86,5 +86,5 @@
+     ff_hevc_pred_init_mips(hpc, bit_depth);
+ #endif
+-#if ARCH_X86 && HAVE_X86ASM
++#if ARCH_X86_64 && HAVE_X86ASM
+     ff_hevc_pred_init_x86(hpc, bit_depth);
+ #endif
+--- a/libavcodec/x86/vp9dsp_init.c
++++ b/libavcodec/x86/vp9dsp_init.c
+@@ -214,4 +214,28 @@
+     int cpu_flags;
+
++#if ARCH_X86_32
++    // i386 PIC has 8-bit motion compensation. Keep the portable
++    // inverse transforms, prediction, loop filters and higher depths.
++    if (bpp != 8)
++        return;
++    cpu_flags = av_get_cpu_flags();
++    if (EXTERNAL_SSE(cpu_flags)) {
++        init_fpel_func(2, 0, 16, put, , sse);
++        init_fpel_func(1, 0, 32, put, , sse);
++        init_fpel_func(0, 0, 64, put, , sse);
++    }
++
++    if (EXTERNAL_SSE2(cpu_flags)) {
++        init_subpel3_8to64(0, put, 8, sse2);
++        init_subpel3_8to64(1, avg, 8, sse2);
++        init_fpel_func(4, 0,  4, put, , sse2);
++        init_fpel_func(3, 0,  8, put, , sse2);
++        init_fpel_func(4, 1,  4, avg, _8, sse2);
++        init_fpel_func(3, 1,  8, avg, _8, sse2);
++        init_fpel_func(2, 1, 16, avg,  _8, sse2);
++        init_fpel_func(1, 1, 32, avg,  _8, sse2);
++        init_fpel_func(0, 1, 64, avg,  _8, sse2);
++    }
++#else
+     if (bpp == 10) {
+         ff_vp9dsp_init_10bpp_x86(dsp, bitexact);
+@@ -418,3 +442,4 @@
+ #undef init_subpel2
+ #undef init_subpel3
++#endif
+ }
+--- a/libavcodec/x86/vp9mc.asm
++++ b/libavcodec/x86/vp9mc.asm
+@@ -179,5 +179,5 @@
+ cglobal vp9_%1_8tap_1d_h_ %+ %%px %+ _8, 6, 6, 15, dst, dstride, src, sstride, h, filtery
+     pxor        m5, m5
+-    mova        m6, [pw_64]
++    PIC_OP mova, m6, pw_64
+     mova        m7, [filteryq+  0]
+ %if ARCH_X86_64
+@@ -423,5 +423,5 @@
+ %endif
+     pxor        m5, m5
+-    mova        m6, [pw_64]
++    PIC_OP mova, m6, pw_64
+     lea  sstride3q, [sstrideq*3]
+     lea      src4q, [srcq+sstrideq]
+@@ -548,5 +548,5 @@
+     punpcklqdq  m1, m3
+     pmaddubsw   m3, m1, [filteryq+96]
+-    paddw       m0, [pw_64]
++    PIC_OP paddw, m0, pw_64
+     lea       srcq, [srcq+2*sstrideq]
+     paddw       m7, m0
+--- a/libavcodec/x86/hevc/dsp_init.c
++++ b/libavcodec/x86/hevc/dsp_init.c
+@@ -822,4 +822,21 @@
+     int cpu_flags = av_get_cpu_flags();
+
++#if ARCH_X86_32
++    // Keep SSE2 residual addition and 8-bit band filtering on i386.
++    if (EXTERNAL_SSE2(cpu_flags)) {
++        if (bit_depth == 8) {
++            SAO_BAND_INIT(8, sse2);
++            c->add_residual[0] = ff_hevc_add_residual_4_8_sse2;
++            c->add_residual[1] = ff_hevc_add_residual_8_8_sse2;
++            c->add_residual[2] = ff_hevc_add_residual_16_8_sse2;
++            c->add_residual[3] = ff_hevc_add_residual_32_8_sse2;
++        } else if (bit_depth == 10) {
++            c->add_residual[0] = ff_hevc_add_residual_4_10_sse2;
++            c->add_residual[1] = ff_hevc_add_residual_8_10_sse2;
++            c->add_residual[2] = ff_hevc_add_residual_16_10_sse2;
++            c->add_residual[3] = ff_hevc_add_residual_32_10_sse2;
++        }
++    }
++#else
+     if (bit_depth == 8) {
+         if (EXTERNAL_SSE2(cpu_flags)) {
+@@ -1281,3 +1298,4 @@
+         }
+     }
+-}
++#endif
++}
+--- a/libavcodec/x86/hevc/add_res.asm
++++ b/libavcodec/x86/hevc/add_res.asm
+@@ -290,5 +290,5 @@
+ cglobal hevc_add_residual_4_10, 3, 3, 6
+     pxor              m2, m2
+-    movq              m3, [max_pixels_10]
++    PIC_OP movq, m3, max_pixels_10
+     ADD_RES_SSE_4_10  r0, r2, r1
+     lea               r0, [r0+2*r2]
+@@ -299,5 +299,5 @@
+ cglobal hevc_add_residual_8_10, 3, 4, 6
+     pxor              m4, m4
+-    mova              m5, [max_pixels_10]
++    PIC_OP mova, m5, max_pixels_10
+     lea               r3, [r2*3]
+
+@@ -309,5 +309,5 @@
+ cglobal hevc_add_residual_16_10, 3, 5, 6
+     pxor              m4, m4
+-    mova              m5, [max_pixels_10]
++    PIC_OP mova, m5, max_pixels_10
+
+     mov              r4d, 8
+@@ -322,5 +322,5 @@
+ cglobal hevc_add_residual_32_10, 3, 5, 6
+     pxor              m4, m4
+-    mova              m5, [max_pixels_10]
++    PIC_OP mova, m5, max_pixels_10
+
+     mov              r4d, 32
+@@ -337,5 +337,5 @@
+ cglobal hevc_add_residual_16_10, 3, 5, 6
+     pxor               m4, m4
+-    mova               m5, [max_pixels_10]
++    PIC_OP mova, m5, max_pixels_10
+     lea                r3, [r2*3]
+
+@@ -351,5 +351,5 @@
+ cglobal hevc_add_residual_32_10, 3, 5, 6
+     pxor               m4, m4
+-    mova               m5, [max_pixels_10]
++    PIC_OP mova, m5, max_pixels_10
+
+     mov               r4d, 16

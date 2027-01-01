@@ -236,7 +236,7 @@ struct VideoView::State
 				}
 				return 0;
 			}
-			if( frame.GetFormat() != PlaybackFrame::YUV420P )
+			if( frame.GetFormat() != PlaybackFrame::YUV420P && frame.GetFormat() != PlaybackFrame::YUV420P10 )
 				continue;
 			ready( lock );
 			if( interrupted() )

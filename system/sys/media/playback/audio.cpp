@@ -11,6 +11,7 @@
 #include <sys/resource.h>
 #include <thread>
 extern "C" {
+#include <libavutil/frame.h>
 #include <libswresample/swresample.h>
 }
 
@@ -88,7 +89,7 @@ struct AudioSession::State
 		return stop ? -ECANCELED : muted ? 0 : gain;
 	}
 
-	int send( int16_t *pcm, int frames )
+	int send( const int16_t *pcm, int frames )
 	{
 		while( frames )
 		{
@@ -105,10 +106,15 @@ struct AudioSession::State
 					return rc;
 				applied = volume;
 			}
+			const int16_t *data = pcm;
+			int16_t scaled[2*512];
 			if( localGain && volume != 100 )
+			{
 				for( int i = 0; i < 2*n; ++i )
-					pcm[i] = int( pcm[i] ) * volume / 100;
-			int rc = sink->Write( pcm, n );
+					scaled[i] = int( pcm[i] ) * volume / 100;
+				data = scaled;
+			}
+			int rc = sink->Write( data, n );
 			if( rc < 0 || ( rc = sample() ) < 0 )
 				return rc;
 			frames -= n;
@@ -124,19 +130,31 @@ struct AudioSession::State
 		int rate = frame.SampleRate();
 		if( rate < 8000 || rate > 192000 )
 			return -ENOTSUP;
-		AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-		int rc = swr_alloc_set_opts2( &swr, &stereo, AV_SAMPLE_FMT_S16, stats.rate,
-		                             &stereo, AV_SAMPLE_FMT_FLTP, rate, 0, nullptr );
-		if( rc < 0 || ( rc = swr_init( swr ) ) < 0 )
-			return rc;
+		int channels = frame.Channels();
+		auto fmt = AVSampleFormat( frame.frame->format );
+		bool direct = rate == stats.rate && channels == 2 && fmt == AV_SAMPLE_FMT_S16;
+		int rc = 0;
+		if( !direct )
+		{
+			AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
+			AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
+			rc = swr_alloc_set_opts2( &swr, &stereo, AV_SAMPLE_FMT_S16, stats.rate,
+			                          channels == 1 ? &mono : &stereo, fmt, rate, 0, nullptr );
+			// Duplicate mono at unity gain, as for the original AAC path.
+			const double duplicate[] = { 1, 1 };
+			if( rc >= 0 && channels == 1 )
+				rc = swr_set_matrix( swr, duplicate, 1 );
+			if( rc < 0 || ( rc = swr_init( swr ) ) < 0 )
+				return rc;
+		}
 		int16_t pcm[2*2048];
 		uint8_t *out = reinterpret_cast<uint8_t *>( pcm );
 		int64_t input = 0;
 		do
 		{
-			if( frame.SampleRate() != rate || frame.Channels() < 1 || frame.Channels() > 2 )
+			if( frame.SampleRate() != rate || frame.Channels() != channels || frame.frame->format != fmt )
 				return -ENOTSUP;
-			// Preserve stream offsets, missing spans and overlapping AAC
+			// Preserve stream offsets, missing spans and overlapping audio
 			// blocks. Work in samples to avoid accumulating rounded times.
 			int64_t pts = frame.TimeUs();
 			if( pts < 0 || pts > 86400000000LL )
@@ -162,7 +180,16 @@ struct AudioSession::State
 			int skip = std::clamp<int64_t>( -offset, 0, frame.Samples() );
 			int count = frame.Samples() - skip;
 			input += count;
-			const uint8_t *src[] = { frame.Plane( 0 ) + skip*4, frame.Plane( frame.Channels()-1 ) + skip*4 };
+			int stride = frame.Stride( 0 );
+			const uint8_t *src[] = { frame.Plane( 0 ) + skip*stride, frame.Plane( 1 ) };
+			if( src[1] )
+				src[1] += skip*stride;
+			if( direct )
+			{
+				if( ( rc = send( reinterpret_cast<const int16_t *>( src[0] ), count ) ) < 0 )
+					return rc;
+				count = 0;
+			}
 			while( count > 0 )
 			{
 				int n = std::min( count, rate >= stats.rate ? 512 : 256 );
@@ -170,15 +197,16 @@ struct AudioSession::State
 				if( made < 0 || ( rc = send( pcm, made ) ) < 0 )
 					return made < 0 ? made : rc;
 				count -= n;
-				src[0] += n*4;
-				src[1] += n*4;
+				src[0] += n*stride;
+				if( src[1] )
+					src[1] += n*stride;
 			}
 			if( ( rc = ready() ) < 0 )
 				return rc;
 		} while( ( rc = decoder.Next( frame ) ) > 0 );
 		if( rc < 0 )
 			return rc;
-		while( ( rc = swr_convert( swr, &out, 2048, nullptr, 0 ) ) > 0 )
+		while( swr && ( rc = swr_convert( swr, &out, 2048, nullptr, 0 ) ) > 0 )
 			if( ( rc = send( pcm, rc ) ) < 0 )
 				return rc;
 		if( rc < 0 || ( rc = sink->Drain() ) < 0 )

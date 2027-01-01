@@ -20,8 +20,9 @@ public:
 	PlaybackFrame( const PlaybackFrame & ) = delete;
 	PlaybackFrame &operator=( const PlaybackFrame & ) = delete;
 
-	enum Format { Empty, YUV420P, FloatPlanar };
+	enum Format { Empty, YUV420P, YUV420P10, FloatPlanar, Float, Signed16, Signed16Planar, Signed32, Signed32Planar, Unsigned8 };
 	Format GetFormat() const;
+	// Packed audio has one plane. Stride is bytes per sample frame in that plane.
 	const uint8_t *Plane( int index ) const;
 	int Stride( int index ) const;
 	VideoPicture Picture() const; // borrowed until Release or the next Next
@@ -36,6 +37,7 @@ public:
 
 private:
 	friend class Playback;
+	friend class AudioSession;
 	AVFrame *frame;
 };
 

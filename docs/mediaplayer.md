@@ -2,9 +2,9 @@
 
 Open **Media Player** from the Dock, double-click a supported file,
 drop files on the player, or pass paths to `MediaPlayer`. The desktop
-registers MP4, M4V, MOV, MKV and M4A. A container can hold codecs this
-build cannot decode. The current targets are local 8-bit 4:2:0 H.264
-and mono or stereo AAC. Video can play silently without a sound device.
+registers [these local formats](playback-formats.md), including MP4,
+Matroska, WebM, AVI, MPEG, MP3, FLAC, WAV and Ogg. A container can hold
+codecs this build cannot decode. Video can play silently without a sound device.
 Audio-only playback needs a working output.
 
 ## Using the player
@@ -67,7 +67,7 @@ near the current position and preserves pause. The queue lasts until exit.
 | Root increase over 3E | 3,221,961 | 3,508,681 |
 | ISO increase over 3E | 3,231,744 | 3,518,464 |
 
-## 3F.7 — manual checks and measurement
+## 3F.7 — manual checks and original Stage 3F measurements
 
 Use two Release builds and a new directory. No benchmark or generated
 media runs in normal CTest or CI. The normal image and CPU instruction

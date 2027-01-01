@@ -1,7 +1,7 @@
 # Stage 3D — shared audio output and A/V sync
 
 [MediaPlayer](mediaplayer.md) and the manual test client play local
-H.264/AAC files with sound. Use the
+[audio and video files](playback-formats.md) with sound. Use the
 [Stage 3C controls](video-overlays.md) and M to toggle mute or +/- to
 change volume by five percentage points. The wide transport bar also
 accepts clicks on the level, minus and plus. The bar reports a busy or

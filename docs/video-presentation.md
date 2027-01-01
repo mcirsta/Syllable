@@ -16,7 +16,8 @@ aspect ratio and chroma position. Keep the frame alive. Use
 on one consumer thread with the actual writable byte count and row pitch.
 The caller owns the raster. Negative status indicates failure.
 
-* 8-bit planar 4:2:0 to opaque RGB32 (B, G, R, 255 in memory) or RGB565.
+* 8-bit or [10-bit SDR](playback-formats.md) planar 4:2:0 to opaque
+  RGB32 (B, G, R, 255 in memory) or RGB565.
   BT.601 and BT.709 support limited and full range. Untagged video defaults
   to limited range and BT.709 from 720 lines up, otherwise BT.601. An
   explicitly unsupported matrix returns ENOTSUP. This is SDR matrix

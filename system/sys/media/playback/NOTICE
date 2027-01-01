@@ -5,5 +5,5 @@ Matching Syllable source tree https://github.com/mcirsta/Syllable
 See tools/fetch-playback.sh and tools/build-playback-codecs.sh for the
 digest, configuration and build. The changes limit dispatch to kernel
 CPU support (tools/ffmpeg-cpu.patch), adapt i386 assembly for shared
-linking (tools/ffmpeg-i386-pic.patch) and select portable swresample
+linking (tools/ffmpeg-i386-pic.patch and tools/ffmpeg-codecs-pic.patch) and select portable swresample
 on i386. The playback target rebuilds the replaceable library.

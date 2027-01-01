@@ -20,11 +20,38 @@ PlaybackFrame::PlaybackFrame() : frame( av_frame_alloc() ) {}
 PlaybackFrame::~PlaybackFrame() { av_frame_free( &frame ); }
 void PlaybackFrame::Release() { if( frame ) av_frame_unref( frame ); }
 
+static PlaybackFrame::Format audioFormat( int format )
+{
+	switch( format )
+	{
+		case AV_SAMPLE_FMT_U8: return PlaybackFrame::Unsigned8;
+		case AV_SAMPLE_FMT_S16: return PlaybackFrame::Signed16;
+		case AV_SAMPLE_FMT_S16P: return PlaybackFrame::Signed16Planar;
+		case AV_SAMPLE_FMT_S32: return PlaybackFrame::Signed32;
+		case AV_SAMPLE_FMT_S32P: return PlaybackFrame::Signed32Planar;
+		case AV_SAMPLE_FMT_FLT: return PlaybackFrame::Float;
+		case AV_SAMPLE_FMT_FLTP: return PlaybackFrame::FloatPlanar;
+		default: return PlaybackFrame::Empty;
+	}
+}
+
+static int audioPlanes( const AVFrame *f )
+{
+	return av_sample_fmt_is_planar( AVSampleFormat( f->format ) ) ? f->ch_layout.nb_channels : 1;
+}
+
+static int audioStride( const AVFrame *f )
+{
+	return av_get_bytes_per_sample( AVSampleFormat( f->format ) ) * f->ch_layout.nb_channels / audioPlanes( f );
+}
+
 PlaybackFrame::Format PlaybackFrame::GetFormat() const
 {
 	if( !frame || !frame->data[0] )
 		return Empty;
-	return frame->nb_samples ? FloatPlanar : YUV420P;
+	if( frame->nb_samples )
+		return audioFormat( frame->format );
+	return frame->format == AV_PIX_FMT_YUV420P10LE ? YUV420P10 : YUV420P;
 }
 
 const uint8_t *PlaybackFrame::Plane( int index ) const
@@ -32,20 +59,23 @@ const uint8_t *PlaybackFrame::Plane( int index ) const
 	if( index < 0 || !frame || !frame->data[0] )
 		return nullptr;
 	if( frame->nb_samples )
-		return index < Channels() ? frame->extended_data[index] : nullptr;
+		return index < audioPlanes( frame ) ? frame->extended_data[index] : nullptr;
 	return index < 3 ? frame->data[index] : nullptr;
 }
 
 int PlaybackFrame::Stride( int index ) const
 {
-	return GetFormat() == YUV420P && index >= 0 && index < 3 ? frame->linesize[index] : 0;
+	if( !Plane( index ) )
+		return 0;
+	return frame->nb_samples ? audioStride( frame ) : frame->linesize[index];
 }
 
 VideoPicture PlaybackFrame::Picture() const
 {
 	VideoPicture out;
-	if( GetFormat() != YUV420P )
+	if( GetFormat() != YUV420P && GetFormat() != YUV420P10 )
 		return out;
+	out.depth = GetFormat() == YUV420P10 ? 10 : 8;
 	out.width = Width();
 	out.height = Height();
 	for( int i = 0; i < 3; ++i )
@@ -61,6 +91,8 @@ VideoPicture PlaybackFrame::Picture() const
 		case AVCOL_SPC_SMPTE170M: out.matrix = VideoPicture::BT601; break;
 		default: out.matrix = VideoPicture::Unsupported; break;
 	}
+	if( frame->color_trc == AVCOL_TRC_SMPTE2084 || frame->color_trc == AVCOL_TRC_ARIB_STD_B67 )
+		out.matrix = VideoPicture::Unsupported;
 	out.fullRange = frame->color_range == AVCOL_RANGE_JPEG || frame->format == AV_PIX_FMT_YUVJ420P;
 	AVRational aspect = frame->sample_aspect_ratio;
 	if( aspect.num > 0 && aspect.den > 0 )
@@ -133,6 +165,8 @@ struct Playback::Session
 	std::atomic<bool> stop { false }, late { false };
 	Tracks tracks = Both;
 	bool running = false, finished = false, hasAudio = false;
+	bool needKey = false;
+	int audioSync = 0;
 
 	~Session()
 	{
@@ -155,9 +189,11 @@ struct Playback::Session
 		for( unsigned i = 0; i < file->nb_streams; ++i )
 		{
 			const AVCodecParameters *p = file->streams[i]->codecpar;
-			if( p->codec_id == AV_CODEC_ID_H264 && ( !p->width || !p->height || !p->extradata_size ) )
+			if( p->codec_type == AVMEDIA_TYPE_VIDEO && ( !p->width || !p->height ||
+			    ( ( p->codec_id == AV_CODEC_ID_H264 || p->codec_id == AV_CODEC_ID_HEVC ) && !p->extradata_size ) ) )
 				return true;
-			if( p->codec_id == AV_CODEC_ID_AAC && ( !p->sample_rate || !p->ch_layout.nb_channels || !p->extradata_size ) )
+			if( p->codec_type == AVMEDIA_TYPE_AUDIO && ( !p->sample_rate || !p->ch_layout.nb_channels ||
+			    ( p->codec_id == AV_CODEC_ID_AAC && !p->extradata_size ) ) )
 				return true;
 		}
 		return false;
@@ -321,7 +357,19 @@ struct Playback::Session
 		count = head = 0;
 		av_frame_unref( decoded );
 		stop = false;
-		int64_t position = av_sat_add64( us, origin );
+		// Decode preroll for overlapping transforms and the MP3 bit reservoir.
+		int64_t preroll = 0;
+		if( audio.codec && ( audio.codec->codec_id == AV_CODEC_ID_MP3 ||
+		    audio.codec->codec_id == AV_CODEC_ID_OPUS || audio.codec->codec_id == AV_CODEC_ID_VORBIS ) )
+			preroll = std::min<int64_t>( us, 150000 );
+		// MPEG PS and TS seek to PES packets, which may be mid-GOP.
+		// Decode from an earlier packet and trim to the requested point.
+		needKey = file->iformat->flags & AVFMT_TS_DISCONT;
+		audioSync = needKey && audio.codec && ( audio.codec->codec_id == AV_CODEC_ID_MP2 ||
+		                                       audio.codec->codec_id == AV_CODEC_ID_MP3 ) ? 8 : 0;
+		if( needKey )
+			preroll = std::min<int64_t>( us, 2000000 );
+		int64_t position = av_sat_add64( us-preroll, origin );
 		int status = avformat_seek_file( file, -1, INT64_MIN, position, position, 0 );
 		if( status < 0 )
 			return status;
@@ -329,7 +377,7 @@ struct Playback::Session
 		{
 			if( track->codec )
 				avcodec_flush_buffers( track->codec );
-			track->nextTime = us;
+			track->nextTime = us-preroll;
 		}
 		target = us;
 		late = false;
@@ -357,8 +405,10 @@ struct Playback::Session
 	int Publish( Track &track )
 	{
 		bool sound = &track == &audio;
-		if( sound ? ( decoded->format != AV_SAMPLE_FMT_FLTP || decoded->sample_rate <= 0 ) :
-		    ( decoded->format != AV_PIX_FMT_YUV420P && decoded->format != AV_PIX_FMT_YUVJ420P ) )
+		if( sound ? ( audioFormat( decoded->format ) == PlaybackFrame::Empty || decoded->sample_rate <= 0 ||
+		              decoded->ch_layout.nb_channels < 1 || decoded->ch_layout.nb_channels > 2 ) :
+		    ( decoded->format != AV_PIX_FMT_YUV420P && decoded->format != AV_PIX_FMT_YUVJ420P &&
+		      decoded->format != AV_PIX_FMT_YUV420P10LE ) )
 			return AVERROR( ENOTSUP );
 		if( !sound )
 			decoded->sample_aspect_ratio = av_guess_sample_aspect_ratio( file, file->streams[track.index], decoded );
@@ -379,14 +429,14 @@ struct Playback::Session
 		{
 			if( !sound || track.nextTime <= target )
 				return 0;
-			/* Retain the tail of the AAC frame that straddles the seek.
+			/* Retain the tail of the audio frame that straddles the seek.
 			 * Move only the plane views. AVBufferRefs own the allocation. */
 			int skip = av_rescale( target - decoded->pts, decoded->sample_rate, AV_TIME_BASE );
 			if( skip >= decoded->nb_samples )
 				return 0;
-			for( int ch = 0; ch < decoded->ch_layout.nb_channels; ++ch )
+			for( int ch = 0; ch < audioPlanes( decoded ); ++ch )
 			{
-				decoded->extended_data[ch] += skip * sizeof( float );
+				decoded->extended_data[ch] += skip * audioStride( decoded );
 				if( ch < AV_NUM_DATA_POINTERS )
 					decoded->data[ch] = decoded->extended_data[ch];
 			}
@@ -445,12 +495,30 @@ struct Playback::Session
 				return status;
 			if( packet->stream_index == video.index )
 			{
+				// A PES boundary can precede the next sequence header.
+				if( needKey && !( packet->flags & AV_PKT_FLAG_KEY ) )
+				{
+					av_packet_unref( packet );
+					continue;
+				}
+				needKey = false;
 				if( tracks == VideoOnly )
 					video.codec->skip_frame = late ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
 				status = Feed( video, packet );
 			}
 			else if( packet->stream_index == audio.index )
+			{
 				status = Feed( audio, packet );
+				// PES can start partway through a frame. Let the MPEG
+				// audio parser resynchronize, but only at seek startup.
+				if( audioSync && status == AVERROR_INVALIDDATA )
+				{
+					--audioSync;
+					status = 0;
+				}
+				else
+					audioSync = 0;
+			}
 			av_packet_unref( packet );
 			if( status < 0 )
 				return status;

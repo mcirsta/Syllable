@@ -72,8 +72,15 @@ static const struct
 	{ "video/quicktime", "QuickTime video", ICON( "filetypes/video_mpeg" ), "mov" },
 	{ "video/x-matroska", "Matroska video", ICON( "filetypes/video_mpeg" ), "mkv" },
 	{ "audio/mp4", "MPEG-4 audio", ICON( "filetypes/audio_mp3" ), "m4a" },
-	{ "audio/mpeg", "MP3 audio", ICON( "filetypes/audio_mp3" ), "mp3" },
+	{ "audio/mpeg", "MPEG audio", ICON( "filetypes/audio_mp3" ), "mp3 mp2" },
+	{ "audio/flac", "FLAC audio", ICON( "filetypes/audio_mp3" ), "flac" },
+	{ "audio/wav", "WAVE audio", ICON( "filetypes/audio_mp3" ), "wav" },
+	{ "audio/ogg", "Ogg audio", ICON( "filetypes/audio_mp3" ), "ogg oga opus" },
+	{ "audio/x-matroska", "Matroska audio", ICON( "filetypes/audio_mp3" ), "mka" },
 	{ "video/mpeg", "MPEG video", ICON( "filetypes/video_mpeg" ), "mpg mpeg" },
+	{ "video/mp2t", "MPEG transport stream", ICON( "filetypes/video_mpeg" ), "ts mts m2ts" },
+	{ "video/x-msvideo", "AVI video", ICON( "filetypes/video_mpeg" ), "avi" },
+	{ "video/webm", "WebM video", ICON( "filetypes/video_mpeg" ), "webm" },
 };
 
 /* The home directory of a user. */

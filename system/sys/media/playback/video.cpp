@@ -172,9 +172,81 @@ static void axis( std::vector<Tap> &taps, int src, int dst, int div, int site )
 	}
 }
 
+// Keep the two extra bits through filtering. Only the rows consumed by
+// the existing RGB routines are narrowed, never an intermediate frame.
+static inline int word( const uint8_t *src, int i )
+{
+	uint16_t value;
+	memcpy( &value, src + 2*i, sizeof value );
+	return value;
+}
+
+static inline uint8_t narrow( int value )
+{
+	return std::min( ( value + 2 ) >> 2, 255 );
+}
+
+__attribute__((target("sse2")))
+static int narrow10( const uint8_t *src, uint8_t *out, int width )
+{
+	const auto bias = _mm_set1_epi16( 2 );
+	int x = 0;
+	for( ; x+16 <= width; x += 16 )
+	{
+		auto a = _mm_loadu_si128( reinterpret_cast<const __m128i *>( src+2*x ) );
+		auto b = _mm_loadu_si128( reinterpret_cast<const __m128i *>( src+2*x+16 ) );
+		a = _mm_srli_epi16( _mm_add_epi16( a, bias ), 2 );
+		b = _mm_srli_epi16( _mm_add_epi16( b, bias ), 2 );
+		_mm_storeu_si128( reinterpret_cast<__m128i *>( out+x ), _mm_packus_epi16( a, b ) );
+	}
+	return x;
+}
+
 struct Scale
 {
 	std::vector<Tap> col, row;
+	void sample10( const VideoPicture &p, int plane, int y, int width, int factor,
+	               uint8_t *out, bool simd, bool nearest ) const
+	{
+		const auto src = p.plane[plane];
+		int stride = p.stride[plane];
+		if( factor )
+		{
+			auto line = src + y * factor * stride;
+			if( factor == 1 )
+			{
+				int x = simd ? narrow10( line, out, width ) : 0;
+				for( ; x < width; ++x )
+					out[x] = narrow( word( line, x ) );
+				return;
+			}
+			int divisor = 4 * factor * factor;
+			for( int x = 0; x < width; ++x )
+			{
+				int sum = divisor/2;
+				for( int j = 0; j < factor; ++j )
+					for( int i = 0; i < factor; ++i )
+						sum += word( line + j*stride, x*factor+i );
+				out[x] = std::min( sum/divisor, 255 );
+			}
+			return;
+		}
+		auto t = row[y];
+		auto a = src + t.a * stride, b = src + t.b * stride;
+		for( int x = 0; x < width; ++x )
+		{
+			auto k = col[x];
+			if( nearest )
+			{
+				out[x] = narrow( word( t.weight < 128 ? a : b, k.weight < 128 ? k.a : k.b ) );
+				continue;
+			}
+			int top = ( 256-k.weight ) * word( a, k.a ) + k.weight * word( a, k.b );
+			int bottom = ( 256-k.weight ) * word( b, k.a ) + k.weight * word( b, k.b );
+			out[x] = std::min( ( top * ( 256-t.weight ) + bottom * t.weight + 131072 ) >> 18, 255 );
+		}
+	}
+
 	const uint8_t *sample( const VideoPicture &p, int plane, int y, int width, int factor,
 	                       uint8_t *out, bool mmx, bool nearest ) const
 	{
@@ -259,7 +331,7 @@ int VideoConverter::Convert( const VideoPicture &p, uint8_t *dst, size_t bytes, 
 	    p.chromaX < 0 || p.chromaX > 256 || p.chromaY < 0 || p.chromaY > 256 ||
 	    ( format != RGB32 && format != RGB565 ) || filter < Nearest || filter > Area )
 		return -EINVAL;
-	if( p.matrix == VideoPicture::Unsupported )
+	if( p.matrix == VideoPicture::Unsupported || ( p.depth != 8 && p.depth != 10 ) )
 		return -ENOTSUP;
 	int line = w * ( format == RGB32 ? 4 : 2 );
 	if( pitch < line || int64_t( h - 1 ) * pitch + line > bytes ||
@@ -268,7 +340,7 @@ int VideoConverter::Convert( const VideoPicture &p, uint8_t *dst, size_t bytes, 
 	for( int i = 0; i < 3; ++i )
 	{
 		int64_t stride = std::abs( int64_t( p.stride[i] ) );
-		if( !p.plane[i] || stride < ( i ? ( p.width+1 )/2 : p.width ) ||
+		if( !p.plane[i] || stride < ( p.depth == 10 ? 2 : 1 ) * ( i ? ( p.width+1 )/2 : p.width ) ||
 		    stride * ( i ? ( p.height+1 )/2 : p.height ) > INT32_MAX )
 			return -EINVAL;
 	}
@@ -287,7 +359,13 @@ int VideoConverter::Convert( const VideoPicture &p, uint8_t *dst, size_t bytes, 
 	auto buf = plan->rows.data();
 	for( int y = 0; y < h; y += 2 )
 	{
-		auto get = [&]( int i, int row, uint8_t *out ) {
+		auto get = [&]( int i, int row, uint8_t *out ) -> const uint8_t * {
+			if( p.depth == 10 )
+			{
+				( i ? plan->chroma : plan->luma ).sample10( p, i, row, i ? cw : w,
+					plan->factor, out, simd, filter == Nearest );
+				return out;
+			}
 			return ( i ? plan->chroma : plan->luma ).sample( p, i, row, i ? cw : w,
 				plan->factor, out, mmx, filter == Nearest );
 		};

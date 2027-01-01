@@ -23,6 +23,10 @@ patch -F0 -p1 < "$here/ffmpeg-cpu.patch"
 if [ "$7" = shared ]; then
     # Keep upstream assembly untouched in the fixed-address reference.
     patch -F0 -p1 < "$here/ffmpeg-i386-pic.patch"
+    patch -F0 -p1 < "$here/ffmpeg-codecs-pic.patch"
+    # Each MPEG audio transform reserves a register for the same PIC base.
+    sed -i -e 's/\[ps_/[picaddr + ps_/g' -e 's/\[costabs/[picaddr + costabs/g' \
+        libavcodec/x86/dct32.asm libavcodec/x86/imdct36.asm
     # The three new swresample NASM objects address read-only tables
     # absolutely on i386. Keep the codec assembly and use the portable
     # resampler in the DSO. The native reference keeps both.
@@ -37,8 +41,10 @@ fi
     --arch=x86_32 --enable-x86asm --cross-prefix="$cross" --enable-pic --enable-static --disable-shared \
     --pkg-config=false --disable-programs --disable-doc --disable-autodetect --disable-network \
     --disable-avdevice --disable-avfilter --disable-swscale --enable-swresample \
-    --disable-everything --enable-demuxer=mov,matroska --enable-decoder=h264,aac \
-    --enable-parser=h264,aac --enable-protocol=file --enable-pthreads \
+    --disable-everything --enable-demuxer=mov,matroska,mp3,flac,wav,ogg,avi,mpegps,mpegts,mpegvideo \
+    --enable-decoder=h264,aac,mp3float,mp2float,flac,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,vorbis,opus \
+    --enable-decoder=mpeg1video,mpeg2video,mpeg4,vp8,vp9,hevc \
+    --enable-parser=h264,aac,mpegaudio,flac,vorbis,opus,mpegvideo,mpeg4video,vp8,vp9,hevc --enable-protocol=file --enable-pthreads \
     --disable-avx --disable-sse3 --optflags="$opt" --disable-debug \
     --extra-cflags="-isystem $headers -ffunction-sections -fdata-sections"
 make -j"$jobs"

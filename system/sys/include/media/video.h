@@ -6,7 +6,7 @@
 
 namespace os
 {
-// Borrowed 8-bit YUV420P. Each plane points at its first displayed row.
+// Borrowed YUV420P or low 10 bits of each little-endian word. Each plane points at its first displayed row.
 struct VideoPicture
 {
 	enum Matrix { Unspecified, BT601, BT709, Unsupported };
@@ -18,6 +18,7 @@ struct VideoPicture
 	int aspectNum = 1, aspectDen = 1;
 	// Chroma sample location in 1/256 luma pixels from the top left.
 	int chromaX = 0, chromaY = 128;
+	int depth = 8;
 
 	// Return the largest square-pixel picture fitting the given box.
 	bool Fit( int &w, int &h ) const;

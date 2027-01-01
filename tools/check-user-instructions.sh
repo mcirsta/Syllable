@@ -54,7 +54,11 @@ check_code()
         # video.cpp and ffmpeg-cpu.patch. emms_c checks AV_CPU_FLAG_MMX.
         if(kind=="playback") {
             if(fn ~ /^<ff_.*_(mmx|mmxext|sse|sse2)>:$/) next
-            if(fn ~ /^<_ZN12_GLOBAL__N_1L(6pair32|7halfMMX)E/) next
+            if(fn ~ /^<_ZN12_GLOBAL__N_1L(6pair32|7halfMMX|8narrow10)E/) next
+            # FFmpeg mpadsp and MPEG-2 unquantize require INLINE_SSE
+            # and INLINE_SSE2 respectively, behind the same CPU mask.
+            if(fn ~ /^<(apply_window(\.constprop\.[0-9]+)?|apply_window_mp3|dct_unquantize_mpeg2_intra_sse2)>:$/) next
+            if(op=="emms" && fn ~ /^<(ff_draw_horiz_band|ff_mpv_frame_end|ff_faanidct(_put|_add)?)>:$/) next
             if(op=="emms" && fn ~ /^<(avcodec_default_execute2?|ff_decode_receive_frame_internal|ff_h264_draw_horiz_band|ff_h264_field_end)>:$/) next
         }
         if(kind=="jpeg" && parent ~ /^<jsimd_/) next

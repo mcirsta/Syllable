@@ -4,4 +4,4 @@ Name=Media Player
 Exec=MediaPlayer
 Icon=MediaPlayer
 Categories=AudioVideo;Player;
-MimeType=video/mp4;video/quicktime;video/x-matroska;audio/mp4;
+MimeType=video/mp4;video/quicktime;video/x-matroska;audio/mp4;audio/mpeg;audio/flac;audio/wav;audio/ogg;audio/x-matroska;video/mpeg;video/mp2t;video/x-msvideo;video/webm;

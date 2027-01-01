@@ -18,14 +18,16 @@ or destruction, including across seeks and closing the decoder. Keep
 only a bounded number. Return codes are zero on successful open and
 seek, negative on failure. `Next` returns 1 for a frame and 0 at EOF.
 
-- H.264 delivers 8-bit planar YUV 4:2:0. Use the actual signed byte
-  strides for Y, U and V. AAC delivers planar float samples, one plane
-  per channel, with the sample rate and sample count per channel.
+- Check [the frame format](playback-formats.md) before reading planes.
+  Video is 8-bit or 10-bit planar YUV 4:2:0 with signed byte strides.
+  Audio has one packed plane or one plane per channel. Stride is the
+  byte distance to the next sample frame within a plane. Samples()
+  counts frames per channel.
 - Timestamps and durations use signed microseconds on the file timeline.
   Use presentation time within each track. Frames from different tracks
   can arrive interleaved out of time order. The silent view uses the
   monotonic clock.
-  Synchronizing to audio progress is still planned.
+  With audio, [playback progress](playback-audio.md) drives presentation.
 - The worker feeds a reusable compressed packet directly to FFmpeg.
   It moves decoded frame references into six slots. When full, it waits
   on a condition variable. Codec reference pictures, FFmpeg packet
@@ -43,14 +45,12 @@ seek, negative on failure. `Next` returns 1 for a frame and 0 at EOF.
 
 ## Dependency and linking
 
-[FFmpeg 9.1](https://ffmpeg.org/download.html) supplies the container,
-H.264 and AAC implementations and decoder buffer pools. There is no
-current equivalent on the image. A single pinned source provides
-libavformat, libavcodec and libavutil. The target includes only the file
-protocol, MOV/MP4 and Matroska demuxers, H.264 and AAC parsers and
-decoders, with their internal dependencies. Network access, encoders,
-tools, filters, scaling and resampling are disabled. The host generator
-uses libx264 separately. No host encoder goes on the guest.
+[FFmpeg 9.1](https://ffmpeg.org/download.html) supplies libavformat,
+libavcodec, libavutil and libswresample from a single pinned source.
+The [build script](../tools/build-playback-codecs.sh) enables only the
+file protocol and the selected [local formats](playback-formats.md).
+Network access, encoders, tools, filters and swscale are disabled.
+The host generates test clips separately.
 
 FFmpeg's i386 assembly uses absolute addresses even with PIC enabled.
 The initial shared build produced text relocations in libavcodec and
@@ -180,7 +180,7 @@ only to the temporary copy of FFmpeg 9.1 for the shared object. The CPU
 mask is common to both links. No kernel or loader change is required.
 
 - The x86 dispatch tables leave high bit depths to FFmpeg's generic
-  routines. The playback API still accepts only 8-bit 4:2:0. NASM groups
+  routines. Stage 3B.1 accepted only 8-bit 4:2:0. [Stage 3G](playback-formats.md) adds 10-bit SDR. NASM groups
   higher instruction sets in a separate section. The linker drops it
   along with unreachable 10-bit objects. The float transform table
   retains the supported SSE2 entries.
