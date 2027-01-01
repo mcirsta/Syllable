@@ -18,7 +18,7 @@ case "$request" in
 esac
 case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], outputs[-vhd], pacing[-vhd], release, associations or large" >&2; exit 2 ;; esac
 set -- video_checks av_checks disk_image
-case "$request" in pacing*) set -- "$@" pacing_checks ;; esac
+case "$request" in pacing*) set -- "$@" pacing_checks mixer_trace cpu_state_dynamic ;; esac
 case "$mode" in
     player|player-vhd|formats|formats-vhd) set -- "$@" player_checks ;;
     mix|vhd) set -- "$@" mixer_checks ;;
@@ -71,7 +71,9 @@ case "$request" in
 esac
 case "$request" in
     pacing|pacing-vhd)
-        set -- "$@" "$build/playback/pacecheck" "$samples/j-1280x720-60.mp4" \
+        set -- "$@" "$build/playback/pacecheck" "$build/playback/pacetrace" "$build/audio/mixtrace" \
+            "$build/cpu_state_dynamic_test/cpu_state" "$tests/playback-checks.sh" \
+            "$samples/j-1280x720-60.mp4" \
             "$samples/j-1920x1080-30.mp4" "$samples/j-1920x1080-60.mp4" "$samples/h-hd.mp4"
         talk=talk_pacing.sh
         ;;
@@ -113,4 +115,4 @@ IFS=';'
 cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
     -DPROGRAMS="$*" -DTALK="$talk" -DQEMU_ARGS="$args" -DDESKTOP="$desktop" -DTALK_ENV="VIDEO_MODE=$request" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
-grep -E '^(pace |profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"
+grep -E '^(delivery |decoder |refills |CPU state |pace |profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"

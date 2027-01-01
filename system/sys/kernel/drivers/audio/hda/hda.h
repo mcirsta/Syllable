@@ -208,6 +208,12 @@ typedef struct
 	sem_id wake;
 	uint32 queued, partial, underruns, errors;
 	uint64 completed;
+#ifdef HDA_TIMINGS
+	struct {
+		int64 last, longest;
+		uint32 interrupts, stalled, coalesced, pending, deepest, gaps;
+	} timing;
+#endif
 	bool paused, draining, reset, interrupted;
 	uint8 tail[HDA_MAX_FRAG_SIZE];
 } HDAStream_s;

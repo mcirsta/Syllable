@@ -1,5 +1,8 @@
 /* A single outstanding presentation. The window owns both shared bitmaps.
  * The worker can write only the retired slot, after the last Sync. */
+#ifdef PLAYBACK_TRACE
+#include "playback_trace.h"
+#endif
 #include <media/videoview.h>
 #include <media/playback.h>
 #include <gui/bitmap.h>
@@ -243,7 +246,13 @@ struct VideoView::State
 				continue;
 			}
 			lock.unlock();
+#ifdef PLAYBACK_TRACE
+			auto readStart = Clock::now();
+#endif
 			rc = options.frameLimit && count >= options.frameLimit ? 0 : decoder.Next( frame );
+#ifdef PLAYBACK_TRACE
+			trace::stats.next.add( since( readStart ) );
+#endif
 			lock.lock();
 			if( interrupted() )
 				continue;
@@ -285,6 +294,9 @@ struct VideoView::State
 				// cannot keep up. Never discard an entire long sequence.
 				if( sound || since( last ) < 100000 )
 				{
+#ifdef PLAYBACK_TRACE
+					trace::stats.lateDecode.add( since( deadline( pts ) ) );
+#endif
 					++stats.dropped;
 					continue;
 				}
@@ -327,6 +339,11 @@ struct VideoView::State
 			lock.lock();
 			if( rc < 0 )
 				return rc;
+#ifdef PLAYBACK_TRACE
+			trace::stats.conversion.add( elapsed );
+			if( trace::stats.conversion.count == 2 )
+				trace::stats.second = elapsed;
+#endif
 			stats.convertUs += elapsed;
 			if( count == 1 )
 				reset = true;
@@ -338,6 +355,9 @@ struct VideoView::State
 					break;
 				if( sound && !primed )
 				{
+#ifdef PLAYBACK_TRACE
+					trace::stats.audioStart = trace::now();
+#endif
 					sound->Pause( false );
 					primed = true;
 				}
@@ -346,6 +366,10 @@ struct VideoView::State
 				if( Clock::now() + microseconds( sound ? 500 : 0 ) >= due )
 					break;
 				changed.wait_until( lock, due );
+#ifdef PLAYBACK_TRACE
+				if( Clock::now() > due )
+					trace::stats.wake.add( since( due ) );
+#endif
 			}
 			if( interrupted() )
 				continue;
@@ -670,6 +694,9 @@ void VideoView::Paint( const Rect &update )
 		if( s->sound->Stats().timeUs >= next.pts + next.frameUs )
 		{
 			s->pending = -1;
+#ifdef PLAYBACK_TRACE
+			trace::stats.latePaint.add( s->sound->Stats().timeUs-next.pts );
+#endif
 			++s->stats.dropped;
 			s->changed.notify_all();
 			fresh = false;

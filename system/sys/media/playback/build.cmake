@@ -43,6 +43,8 @@ function(add_playback)
             DEPENDS ${libs} ${audio} ${headers}/media/audio.h ${headers}/media/playback.h
                 VERBATIM)
         if(mode STREQUAL shared)
+            set(trace_libs ${libs})
+            set(trace_sdk ${sdk})
             set(product ${out}/libplayback.so.1)
             add_custom_command(OUTPUT ${product} BYPRODUCTS ${product}.full
                 COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
@@ -95,6 +97,11 @@ function(add_playback)
         COMMAND ${gui} -pie -fPIE -DVIDEO_TIMINGS ${tests}/pacecheck.cpp
             ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp ${engine} ${gui_libs} -o ${out}/pacecheck
         COMMAND ${SYLLABLE_STRIP} ${out}/pacecheck
+        COMMAND ${gui} -pie -fPIE -DVIDEO_TIMINGS -DPLAYBACK_TRACE -I${tests}
+            -isystem ${trace_sdk}/include -Wl,--wrap=read,-z,text,--exclude-libs,ALL,--gc-sections
+            ${tests}/pacecheck.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp
+            ${src} ${audio} ${out}/video.o ${trace_libs} ${audio_lib} ${gui_libs} -o ${out}/pacetrace
+        COMMAND ${SYLLABLE_STRIP} ${out}/pacetrace
         DEPENDS videoview VERBATIM)
     foreach(name pixels videoref videotest)
         if(name STREQUAL pixels)

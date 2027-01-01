@@ -1,2 +1,6 @@
 add_kernel_module(hda audio.c hda_codec.c hda.c)
 target_include_directories(hda PRIVATE ..)
+option(SYLLABLE_HDA_TIMINGS "Report HDA service intervals on disposable test guests" OFF)
+if(SYLLABLE_HDA_TIMINGS)
+    target_compile_definitions(hda PRIVATE HDA_TIMINGS)
+endif()

@@ -1,0 +1,66 @@
+# Wrap a disposable guest runner. The shell's own exit status and test
+# markers are mandatory even when the VM shut down successfully.
+param(
+    [Parameter(Mandatory)][string]$Out,
+    [ValidateSet('bench','short','release')][string]$Mode = 'short',
+    [string]$Disk,
+    [string]$VirtualBoxRunner,
+    [switch]$VerifyOnly,
+    [switch]$Device
+)
+$ErrorActionPreference = 'Stop'
+$audio = if ($VirtualBoxRunner -or $Device) { 'device' } else { 'timed' }
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+if (!$VerifyOnly) {
+    if (!$Disk -or (Test-Path -LiteralPath $Out)) { throw 'Supply a disposable VHD and a new output directory' }
+    $start = '/usr/bin/appserver > /boot/appserver.log 2>&1 & sleep 4'
+    $test = 'sh /boot/playback-checks.sh ' + $audio + ' ' + $Mode + '; echo playback_rc=$?'
+    $diskPath = (Resolve-Path -LiteralPath $Disk).Path
+    if ($VirtualBoxRunner) {
+        & $VirtualBoxRunner -ProfileDisk $diskPath -Out $Out -Cpus 2 -Say @($start,$test) -Wait 600 |
+            Where-Object { $_ -notmatch "^Guest checks passed" }
+    } else {
+        $name = 'syllable-playback-' + [guid]::NewGuid().ToString('N')
+        & "$PSScriptRoot\hyperv-run.ps1" -Disk $diskPath -Out $Out -Cpus 2 -Boot 6 -Say "$start; $test" -Wait 900 -PowerOff -Name $name
+    }
+}
+$log = Get-Content -Raw -LiteralPath (Join-Path $Out 'serial1.txt')
+# A console reset can immediately precede the next test's first line.
+$log = $log -replace '\x1b\[[0-9;]*m', ''
+if (!$log -or $log -match 'core dumped|[a-z]+ failure (line )?\d+|(?m)^playback_rc=[1-9]') {
+    throw "Guest failure in $Out"
+}
+$kernel = Get-Content -Raw -LiteralPath (Join-Path $Out 'serial2.txt')
+if (!$kernel -or $kernel -match 'panic|general protection fault|invalid pagefault|floating-point error|assertion failure|killed by signal|unimplemented system call|TLB flush timeout') {
+    throw "Missing or failed kernel log in $Out"
+}
+function Assert-PlaybackLines([string]$Pattern, [int]$Count = 1) {
+    if ([regex]::Matches($log, "(?m)^$Pattern\r?$").Count -ne $Count) {
+        throw "Expected $Count occurrences of '$Pattern' in $Out"
+    }
+}
+Assert-PlaybackLines 'playback_rc=0'
+Assert-PlaybackLines 'pacing passed'
+foreach ($clip in '1280x720p60 window','1280x720p60 full','1920x1080p30 full','1920x1080p60 full') {
+    Assert-PlaybackLines "pace $clip .* error=0,0.*"
+}
+if ($Mode -eq 'bench') {
+    Assert-PlaybackLines "playback benchmark passed $audio"
+    Assert-PlaybackLines 'mix direct .*' 3
+    Assert-PlaybackLines 'mix shared .*' 21
+    if ($audio -eq 'device') { Assert-PlaybackLines 'device passed' 3 }
+    else { Assert-PlaybackLines 'mix passed' 3 }
+} else {
+    Assert-PlaybackLines "playback checks passed $audio"
+    Assert-PlaybackLines 'CPU state .* migrations \d+'
+    $sessions = if ($Mode -eq 'release') { 256 } else { 16 }
+    Assert-PlaybackLines "resampling passed sessions=$sessions clips=\d+"
+    Assert-PlaybackLines 'events passed' $(if ($audio -eq 'device') { 2 } else { 1 })
+    Assert-PlaybackLines 'transitions passed .*'
+    if ($audio -eq 'device') { Assert-PlaybackLines 'recovery passed' }
+    Assert-PlaybackLines 'decoder video .*' 4
+    Assert-PlaybackLines 'decoder audio .*' 4
+    Assert-PlaybackLines 'delivery .*' 4
+    Assert-PlaybackLines 'refills .*' 4
+}
+Write-Output "Verified $Mode playback on $audio output in $Out"

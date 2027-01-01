@@ -30,3 +30,10 @@ add_custom_command(OUTPUT ${mixcheck}
     COMMAND ${SYLLABLE_STRIP} ${mixcheck}
     DEPENDS ${audio_dir}/mixcheck.cpp ${audio_dir}/mixer.cpp ${audio_lib} ${audio_dir}/protocol.h VERBATIM)
 add_custom_target(mixer_checks DEPENDS ${mixcheck})
+
+# Instrument only the private diagnostic endpoint, even for timed sinks.
+add_custom_target(mixer_trace
+    COMMAND ${audio_cc} -DMIX_TRACE -pie -fPIE -Wl,-z,text -o ${audio_out}/mixtrace
+        ${audio_dir}/mixcheck.cpp ${audio_dir}/mixer.cpp ${audio_lib}
+    COMMAND ${SYLLABLE_STRIP} ${audio_out}/mixtrace
+    DEPENDS audio VERBATIM)

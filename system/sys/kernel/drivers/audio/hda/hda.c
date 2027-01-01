@@ -510,6 +510,9 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 		case HDA_RESUME:
 			spinlock_saveflags( &psStream->lock );
 			psStream->paused = nCommand == HDA_PAUSE;
+#ifdef HDA_TIMINGS
+			psStream->timing.last = 0;
+#endif
 			if( psStream->paused )
 				hda_stop( psStream );
 			else if( psStream->queued )

@@ -1,11 +1,11 @@
-# Off-image only. Use a disposable guest.
+# Disposable HDA guest only. A shutdown or a shell prompt isn't a pass.
 . "$(dirname "$talk")/desktop.sh"
 start_server
-say '/boot/mixcheck --device && /boot/pacecheck; echo paceend$((42+$?))\n'
-expect 'paceend42' 600
-say '/boot/mixcheck --events && /boot/mixcheck --events-timed; echo events$((42+$?))\n'
-expect 'events42' 45
-say '/boot/playercheck --transitions; echo transitions$((42+$?))\n'
-expect 'transitions42' 90
-say '/boot/playercheck --recover; echo recover$((42+$?))\n'
-expect 'recover42' 90
+say 'sh /boot/playback-checks.sh device bench; echo benchend$((42+$?)); echo benchdone$((40+2))\n'
+expect 'benchdone42' 600
+[ -z "$failed" ] && grep -aEq '^benchend42[[:space:]]*$' "$out" && grep -aq '^playback benchmark passed device' "$out" ||
+    { failed="playback benchmark failed"; return 1; }
+say 'sh /boot/playback-checks.sh device; echo checkend$((42+$?)); echo checkdone$((40+2))\n'
+expect 'checkdone42' 600
+[ -z "$failed" ] && grep -aEq '^checkend42[[:space:]]*$' "$out" && grep -aq '^playback checks passed device' "$out" ||
+    { failed="playback checks failed"; return 1; }

@@ -49,10 +49,20 @@ void hda_clear( HDAStream_s *s )
 {
 	spinlock_saveflags( &s->lock );
 	hda_stop( s );
+#ifdef HDA_TIMINGS
+	typeof( s->timing ) timing = s->timing;
+	memset( &s->timing, 0, sizeof( s->timing ) );
+#endif
 	s->nCIV = s->queued = s->partial = s->underruns = s->errors = 0;
 	s->completed = 0;
 	s->paused = s->draining = s->reset = false;
 	spinunlock_restoreflags( &s->lock );
+#ifdef HDA_TIMINGS
+	if( timing.interrupts )
+		printk( "HDA irq=%u max_us=%u stalled=%u multi=%u pending=%u max_frames=%u gaps=%u\n",
+			timing.interrupts, (uint32)timing.longest, timing.stalled, timing.coalesced,
+			timing.pending, timing.deepest, timing.gaps );
+#endif
 }
 
 int hda_reset_pcm( HDAStream_s *s, int channels, int rate )
@@ -83,6 +93,11 @@ HDAPosition_s hda_position( HDAStream_s *s )
 	uint32 frame = 2 * s->nChannels;
 	uint32 advance = hda_progress( s );
 	pos.observed_us = get_system_time();
+#ifdef HDA_TIMINGS
+	/* Count position samples ahead of the last retired descriptor. */
+	if( s->bIsActive && advance >= s->nFragSize )
+		++s->timing.pending;
+#endif
 	pos.played = s->completed + advance / frame;
 	pos.queued = ( s->queued + s->partial ) / frame - advance / frame;
 	pos.running = s->bIsActive;
@@ -103,6 +118,18 @@ void hda_pcm_interrupt( HDAStream_s *s )
 			++s->errors;
 		uint32 before = s->queued;
 		uint32 advance = hda_progress( s );
+#ifdef HDA_TIMINGS
+		int64 stamp = get_system_time();
+		if( s->timing.last && stamp-s->timing.last > s->timing.longest )
+			s->timing.longest = stamp-s->timing.last;
+		s->timing.last = stamp;
+		++s->timing.interrupts;
+		s->timing.stalled += !advance;
+		s->timing.coalesced += advance >= 2*s->nFragSize;
+		uint32 frames = advance / ( 2 * s->nChannels );
+		if( frames > s->timing.deepest )
+			s->timing.deepest = frames;
+#endif
 		while( s->queued && ( advance >= s->nFragSize || advance == s->queued ) )
 		{
 			uint32 n = s->queued < s->nFragSize ? s->queued : s->nFragSize;
@@ -117,6 +144,10 @@ void hda_pcm_interrupt( HDAStream_s *s )
 			s->reset = true;
 			if( !s->draining && !s->errors && !s->interrupted )
 				++s->underruns;
+#ifdef HDA_TIMINGS
+			s->timing.gaps = s->underruns;
+			s->timing.last = 0;
+#endif
 		}
 		/* A stuck controller can repeat an interrupt without moving LPIB.
 		 * Leave the writer's timeout intact until there is actual space. */

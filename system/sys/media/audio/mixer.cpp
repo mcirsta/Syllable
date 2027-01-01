@@ -2,6 +2,9 @@
  * to the mixer. A client can change its samples, never a queue index. */
 #include "protocol.h"
 #include <algorithm>
+#ifdef MIX_TRACE
+#include <cstdio>
+#endif
 #include <cstring>
 #include <poll.h>
 #include <sys/socket.h>
@@ -121,6 +124,29 @@ struct Mixer
 	Client clients[limit]{};
 	int rate = 0, period = 512, master = 100;
 	os::AudioPosition hw{};
+#ifdef MIX_TRACE
+	// Private benchmark mixer, one device session per clip. Keep console
+	// writes out of the event loop until the last stream has closed.
+	struct Timing
+	{
+		int64_t wake = 0, pushGap = 0, lastPush = 0, observed = 0;
+		unsigned low = UINT32_MAX, late = 0, empty = 0, jumps = 0;
+		uint64_t advance = 0;
+		unsigned ready = 0, prior = 0;
+		int64_t gapDelay = 0;
+		void report( int period, int rate, unsigned gaps )
+		{
+			printf( "refills hz=%d period=%d low=%u below_period=%u late_us=%lld "
+			        "push_gap_us=%lld observe_gap_us=%lld advance=%llu leaps=%u gaps=%u empty=%u "
+			        "ready_at_gap=%u last_queue=%u last_gap_us=%lld\n",
+			        rate, period, low == UINT32_MAX ? 0 : low, late, (long long)wake,
+			        (long long)pushGap, (long long)observed, (unsigned long long)advance, jumps, gaps, empty,
+			        ready, prior, (long long)gapDelay );
+			fflush( stdout );
+			*this = {};
+		}
+	} timing;
+#endif
 
 	int streams() const
 	{
@@ -134,6 +160,9 @@ struct Mixer
 		c.closeClient();
 		if( rate && !streams() )
 		{
+#ifdef MIX_TRACE
+			timing.report( period, rate, hw.underruns );
+#endif
 			device.Close();
 			rate = 0;
 			hw = {};
@@ -176,6 +205,11 @@ struct Mixer
 					return -EINVAL;
 				if( t.paused )
 					return -EAGAIN;
+#ifdef MIX_TRACE
+				if( timing.lastPush && hw.running )
+					timing.pushGap = std::max( timing.pushGap, hw.observedUs-timing.lastPush );
+				timing.lastPush = hw.observedUs;
+#endif
 				t.sent += value;
 				if( t.sent-t.played > uint64_t( 5*period ) )
 					c.pending = Push;
@@ -239,8 +273,32 @@ struct Mixer
 	{
 		uint32_t old = hw.underruns;
 		bool running = hw.running;
+#ifdef MIX_TRACE
+		auto previous = hw;
+#endif
 		if( rate && device.Position( hw ) < 0 )
 			return false;
+#ifdef MIX_TRACE
+		if( running && hw.played >= previous.played )
+		{
+			timing.observed = std::max( timing.observed, hw.observedUs-previous.observedUs );
+			auto step = hw.played-previous.played;
+			timing.advance = std::max( timing.advance, step );
+			timing.jumps += step > unsigned( period );
+			if( hw.underruns > old )
+			{
+				timing.empty += !hw.running && !hw.queued;
+				timing.prior = previous.queued;
+				timing.gapDelay = hw.observedUs-previous.observedUs;
+				for( const auto &c : clients )
+					if( c.clock && c.available( period ) )
+					{
+						++timing.ready;
+						break;
+					}
+			}
+		}
+#endif
 		for( auto &c : clients )
 		{
 			if( !c.clock )
@@ -338,6 +396,13 @@ struct Mixer
 		if( !unity )
 			for( int i = 0; i < 2*period; ++i )
 				out[i] = std::clamp( int( int64_t( sums[i] ) * master / 10000 ), -32768, 32767 );
+#ifdef MIX_TRACE
+		if( hw.running )
+		{
+			timing.low = std::min( timing.low, hw.queued );
+			timing.late += hw.queued < unsigned( period );
+		}
+#endif
 		return device.Write( out, period );
 	}
 };
@@ -382,6 +447,10 @@ int run( int listener, os::AudioOutput &device )
 		}
 		timespec timeout{ long( delay/1000000 ), long( delay%1000000 )*1000 };
 		int rc = ppoll( fds, count, delay < 0 ? nullptr : &timeout, nullptr );
+#ifdef MIX_TRACE
+		if( rc == 0 && delay > 0 && m.hw.running )
+			m.timing.wake = std::max( m.timing.wake, now()-time-delay );
+#endif
 		if( rc < 0 )
 		{
 			if( errno == EINTR )

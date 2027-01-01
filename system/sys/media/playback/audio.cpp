@@ -1,4 +1,7 @@
 /* Shared PCM output and audio master clock. No application server. */
+#ifdef PLAYBACK_TRACE
+#include "playback_trace.h"
+#endif
 #include <media/audio.h>
 #include <media/playback.h>
 #include <algorithm>
@@ -62,6 +65,18 @@ struct AudioSession::State
 		if( rc < 0 )
 			return rc;
 		std::lock_guard lock( mutex );
+#ifdef PLAYBACK_TRACE
+		if( position.running && p.observedUs > position.observedUs && p.played >= position.played )
+		{
+			int64_t predicted = std::min<int64_t>( p.observedUs-position.observedUs,
+			                    int64_t( position.queued )*1000000/stats.rate );
+			int64_t error = int64_t( p.played-position.played )*1000000/stats.rate - predicted;
+			if( error > 0 )
+				trace::stats.ahead.add( error );
+			else if( error < 0 )
+				trace::stats.behind.add( -error );
+		}
+#endif
 		position = p;
 		stats.played = p.played;
 		stats.queued = p.queued;

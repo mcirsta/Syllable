@@ -84,7 +84,7 @@ public:
 	}
 };
 
-static pid_t server( int report = -1 )
+static pid_t server( int report = -1, bool real = false )
 {
 	sockaddr_un addr{};
 	addr.sun_family = AF_UNIX;
@@ -96,6 +96,12 @@ static pid_t server( int report = -1 )
 	if( !pid )
 	{
 		setpriority( PRIO_PROCESS, 0, -10 );
+		if( real )
+		{
+			Output device( AudioOutput::DirectDevice() );
+			CHECK( device );
+			_exit( audio::run( fd, *device ) );
+		}
 		Timed device( report );
 		_exit( audio::run( fd, device ) );
 	}
@@ -330,16 +336,22 @@ int main( int argc, char **argv )
 {
 	for( int i = 0; i < 8192; ++i )
 		samples[i] = i%2 ? -20000 : 20000;
-	if( ( argc == 2 && ( !strcmp( argv[1], "--video" ) || !strcmp( argv[1], "--pace" ) ) ) ||
+	bool trace = false;
+#ifdef MIX_TRACE
+	trace = argc == 2 && ( !strcmp( argv[1], "--trace" ) || !strcmp( argv[1], "--trace-timed" ) );
+#endif
+	if( trace || ( argc == 2 && ( !strcmp( argv[1], "--video" ) || !strcmp( argv[1], "--pace" ) ) ) ||
 	    ( ( argc == 2 || argc == 3 ) && !strcmp( argv[1], "--player" ) ) )
 	{
-		auto pid = server();
+		auto pid = server( -1, trace && !strcmp( argv[1], "--trace" ) );
 		auto child = fork();
 		CHECK( child >= 0 );
 		if( !child )
 		{
 			if( !strcmp( argv[1], "--player" ) )
 				execl( "/boot/playercheck", "playercheck", "--mixed", argv[2], nullptr );
+			else if( trace )
+				execl( "/boot/pacetrace", "pacetrace", "--mixed", nullptr );
 			else if( !strcmp( argv[1], "--pace" ) )
 				execl( "/boot/pacecheck", "pacecheck", "--mixed", nullptr );
 			else

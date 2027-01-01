@@ -1,20 +1,42 @@
 /* Manual, off-image only. Use the same VideoView sources with timing probes. */
+#ifdef PLAYBACK_TRACE
+#include "playback_trace.h"
+#endif
 #include <media/videoview.h>
 #include <gui/desktop.h>
 #include <gui/window.h>
 #include <util/application.h>
 #include <syllable/sysinfo.h>
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <thread>
+#include <atomic>
 #include <unistd.h>
 
 using namespace os;
 using namespace std::chrono;
 #define CHECK(x) do { if( !( x ) ) { printf( "pace failure %d: %s\n", __LINE__, #x ); _exit( 1 ); } } while( 0 )
 static int64_t now() { return duration_cast<microseconds>( steady_clock::now().time_since_epoch() ).count(); }
+
+#ifdef PLAYBACK_TRACE
+// Link-wrap the probe's calls to read, including the FFmpeg file protocol.
+extern "C" ssize_t __real_read( int, void *, size_t );
+extern "C" ssize_t __wrap_read( int fd, void *data, size_t size )
+{
+	if( !trace::reads )
+		return __real_read( fd, data, size );
+	auto start = now();
+	ssize_t n = __real_read( fd, data, size );
+	int saved = errno;
+	trace::reads->add( now()-start );
+	errno = saved;
+	return n;
+}
+#endif
 
 // One outstanding picture. Inspect only after acquiring the window lock at EOF.
 struct Sample { int64_t convert, dispatch, draw, sync, interval, age; };
@@ -90,6 +112,10 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 	system_info before, after;
 	get_system_info( &before );
 	auto start = now();
+#ifdef PLAYBACK_TRACE
+	trace::stats = {};
+	trace::stats.start = start;
+#endif
 	CHECK( !v->Open( path, options ) );
 	win->Unlock();
 	int peak = 0;
@@ -127,14 +153,77 @@ static void measure( VideoView *v, const VideoOptions &options, int w, int h, in
 	report( "interval", &Sample::interval, 1 );
 	report( "age", &Sample::age );
 	puts( "" );
+#ifdef PLAYBACK_TRACE
+	trace::stats.report();
+	CHECK( trace::stats.latePaint.count+trace::stats.lateDecode.count == s.dropped );
+	CHECK( trace::stats.conversion.count == s.converted && trace::stats.video.frames >= count );
+	CHECK( trace::stats.audio.read.count && trace::stats.video.read.count );
+	CHECK( trace::stats.conversion.count < 2 || trace::stats.second >= 0 );
+#endif
 	CHECK( count && count == s.displayed && !s.error && !s.audio.error && !s.audio.queued );
 	CHECK( s.audio.rate > 0 && ( length == 10000000 || length == 30000000 ) );
 	CHECK( s.audio.played == uint64_t( length/1000000 )*s.audio.rate );
 }
 
+#ifndef PLAYBACK_TRACE
+// Force the same 48 -> 44.1 kHz conversion even on a VM without HDA.
+// Give each worker a separate session, decoder, output and clock.
+class MemoryOutput final : public AudioOutput
+{
+	uint64_t played = 0;
+public:
+	int Open( int ) override { played = 0; return 44100; }
+	int Write( const int16_t *, int n ) override { played += n; return 0; }
+	int Position( AudioPosition &pos ) override { pos = { played, now(), 0, 0, false }; return 0; }
+	int Pause( bool ) override { return 0; }
+	int Flush() override { played = 0; return 0; }
+	int Drain() override { return 0; }
+	void Close() override {}
+};
+
+static void stress( int rounds )
+{
+	std::atomic<int> done{};
+	auto run = [&] {
+		AudioSession audio;
+		MemoryOutput out;
+		for( int i = 0; i < rounds; ++i )
+		{
+			CHECK( !audio.Open( "/boot/sample.m4a", &out ) && audio.WaitForEnd( 15 ) );
+			auto s = audio.Stats();
+			CHECK( s.played == 88200 && !s.error && !s.queued );
+			audio.Close();
+		}
+		++done;
+	};
+	std::thread first( run ), second( run );
+	int clips = 0;
+	do
+	{
+		Playback video;
+		PlaybackFrame frame;
+		CHECK( !video.Open( "/boot/sample.mp4", 1, Playback::VideoOnly ) );
+		for( int i = 0; i < 48; ++i )
+			CHECK( video.Next( frame ) == 1 );
+		CHECK( !video.Next( frame ) );
+		++clips;
+	} while( done < 2 );
+	first.join();
+	second.join();
+	printf( "resampling passed sessions=%d clips=%d\n", rounds*2, clips );
+}
+#endif
+
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
+#ifndef PLAYBACK_TRACE
+	if( argc == 2 && ( !strcmp( argv[1], "--stress" ) || !strcmp( argv[1], "--release" ) ) )
+	{
+		stress( !strcmp( argv[1], "--release" ) ? 128 : 8 );
+		return 0;
+	}
+#endif
 	auto app = new Application( "application/x-vnd.syllable-pacecheck" );
 	auto original = Desktop().GetScreenMode();
 	auto win = new Window( Rect( 0,0,639,359 ), "pace", "Pacing", WND_NO_BORDER );

@@ -1,4 +1,7 @@
 /* Local playback. No UI, device or application server dependency. */
+#ifdef PLAYBACK_TRACE
+#include "playback_trace.h"
+#endif
 #include <media/playback.h>
 #include <algorithm>
 #include <atomic>
@@ -519,12 +522,27 @@ struct Playback::Session
 	 * at EOF releases delayed frames, including reordered H.264 video. */
 	int Feed( Track &track, AVPacket *input )
 	{
+#ifdef PLAYBACK_TRACE
+		auto &timing = &track == &video ? trace::stats.video : trace::stats.audio;
+		auto start = trace::now();
+#endif
 		int status = avcodec_send_packet( track.codec, input );
+#ifdef PLAYBACK_TRACE
+		timing.send.add( trace::now()-start );
+#endif
 		if( status < 0 )
 			return status;
 		while( !interrupted() )
 		{
+#ifdef PLAYBACK_TRACE
+			start = trace::now();
+#endif
 			status = avcodec_receive_frame( track.codec, decoded );
+#ifdef PLAYBACK_TRACE
+			timing.receive.add( trace::now()-start );
+			if( !status )
+				++timing.frames;
+#endif
 			if( status == AVERROR( EAGAIN ) || status == AVERROR_EOF )
 				return 0;
 			if( status < 0 )
@@ -556,7 +574,16 @@ struct Playback::Session
 	{
 		while( !interrupted() )
 		{
+#ifdef PLAYBACK_TRACE
+			auto &timing = tracks == AudioOnly ? trace::stats.audio : trace::stats.video;
+			trace::reads = &timing.read;
+			auto start = trace::now();
+#endif
 			int status = av_read_frame( file, packet );
+#ifdef PLAYBACK_TRACE
+			trace::reads = nullptr;
+			timing.demux.add( trace::now()-start );
+#endif
 			if( status == AVERROR_EOF )
 			{
 				if( file->pb && file->pb->error < 0 && file->pb->error != AVERROR_EOF )
@@ -581,6 +608,10 @@ struct Playback::Session
 				needKey = false;
 				if( tracks == VideoOnly )
 					video.codec->skip_frame = late ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
+#ifdef PLAYBACK_TRACE
+				if( video.codec->skip_frame == AVDISCARD_NONREF )
+					++timing.late;
+#endif
 				status = packetResult( video, Feed( video, packet ) );
 			}
 			else if( packet->stream_index == audio.index )

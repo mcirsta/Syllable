@@ -115,6 +115,10 @@ timing changes alone do not justify another implementation.
   Classify gaps, allow a late stream one bounded wait and measure HD
   playback and transitions off-image. Keep synchronized bitmap reuse.
   See item 203 for hardware and VirtualBox follow-up.
+- [x] **[Stage 3K, playback reliability](playback-reliability.md)**.
+  Record x87 faults, trace HDA and decoder timing off-image, allocate
+  video bitmaps before the first full write and verify guest exit status.
+  Intermittent faults, long frame intervals and device gaps remain in item 203.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
