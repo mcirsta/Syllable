@@ -36,39 +36,6 @@
 
 #include "hda.h"
 
-/* Node types */
-static char* g_azTypes[] =
-{
-	"Audio Out",
-	"Audio In",
-	"Mixer",
-	"Selector",
-	"Pin",
-	"Power",
-	"Volume knob",
-	"Beep"
-};
-
-/* Config types */
-static char* g_azConfigType[] =
-{
-	"Line out",
-	"Speaker",
-	"Headphone",
-	"CD",
-	"SPDIF out",
-	"Other digital out",
-	"Modem line",
-	"Modem hand",
-	"Line in",
-	"Aux",
-	"Mic in",
-	"Telephony",
-	"SPDIF in",
-	"Other digital in"
-};
-
-
 /* Send one command to the codec and return the response */
 static uint32 hda_codec_read( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nDirect,
 						int nVerb, int nPara )
@@ -82,8 +49,8 @@ static uint32 hda_codec_read( HDAAudioDriver_s* psDriver, int nCodec, int nNode,
 static int hda_get_subnodes( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int* pnStart )
 {
 	uint32 nVal = hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_PARAMETERS, AC_PAR_NODE_COUNT );
-	*pnStart = ( nVal >> 16 ) & 0x7fff;
-	return( nVal & 0x7fff );
+	*pnStart = ( nVal >> 16 ) & 0xff;
+	return( nVal & 0xff );
 }
 
 /* Unmute output */
@@ -96,7 +63,7 @@ static int hda_unmute_output( HDAAudioDriver_s* psDriver, int nCodec, int nNode 
 	nVal = nOfs < nVal ? nOfs : nVal;
 	nVal |= AC_AMP_SET_LEFT | AC_AMP_SET_RIGHT | AC_AMP_SET_OUTPUT;
 	
-	hda_send_cmd( psDriver, nCodec, nNode, 0, AC_VERB_SET_AMP_GAIN_MUTE, nVal );
+	hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_SET_AMP_GAIN_MUTE, nVal );
 	//printk( "%x\n", hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_GET_AMP_GAIN_MUTE, AC_AMP_GET_LEFT | AC_AMP_GET_RIGHT | AC_AMP_GET_OUTPUT ) );
 	return( 0 );	
 }
@@ -108,9 +75,11 @@ static int hda_unmute_input( HDAAudioDriver_s* psDriver, int nCodec, int nNode, 
 	HDANode_s* psNode = &psDriver->pasNodes[nNode-psDriver->nNodesStart];
 	if( !( psNode->nWidCaps & AC_WCAP_IN_AMP ) ) return 0;
 	uint32 nVal = ( psNode->nAmpInCaps & AC_AMPCAP_NUM_STEPS) >> AC_AMPCAP_NUM_STEPS_SHIFT;
-	nVal /= 2;
-	nVal |= AC_AMP_SET_LEFT | AC_AMP_SET_RIGHT | AC_AMP_SET_INPUT /*| ( nInput << AC_AMP_SET_INDEX_SHIFT )*/;
-	hda_send_cmd( psDriver, nCodec, nNode, 0, AC_VERB_SET_AMP_GAIN_MUTE, nVal );
+	uint32 offset = psNode->nAmpInCaps & AC_AMPCAP_OFFSET;
+	if( offset < nVal )
+		nVal = offset;
+	nVal |= AC_AMP_SET_LEFT | AC_AMP_SET_RIGHT | AC_AMP_SET_INPUT | ( nInput << AC_AMP_SET_INDEX_SHIFT );
+	hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_SET_AMP_GAIN_MUTE, nVal );
 	return( 0 );	
 }
 
@@ -119,66 +88,42 @@ static int hda_unmute_input( HDAAudioDriver_s* psDriver, int nCodec, int nNode, 
 static int hda_select_input( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nInput )
 {
 	//printk( "Select input %i of node %i\n", nInput, nNode );	
-	hda_send_cmd( psDriver, nCodec, nNode, 0, AC_VERB_SET_CONNECT_SEL, nInput );
+	hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_SET_CONNECT_SEL, nInput );
 	return( 0 );
 }
 
 /* Fill connection entries */
-static void hda_parse_connections( HDAAudioDriver_s* psDriver, int nCodec, int nNode )
+/* Keep the hardware connection indices, including range expansions.
+ * Reject the entire list if a selector index cannot be represented. */
+static void hda_parse_connections( HDAAudioDriver_s *d, int codec, HDANode_s *node )
 {
-	HDANode_s* psNode = &psDriver->pasNodes[nNode-psDriver->nNodesStart];
-	int i, n;
-	
-	
-	//if( !( psNode->nWidCaps & AC_WCAP_CONN_LIST ) )
-//		return;
-	uint32 nVal = hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_PARAMETERS, AC_PAR_CONNLIST_LEN );
-	
-	if( nVal & AC_CLIST_LONG )
-	{
-		printk( "Error: Long connection lists not supported!\n" );
+	if( !( node->nWidCaps & AC_WCAP_CONN_LIST ) )
 		return;
-	}
-	int nConnLen = nVal & AC_CLIST_LENGTH;
-	int nMask = ( 1 << 7 ) - 1;
-	if( nConnLen == 0 )
-		return;
-	if( nConnLen == 1 )
+	uint32 list = hda_codec_read( d, codec, node->nNode, 0, AC_VERB_PARAMETERS, AC_PAR_CONNLIST_LEN );
+	int bits = list & 128 ? 16 : 8;
+	int range = 1 << ( bits - 1 );
+	int previous = -1, count = 0;
+	uint32 word = 0;
+	for( int i = 0; i < ( list & 127 ); ++i )
 	{
-		nVal = hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_GET_CONNECT_LIST, 0 );
-		nVal &= nMask;
-		psNode->pasConns[psNode->nConns++] = &psDriver->pasNodes[nVal-psDriver->nNodesStart];
-		printk( "    -> %i\n", nVal & nMask );
-		return;
+		if( !( i % ( 32 / bits ) ) )
+			word = hda_codec_read( d, codec, node->nNode, 0, AC_VERB_GET_CONNECT_LIST, i );
+		int end = word & ( range - 1 );
+		int first = word & range ? previous + 1 : end;
+		if( first < d->nNodesStart || end < first || end >= d->nNodesStart + d->nNodes )
+			return;
+		for( int n = first; n <= end; ++n )
+		{
+			if( count == HDA_MAX_CONNECTIONS )
+				return;
+			node->pasConns[count++] = &d->pasNodes[n - d->nNodesStart];
+		}
+		previous = end;
+		word >>= bits;
 	}
-	int nPrevNode = 0;
-	for( i = 0; i < nConnLen; i++ )
-	{
-		if( ( i % 4 ) == 0 )
-		{
-
-			nVal = hda_codec_read( psDriver, nCodec, nNode, 0, AC_VERB_GET_CONNECT_LIST, i );
-		}
-		if( nVal & ( 1 << 7 ) )
-		{
-			/* Range of values */
-			for( n = nPrevNode + 1; n <= ( nVal & nMask ); n++ )
-			{
-				psNode->pasConns[psNode->nConns++] = &psDriver->pasNodes[n-psDriver->nNodesStart];
-				printk( "   R-> %i\n", nVal & nMask );
-			}
-		}
-		else
-		{
-			psNode->pasConns[psNode->nConns++] = &psDriver->pasNodes[(nVal & nMask)-psDriver->nNodesStart];
-			printk( "    -> %i\n", nVal & nMask );
-		}
-		nPrevNode = nVal & nMask;
-		nVal >>= 8;
-	}
+	node->nConns = count;
 }
 
-/* Parse nodes */
 static void hda_parse_nodes( HDAAudioDriver_s* psDriver, int nCodec )
 {
 	/* Parse nodes */
@@ -188,10 +133,15 @@ static void hda_parse_nodes( HDAAudioDriver_s* psDriver, int nCodec )
 	uint32 nAmpInCaps = hda_codec_read( psDriver, nCodec, psDriver->nFg, 0, AC_VERB_PARAMETERS, AC_PAR_AMP_IN_CAP );
 	int i = 0;
 	nNodes = hda_get_subnodes( psDriver, nCodec, psDriver->nFg, &nStart );
+	if( !nStart || !nNodes || nStart + nNodes > 128 )
+		return;
 	psDriver->nNodes = nNodes;
 	psDriver->nNodesStart = nStart;
 	printk( "%i nodes starting at %i\n", nNodes, nStart );
 	psDriver->pasNodes = kmalloc( sizeof( HDANode_s ) * nNodes, MEMF_KERNEL | MEMF_CLEAR );
+	if( !psDriver->pasNodes )
+		return;
+	uint32 pcm = hda_codec_read( psDriver, nCodec, psDriver->nFg, 0, AC_VERB_PARAMETERS, AC_PAR_PCM );
 	for( i = nStart; i < nStart + nNodes; i++ )
 	{
 		/* Read settings */
@@ -227,315 +177,113 @@ static void hda_parse_nodes( HDAAudioDriver_s* psDriver, int nCodec )
 	/* Parse connections */
 	for( i = 0; i < nNodes; i++ )
 	{
-		HDANode_s* psNode = &psDriver->pasNodes[i];
-		if( psNode->nType < 8 )
-			printk( "Node %i %s (widcaps %x)\n", psNode->nNode, g_azTypes[psNode->nType], psNode->nWidCaps );
-		else
-			printk( "Node %i vendor (widcaps %x)\n", psNode->nNode, psNode->nWidCaps );
-		if( psNode->nWidCaps & AC_WCAP_OUT_AMP )
-			printk( "AMP out flags %x\n", psNode->nAmpOutCaps );
-		if( psNode->nWidCaps & AC_WCAP_IN_AMP )
-			printk( "AMP in flags %x\n", psNode->nAmpInCaps );
-		if( psNode->nType == AC_WID_PIN ) {
-			printk( "Pin flags %x %x %x\n", psNode->nPinCaps, psNode->nPinCtl, psNode->nDefCfg );
-			if( ( ( psNode->nDefCfg & AC_DEFCFG_DEVICE ) >> AC_DEFCFG_DEVICE_SHIFT )  < 0xff )
-				printk( "-> %s\n",  g_azConfigType[( ( psNode->nDefCfg & AC_DEFCFG_DEVICE ) >> AC_DEFCFG_DEVICE_SHIFT )] );
-		}
-		hda_parse_connections( psDriver, nCodec, psDriver->nNodesStart + i );
-	}
-	
-	
-}
-
-/* Clear search flag */
-static status_t hda_clear_searched( HDAAudioDriver_s* psDriver, int nCodec )
-{
-	int i = 0;
-	for( i = 0; i < psDriver->nNodes; i++ )
-	{
-		psDriver->pasNodes[i].bSearched = false;
-	}
-	return( 0 );
-}
-
-static status_t hda_find_output_path_node( HDAAudioDriver_s* psDriver, HDAOutputPath_s* psPath, int nCodec, HDANode_s* psNode )
-{
-	int i = 0;
-	if( psNode->bSearched || psNode->bConfigured )
-		return -1;
-	psNode->bSearched = true;
-	
-	if( psNode->nType == AC_WID_AUD_OUT )
-	{
-		/* Audio output found */
-		if( ( psNode->nWidCaps & AC_WCAP_DIGITAL ) )
-			return( -1 );
-		
-		printk( "%i\n", psNode->nNode );
-		if( psNode->nWidCaps & AC_WCAP_OUT_AMP )
-		{
-			psPath->nVolNode = psNode->nNode;
-			psPath->nVolIndex = 0;
-		}
-		psPath->nDacNode = psNode->nNode;
-		hda_unmute_output( psDriver, nCodec, psNode->nNode );
-		psNode->bConfigured = true;
-		return( 0 );
-	}
-	/* Try all nodes in the connection list */
-	for( i = 0; i < psNode->nConns; i++ )
-	{
-		HDANode_s* psNextNode = psNode->pasConns[i];
-		if( hda_find_output_path_node( psDriver, psPath, nCodec, psNextNode ) == 0 )
-		{
-			psNode->bConfigured = true;
-			if( psNode->nConns > 1 )
-				hda_select_input( psDriver, nCodec, psNode->nNode, i );
-			hda_unmute_input( psDriver, nCodec, psNode->nNode, i );
-			hda_unmute_output( psDriver, nCodec, psNode->nNode );
-			printk( " ->%i\n", psNode->nNode );
-			/* Save volume node */
-			if( psPath->nVolNode == -1 )
-			{
-				if( psNode->nWidCaps & AC_WCAP_OUT_AMP )
-				{
-					psPath->nVolNode = psNode->nNode;
-					psPath->nVolIndex = 0;
-				}
-				else if( psNode->nWidCaps & AC_WCAP_IN_AMP )
-				{
-					psPath->nVolNode = psNode->nNode;
-					psPath->nVolIndex = i;
-				}
-			}
-			return( 0 );
-		}
-	}
-	/* Try to connect to a configured node */
-	for( i = 0; i < psNode->nConns; i++ )
-	{
-		HDANode_s* psNextNode = psNode->pasConns[i];
-		if( psNextNode->bConfigured )
-		{
-			/* Found */
-			if( psNode->nConns > 1 )
-				hda_select_input( psDriver, nCodec, psNode->nNode, i );
-			printk( " ->%i (already configured)\n", psNextNode->nNode );
-			return( 0 );
-		}
-	}
-	return( -1 );
-}
-
-/* Find the available output paths for one output type */
-static status_t hda_find_output_paths( HDAAudioDriver_s* psDriver, int nCodec, int nType )
-{
-	int nNode = -1;
-	int nCnt = 0;
-	do
-	{
-		/* Try to find the first unconfigured node with the lowest sequence number */
-		int nSeq = 0xff;
-		int i;
-		nNode = -1;
-		HDANode_s* psNode = NULL;
-		for( i = 0; i < psDriver->nNodes; i++ )
-		{
-			psNode = &psDriver->pasNodes[i];
-			if( !psNode->bConfigured && psNode->nType == AC_WID_PIN )
-			{
-				/* Check if this is a supported input */
-				if( !( psNode->nPinCaps & AC_PINCAP_OUT ) )
-					continue;
-				/* Check type */
-				int nDevice = ( psNode->nDefCfg & AC_DEFCFG_DEVICE ) >> AC_DEFCFG_DEVICE_SHIFT;
-				if( !( nDevice == nType ) )
-					continue;
-				/* Read sequence number and compare it to the current one */
-				int nNodeSeq = ( psNode->nDefCfg & AC_DEFCFG_SEQUENCE );
-				if( nNodeSeq < nSeq )
-				{
-					nSeq = nNodeSeq;
-					nNode = i;
-				}
-			}
-		}
-		
-		if( nNode != -1 )
-		{
-			psNode = &psDriver->pasNodes[nNode];
-			printk( "Try pin node %i\n", psNode->nNode );
-			
-			
-			/* Clear path */
-			if( psDriver->nOutputPaths == HDA_MAX_OUTPUT_PATHS )
-				return 0;
-			HDAOutputPath_s* psPath = &psDriver->pasOutputPaths[psDriver->nOutputPaths];
-			psPath->nDacNode = psPath->nVolNode = -1;
-			
-			/* Clear seached flag */
-			hda_clear_searched( psDriver, nCodec );
-			
-			
-			/* Try to find a path to an audio output */
-			if( hda_find_output_path_node( psDriver, psPath, nCodec, psNode ) == 0 )
-			{
-				hda_unmute_output( psDriver, nCodec, psNode->nNode );
-				hda_send_cmd( psDriver, nCodec, psNode->nNode, 0, AC_VERB_SET_PIN_WIDGET_CONTROL,
-					AC_PINCTL_OUT_EN | AC_PINCTL_HP_EN );
-				psPath->nPinNode = psNode->nNode;
-				
-				
-				/* Get supported formats */
-				if( psPath->nDacNode != -1 )
-				{
-					uint32 nFormats;
-					if( psDriver->pasNodes[psPath->nDacNode-psDriver->nNodesStart].nWidCaps & AC_WCAP_FORMAT_OVRD )
-						nFormats = hda_codec_read( psDriver, nCodec, psPath->nDacNode, 0, AC_VERB_PARAMETERS, AC_PAR_PCM );
-					else
-						nFormats = hda_codec_read( psDriver, nCodec, psDriver->nFg, 0, AC_VERB_PARAMETERS, AC_PAR_PCM );
-					if( !( nFormats & AC_SUPPCM_BITS_16 ) )
-					{
-						printk( "Output does not support 16bit samples!\n" );
-						continue;
-					}
-					psPath->nFormats = nFormats;
-				}
-				/* Save path */
-				psDriver->nOutputPaths++;
-				
-				printk( "Output path found (DAC %i Volume %i:%i Pin %i)!\n", psPath->nDacNode,
-				psPath->nVolNode, psPath->nVolIndex, psPath->nPinNode );
-			}
-			else
-			{
-				printk( "No output path found!\n" );
-			}
-			
-			psNode->bConfigured = true;
-		}
-	} while( nNode != -1 && nCnt++ < 10 );
-	return( 0 );
-}
-
-/* Configure the available output paths */
-static status_t hda_configure_output_paths( HDAAudioDriver_s* psDriver, int nCodec )
-{
-	/* First Line out, then speaker and then headphone outputs */
-	hda_find_output_paths( psDriver, nCodec, AC_JACK_LINE_OUT );
-	hda_find_output_paths( psDriver, nCodec, AC_JACK_SPEAKER );
-	hda_find_output_paths( psDriver, nCodec, AC_JACK_HP_OUT );
-	return( 0 );
-}
-
-/* Powerup nodes */
-static status_t hda_powerup_nodes( HDAAudioDriver_s* psDriver, int nCodec )
-{
-	int i = 0;
-	for( i = 0; i < psDriver->nNodes; i++ )
-	{
-		if( psDriver->pasNodes[i].nWidCaps & AC_WCAP_POWER )
-		{
-			printk( "Powerup node %i\n", psDriver->pasNodes[i].nNode );
-			hda_send_cmd( psDriver, nCodec, psDriver->pasNodes[i].nNode, 0, AC_VERB_SET_POWER_STATE, AC_PWRST_D0 );
-		}
+		HDANode_s *node = &psDriver->pasNodes[i];
+		node->selected = -1;
+		if( node->nWidCaps & AC_WCAP_POWER )
+			hda_codec_read( psDriver, nCodec, node->nNode, 0, AC_VERB_SET_POWER_STATE, AC_PWRST_D0 );
+		if( node->nType == AC_WID_AUD_OUT && ( node->nWidCaps & AC_WCAP_STEREO ) )
+			node->formats = ( node->nWidCaps & AC_WCAP_FORMAT_OVRD ) ?
+				hda_codec_read( psDriver, nCodec, node->nNode, 0, AC_VERB_PARAMETERS, AC_PAR_PCM ) : pcm;
+		hda_parse_connections( psDriver, nCodec, node );
 	}
 	snooze( 10000 );
-	return( 0 );
 }
 
-status_t hda_initialize_codec( HDAAudioDriver_s* psDriver, int nCodec )
+/* Only change selectors on a complete analogue route. Shared selectors
+ * must keep their first input. Limit recursion on the kernel stack. */
+static int route( HDAAudioDriver_s *d, int codec, HDANode_s *node, int depth )
 {
-	/* Read vendor ID */
-	int nFgNodes = 0;
-	int nFgStart = 0;
-	int i = 0;
-	
-	uint32 nVendorID = hda_codec_read( psDriver, nCodec, AC_NODE_ROOT, 0, AC_VERB_PARAMETERS, AC_PAR_VENDOR_ID );
-	printk( "Codec VendorID: %x\n", nVendorID );
-	
-	/* Read function types */
-	nFgNodes = hda_get_subnodes( psDriver, nCodec, AC_NODE_ROOT, &nFgStart );
-	printk( "%i function groups starting at node %i\n", nFgNodes, nFgStart );
-	
-	/* Find audio function type */
-	psDriver->nFg = -1;
-	for( i = nFgStart; i < nFgStart + nFgNodes; i++ )
+	if( depth > 12 || node->bSearched || ( node->nWidCaps & AC_WCAP_DIGITAL ) )
+		return -1;
+	node->bSearched = true;
+	if( node->nType == AC_WID_AUD_OUT )
 	{
-		uint32 nType = hda_codec_read( psDriver, nCodec, i, 0, AC_VERB_PARAMETERS, AC_PAR_FUNCTION_TYPE );
-		if( ( nType & AC_FGT_TYPE ) == AC_GRP_AUDIO_FUNCTION )
+		if( !( node->formats & AC_SUPPCM_BITS_16 ) || !( node->formats & d->info.rates ) )
+			return -1;
+		d->info.rates &= node->formats;
+		hda_unmute_output( d, codec, node->nNode );
+		return node->nNode;
+	}
+	if( depth && node->nType != AC_WID_AUD_MIX && node->nType != AC_WID_AUD_SEL )
+		return -1;
+	bool mixer = node->nType == AC_WID_AUD_MIX;
+	for( int i = 0; i < node->nConns; ++i )
+	{
+		if( node->selected >= 0 && node->selected != i )
+			continue;
+		if( mixer && i > 15 && ( node->nWidCaps & AC_WCAP_IN_AMP ) )
+			continue;
+		int dac = route( d, codec, node->pasConns[i], depth + 1 );
+		if( dac < 0 )
+			continue;
+		node->selected = i;
+		if( !mixer && node->nConns > 1 )
+			hda_select_input( d, codec, node->nNode, i );
+		hda_unmute_input( d, codec, node->nNode, mixer ? i : 0 );
+		hda_unmute_output( d, codec, node->nNode );
+		return dac;
+	}
+	return -1;
+}
+
+static void outputs( HDAAudioDriver_s *d, int codec )
+{
+	d->info.rates = HDA_44100 | HDA_48000;
+	d->info.routes = 0;
+	d->nOutputPaths = 0;
+	for( int i = 0; i < d->nNodes && d->nOutputPaths < HDA_MAX_OUTPUT_PATHS; ++i )
+	{
+		HDANode_s *pin = &d->pasNodes[i];
+		int type = ( pin->nDefCfg & AC_DEFCFG_DEVICE ) >> AC_DEFCFG_DEVICE_SHIFT;
+		if( pin->nType != AC_WID_PIN || !( pin->nPinCaps & AC_PINCAP_OUT ) ||
+		    ( pin->nDefCfg >> 30 ) == 1 || type > AC_JACK_HP_OUT )
+			continue;
+		for( int j = 0; j < d->nNodes; ++j )
+			d->pasNodes[j].bSearched = false;
+		int dac = route( d, codec, pin, 0 );
+		if( dac < 0 )
+			continue;
+		int ctl = AC_PINCTL_OUT_EN;
+		if( type == AC_JACK_HP_OUT && ( pin->nPinCaps & AC_PINCAP_HP_DRV ) )
+			ctl |= AC_PINCTL_HP_EN;
+		hda_codec_read( d, codec, pin->nNode, 0, AC_VERB_SET_PIN_WIDGET_CONTROL, ctl );
+		if( pin->nPinCaps & AC_PINCAP_EAPD )
 		{
-			psDriver->nFg = i;
-			break;
+			uint32 val = hda_codec_read( d, codec, pin->nNode, 0, AC_VERB_GET_EAPD_BTLENABLE, 0 );
+			hda_codec_read( d, codec, pin->nNode, 0, AC_VERB_SET_EAPD_BTLENABLE, ( val & 7 ) | 2 );
+		}
+		d->info.routes |= 1u << type;
+		d->pasOutputPaths[d->nOutputPaths++].nDacNode = dac;
+	}
+}
+
+status_t hda_initialize_codec( HDAAudioDriver_s *d, int codec )
+{
+	int first;
+	uint32 id = hda_codec_read( d, codec, 0, 0, AC_VERB_PARAMETERS, AC_PAR_VENDOR_ID );
+	int groups = hda_get_subnodes( d, codec, 0, &first );
+	if( !id || id == 0xffffffff || !first || first + groups > 128 )
+		return -1;
+	for( int i = first; i < first + groups && !d->failed; ++i )
+	{
+		uint32 type = hda_codec_read( d, codec, i, 0, AC_VERB_PARAMETERS, AC_PAR_FUNCTION_TYPE );
+		if( ( type & AC_FGT_TYPE ) != AC_GRP_AUDIO_FUNCTION )
+			continue;
+		d->nFg = i;
+		hda_codec_read( d, codec, i, 0, AC_VERB_SET_POWER_STATE, AC_PWRST_D0 );
+		snooze( 10000 );
+		hda_parse_nodes( d, codec );
+		if( !d->pasNodes )
+			continue;
+		outputs( d, codec );
+		/* The playback path needs only converter IDs after discovery. */
+		kfree( d->pasNodes );
+		d->pasNodes = NULL;
+		if( d->nOutputPaths && !d->failed )
+		{
+			d->info.codec_id = id;
+			return 0;
 		}
 	}
-	if( psDriver->nFg == -1 )
-	{
-		printk( "Could not find audio function group\n" );
-		return( -1 );
-	}
-	printk( "Audio function group @ node %i\n", psDriver->nFg );
-	
-	/* Parse nodes */
-	hda_parse_nodes( psDriver, nCodec );
-	
-	/* Configure output paths */
-	hda_configure_output_paths( psDriver, nCodec );
-	
-	/* Powerup nodes */
-	hda_powerup_nodes( psDriver, nCodec );
-	
-	return( 0 );
+	return -1;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

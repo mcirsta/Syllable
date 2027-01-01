@@ -384,7 +384,8 @@ typedef struct _HDANode
 {
 	int nNode;
 	bool bSearched;
-	bool bConfigured;
+	int selected;
+	uint32 formats;
 	uint32 nWidCaps;
 	uint32 nType;
 	uint32 nPinCtl;

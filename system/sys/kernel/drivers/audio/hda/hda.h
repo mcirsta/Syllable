@@ -166,6 +166,7 @@ struct hda_sgd_table {
 typedef struct _HDABuffer
 {
 	uint32* pBuf;
+	uint32 entries;
 	uint32 nRp;
 	uint32 nWp;
 	int nCmds;
@@ -207,7 +208,7 @@ typedef struct
 	sem_id wake;
 	uint32 queued, partial, underruns, errors;
 	uint64 completed;
-	bool paused, draining, reset;
+	bool paused, draining, reset, interrupted;
 	uint8 tail[HDA_MAX_FRAG_SIZE];
 } HDAStream_s;
 
@@ -221,6 +222,9 @@ typedef struct _HDAAudioDriver
 	int nOpenCount;
 	int nIRQHandle;
 	uint32 nCodecMask;
+	HDAOutputInfo_s info;
+	uint16 pciCommand;
+	bool suspended, failed;
 	uint32* pCmdBufAddr;
 	area_id hCmdBufArea;
 	uint32 nBaseAddr;

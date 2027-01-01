@@ -70,6 +70,8 @@ static uint32 hda_progress( HDAStream_s *s )
 {
 	uint32 bytes = s->nFragSize * s->nFragNumber;
 	uint32 pos = readl( s->nIoBase + HDA_REG_SD_LPIB );
+	if( !bytes || pos > bytes || !s->queued )
+		return 0;
 	uint32 advance = ( pos + bytes - s->nCIV * s->nFragSize ) % bytes;
 	return advance < s->queued ? advance : s->queued;
 }
@@ -95,10 +97,11 @@ void hda_pcm_interrupt( HDAStream_s *s )
 	spinlock_saveflags( &s->lock );
 	uint8 status = readb( s->nIoBase + HDA_REG_SD_STS );
 	writeb( status & SD_INT_MASK, s->nIoBase + HDA_REG_SD_STS );
-	if( s->bIsActive )
+	if( s->bIsActive && ( status & SD_INT_MASK ) )
 	{
 		if( status & ( SD_INT_DESC_ERR | SD_INT_FIFO_ERR ) )
 			++s->errors;
+		uint32 before = s->queued;
 		uint32 advance = hda_progress( s );
 		while( s->queued && ( advance >= s->nFragSize || advance == s->queued ) )
 		{
@@ -112,10 +115,13 @@ void hda_pcm_interrupt( HDAStream_s *s )
 		{
 			hda_stop( s );
 			s->reset = true;
-			if( !s->draining )
+			if( !s->draining && !s->errors && !s->interrupted )
 				++s->underruns;
 		}
-		wakeup_sem( s->wake, false );
+		/* A stuck controller can repeat an interrupt without moving LPIB.
+		 * Leave the writer's timeout intact until there is actual space. */
+		if( before != s->queued || s->errors )
+			wakeup_sem( s->wake, false );
 	}
 	spinunlock_restoreflags( &s->lock );
 }
@@ -127,7 +133,7 @@ static int hda_submit( HDAStream_s *s, bool last )
 	for( ;; )
 	{
 		uint32 flags = spinlock_disable( &s->lock );
-		if( s->errors || s->paused )
+		if( s->interrupted || s->errors || s->paused )
 		{
 			spinunlock_enable( &s->lock, flags );
 			return s->paused ? -EAGAIN : -EIO;
@@ -196,11 +202,11 @@ int hda_drain( HDAStream_s *s )
 	while( rc >= 0 )
 	{
 		uint32 flags = spinlock_disable( &s->lock );
-		if( !s->queued || s->errors )
+		if( s->interrupted || !s->queued || s->errors )
 		{
 			s->draining = false;
 			spinunlock_enable( &s->lock, flags );
-			return s->errors ? -EIO : 0;
+			return s->interrupted || s->errors ? -EIO : 0;
 		}
 		rc = spinunlock_and_suspend( s->wake, &s->lock, flags, 1000000 );
 	}

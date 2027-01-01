@@ -1,8 +1,8 @@
 # VirtualBox guest support plan
 
 **Status, 2026-12-31.** The current i386 system boots to its desktop on
-VirtualBox 7.2.24. Two failures need attention before driver work. See
-[open items 200–202](open-items.md). Only the evaluation has been done.
+VirtualBox 7.2.24. For the remaining evaluation limits see
+[open items 201–202](open-items.md). Stage 3I retested HD Audio.
 The order and design below are proposals. 3D and printing are out of scope.
 
 ## 1. Running the existing system
@@ -31,7 +31,7 @@ disk was `462007cccb506383`, later disks `f2be2a64cfe25a41` and the ISO
 | Run | Observed |
 |---|---|
 | Two CPUs, VBoxVGA | Both CPUs started. Login screen and serial shell worked. One COM1 reconnect hung the guest (201). With the reader kept open, DNS worked and the ACPI power button unmounted AFS and powered off. |
-| Two CPUs, VBoxVGA, OHCI, Intel HD Audio | The PS/2 keyboard logged the test user into the desktop. Probing audio stopped the VM (200). |
+| Two CPUs, VBoxVGA, OHCI, Intel HD Audio | The PS/2 keyboard logged the test user into the desktop. The original probe stopped the VM. After the PCI DMA fix both Stage 3I builds enumerated HDA, played at 44.1 kHz and powered off from the guest with the null backend and output enabled. |
 | One CPU, VBoxVGA, OHCI/EHCI, ICH AC’97 | Desktop, DHCP and DNS worked. USB root hubs appeared. No audio node. Wrote a marker on AFS, ran `sync` and `poweroff -f` and saw the filesystems unmount. |
 | Four CPUs, VBoxSVGA, xHCI, sound off | All four CPUs started. Desktop, xHCI root hub, DHCP and DNS worked. Read back the marker. Mounted `/dev/disk/ata/cdc/raw` read-only as ISO9660, listed its root and unmounted it. The ACPI button shut the guest down. |
 

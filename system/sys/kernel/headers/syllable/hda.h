@@ -19,6 +19,15 @@ typedef struct {
 	uint32_t errors;
 } HDAPosition_s;
 
+/* Read-only discovery. Device handles identify one controller for this boot. */
+enum { HDA_LINE = 1, HDA_SPEAKER = 2, HDA_HEADPHONE = 4 };
+enum { HDA_44100 = 1 << 5, HDA_48000 = 1 << 6 };
+typedef struct {
+	int32_t device;
+	uint32_t codec_id, codec_mask, codec, routes, rates, stream;
+	char name[64];
+} HDAOutputInfo_s;
+
 enum {
 	HDA_GET_CARD_INFO = 10000,
 	HDA_SET_FORMAT,
@@ -33,6 +42,7 @@ enum {
 	HDA_PAUSE,
 	HDA_RESUME,
 	HDA_DRAIN,
-	HDA_SET_PERIOD /* uint32_t stereo frames, before SET_FORMAT */
+	HDA_SET_PERIOD, /* uint32_t stereo frames, before SET_FORMAT */
+	HDA_GET_OUTPUT_INFO
 };
 #endif
