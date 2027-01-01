@@ -4,6 +4,7 @@ function(add_playback)
     set(out ${CMAKE_CURRENT_BINARY_DIR}/playback)
     set(tools ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools)
     set(src ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/playback.cpp)
+    set(pool ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/pool.cpp)
     set(video ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/video.cpp)
     set(headers ${CMAKE_CURRENT_SOURCE_DIR}/../include)
     set(prefix ${SYLLABLE_GCC_PREFIX}/bin/i386-linux-musl-)
@@ -47,11 +48,12 @@ function(add_playback)
             set(trace_sdk ${sdk})
             set(product ${out}/libplayback.so.1)
             add_custom_command(OUTPUT ${product} BYPRODUCTS ${product}.full
-                COMMAND ${cc} -shared -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
+                COMMAND ${cc} -shared -fPIC -isystem ${sdk}/include ${pool}
+                    -Wl,--wrap=av_buffer_pool_init -Wl,-soname,libplayback.so.1,-z,text,--no-undefined
                     -Wl,--exclude-libs,ALL,--gc-sections -o ${product}.full ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib}
                 COMMAND sh ${tools}/check-playback-elf.sh ${prefix} ${product}.full
                 COMMAND ${SYLLABLE_STRIP} -o ${product} ${product}.full
-                DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib} ${tools}/check-playback-elf.sh VERBATIM)
+                DEPENDS ${pool} ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib} ${tools}/check-playback-elf.sh VERBATIM)
             add_custom_target(playback DEPENDS ${product})
             set(client ${out}/playcheck)
             set(format_test ${out}/formats)
@@ -98,9 +100,9 @@ function(add_playback)
             ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp ${engine} ${gui_libs} -o ${out}/pacecheck
         COMMAND ${SYLLABLE_STRIP} ${out}/pacecheck
         COMMAND ${gui} -pie -fPIE -DVIDEO_TIMINGS -DPLAYBACK_TRACE -I${tests}
-            -isystem ${trace_sdk}/include -Wl,--wrap=read,-z,text,--exclude-libs,ALL,--gc-sections
+            -isystem ${trace_sdk}/include -Wl,--wrap=read,--wrap=av_buffer_pool_init,-z,text,--exclude-libs,ALL,--gc-sections
             ${tests}/pacecheck.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp
-            ${src} ${audio} ${out}/video.o ${trace_libs} ${audio_lib} ${gui_libs} -o ${out}/pacetrace
+            ${src} ${pool} ${audio} ${out}/video.o ${trace_libs} ${audio_lib} ${gui_libs} -o ${out}/pacetrace
         COMMAND ${SYLLABLE_STRIP} ${out}/pacetrace
         DEPENDS videoview VERBATIM)
     foreach(name pixels videoref videotest)
