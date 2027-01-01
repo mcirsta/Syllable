@@ -2,6 +2,8 @@
  * or mixcheck's private clock. Timing assertions stay out of CTest. */
 #include "MediaPlayer.h"
 #include <syllable/sysinfo.h>
+#include <syllable/threads.h>
+#include <signal.h>
 #include <util/application.h>
 #include <algorithm>
 #include <chrono>
@@ -244,7 +246,7 @@ static void sustained( MPWindow *win, int seconds )
 	        seconds, s.displayed, s.dropped, 100.*active/(elapsed*sample.nCPUCount), elapsed/1e3, s.firstUs/1e3,
 	        peak, first, last, nb ? begin/1e3/nb : -1., ne ? end/1e3/ne : -1., worst/1e3,
 	        (unsigned long long)s.audio.played, s.audio.underruns, s.error, s.audio.error );
-	CHECK( s.displayed && !s.error && !s.audio.error && s.audio.played == seconds*48000u && !s.audio.queued );
+	CHECK( s.displayed && !s.error && !s.audio.error && s.audio.rate > 0 && s.audio.played == seconds*unsigned( s.audio.rate ) && !s.audio.queued );
 	Locked lock( win );
 	view->Close();
 }
@@ -306,6 +308,65 @@ int main( int argc, char **argv )
 	printf( "player window_us=%lld\n", (long long)( now()-start ) );
 	usleep( 250000 );
 	const char *mode = argv[1+timed];
+	// Explicit only, on a disposable guest. Interrupt its activated mixer.
+	if( mode && !strcmp( mode, "--recover" ) )
+	{
+		AudioDevice devices[2];
+		int count = AudioOutput::Devices( devices, 2 );
+		CHECK( !timed && count > 0 );
+		{
+			Locked lock( win );
+			win->Files( { "/boot/h-hd.mp4" } );
+		}
+		auto view = win->screen;
+		EXPECT( view->Stats().audio.played > 12000 );
+		int first = view->Stats().audio.device;
+		auto &d = devices[count > 1 && devices[0].id == first ? 1 : 0];
+		CHECK( count == 1 || first != d.id );
+		{
+			Locked lock( win );
+			win->Command( PickDevice, d.id );
+		}
+		EXPECT( view->Stats().audio.device == d.id && view->Stats().audio.played > 24000 );
+		auto before = view->Stats().audio;
+		auto interruptMixer = [] {
+			thread_info task{};
+			while( get_next_thread_info( &task ) > 0 )
+				if( !strcmp( task.ti_process_name, "audiod" ) )
+				{
+					CHECK( task.ti_pid > 1 && !kill( task.ti_pid, SIGKILL ) );
+					return;
+				}
+			CHECK( false );
+		};
+		interruptMixer();
+		EXPECT( view->Stats().audio.recoveries == 1 || view->Stats().audio.finished );
+		EXPECT( view->Stats().audio.timeUs > before.timeUs + 300000 || view->Stats().audio.finished );
+		auto after = view->Stats().audio;
+		printf( "recovery previous=%d id=%d rate=%d period=%d retries=%u error=%d\n",
+		        first, after.device, after.rate, after.period, after.recoveries, after.error );
+		CHECK( after.recoveries == 1 && !after.error && !after.finished && after.device == d.id );
+		{
+			Locked lock( win );
+			view->Pause( true );
+		}
+		EXPECT( view->Stats().audio.paused );
+		interruptMixer();
+		usleep( 150000 );
+		{
+			Locked lock( win );
+			CHECK( view->Seek( 4000000 ) );
+		}
+		EXPECT( view->Stats().audio.timeUs == 4000000 && view->Stats().audio.paused );
+		CHECK( view->Stats().audio.recoveries == 1 && view->Stats().audio.device == d.id );
+		{
+			Locked lock( win );
+			view->Pause( false );
+		}
+		EXPECT( view->Stats().audio.timeUs > 4300000 && !view->Stats().audio.error );
+		puts( "recovery passed" );
+		_exit( 0 );
+	}
 	if( mode && ( !strcmp( mode, "--sustained" ) || !strcmp( mode, "--release" ) ) )
 	{
 		sustained( win, !strcmp( mode, "--release" ) ? 300 : 30 );

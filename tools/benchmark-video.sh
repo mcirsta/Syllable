@@ -1,5 +1,5 @@
 #!/bin/sh
-# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|release|associations|large]
+# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|outputs|outputs-vhd|release|associations|large]
 # vhd prepares a separate, disposable Hyper-V disk with both workloads.
 set -eu
 tests=$(dirname "$(readlink -f "$0")")/../system/sys/kernel/kernel/tests
@@ -9,6 +9,8 @@ mode=${3:-check}
 request=$mode
 desktop=OFF
 case "$request" in
+    outputs-vhd) mode=player-vhd ;;
+    outputs) mode=player ;;
     stress-vhd) mode=formats-vhd ;;
     stress|release|large) mode=formats ;;
     associations) mode=formats; desktop=ON ;;
@@ -66,6 +68,13 @@ case "$request" in
         ;;
 esac
 case "$request" in
+    outputs|outputs-vhd)
+        set -- "$@" "$samples/h-hd.mp4"
+        talk=talk_audio_outputs.sh
+        args="-device intel-hda,id=s0 -device hda-duplex,cad=2,bus=s0.0,audiodev=sound"
+        args="$args -device ich9-intel-hda,id=s1 -device hda-output,bus=s1.0,audiodev=sound"
+        args="$args -audiodev wav,id=sound,path=$dir/output.wav"
+        ;;
     associations) set -- "$@" "$build/disk_programs/desk"; args= ;;
     large)
         sh "$(dirname "$0")/playback-large-sample.sh" "$samples" "$dir/cd"
