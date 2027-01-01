@@ -114,6 +114,9 @@ public:
 		if( get_area_info( data, &info ) < 0 || info.nSize < audio::capacity * 4 )
 			return fail( EPROTO );
 		samples = (int16_t *)ptr;
+		// Fault in the four shared pages before playback. Doing this on
+		// the producer keeps first-write faults off the mixer's event loop.
+		memset( samples, 0, audio::capacity * 2 * sizeof( *samples ) );
 		ptr = nullptr;
 		status = clone_area( "audio clock", &ptr, AREA_READ, AREA_NO_LOCK, reply.status );
 		if( status < 0 )

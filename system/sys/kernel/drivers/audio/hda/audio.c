@@ -62,6 +62,9 @@ void hda_clear( HDAStream_s *s )
 		printk( "HDA irq=%u max_us=%u stalled=%u multi=%u pending=%u max_frames=%u gaps=%u\n",
 			timing.interrupts, (uint32)timing.longest, timing.stalled, timing.coalesced,
 			timing.pending, timing.deepest, timing.gaps );
+	if( timing.gaps )
+		printk( "HDA gap_us=%Ld irq_interval_us=%Ld frames=%u\n",
+			timing.gap_at, timing.gap_interval, timing.gap_frames );
 #endif
 }
 
@@ -122,6 +125,7 @@ void hda_pcm_interrupt( HDAStream_s *s )
 		int64 stamp = get_system_time();
 		if( s->timing.last && stamp-s->timing.last > s->timing.longest )
 			s->timing.longest = stamp-s->timing.last;
+		int64 interval = s->timing.last ? stamp-s->timing.last : 0;
 		s->timing.last = stamp;
 		++s->timing.interrupts;
 		s->timing.stalled += !advance;
@@ -145,7 +149,13 @@ void hda_pcm_interrupt( HDAStream_s *s )
 			if( !s->draining && !s->errors && !s->interrupted )
 				++s->underruns;
 #ifdef HDA_TIMINGS
-			s->timing.gaps = s->underruns;
+			if( s->underruns != s->timing.gaps )
+			{
+				s->timing.gaps = s->underruns;
+				s->timing.gap_at = stamp;
+				s->timing.gap_interval = interval;
+				s->timing.gap_frames = frames;
+			}
 			s->timing.last = 0;
 #endif
 		}

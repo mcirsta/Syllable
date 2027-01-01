@@ -210,7 +210,8 @@ typedef struct
 	uint64 completed;
 #ifdef HDA_TIMINGS
 	struct {
-		int64 last, longest;
+		int64 last, longest, gap_at, gap_interval;
+		uint32 gap_frames;
 		uint32 interrupts, stalled, coalesced, pending, deepest, gaps;
 	} timing;
 #endif

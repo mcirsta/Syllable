@@ -136,16 +136,21 @@ struct Mixer
 		uint64_t advance = 0;
 		unsigned ready = 0, prior = 0;
 		int64_t gapDelay = 0, gapAt = 0, lastAge = 0;
+		int64_t pollStart = 0, requested = 0, returned = 0;
+		int64_t gapBefore = -1, gapWait = -1, gapExcess = 0;
+		unsigned gapStep = 0;
 		bool early = getenv( "PACE_EARLY" ) != nullptr;
 		void report( int period, int rate, unsigned gaps )
 		{
 			printf( "refills hz=%d period=%d low=%u below_period=%u late_us=%lld "
 			        "push_gap_us=%lld observe_gap_us=%lld advance=%llu leaps=%u gaps=%u empty=%u "
-			        "ready_at_gap=%u last_queue=%u last_gap_us=%lld gap_at_us=%lld push_age_us=%lld nice=%d early=%d\n",
+			        "ready_at_gap=%u last_queue=%u last_gap_us=%lld gap_at_us=%lld push_age_us=%lld nice=%d early=%d "
+			        "gap_step=%u before_poll_us=%lld poll_us=%lld excess_us=%lld\n",
 			        rate, period, low == UINT32_MAX ? 0 : low, late, (long long)wake,
 			        (long long)pushGap, (long long)observed, (unsigned long long)advance, jumps, gaps, empty,
 			        ready, prior, (long long)gapDelay, (long long)gapAt, (long long)lastAge,
-			        getpriority( PRIO_PROCESS, 0 ), early );
+			        getpriority( PRIO_PROCESS, 0 ), early, gapStep, (long long)gapBefore,
+			        (long long)gapWait, (long long)gapExcess );
 			fflush( stdout );
 			*this = {};
 		}
@@ -293,6 +298,10 @@ struct Mixer
 			{
 				timing.empty += !hw.running && !hw.queued;
 				timing.prior = previous.queued;
+				timing.gapStep = step;
+				timing.gapBefore = timing.pollStart ? timing.pollStart-previous.observedUs : -1;
+				timing.gapWait = timing.pollStart ? timing.requested : -1;
+				timing.gapExcess = timing.pollStart ? timing.returned-timing.pollStart-timing.requested : 0;
 				timing.gapAt = hw.observedUs;
 				timing.lastAge = hw.observedUs-timing.lastPush;
 				timing.gapDelay = hw.observedUs-previous.observedUs;
@@ -304,6 +313,7 @@ struct Mixer
 					}
 			}
 		}
+		timing.pollStart = 0;
 #endif
 		for( auto &c : clients )
 		{
@@ -455,11 +465,26 @@ int run( int listener, os::AudioOutput &device )
 			if( !target && m.hw.running )
 				delay = std::min( int( m.hw.queued ), m.period )*1000000/m.rate + 1;
 		}
+		// The device position can already be old after publishing status
+		// and replying to clients. An expired wait still needs a fresh
+		// position before the refill decision.
+		bool refresh = delay != 0 && m.rate;
+		if( refresh && delay > 0 && m.hw.running && time > m.hw.observedUs )
+			delay = std::max<int64_t>( 0, delay - ( time-m.hw.observedUs ) );
 		timespec timeout{ long( delay/1000000 ), long( delay%1000000 )*1000 };
+#ifdef MIX_TRACE
+		auto pollStart = now();
+#endif
 		int rc = ppoll( fds, count, delay < 0 ? nullptr : &timeout, nullptr );
 #ifdef MIX_TRACE
-		if( rc == 0 && delay > 0 && m.hw.running )
-			m.timing.wake = std::max( m.timing.wake, now()-time-delay );
+		if( refresh && m.hw.running )
+		{
+			m.timing.pollStart = pollStart;
+			m.timing.requested = delay;
+			m.timing.returned = now();
+			if( !rc && delay )
+				m.timing.wake = std::max( m.timing.wake, m.timing.returned-pollStart-delay );
+		}
 #endif
 		if( rc < 0 )
 		{
@@ -469,7 +494,7 @@ int run( int listener, os::AudioOutput &device )
 		}
 		if( !rc && count == 1 )
 			return 0;
-		if( delay && m.rate && !m.update() )
+		if( refresh && !m.update() )
 			return 1;
 		for( int i = 1; i < count; ++i )
 			if( fds[i].revents && map[i]->fd >= 0 )
