@@ -402,7 +402,11 @@ void SrvApplication::CreateBitmap( port_id hReply, int nWidth, int nHeight, colo
 	{
 		if( nFlags & Bitmap::SHARE_FRAMEBUFFER )
 		{
-			hArea = create_area( "bitmap_area", &pRaster, nSize, AREA_READ | AREA_WRITE, AREA_NO_LOCK );
+			// A full overwrite would otherwise fault and invalidate mappings
+			// on every page. Bound eager allocation to 8 MiB per request.
+			bool eager = ( nFlags & Bitmap::PREALLOCATE ) && nSize <= 8 * 1024 * 1024;
+			hArea = create_area( "bitmap_area", &pRaster, nSize, AREA_READ | AREA_WRITE,
+				eager ? AREA_FULL_LOCK : AREA_NO_LOCK );
 			int nError = hArea < 0 ? -errno : GrantArea( hArea, hReply );
 			if( nError < 0 )
 			{

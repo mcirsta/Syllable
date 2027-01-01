@@ -179,7 +179,8 @@ int main()
 	}
 	close( anPipe[0] );
 	new Application( "application/x-vnd.syllable-owner" );
-	Bitmap cOwner( 8, 8, CS_RGB32 );
+	// Exercise the eager path with the same cross-application grant checks.
+	Bitmap cOwner( 8, 8, CS_RGB32, Bitmap::SHARE_FRAMEBUFFER | Bitmap::PREALLOCATE );
 	Picture sOwner = target( cOwner );
 	uint8_t *pOwner = cOwner.LockRaster();
 	pOwner[0] = 77;

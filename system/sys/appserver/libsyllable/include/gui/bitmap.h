@@ -67,7 +67,9 @@ class View;
 class Bitmap
 {
 public:
-    enum { ACCEPT_VIEWS = 0x0001, SHARE_FRAMEBUFFER = 0x0002, NO_ALPHA_CHANNEL = 0x0004 };
+    enum { ACCEPT_VIEWS = 0x0001, SHARE_FRAMEBUFFER = 0x0002, NO_ALPHA_CHANNEL = 0x0004,
+           // Hint for a shared raster that will be written in full on first use.
+           PREALLOCATE = 0x0008 };
     Bitmap( int nWidth, int nHeight, color_space eColorSpc, uint32_t nFlags = SHARE_FRAMEBUFFER );
     Bitmap( int hHandle );
     virtual ~Bitmap();

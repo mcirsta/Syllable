@@ -628,7 +628,7 @@ void VideoView::HandleMessage( Message *msg )
 		try
 		{
 			slot.image.reset( new Bitmap( slot.w, slot.h, CS_RGB32,
-				Bitmap::SHARE_FRAMEBUFFER | Bitmap::NO_ALPHA_CHANNEL ) );
+				Bitmap::SHARE_FRAMEBUFFER | Bitmap::NO_ALPHA_CHANNEL | Bitmap::PREALLOCATE ) );
 		}
 		catch( ... ) { s->stats.error = -ENOMEM; }
 		s->allocate = -1;
