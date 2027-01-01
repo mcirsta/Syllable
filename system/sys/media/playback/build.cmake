@@ -52,6 +52,7 @@ function(add_playback)
                 DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o ${libs} ${audio_lib} ${tools}/check-playback-elf.sh VERBATIM)
             add_custom_target(playback DEPENDS ${product})
             set(client ${out}/playcheck)
+            set(format_test ${out}/formats)
             set(link -pie -fPIE ${product} ${audio_lib})
         else()
             # FFmpeg's i386 NASM objects contain absolute references.
@@ -62,13 +63,19 @@ function(add_playback)
                 DEPENDS ${build}/engine.o ${build}/audio.o ${out}/video.o VERBATIM)
             add_custom_target(playback_native DEPENDS ${product})
             set(client ${out}/playfast)
+            set(format_test ${out}/formatfast)
             set(link -DPLAYBACK_NATIVE -isystem ${sdk}/include ${SYLLABLE_NO_PIE} -Wl,-z,text,--gc-sections ${product} ${libs} ${audio_lib})
         endif()
         add_custom_command(OUTPUT ${client}
             COMMAND ${cc} ${tests}/playback.cpp ${link} -o ${client}
             COMMAND ${SYLLABLE_STRIP} ${client}
             DEPENDS ${tests}/playback.cpp ${headers}/media/playback.h ${headers}/media/video.h ${product} ${libs} VERBATIM)
+        add_custom_command(OUTPUT ${format_test}
+            COMMAND ${cc} ${tests}/formats.cpp ${link} -o ${format_test}
+            COMMAND ${SYLLABLE_STRIP} ${format_test}
+            DEPENDS ${tests}/formats.cpp ${headers}/media/playback.h ${headers}/media/video.h ${product} ${libs} VERBATIM)
     endforeach()
+    add_custom_target(format_checks DEPENDS ${out}/formats ${out}/formatfast)
     add_custom_target(playback_checks DEPENDS ${out}/playcheck ${out}/playfast)
 
     set(view ${out}/libvideoview.so.1)

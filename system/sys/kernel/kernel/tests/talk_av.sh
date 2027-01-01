@@ -1,4 +1,4 @@
-# Stages 3D to 3F only. Never called by the normal test suite.
+# Stages 3D to 3G only. Never called by the normal test suite.
 . "${talk%/*}/desktop.sh"
 if [ "$VIDEO_MODE" = mix ] || [ "$VIDEO_MODE" = hda ] || [ "$VIDEO_MODE" = hda-long ]; then
     say '/boot/pcm /dev/audio/hda_*_pcm; echo pcm$((42+$?))\n'
@@ -8,6 +8,11 @@ if [ "$VIDEO_MODE" = mix ]; then
     say '/boot/mixcheck --hda; echo mixend$((42+$?))\n'
     expect 'mixend42' 120
     VIDEO_MODE=hda
+fi
+if [ "$VIDEO_MODE" = formats ]; then
+    say '/boot/pixels && /boot/formats && /boot/formatfast; echo codecs$((42+$?))\n'
+    expect 'codecs42' 240
+    VIDEO_MODE=player
 fi
 start_server
 if [ "$VIDEO_MODE" = player ]; then

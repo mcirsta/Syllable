@@ -46,7 +46,13 @@ static void controls( MPWindow *win )
 		Locked lock( win );
 		win->Files( { "/boot/multi.mkv" } );
 	}
-	EXPECT( view->Stats().displayed > 0 );
+	EXPECT( view->Stats().displayed > 0 || view->Stats().finished );
+	if( !view->Stats().displayed )
+	{
+		auto s = view->Stats();
+		printf( "player startup error=%d,%d converted=%d dropped=%d\n", s.error, s.audio.error, s.converted, s.dropped );
+		_exit( 1 );
+	}
 	auto info = view->Info();
 	CHECK( info.video == 0 && info.audio == 1 && info.tracks.size() == 3 );
 	CHECK( info.tracks[2].language == "deu" && info.title == "Syllable tracks" && info.durationUs > 1900000 );
@@ -165,6 +171,9 @@ int main( int argc, char **argv )
 	controls( win );
 	for( auto path : { "/boot/sample.mp4", "/boot/hd.mp4", "/boot/fullhd.mp4" } )
 		bench( win, path );
+	if( access( "/boot/g-hd-vp9.webm", R_OK ) == 0 )
+		for( auto path : { "/boot/g-hd-vp9.webm", "/boot/g-hd-hevc.mp4", "/boot/g-hd-main10.mp4" } )
+			bench( win, path );
 	std::unique_ptr<AudioOutput> second( timed ? AudioOutput::Shared( "/run/audio-test" ) : nullptr );
 	auto other = new MPWindow( Rect( 30,440,669,619 ), settings, second.get() );
 	other->Show();
