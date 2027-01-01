@@ -948,6 +948,27 @@ static uint32 sys_mmap2( uint32 nAddress, uint32 nSize, int nProtection, int nFl
 	return ( nMapped );
 }
 
+/* mremap of an entire private anonymous mapping. No fixed target or alias. */
+static uint32 sys_linux_mremap( uint32 nAddress, uint32 nOldSize, uint32 nNewSize, uint32 nFlags )
+{
+	const uint32 nMayMove = 1;
+	uintptr_t nResult = nAddress;
+	status_t nError;
+
+	if ( ( nFlags & ~nMayMove ) || ( nAddress & ~PAGE_MASK ) || !nOldSize || !nNewSize )
+		return ( -EINVAL );
+	if ( nOldSize > PAGE_MASK || nNewSize > AREA_LAST_USER_ADDRESS - AREA_FIRST_USER_ADDRESS + 1 )
+		return ( -ENOMEM );
+	nOldSize = ( nOldSize + PAGE_SIZE - 1 ) & PAGE_MASK;
+	nNewSize = ( nNewSize + PAGE_SIZE - 1 ) & PAGE_MASK;
+	if ( !linux_is_user_range( nAddress, nOldSize ) )
+		return ( -EFAULT );
+	nError = resize_mapping( &nResult, nOldSize, nNewSize, nFlags & nMayMove );
+	if ( nError < 0 )
+		return ( nError );
+	return ( nResult );
+}
+
 /** munmap(): of whole mappings, parts of them and several at once */
 static int sys_linux_munmap( uint32 nAddress, uint32 nSize )
 {
@@ -2980,9 +3001,7 @@ static const void *const g_apLinuxCalls[] = {
 	[148] = sys_fsync,	// fdatasync: as fsync, which writes one file
 	[158] = sys_sched_yield,
 	[162] = sys_linux_nanosleep,
-	/* musl probes mremap when growing a large allocation. Return
-	 * ENOSYS so realloc can allocate and copy without a log per probe. */
-	[163] = linux_nosys,
+	[163] = sys_linux_mremap,
 	[168] = sys_linux_poll,
 	[172] = sys_linux_prctl,
 	[173] = _sys_linux_rt_sigreturn,

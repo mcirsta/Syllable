@@ -116,10 +116,9 @@ and FXSR disabled. The i686 desktop launched MediaPlayer from FileBrowser
 for MP3 and WebM. The Dock, application view and folder checks passed.
 Image and user instruction checks passed on both Release profiles and
 the SSE2 diagnostic build. Kernel instruction, hello and memory tests
-passed on both Release profiles. Large reallocations in the format
-checks exercised musl's allocate-and-copy fallback. The kernel now
-returns ENOSYS explicitly for mremap, as it does for other expected
-probes. Actual remapping remains open in [item 4](open-items.md).
+passed on both Release profiles. The Stage 3G measurements used musl's
+allocate-and-copy fallback. The kernel subsequently gained
+[private memory resizing](mremap.md).
 
 Standalone audio yielded 96,000 output frames each. S16 WAV and FLAC
 gave matching PCM digests. Both MPEG clips produced 150 pictures and

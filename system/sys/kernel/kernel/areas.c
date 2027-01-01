@@ -607,10 +607,10 @@ static int alloc_area_page_tables( MemArea_s *psArea, uintptr_t nStart, uintptr_
 	uintptr_t nFirstPTE = nStart >> PAGE_SHIFT;
 	uintptr_t nLastPTE = nEnd >> PAGE_SHIFT;
 	
-	/* Allocate page tables */
-	for ( uintptr_t i = nFirstPTE; i <= nLastPTE; ++i )
+	/* Reserve all tables before publishing any entries. On failure the
+	 * first and last tables may still belong to neighbouring areas. */
+	for ( uintptr_t nDir = nStart >> PGDIR_SHIFT; nDir <= ( nEnd >> PGDIR_SHIFT ); ++nDir )
 	{
-		uintptr_t nDir = i >> ( PGDIR_SHIFT - PAGE_SHIFT );
 		uint32_t *pDir = ( uint32_t * )PGD_PAGE( psCtx->mc_pPageDir[nDir] );
 		if ( NULL == pDir )
 		{
@@ -618,7 +618,8 @@ static int alloc_area_page_tables( MemArea_s *psArea, uintptr_t nStart, uintptr_
 			pDir = ( uint32_t * )get_free_page( MEMF_CLEAR );
 			if ( pDir == NULL )
 			{
-				printk( "Error: alloc_area_page_tables() out of memory\n" );
+				if ( nDir > ( nStart >> PGDIR_SHIFT ) )
+					free_area_page_tables( psArea, nStart, ( nDir << PGDIR_SHIFT ) - 1, nStart > psArea->a_nStart );
 				return ( -ENOMEM );
 			}
 			PGD_VALUE( psCtx->mc_pPageDir[nDir] ) = MK_PGDIR( ( uint32_t )pDir );
@@ -633,7 +634,11 @@ static int alloc_area_page_tables( MemArea_s *psArea, uintptr_t nStart, uintptr_
 				}
 			}
 		}
-		kassertw( pDir != NULL );
+	}
+	for ( uintptr_t i = nFirstPTE; i <= nLastPTE; ++i )
+	{
+		uintptr_t nDir = i >> ( PGDIR_SHIFT - PAGE_SHIFT );
+		uint32_t *pDir = ( uint32_t * )PGD_PAGE( psCtx->mc_pPageDir[nDir] );
 		pDir[i % 1024] = ( uintptr_t )( g_sSysBase.ex_pNullPage ) | PTE_PRESENT;
 		if ( ( psArea->a_nProtection & ( AREA_KERNEL | AREA_READ ) ) == AREA_READ )
 			pDir[i % 1024] |= PTE_USER;
@@ -1108,7 +1113,6 @@ status_t resize_area( area_id hArea, size_t nNewSize, bool bAtomic )
 		nError = alloc_area_page_tables( psArea, psArea->a_nEnd + 1, psArea->a_nStart + nNewSize - 1 );
 		if ( nError < 0 )
 		{
-			free_area_page_tables( psArea, psArea->a_nEnd + 1, psArea->a_nStart + nNewSize - 1, true );
 			goto error2;
 		}
 		if ( psArea->a_nLockMode == AREA_FULL_LOCK )
@@ -1492,6 +1496,7 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig )
 		}
 		memcpy( psNewArea->a_zName, psOldArea->a_zName, sizeof( psNewArea->a_zName ) );
 		psNewArea->a_nLockMode = psOldArea->a_nLockMode;
+		psNewArea->a_bAnonymousMap = psOldArea->a_bAnonymousMap;
 		psNewArea->a_bBorrowed = psOldArea->a_bBorrowed || ( psOldArea->a_nProtection & AREA_SHARED );
 		psNewArea->a_psFile = psOldArea->a_psFile;
 		psNewArea->a_nFileOffset = psOldArea->a_nFileOffset;
@@ -3250,6 +3255,117 @@ static MemContext_s *lock_own_mem_context( uintptr_t nStart, size_t nSize )
 	return ( psCtx );
 }
 
+static pte_t *mapping_entry( MemContext_s *psCtx, uintptr_t nAddr )
+{
+	pgd_t *pPgd = pgd_offset( psCtx, nAddr );
+	return pte_offset( pPgd, nAddr );
+}
+
+/* Stop user access on every CPU before releasing or transferring pages.
+ * Faults wait on the area table. Non-present entries may own swap slots. */
+static bool revoke_mapping( MemArea_s *psArea, uintptr_t nStart )
+{
+	for ( uintptr_t nAddr = nStart; nAddr <= psArea->a_nEnd; nAddr += PAGE_SIZE )
+	{
+		pte_t *pEntry = mapping_entry( psArea->a_psContext, nAddr );
+		if ( PTE_ISPRESENT( *pEntry ) )
+			pte_clear_bits( pEntry, PTE_USER );
+	}
+	if ( flush_tlb_global() )
+		return true;
+	protect_area_pages( psArea );
+	return false;
+}
+
+static status_t move_mapping( MemArea_s *psArea, size_t nNewSize, uintptr_t *pnAddress )
+{
+	MemContext_s *psCtx = psArea->a_psContext;
+	flags_t nAccess = psArea->a_nProtection & AREA_FULL_ACCESS;
+	uintptr_t nNew = find_unmapped_area( psCtx, AREA_ANY_ADDRESS, nNewSize, 0 );
+	if ( nNew < AREA_FIRST_USER_ADDRESS || nNew > AREA_LAST_USER_ADDRESS - ( nNewSize - 1 ) )
+		return ( -ENOMEM );
+
+	/* Reserve the destination, including every page table, before
+	 * changing the old mapping. Its tail already maps the zero page. */
+	MemArea_s *psNew = do_create_area( psCtx, nNew, nNewSize, nNewSize, true, nAccess | AREA_ANY_ADDRESS, AREA_NO_LOCK );
+	if ( !psNew )
+		return ( -ENOMEM );
+	strcpy( psNew->a_zName, "mmap" );
+	psNew->a_bAnonymousMap = true;
+	if ( !revoke_mapping( psArea, psArea->a_nStart ) )
+	{
+		put_area( psNew );
+		return ( -EAGAIN );
+	}
+
+	/* A move transfers ownership, including COW and swap state. Never
+	 * turn a read-only COW entry into a writable one here. */
+	for ( uintptr_t nAddr = psArea->a_nStart; nAddr <= psArea->a_nEnd; nAddr += PAGE_SIZE )
+	{
+		pte_t *pOld = mapping_entry( psCtx, nAddr );
+		pte_t sEntry = *pOld;
+		PTE_VALUE( *pOld ) = 0;
+		if ( PTE_ISPRESENT( sEntry ) && ( nAccess & AREA_READ ) )
+			PTE_VALUE( sEntry ) |= PTE_USER;
+		*mapping_entry( psCtx, nNew + ( nAddr - psArea->a_nStart ) ) = sEntry;
+	}
+	put_area( psArea );
+	*pnAddress = nNew;
+	return ( 0 );
+}
+
+/* Called with page-aligned lengths. Keep validation, the decision to
+ * move, and the change together under the same address-space lock. */
+status_t resize_mapping( uintptr_t *pnAddress, size_t nOldSize, size_t nNewSize, bool bMayMove )
+{
+	uintptr_t nStart = *pnAddress;
+	MemContext_s *psCtx = lock_own_mem_context( nStart, nOldSize );
+	int nIndex = find_area( psCtx, nStart );
+	MemArea_s *psArea = nIndex < 0 ? NULL : psCtx->mc_apsAreas[nIndex];
+	status_t nError = -EFAULT;
+
+	if ( !psArea || psArea->a_nStart != nStart || psArea->a_nEnd != nStart + nOldSize - 1 )
+		goto out;
+	nError = -EINVAL;
+	if ( !psArea->a_bAnonymousMap || psArea->a_bDeleted || psArea->a_bBorrowed ||
+	     psArea->a_psFile || psArea->a_psOps || !area_can_be_split( psArea ) ||
+	     DLIST_FIRST( &psArea->a_sGrants ) != NULL )
+		goto out;
+	nError = -EBUSY;
+	if ( atomic_read( &psArea->a_nRefCount ) != 1 )
+		goto out;
+
+	nError = 0;
+	if ( nNewSize < nOldSize )
+	{
+		uintptr_t nOldEnd = psArea->a_nEnd;
+		uintptr_t nTail = nStart + nNewSize;
+		if ( !revoke_mapping( psArea, nTail ) )
+		{
+			nError = -EAGAIN;
+			goto out;
+		}
+		psArea->a_nEnd = psArea->a_nMaxEnd = nTail - 1;
+		free_area_pages( psArea, nTail, nOldEnd );
+		free_area_page_tables( psArea, nTail, nOldEnd, true );
+	}
+	else if ( nNewSize > nOldSize )
+	{
+		uintptr_t nLimit = psArea->a_psNext ? psArea->a_psNext->a_nStart : AREA_LAST_USER_ADDRESS + 1U;
+		if ( nNewSize <= nLimit - nStart )
+		{
+			nError = alloc_area_page_tables( psArea, nStart + nOldSize, nStart + nNewSize - 1 );
+			if ( nError == 0 )
+				psArea->a_nEnd = psArea->a_nMaxEnd = nStart + nNewSize - 1;
+		}
+		else
+			nError = bMayMove ? move_mapping( psArea, nNewSize, pnAddress ) : -ENOMEM;
+	}
+out:
+	UNLOCK( g_hAreaTableSema );
+	return ( nError );
+}
+
 /**
  * Maps new private memory into the calling process: zeroed, or with what a
  * file holds. What the program writes there is not written to the file.
@@ -3288,6 +3404,7 @@ status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bo
 	{
 		psArea = get_area_from_handle( hArea );
 		*pnAddress = psArea->a_nStart;
+		psArea->a_bAnonymousMap = psFile == NULL;
 		if ( ( nProtection & AREA_READ ) == 0 )
 		{
 			protect_area_pages( psArea );

@@ -83,6 +83,7 @@ struct _MemArea
 	atomic_t a_nIOPages;		/* Number of pages currently being loaded/swapped in or out. */
 	AreaGrants_s a_sGrants;
 	bool a_bBorrowed;
+	bool a_bAnonymousMap;	/* Private anonymous mmap, including inherited mappings. */
 	bool a_bDeleted;	/* True while waiting for pending IO on a deleted area */
 };
 
@@ -152,6 +153,7 @@ MemContext_s *clone_mem_context( MemContext_s *psOrig );
 void empty_mem_context( MemContext_s *psCtx );
 void delete_mem_context( MemContext_s *psCtx );
 
+status_t resize_mapping( uintptr_t *pnAddress, size_t nOldSize, size_t nNewSize, bool bMayMove );
 status_t map_memory( uintptr_t *pnAddress, size_t nSize, flags_t nProtection, bool bFixed, File_s *psFile, off_t nOffset, size_t nFileSize );
 status_t unmap_memory( uintptr_t nAddress, size_t nSize );
 status_t protect_memory( uintptr_t nAddress, size_t nSize, flags_t nProtection );
