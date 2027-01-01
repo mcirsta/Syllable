@@ -185,6 +185,15 @@ int do_exit( int nErrorCode )
 
 	psProc = psThread->tr_psProcess;
 
+#ifdef SYLLABLE_POLL_TIMINGS
+	for ( unsigned i = 0; i < 4 && i < psThread->tr_nLatePoll; ++i )
+	{
+		const PollTiming_s *ps = &psThread->tr_asLatePoll[i];
+		printk( "poll late=%u start=%Ld due=%Ld arm=%Ld sleep=%Ld timer=%Ld step=%Ld ready=%Ld dispatch=%Ld run=%Ld end=%Ld rc=%d\n",
+			psThread->tr_nLatePoll, ps->nStart, ps->nDeadline, ps->nArm, ps->nSleep,
+			ps->nTimer, ps->nTickStep, ps->nReady, ps->nDispatch, ps->nRun, ps->nEnd, ps->nResult );
+	}
+#endif
 	/* After exit_group() every thread ends with the code of the process,
 	 * also the ones that the call killed.
 	 */

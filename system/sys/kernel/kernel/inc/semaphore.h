@@ -88,6 +88,7 @@ struct _RWLock
 	RWWaiter_s *rw_psWaiters;
 };
 
+status_t lock_select_semaphore( sem_id hSema, bigtime_t nDeadline );
 void init_semaphores( void );
 void release_thread_semaphores( thread_id hThread );
 

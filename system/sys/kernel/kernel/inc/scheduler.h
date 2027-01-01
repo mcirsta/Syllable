@@ -84,6 +84,17 @@ struct _WaitQueue
 
 typedef DLIST_HEAD(, _Thread) ThreadList_s;
 
+#ifdef SYLLABLE_POLL_TIMINGS
+/* Monotonic microseconds. Keep a bounded history for correlation with
+ * device traces without console I/O during a wait or interrupt. */
+typedef struct
+{
+	bigtime_t nStart, nDeadline, nArm, nSleep, nTimer, nReady, nDispatch, nRun, nEnd;
+	bigtime_t nTickStep;
+	int nResult;
+} PollTiming_s;
+#endif
+
 struct _Thread
 {
 	DLIST_ENTRY(_Thread)	tr_psNext;	///< Link into thread lists
@@ -175,6 +186,11 @@ struct _Thread
 	   calls the bottom handlers with interrupts on (kernel/fault.c
 	   kernel_fault()) */
 	int tr_nIrqDepth;
+#ifdef SYLLABLE_POLL_TIMINGS
+	PollTiming_s tr_sPoll, tr_asLatePoll[4];
+	unsigned tr_nLatePoll;
+	bool tr_bPollSleeping;
+#endif
 #ifdef SYLLABLE_DEBUG_CHECKS
 	bigtime_t tr_nBlockStart;	/* When the wait for tr_hBlockSema began */
 	bool tr_bHungReported;	/* The watchdog reported this wait */

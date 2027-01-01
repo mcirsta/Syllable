@@ -2300,6 +2300,47 @@ static int linux_set_wait_sigmask( const sigset_t *psMask, size_t nSize )
 	return ( 1 );
 }
 
+/* Keep zero distinct from a finite deadline, even during setup.
+ * Round a fractional microsecond up and saturate huge time64 waits. */
+static bigtime_t poll_timeout( int64 nSeconds, int64 nNanos )
+{
+	if ( nSeconds < 0 || nNanos < 0 || nNanos >= 1000000000 )
+		return ( -EINVAL );
+	bigtime_t nMicros = ( nNanos + 999 ) / 1000;
+	if ( nSeconds > ( INFINITE_TIMEOUT - nMicros ) / 1000000 )
+		return ( INFINITE_TIMEOUT );
+	return ( nSeconds * 1000000 + nMicros );
+}
+
+#ifdef SYLLABLE_POLL_TIMINGS
+static void trace_poll( bigtime_t nDeadline, bigtime_t nTimeOut, int nResult )
+{
+	Thread_s *psThread = CURRENT_THREAD;
+	PollTiming_s *ps = &psThread->tr_sPoll;
+
+	ps->nEnd = get_system_time();
+	if ( nTimeOut > 0 && nDeadline != INFINITE_TIMEOUT && ps->nEnd - nDeadline >= 2000 )
+	{
+		ps->nStart = nDeadline - nTimeOut;
+		ps->nDeadline = nDeadline;
+		ps->nResult = nResult;
+		/* Keep the worst waits. Later moderate delays would otherwise
+		 * displace an underrun before the application exits. */
+		PollTiming_s *psMin = psThread->tr_asLatePoll;
+		for ( unsigned i = 1; i < 4; ++i )
+		{
+			PollTiming_s *psEntry = &psThread->tr_asLatePoll[i];
+			if ( psEntry->nEnd - psEntry->nDeadline < psMin->nEnd - psMin->nDeadline )
+				psMin = psEntry;
+		}
+		if ( ps->nEnd - nDeadline > psMin->nEnd - psMin->nDeadline )
+			*psMin = *ps;
+		psThread->tr_nLatePoll++;
+	}
+	*ps = (PollTiming_s){ 0 };
+}
+#endif
+
 static int linux_pselect( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, bigtime_t nTimeOut, const void *pSigArg )
 {
 	struct
@@ -2310,6 +2351,9 @@ static int linux_pselect( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd
 	int nMasked;
 	int nError;
 
+	if ( nTimeOut < 0 )
+		return ( -EINVAL );
+	bigtime_t nDeadline = nTimeOut == 0 ? 0 : get_resume_time( nTimeOut );
 	if ( pSigArg != NULL )
 	{
 		nError = memcpy_from_user( &sSigArg, pSigArg, sizeof( sSigArg ) );
@@ -2323,7 +2367,10 @@ static int linux_pselect( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd
 	{
 		return ( nMasked );
 	}
-	nError = do_select( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut );
+	nError = do_select( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nDeadline );
+#ifdef SYLLABLE_POLL_TIMINGS
+	trace_poll( nDeadline, nTimeOut, nError );
+#endif
 	if ( nMasked )
 	{
 		restore_wait_sigmask( nError == -EINTR );
@@ -2344,6 +2391,8 @@ static int sys_linux_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet,
 		{
 			return ( nError );
 		}
+		if ( anTime[0] < 0 || anTime[1] < 0 )
+			return ( -EINVAL );
 		nTimeOut = ( bigtime_t )anTime[0] * 1000000LL + anTime[1];
 	}
 	return ( linux_pselect( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut, NULL ) );
@@ -2362,7 +2411,7 @@ static int sys_linux_pselect6( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSe
 		{
 			return ( nError );
 		}
-		nTimeOut = ( bigtime_t )anTime[0] * 1000000LL + anTime[1] / 1000;
+		nTimeOut = poll_timeout( anTime[0], anTime[1] );
 	}
 	return ( linux_pselect( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut, pSigArg ) );
 }
@@ -2380,7 +2429,7 @@ static int sys_linux_pselect6_time64( int nMaxCnt, fd_set *psReadSet, fd_set *ps
 		{
 			return ( nError );
 		}
-		nTimeOut = anTime[0] * 1000000LL + anTime[1] / 1000;
+		nTimeOut = poll_timeout( anTime[0], anTime[1] );
 	}
 	return ( linux_pselect( nMaxCnt, psReadSet, psWriteSet, psExceptSet, nTimeOut, pSigArg ) );
 }
@@ -2389,7 +2438,7 @@ static int sys_linux_pselect6_time64( int nMaxCnt, fd_set *psReadSet, fd_set *ps
  * writing and "exceptions" (POLLPRI here). They cannot tell a hang-up or an
  * error, so POLLHUP and POLLERR never come.
  */
-static int linux_poll( struct linux_pollfd *pasUserFds, unsigned int nCount, bigtime_t nTimeOut )
+static int linux_poll( struct linux_pollfd *pasUserFds, unsigned int nCount, bigtime_t nDeadline )
 {
 	static const struct
 	{
@@ -2442,7 +2491,7 @@ static int linux_poll( struct linux_pollfd *pasUserFds, unsigned int nCount, big
 		if ( psFile == NULL )
 		{
 			pasFds[i].revents = LINUX_POLLNVAL;
-			nTimeOut = 0;	/* an answer is there already */
+			nDeadline = 0;	/* an answer is there already */
 			continue;
 		}
 		for ( j = 0; j < 3; ++j )
@@ -2461,7 +2510,7 @@ static int linux_poll( struct linux_pollfd *pasUserFds, unsigned int nCount, big
 		put_fd( psFile );
 	}
 
-	nError = wait_for_select_requests( pasRequests, nRequests, nTimeOut );
+	nError = wait_for_select_requests( pasRequests, nRequests, nDeadline );
 
 	/* the requests are in the order in which they were made above */
 	k = 0;
@@ -2513,6 +2562,9 @@ static int linux_poll( struct linux_pollfd *pasUserFds, unsigned int nCount, big
 
 static int linux_ppoll( struct linux_pollfd *pasFds, unsigned int nCount, bigtime_t nTimeOut, const sigset_t *psMask, size_t nSize )
 {
+	if ( nTimeOut < 0 )
+		return ( -EINVAL );
+	bigtime_t nDeadline = nTimeOut == 0 ? 0 : get_resume_time( nTimeOut );
 	int nMasked = linux_set_wait_sigmask( psMask, nSize );
 	int nError;
 
@@ -2520,7 +2572,10 @@ static int linux_ppoll( struct linux_pollfd *pasFds, unsigned int nCount, bigtim
 	{
 		return ( nMasked );
 	}
-	nError = linux_poll( pasFds, nCount, nTimeOut );
+	nError = linux_poll( pasFds, nCount, nDeadline );
+#ifdef SYLLABLE_POLL_TIMINGS
+	trace_poll( nDeadline, nTimeOut, nError );
+#endif
 	if ( nMasked )
 	{
 		restore_wait_sigmask( nError == -EINTR );
@@ -2546,7 +2601,7 @@ static int sys_linux_ppoll( struct linux_pollfd *pasFds, unsigned int nCount, co
 		{
 			return ( nError );
 		}
-		nTimeOut = ( bigtime_t )anTime[0] * 1000000LL + anTime[1] / 1000;
+		nTimeOut = poll_timeout( anTime[0], anTime[1] );
 	}
 	return ( linux_ppoll( pasFds, nCount, nTimeOut, psMask, nSize ) );
 }
@@ -2564,7 +2619,7 @@ static int sys_linux_ppoll_time64( struct linux_pollfd *pasFds, unsigned int nCo
 		{
 			return ( nError );
 		}
-		nTimeOut = anTime[0] * 1000000LL + anTime[1] / 1000;
+		nTimeOut = poll_timeout( anTime[0], anTime[1] );
 	}
 	return ( linux_ppoll( pasFds, nCount, nTimeOut, psMask, nSize ) );
 }

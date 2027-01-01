@@ -39,6 +39,7 @@
 
 #include <vfs/vfs.h>
 #include <inc/scheduler.h>
+#include <inc/semaphore.h>
 #include <inc/sysbase.h>
 #include <inc/areas.h>
 #include <kernel/bcache.h>
@@ -4906,7 +4907,7 @@ int stat_file( File_s *psFile, struct stat *psStat )
 	return ( cfs_rstat( psFile->f_psInode, psStat, true ) );
 }
 
-int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_t nTimeOut )
+int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_t nDeadline )
 {
 	sem_id hSyncSema;
 	int nError = 0;
@@ -4944,7 +4945,7 @@ int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_
 	}
 
     /*** Wait for one, or more of the request's to be satisfied	***/
-	nError = lock_semaphore( hSyncSema, 0, nTimeOut );
+	nError = lock_select_semaphore( hSyncSema, nDeadline );
 
 	if ( nError == -EWOULDBLOCK || nError == -ETIME )
 	{
@@ -4963,13 +4964,13 @@ int wait_for_select_requests( SelectRequest_s *pasRequests, int nCount, bigtime_
 /*****************************************************************************
  * NAME:
  * DESC:
- *	select() with the time to wait in microseconds. The sets are in
+ *	select() with a monotonic deadline in microseconds. The sets are in
  *	user memory. No more than FD_SETSIZE descriptors are looked at.
  * NOTE:
  * SEE ALSO:
  ****************************************************************************/
 
-int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, bigtime_t nTimeOut )
+int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExceptSet, bigtime_t nDeadline )
 {
 	fd_set *apsUserSets[3] = { psReadSet, psWriteSet, psExceptSet };
 	static const int anModes[3] = { SELECT_READ, SELECT_WRITE, SELECT_EXCEPT };
@@ -5011,7 +5012,7 @@ int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExc
 		}
 	}
 
-	if ( nRealCnt <= 0 && nTimeOut == INFINITE_TIMEOUT )
+	if ( nRealCnt <= 0 && nDeadline == INFINITE_TIMEOUT )
 	{
 		kerndbg( KERN_WARNING, "do_select(): Got request for 0 of %d descriptors with " "infinite timeout (read=%p)\n", nMaxCnt, psReadSet );
 	}
@@ -5045,7 +5046,7 @@ int do_select( int nMaxCnt, fd_set *psReadSet, fd_set *psWriteSet, fd_set *psExc
 		}
 	}
 
-	nError = wait_for_select_requests( pasRequests, nRealCnt, nTimeOut );
+	nError = wait_for_select_requests( pasRequests, nRealCnt, nDeadline );
 	if ( nError < 0 )
 	{
 		goto error;

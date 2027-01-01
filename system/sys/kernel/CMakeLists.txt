@@ -55,7 +55,11 @@ execute_process(COMMAND ${CMAKE_C_COMPILER} -m32 -march=i686 -mgeneral-regs-only
                 OUTPUT_VARIABLE LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 
 # Compiler settings shared by the kernel and its drivers.
+option(SYLLABLE_POLL_TIMINGS "Report late poll and select waits at thread exit" OFF)
 add_library(kernel_cflags INTERFACE)
+if(SYLLABLE_POLL_TIMINGS)
+    target_compile_definitions(kernel_cflags INTERFACE SYLLABLE_POLL_TIMINGS)
+endif()
 target_compile_definitions(kernel_cflags INTERFACE __KERNEL__)
 # Macros the Syllable GCC target predefines (gcc config/i386/syllable.h).
 target_compile_definitions(kernel_cflags INTERFACE __ATHEOS__ __SYLLABLE__ __INTEL__ _X86_)

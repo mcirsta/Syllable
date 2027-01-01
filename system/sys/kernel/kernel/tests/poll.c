@@ -155,6 +155,29 @@ int main( void )
 	nResult = pselect( 0, NULL, NULL, NULL, &sTime, NULL );
 	printf( "  pselect time limit: %d, waited %s\n", nResult, ( milliseconds() - nStart >= 190 ) ? "yes" : "no" );
 
+	/* A finite wait must still check ready descriptors at expiry.
+	 * Validate boundaries without imposing a maximum response time. */
+	sTime.tv_nsec = 1;
+	write( anPipe[1], "z", 1 );
+	nResult = ppoll( asFds, 1, &sTime, NULL );
+	printf( "  tiny wait ready: %d, read %d\n", nResult, !!( asFds[0].revents & POLLIN ) );
+	read( anPipe[0], &nResult, 1 );
+	sTime.tv_nsec = 0;
+	printf( "  zero wait empty: %d\n", ppoll( asFds, 1, &sTime, NULL ) );
+	sTime.tv_nsec = 1000000000;
+	nResult = ppoll( NULL, 0, &sTime, NULL );
+	printf( "  invalid ppoll: %d\n", nResult == -1 && errno == EINVAL );
+	nResult = pselect( 0, NULL, NULL, NULL, &sTime, NULL );
+	printf( "  invalid pselect: %d\n", nResult == -1 && errno == EINVAL );
+
+	/* Interrupt a finite wait with a pending, temporarily unmasked signal. */
+	kill( getpid(), SIGUSR1 );
+	sTime.tv_sec = 2;
+	sTime.tv_nsec = 0;
+	g_nSignal = 0;
+	nResult = ppoll( asFds, 1, &sTime, &sNone );
+	printf( "  finite interrupt: %d\n", nResult == -1 && errno == EINTR && g_nSignal == SIGUSR1 );
+
 	printf( "pseudo terminal\n" );
 	nMaster = open( "/dev/pty/mst/poll_test", O_RDWR | O_CREAT | O_NONBLOCK, 0600 );
 	nSlave = open( "/dev/pty/slv/poll_test", O_RDWR | O_NONBLOCK | O_NOCTTY );

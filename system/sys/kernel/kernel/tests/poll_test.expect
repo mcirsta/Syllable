@@ -17,6 +17,11 @@ with a signal mask
   ppoll: -1 Interrupted system call, signal 10, blocked again 1
   ppoll time limit: 0, waited yes
   pselect time limit: 0, waited yes
+  tiny wait ready: 1, read 1
+  zero wait empty: 0
+  invalid ppoll: 1
+  invalid pselect: 1
+  finite interrupt: 1
 pseudo terminal
   nothing typed: 0
   half a line: 0, its echo: 1

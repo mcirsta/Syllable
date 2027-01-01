@@ -855,9 +855,9 @@ static void lockorder_want_sema( sem_id hSema )
  * \author	Kurt Skauen (kurt@atheos.cx)
  *****************************************************************************/
 
-static status_t lock_semaphore_slow( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut );
+static status_t lock_semaphore_slow( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut, bool bAbsolute );
 
-status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
+static status_t lock_counted( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut, bool bAbsolute )
 {
 	if ( nTimeOut != 0 )
 		debug_might_sleep( "lock_semaphore()", false );
@@ -871,12 +871,27 @@ status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t n
 	{
 		return ( 0 );
 	}
-	return ( lock_semaphore_slow( hSema, nCount, nFlags, nTimeOut ) );
+	return ( lock_semaphore_slow( hSema, nCount, nFlags, nTimeOut, bAbsolute ) );
+}
+
+status_t lock_semaphore_ex( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
+{
+	return ( lock_counted( hSema, nCount, nFlags, nTimeOut, false ) );
+}
+
+/* The descriptor scan and registration have already consumed part of
+ * the caller's timeout. Still take an available token at expiry. */
+status_t lock_select_semaphore( sem_id hSema, bigtime_t nDeadline )
+{
+#ifdef SYLLABLE_POLL_TIMINGS
+	CURRENT_THREAD->tr_sPoll.nArm = get_system_time();
+#endif
+	return ( lock_counted( hSema, 1, 0, nDeadline, true ) );
 }
 
 /* lock_semaphore_ex() of a semaphore that is taken, that others wait for, or
  * that is none */
-static __attribute__(( noinline )) status_t lock_semaphore_slow( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut )
+static __attribute__(( noinline )) status_t lock_semaphore_slow( sem_id hSema, int nCount, uint32 nFlags, bigtime_t nTimeOut, bool bAbsolute )
 {
 	Thread_s *psMyThread = CURRENT_THREAD;
 	thread_id hMyThread = current_holder_id( psMyThread );
@@ -901,7 +916,7 @@ static __attribute__(( noinline )) status_t lock_semaphore_slow( sem_id hSema, i
 		bDumpStack = true;
 	}
 
-	nResumeTime = get_resume_time( nTimeOut );
+	nResumeTime = bAbsolute ? nTimeOut : get_resume_time( nTimeOut );
 
 	for ( ;; )
 	{
@@ -962,6 +977,12 @@ static __attribute__(( noinline )) status_t lock_semaphore_slow( sem_id hSema, i
 				wake_up_queue( true, psSema->ss_psWaitQueue, 0, false );
 				break;
 			}
+			if ( nTimeOut != INFINITE_TIMEOUT && get_system_time() >= nResumeTime )
+			{
+				sched_unlock();
+				nError = -ETIME;
+				break;
+			}
 			sWaitNode.wq_hThread = hMyThread;
 			psMyThread->tr_hBlockSema = hSema;
 #ifdef SYLLABLE_DEBUG_CHECKS
@@ -975,26 +996,32 @@ static __attribute__(( noinline )) status_t lock_semaphore_slow( sem_id hSema, i
 			}
 			else
 			{
-				if ( get_system_time() > nResumeTime )
+				psMyThread->tr_nState = TS_SLEEP;
+				sSleepNode.wq_bIsMember = false;
+				sSleepNode.wq_hThread = hMyThread;
+				sSleepNode.wq_nResumeTime = nResumeTime;
+#ifdef SYLLABLE_POLL_TIMINGS
+				if ( bAbsolute )
 				{
-					nError = -ETIME;
-					sched_unlock();
-					break;
+					psMyThread->tr_bPollSleeping = true;
+					psMyThread->tr_sPoll.nSleep = get_system_time();
+					psMyThread->tr_sPoll.nTimer = 0;
+					psMyThread->tr_sPoll.nTickStep = 0;
+					psMyThread->tr_sPoll.nReady = 0;
+					psMyThread->tr_sPoll.nDispatch = 0;
 				}
-				else
-				{
-					psMyThread->tr_nState = TS_SLEEP;
-					sSleepNode.wq_bIsMember = false;
-					sSleepNode.wq_hThread = hMyThread;
-					sSleepNode.wq_nResumeTime = nResumeTime;
-					add_to_sleeplist( false, &sSleepNode );
-				}
+#endif
+				add_to_sleeplist( false, &sSleepNode );
 			}
 			add_to_waitlist( false, &psSema->ss_psWaitQueue, &sWaitNode );
 			sched_unlock();
 			spinunlock_enable( sem_lock( hSema ), nFlg );
 
 			Schedule();
+#ifdef SYLLABLE_POLL_TIMINGS
+			if ( bAbsolute && nTimeOut != INFINITE_TIMEOUT )
+				psMyThread->tr_sPoll.nRun = get_system_time();
+#endif
 
 			nFlg = spinlock_disable( sem_lock( hSema ) );
 

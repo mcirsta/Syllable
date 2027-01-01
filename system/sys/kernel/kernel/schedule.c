@@ -581,6 +581,12 @@ void wake_up_sleepers( bigtime_t nCurTime )
 	nThisProc = get_processor_id();
 	sched_lock();
 
+#ifdef SYLLABLE_POLL_TIMINGS
+	/* Only the boot CPU advances system time and expires waits. */
+	static bigtime_t nLastTick;
+	bigtime_t nTickStep = nCurTime - nLastTick;
+	nLastTick = nCurTime;
+#endif
 	while ( g_psFirstSleeping != NULL && g_psFirstSleeping->wq_nResumeTime <= nCurTime )
 	{
 		Thread_s *psThread;
@@ -614,6 +620,13 @@ void wake_up_sleepers( bigtime_t nCurTime )
 			{
 				continue;
 			}
+#ifdef SYLLABLE_POLL_TIMINGS
+			if ( psThread->tr_bPollSleeping )
+			{
+				psThread->tr_sPoll.nTimer = nCurTime;
+				psThread->tr_sPoll.nTickStep = nTickStep;
+			}
+#endif
 			add_thread_to_ready( psThread );
 		}
 		else
@@ -1553,6 +1566,10 @@ void add_thread_to_ready( Thread_s *psThread )
 
 	if ( TS_READY != psThread->tr_nState )
 	{
+#ifdef SYLLABLE_POLL_TIMINGS
+		if ( psThread->tr_nState == TS_SLEEP && psThread->tr_bPollSleeping )
+			psThread->tr_sPoll.nReady = get_system_time();
+#endif
 		reset_thread_quantum( psThread );
 		psThread->tr_nState = TS_READY;
 
@@ -1963,6 +1980,13 @@ void DoSchedule( SysCallRegs_s* psRegs )
 		charge_thread( psPrev, nThisProc, nCurTime );
 	}
 
+#ifdef SYLLABLE_POLL_TIMINGS
+	if ( psNext->tr_bPollSleeping )
+	{
+		psNext->tr_sPoll.nDispatch = get_system_time();
+		psNext->tr_bPollSleeping = false;
+	}
+#endif
 	if ( psNext == psPrev )
 	{
 		sched_unlock();
