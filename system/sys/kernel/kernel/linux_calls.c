@@ -2980,6 +2980,9 @@ static const void *const g_apLinuxCalls[] = {
 	[148] = sys_fsync,	// fdatasync: as fsync, which writes one file
 	[158] = sys_sched_yield,
 	[162] = sys_linux_nanosleep,
+	/* musl probes mremap when growing a large allocation. Return
+	 * ENOSYS so realloc can allocate and copy without a log per probe. */
+	[163] = linux_nosys,
 	[168] = sys_linux_poll,
 	[172] = sys_linux_prctl,
 	[173] = _sys_linux_rt_sigreturn,
