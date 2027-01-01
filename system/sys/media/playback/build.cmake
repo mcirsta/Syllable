@@ -90,6 +90,12 @@ function(add_playback)
         COMMAND ${SYLLABLE_STRIP} ${view}
         DEPENDS ${view_src} ${api} ${engine} ${SYLLABLE_LIBS}/lib/libsyllable.so.8 VERBATIM)
     add_custom_target(videoview DEPENDS ${view})
+    # No timing probes or sample buffers in the installed view library.
+    add_custom_target(pacing_checks
+        COMMAND ${gui} -pie -fPIE -DVIDEO_TIMINGS ${tests}/pacecheck.cpp
+            ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/videoview.cpp ${engine} ${gui_libs} -o ${out}/pacecheck
+        COMMAND ${SYLLABLE_STRIP} ${out}/pacecheck
+        DEPENDS videoview VERBATIM)
     foreach(name pixels videoref videotest)
         if(name STREQUAL pixels)
             set(source ${tests}/video_check.cpp)

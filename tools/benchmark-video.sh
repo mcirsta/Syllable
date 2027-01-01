@@ -1,5 +1,5 @@
 #!/bin/sh
-# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|outputs|outputs-vhd|release|associations|large]
+# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|outputs|outputs-vhd|pacing|pacing-vhd|release|associations|large]
 # vhd prepares a separate, disposable Hyper-V disk with both workloads.
 set -eu
 tests=$(dirname "$(readlink -f "$0")")/../system/sys/kernel/kernel/tests
@@ -9,14 +9,16 @@ mode=${3:-check}
 request=$mode
 desktop=OFF
 case "$request" in
-    outputs-vhd) mode=player-vhd ;;
+    outputs-vhd|pacing-vhd) mode=player-vhd ;;
+    pacing) mode=player ;;
     outputs) mode=player ;;
     stress-vhd) mode=formats-vhd ;;
     stress|release|large) mode=formats ;;
     associations) mode=formats; desktop=ON ;;
 esac
-case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], release, associations or large" >&2; exit 2 ;; esac
+case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], outputs[-vhd], pacing[-vhd], release, associations or large" >&2; exit 2 ;; esac
 set -- video_checks av_checks disk_image
+case "$request" in pacing*) set -- "$@" pacing_checks ;; esac
 case "$mode" in
     player|player-vhd|formats|formats-vhd) set -- "$@" player_checks ;;
     mix|vhd) set -- "$@" mixer_checks ;;
@@ -68,6 +70,11 @@ case "$request" in
         ;;
 esac
 case "$request" in
+    pacing|pacing-vhd)
+        set -- "$@" "$build/playback/pacecheck" "$samples/j-1280x720-60.mp4" \
+            "$samples/j-1920x1080-30.mp4" "$samples/j-1920x1080-60.mp4" "$samples/h-hd.mp4"
+        talk=talk_pacing.sh
+        ;;
     outputs|outputs-vhd)
         set -- "$@" "$samples/h-hd.mp4"
         talk=talk_audio_outputs.sh
@@ -86,6 +93,16 @@ afscp=$build/host/afscp
 if [ "$mode" = vhd ] || [ "$mode" = player-vhd ] || [ "$mode" = formats-vhd ]; then
     cp --sparse=always "$disk" "$dir/disk.img"
     sh "$tests/text_mode.sh" "$dir/disk.img"
+    # Fixed framebuffer guests expose only their boot mode. This edits
+    # the disposable test copy and leaves the installed image alone.
+    if [ "$request" = pacing-vhd ] && [ -n "${PACING_MODE:-}" ]; then
+        case "$PACING_MODE" in 1280x720|1920x1080) ;; *) echo "expected 1280x720 or 1920x1080" >&2; exit 2 ;; esac
+        export MTOOLS_SKIP_CHECK=1
+        boot="$dir/disk.img@@1M"
+        mcopy -i "$boot" ::/limine.conf "$dir/original.conf"
+        sed "/protocol: multiboot1/a\\    resolution: ${PACING_MODE}x32" "$dir/original.conf" > "$dir/limine.conf"
+        mcopy -o -i "$boot" "$dir/limine.conf" ::/limine.conf
+    fi
     for file do
         "$afscp" -o 17825792 "$dir/disk.img" put "$file" "/${file##*/}"
     done
@@ -96,4 +113,4 @@ IFS=';'
 cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
     -DPROGRAMS="$*" -DTALK="$talk" -DQEMU_ARGS="$args" -DDESKTOP="$desktop" -DTALK_ENV="VIDEO_MODE=$request" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
-grep -E '^(profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"
+grep -E '^(pace |profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) ' "$dir/run/run/test.out"

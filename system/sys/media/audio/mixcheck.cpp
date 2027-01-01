@@ -239,6 +239,31 @@ static void controls()
 	puts( "mix controls, conversion, short sound, starvation and client death passed" );
 }
 
+// Distinguish a missing producer from a device with no samples left.
+// Keep the peer supplied while one active stream stops sending.
+static void events()
+{
+	auto a = stream(), b = stream();
+	int hz = a->Open( 48000 );
+	CHECK( hz > 0 && b->Open( hz ) == hz );
+	AudioPosition p;
+	CHECK( !a->Write( samples, 17 ) && !a->Drain() && !a->Position( p ) );
+	CHECK( p.played == 17 && !p.underruns && !p.events.primes && p.events.drains == 1 );
+	CHECK( !a->Flush() && !a->Position( p ) && !p.events.drains && !p.events.primes );
+	CHECK( !a->Write( samples, 1536 ) && !b->Write( samples, 4096 ) );
+	CHECK( !b->Drain() && !a->Position( p ) );
+	printf( "isolated starvation device=%u starve=%u empty=%u primes=%u\n",
+	        p.events.deviceUnderruns, p.events.starvations, p.events.emptyStops, p.events.primes );
+	CHECK( p.played == 1536 && p.underruns == 1 && p.events.starvations == 1 && p.events.primes == 1 );
+	CHECK( !a->Write( samples, 2048 ) );
+	usleep( 150000 );
+	CHECK( !a->Position( p ) && p.played == 3584 && !p.queued );
+	CHECK( p.events.primes == 2 && p.underruns == 2 && p.events.starvations == 1 );
+	CHECK( !strcmp( path, testPath ) ? p.events.emptyStops == 1 : p.events.deviceUnderruns == 1 );
+	CHECK( !a->Flush() && !a->Position( p ) && !p.underruns && !p.events.primes );
+	puts( "events passed" );
+}
+
 static void bench( int count, int period, AudioOutput *direct = nullptr )
 {
 	Output clients[audio::limit];
@@ -274,20 +299,29 @@ static void bench( int count, int period, AudioOutput *direct = nullptr )
 	get_system_info( &before );
 	auto start = now();
 	go = true;
-	int gaps = 0;
+	unsigned gaps = 0;
+	AudioEvents events;
 	for( int i = 0; i < count; ++i )
 	{
 		threads[i].join();
 		CHECK( positions[i].played == unsigned( rate ) && !positions[i].queued );
 		gaps += positions[i].underruns;
+		auto &e = positions[i].events;
+		events.deviceUnderruns += e.deviceUnderruns;
+		events.starvations += e.starvations;
+		events.emptyStops += e.emptyStops;
+		events.primes += e.primes;
+		events.drains += e.drains;
 	}
 	auto elapsed = now()-start;
 	get_system_info( &after );
 	int64_t active = 0;
 	for( int i = 0; i < after.nCPUCount; ++i )
 		active += after.asCPUInfo[i].nActiveTime-before.asCPUInfo[i].nActiveTime;
-	printf( "mix %s n=%d period=%d ms=%.1f cpu=%.2f gaps=%d rate=%d setup_us=%lld\n", direct ? "direct" : "shared",
-	        count, period, elapsed/1e3, 100.0*active/(elapsed*after.nCPUCount), gaps, rate, (long long)( start-opened ) );
+	CHECK( gaps == events.deviceUnderruns + events.starvations + events.emptyStops );
+	printf( "mix %s n=%d period=%d ms=%.1f cpu=%.2f gaps=%u rate=%d setup_us=%lld device=%u starve=%u empty=%u primes=%u drains=%u\n", direct ? "direct" : "shared",
+	        count, period, elapsed/1e3, 100.0*active/(elapsed*after.nCPUCount), gaps, rate, (long long)( start-opened ),
+	        events.deviceUnderruns, events.starvations, events.emptyStops, events.primes, events.drains );
 	if( direct )
 		direct->Close();
 }
@@ -296,7 +330,7 @@ int main( int argc, char **argv )
 {
 	for( int i = 0; i < 8192; ++i )
 		samples[i] = i%2 ? -20000 : 20000;
-	if( ( argc == 2 && !strcmp( argv[1], "--video" ) ) ||
+	if( ( argc == 2 && ( !strcmp( argv[1], "--video" ) || !strcmp( argv[1], "--pace" ) ) ) ||
 	    ( ( argc == 2 || argc == 3 ) && !strcmp( argv[1], "--player" ) ) )
 	{
 		auto pid = server();
@@ -306,6 +340,8 @@ int main( int argc, char **argv )
 		{
 			if( !strcmp( argv[1], "--player" ) )
 				execl( "/boot/playercheck", "playercheck", "--mixed", argv[2], nullptr );
+			else if( !strcmp( argv[1], "--pace" ) )
+				execl( "/boot/pacecheck", "pacecheck", "--mixed", nullptr );
 			else
 				execl( "/boot/videotest", "videotest", "--mixed", nullptr );
 			_exit( 1 );
@@ -314,6 +350,17 @@ int main( int argc, char **argv )
 		CHECK( waitpid( child, &status, 0 ) == child );
 		stop( pid );
 		return status != 0;
+	}
+	if( argc == 2 && ( !strcmp( argv[1], "--events" ) || !strcmp( argv[1], "--events-timed" ) ) )
+	{
+		bool timed = !strcmp( argv[1], "--events-timed" );
+		pid_t pid = timed ? server() : -1;
+		if( !timed )
+			path = "/run/audio";
+		events();
+		if( timed )
+			stop( pid );
+		return 0;
 	}
 	if( argc == 2 && !strcmp( argv[1], "--select" ) )
 	{

@@ -22,6 +22,11 @@ static constexpr uint32_t resizeSlot = 0x56494401, present = 0x56494402, complet
                           opened = 0x56494404, retired = 0x56494405;
 static int64_t since( Clock::time_point t ) { return duration_cast<microseconds>( Clock::now() - t ).count(); }
 
+#ifdef VIDEO_TIMINGS
+// Linked only into the manual pacing test.
+void recordPresentation( int, int, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t );
+#endif
+
 struct VideoView::State
 {
 	struct Slot
@@ -31,6 +36,10 @@ struct VideoView::State
 		double ratio = 1;
 		int64_t pts = 0, frameUs = 0;
 	};
+#ifdef VIDEO_TIMINGS
+	Clock::time_point posted;
+	int64_t conversion;
+#endif
 	Slot slots[2];
 	int front = -1, pending = -1, allocate = -1;
 	int width = 0, height = 0;
@@ -342,6 +351,10 @@ struct VideoView::State
 				continue;
 			pending = back;
 			auto sent = Clock::now();
+#ifdef VIDEO_TIMINGS
+			posted = sent;
+			conversion = elapsed;
+#endif
 			if( !post( lock, present ) )
 				break;
 			ready( lock );
@@ -708,7 +721,13 @@ void VideoView::Paint( const Rect &update )
 	SetDrawingMode( DM_COPY );
 	if( GetFgColor() != Color32_s( 0,0,0,255 ) )
 		SetFgColor( 0,0,0 );
+#ifdef VIDEO_TIMINGS
+	auto submitted = Clock::now();
+#endif
 	GetWindow()->Sync();
+#ifdef VIDEO_TIMINGS
+	auto completed = Clock::now();
+#endif
 	lock.lock();
 	if( fresh )
 	{
@@ -717,6 +736,12 @@ void VideoView::Paint( const Rect &update )
 		if( !s->stats.displayed++ )
 			s->stats.firstUs = s->stats.lastUs;
 		s->stats.drawUs += since( start );
+#ifdef VIDEO_TIMINGS
+		auto us = []( auto t ) { return duration_cast<microseconds>( t ).count(); };
+		recordPresentation( dw, dh, s->conversion, us( start-s->posted ), us( completed-start ),
+		                    us( completed-submitted ), us( completed.time_since_epoch() ),
+		                    s->sound ? s->sound->Stats().timeUs-slot.pts : 0 );
+#endif
 		s->stats.positionUs = slot.pts;
 		s->stats.width = slot.w;
 		s->stats.height = slot.h;

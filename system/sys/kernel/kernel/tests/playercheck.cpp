@@ -5,6 +5,7 @@
 #include <syllable/threads.h>
 #include <signal.h>
 #include <util/application.h>
+#include <gui/desktop.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -291,6 +292,84 @@ static void cycles( MPWindow *win, int count )
 	}
 }
 
+static void transitions( MPWindow *win, Settings &settings, bool timed )
+{
+	auto v = win->screen;
+	{
+		Locked lock( win );
+		win->Files( { "/boot/h-hd.mp4" } );
+	}
+	EXPECT( v->Stats().displayed > 1 && v->Stats().audio.played > 10000 );
+	auto initial = v->Stats();
+	std::unique_ptr<AudioOutput> stream( timed ? AudioOutput::Shared( "/run/audio-test" ) : nullptr );
+	auto other = new MPWindow( Rect( 30,440,669,619 ), settings, stream.get() );
+	other->Show();
+	{
+		Locked lock( other );
+		other->Files( { "/boot/sample.m4a" } );
+	}
+	EXPECT( other->screen->Stats().audio.played && !other->screen->Stats().finished );
+	auto joined = v->Stats();
+	CHECK( joined.audio.device == other->screen->Stats().audio.device );
+	{
+		Locked lock( win );
+		win->MakeFocus();
+		win->ResizeBy( -120,-60 );
+	}
+	EXPECT( v->Stats().displayed > joined.displayed && v->Stats().width <= 520 );
+	Rect saved;
+	{
+		Locked lock( win );
+		saved = win->GetFrame();
+		win->Command( ToggleFull );
+		CHECK( win->GetFlags() & WND_NO_BORDER );
+	}
+	EXPECT( v->Stats().width > 520 && v->Stats().audio.played > joined.audio.played );
+	{
+		Locked lock( win );
+		win->Command( ToggleFull );
+		CHECK( win->GetFrame() == saved && !( win->GetFlags() & WND_NO_BORDER ) );
+		win->DesktopActivated( 0, false );
+	}
+	auto background = v->Stats();
+	usleep( 300000 );
+	auto hidden = v->Stats();
+	CHECK( hidden.audio.played > background.audio.played && hidden.displayed == background.displayed );
+	{
+		Locked lock( win );
+		win->DesktopActivated( 0, true );
+	}
+	EXPECT( v->Stats().displayed > hidden.displayed && v->Stats().positionUs > background.positionUs );
+	CHECK( other->screen->WaitForEnd( 10 ) );
+	auto peer = other->screen->Stats().audio;
+	CHECK( !peer.error && peer.rate == initial.audio.rate && peer.played == 2u*peer.rate && !peer.queued );
+	{
+		Locked lock( other );
+		other->screen->Close();
+		other->Hide();
+	}
+	CHECK( Desktop().MinimizeAll() >= 1 );
+	usleep( 120000 );
+	auto minimized = v->Stats();
+	usleep( 250000 );
+	auto later = v->Stats();
+	CHECK( later.audio.played > minimized.audio.played && later.converted <= minimized.converted+1 );
+	{
+		Locked lock( win );
+		win->MakeFocus();
+	}
+	EXPECT( v->Stats().displayed > later.displayed && v->Stats().positionUs > later.positionUs );
+	auto restored = v->Stats();
+	CHECK( !restored.audio.error && !restored.error && !restored.finished );
+	{
+		Locked lock( win );
+		win->Command( StopPlay );
+	}
+	EXPECT( v->Stats().finished );
+	printf( "transitions passed rate=%d peer=%llu shown=%d dropped=%d gaps=%u\n",
+	        peer.rate, (unsigned long long)peer.played, restored.displayed, restored.dropped, restored.audio.underruns );
+}
+
 int main( int argc, char **argv )
 {
 	setvbuf( stdout, nullptr, _IOLBF, 0 );
@@ -308,6 +387,11 @@ int main( int argc, char **argv )
 	printf( "player window_us=%lld\n", (long long)( now()-start ) );
 	usleep( 250000 );
 	const char *mode = argv[1+timed];
+	if( mode && !strcmp( mode, "--transitions" ) )
+	{
+		transitions( win, settings, timed );
+		_exit( 0 );
+	}
 	// Explicit only, on a disposable guest. Interrupt its activated mixer.
 	if( mode && !strcmp( mode, "--recover" ) )
 	{
