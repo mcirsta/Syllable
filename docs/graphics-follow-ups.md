@@ -131,6 +131,10 @@ timing changes alone do not justify another implementation.
   Prepare the shared PCM pages at open, account for the age of the device
   position and separate startup intervals from steady playback. Keep extra
   video pre-roll in the manual trace. Item 203 tracks late mixer wakeups.
+- [x] **[Stage 3O, poll deadlines and fresh frames](playback-deadlines.md)**.
+  Charge descriptor setup to the timeout, trace late waits on demand and
+  distinguish resize, repaint and new pictures. Keep scheduler policy and
+  video catch-up unchanged. Item 203 tracks delays after dispatch.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
