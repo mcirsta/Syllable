@@ -112,6 +112,9 @@ struct Stats
 	int64_t stall = 0, completed = 0;
 	int64_t lastPush = 0;
 	Metric next, conversion, lateDecode, latePaint, wake, ahead, behind;
+	// First video picture only. View worker writes, test reads after Close.
+	int64_t worker = 0, opened = 0, session = 0, decoded = 0;
+	int64_t allocating = 0, raster = 0, converted = 0;
 	int64_t start = 0, audioStart = 0, second = -1000;
 	int64_t prime = 0;
 	int primed = -1;

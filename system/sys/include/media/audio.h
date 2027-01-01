@@ -59,6 +59,9 @@ public:
 	virtual int Flush() = 0;
 	virtual int Drain() = 0;
 	virtual void Close() = 0;
+	// Optional borrowed POLLOUT handle for the two-period refill point.
+	// Valid only while open. Always recheck Position after waking.
+	virtual int RefillDescriptor() const { return -1; }
 };
 
 // Streaming S16 mono/stereo for simple PCM clients. Use a fresh converter

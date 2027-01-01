@@ -98,6 +98,10 @@ static pid_t server( int report = -1, bool real = false )
 	CHECK( pid >= 0 );
 	if( !pid )
 	{
+#ifdef MIX_TRACE
+		if( audio::reportPipe[0] >= 0 )
+			close( audio::reportPipe[0] );
+#endif
 		setpriority( PRIO_PROCESS, 0, -10 );
 		if( real )
 		{
@@ -346,10 +350,19 @@ int main( int argc, char **argv )
 	if( trace || ( argc == 2 && ( !strcmp( argv[1], "--video" ) || !strcmp( argv[1], "--pace" ) ) ) ||
 	    ( ( argc == 2 || argc == 3 ) && !strcmp( argv[1], "--player" ) ) )
 	{
+#ifdef MIX_TRACE
+		if( trace ) CHECK( !pipe( audio::reportPipe ) );
+#endif
 		auto pid = server( -1, trace && !strcmp( argv[1], "--trace" ) );
 		// In the disposable guest the private listener belongs to the test
 		// account. Only the player drops privileges, just before exec.
 #ifdef MIX_TRACE
+		char fd[16];
+		if( trace )
+		{
+			close( audio::reportPipe[1] );
+			snprintf( fd, sizeof fd, "%d", audio::reportPipe[0] );
+		}
 		bool user = trace && getenv( "PACE_USER" );
 		if( user )
 			CHECK( chown( testPath, 1000, 1000 ) == 0 );
@@ -364,14 +377,19 @@ int main( int argc, char **argv )
 #endif
 			if( !strcmp( argv[1], "--player" ) )
 				execl( "/boot/playercheck", "playercheck", "--mixed", argv[2], nullptr );
+#ifdef MIX_TRACE
 			else if( trace )
-				execl( "/boot/pacetrace", "pacetrace", "--mixed", nullptr );
+				execl( "/boot/pacetrace", "pacetrace", "--mixed", fd, nullptr );
+#endif
 			else if( !strcmp( argv[1], "--pace" ) )
 				execl( "/boot/pacecheck", "pacecheck", "--mixed", nullptr );
 			else
 				execl( "/boot/videotest", "videotest", "--mixed", nullptr );
 			_exit( 1 );
 		}
+#ifdef MIX_TRACE
+		if( trace ) close( audio::reportPipe[0] );
+#endif
 		int status;
 		CHECK( waitpid( child, &status, 0 ) == child );
 		stop( pid );

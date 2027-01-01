@@ -45,7 +45,10 @@ Assert-PlaybackLines 'phases startup=\d+ startup_slow=\d+ startup_max_ms=[\d.]+ 
 foreach ($clip in '1280x720p60 window','1280x720p60 full','1920x1080p30 full','1920x1080p60 full') {
     Assert-PlaybackLines "pace $clip .* error=0,0.*"
 }
-if ($Mode -ne 'bench') { Assert-PlaybackLines 'backlog .* audio_end_ms=\d+.*' 4 }
+if ($Mode -ne 'bench') {
+    Assert-PlaybackLines 'backlog .* audio_end_ms=\d+.*' 4
+    Assert-PlaybackLines 'startup fps=\d+ .* total_us=\d+' 4
+}
 if ($Mode -eq 'overload') {
     Assert-PlaybackLines "overload passed $audio"
     Assert-PlaybackLines 'backlog stall=1 .*' 4

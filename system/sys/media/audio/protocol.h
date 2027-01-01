@@ -4,6 +4,11 @@
 
 namespace audio
 {
+#ifdef MIX_TRACE
+// Private diagnostic mixer only. Notify the reporting process after
+// flushing each clip so two writers cannot interleave serial records.
+inline int reportPipe[2] = { -1, -1 };
+#endif
 constexpr int capacity = 4096, limit = 16;
 enum Operation : int { Open = 1, Push, Pause, Resume, Flush, Drain, Gain, Master, Sync };
 // Only Open uses the upper bits, leaving the hot Push message unchanged.

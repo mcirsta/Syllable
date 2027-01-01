@@ -124,7 +124,7 @@ struct Mixer
 {
 	os::AudioOutput &device;
 	Client clients[limit]{};
-	int rate = 0, period = 512, master = 100;
+	int rate = 0, period = 512, master = 100, refill = -1;
 	os::AudioPosition hw{};
 #ifdef MIX_TRACE
 	// Private benchmark mixer, one device session per clip. Keep console
@@ -139,19 +139,39 @@ struct Mixer
 		int64_t pollStart = 0, requested = 0, returned = 0;
 		int64_t gapBefore = -1, gapWait = -1, gapExcess = 0;
 		unsigned gapStep = 0;
+		int64_t lead = 0;
+		struct Gap
+		{
+			int64_t at, interval, before, wait, excess;
+			unsigned queued, step;
+			bool ready;
+		} gap[8]{};
+		bool irq = false;
+		unsigned waits = 0, signals = 0, expired = 0;
 		bool early = getenv( "PACE_EARLY" ) != nullptr;
 		void report( int period, int rate, unsigned gaps )
 		{
+			printf( "refill_irq enabled=%d waits=%u signals=%u expired=%u\n", irq, waits, signals, expired );
 			printf( "refills hz=%d period=%d low=%u below_period=%u late_us=%lld "
 			        "push_gap_us=%lld observe_gap_us=%lld advance=%llu leaps=%u gaps=%u empty=%u "
 			        "ready_at_gap=%u last_queue=%u last_gap_us=%lld gap_at_us=%lld push_age_us=%lld nice=%d early=%d "
-			        "gap_step=%u before_poll_us=%lld poll_us=%lld excess_us=%lld\n",
+			        "max_lead_us=%lld gap_step=%u before_poll_us=%lld poll_us=%lld excess_us=%lld\n",
 			        rate, period, low == UINT32_MAX ? 0 : low, late, (long long)wake,
 			        (long long)pushGap, (long long)observed, (unsigned long long)advance, jumps, gaps, empty,
 			        ready, prior, (long long)gapDelay, (long long)gapAt, (long long)lastAge,
-			        getpriority( PRIO_PROCESS, 0 ), early, gapStep, (long long)gapBefore,
+			        getpriority( PRIO_PROCESS, 0 ), early, (long long)lead, gapStep, (long long)gapBefore,
 			        (long long)gapWait, (long long)gapExcess );
+			for( unsigned i = 0; i < gaps && i < 8; ++i )
+			{
+				auto &g = gap[i];
+				printf( "gap id=%u at_us=%lld interval_us=%lld queue=%u step=%u ready=%d "
+				        "before_us=%lld wait_us=%lld excess_us=%lld\n",
+				        i+1, (long long)g.at, (long long)g.interval, g.queued, g.step, g.ready,
+				        (long long)g.before, (long long)g.wait, (long long)g.excess );
+			}
 			fflush( stdout );
+			if( reportPipe[1] >= 0 && write( reportPipe[1], "!", 1 ) != 1 )
+				_exit( 1 );
 			*this = {};
 		}
 	} timing;
@@ -174,6 +194,7 @@ struct Mixer
 #endif
 			device.Close();
 			rate = 0;
+			refill = -1;
 			hw = {};
 		}
 	}
@@ -197,6 +218,12 @@ struct Mixer
 					return rc;
 				rate = rc;
 				period = device.Period();
+				refill = device.RefillDescriptor();
+#ifdef MIX_TRACE
+				if( getenv( "PACE_TIMER" ) )
+					refill = -1;
+				timing.irq = refill >= 0;
+#endif
 			}
 			else if( selected >= 0 && selected != device.Device() )
 				return -EBUSY;
@@ -292,10 +319,14 @@ struct Mixer
 		{
 			timing.observed = std::max( timing.observed, hw.observedUs-previous.observedUs );
 			auto step = hw.played-previous.played;
+			// Compare device progress with elapsed guest time between samples.
+			auto lead = int64_t( step )*1000000/rate - ( hw.observedUs-previous.observedUs );
+			timing.lead = std::max( timing.lead, lead );
 			timing.advance = std::max( timing.advance, step );
 			timing.jumps += step > unsigned( period );
 			if( hw.underruns > old )
 			{
+				auto ready = timing.ready;
 				timing.empty += !hw.running && !hw.queued;
 				timing.prior = previous.queued;
 				timing.gapStep = step;
@@ -311,6 +342,10 @@ struct Mixer
 						++timing.ready;
 						break;
 					}
+				if( old < 8 )
+					timing.gap[old] = { timing.gapAt, timing.gapDelay, timing.gapBefore,
+					                    timing.gapWait, timing.gapExcess, timing.prior,
+					                    timing.gapStep, timing.ready != ready };
 			}
 		}
 		timing.pollStart = 0;
@@ -435,7 +470,7 @@ int run( int listener, os::AudioOutput &device )
 	{
 		if( !m.update() )
 			return 1;
-		pollfd fds[limit+1] = { { listener, POLLIN, 0 } };
+		pollfd fds[limit+2] = { { listener, POLLIN, 0 } };
 		Client *map[limit+1];
 		int count = 1;
 		int64_t time = now(), delay = -1;
@@ -472,11 +507,22 @@ int run( int listener, os::AudioOutput &device )
 		if( refresh && delay > 0 && m.hw.running && time > m.hw.observedUs )
 			delay = std::max<int64_t>( 0, delay - ( time-m.hw.observedUs ) );
 		timespec timeout{ long( delay/1000000 ), long( delay%1000000 )*1000 };
+		// The driver signals at two periods. A missing peer uses the
+		// lower one-period target, so arming it then would spin.
+		bool watch = m.refill >= 0 && delay > 0 && m.hw.running && target == 2*m.period;
+		if( watch )
+			fds[count] = { m.refill, POLLOUT, 0 };
 #ifdef MIX_TRACE
 		auto pollStart = now();
 #endif
-		int rc = ppoll( fds, count, delay < 0 ? nullptr : &timeout, nullptr );
+		int rc = ppoll( fds, count+watch, delay < 0 ? nullptr : &timeout, nullptr );
 #ifdef MIX_TRACE
+		if( watch )
+		{
+			++m.timing.waits;
+			m.timing.signals += rc > 0 && ( fds[count].revents & POLLOUT );
+			m.timing.expired += rc == 0;
+		}
 		if( refresh && m.hw.running )
 		{
 			m.timing.pollStart = pollStart;
@@ -496,6 +542,10 @@ int run( int listener, os::AudioOutput &device )
 			return 0;
 		if( refresh && !m.update() )
 			return 1;
+		// A backend with unconditional write readiness cannot provide
+		// a low-water event. Fall back to the deadline for this open.
+		if( watch && fds[count].revents && m.hw.running && m.hw.queued > unsigned( target ) )
+			m.refill = -1;
 		for( int i = 1; i < count; ++i )
 			if( fds[i].revents && map[i]->fd >= 0 )
 				m.receive( *map[i] );

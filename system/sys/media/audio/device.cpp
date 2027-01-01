@@ -33,6 +33,7 @@ class Direct final : public AudioOutput
 	}
 public:
 	~Direct() override { Close(); }
+	int RefillDescriptor() const override { return fd; }
 	int Device() const override { return active; }
 	int SelectDevice( int id ) override
 	{

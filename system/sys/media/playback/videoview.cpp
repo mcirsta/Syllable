@@ -207,12 +207,18 @@ struct VideoView::State
 
 	int run( const std::string &path )
 	{
+#ifdef PLAYBACK_TRACE
+		trace::stats.worker = trace::now();
+#endif
 		Playback decoder;
 		bool audible = options.paced && options.audio;
 		int rc = decoder.Open( path.c_str(), 0, audible ? Playback::Presentation : Playback::VideoOnly,
 		                       options.videoIndex, options.audioIndex, 0, &cancel );
 		if( rc < 0 )
 			return rc;
+#ifdef PLAYBACK_TRACE
+		trace::stats.opened = trace::now();
+#endif
 		std::unique_ptr<AudioSession> session;
 		bool audioFile = decoder.Info().video < 0;
 		if( audible && decoder.HasAudio() )
@@ -233,6 +239,9 @@ struct VideoView::State
 		Lock lock( mutex );
 		if( stop )
 			return 0;
+#ifdef PLAYBACK_TRACE
+		trace::stats.session = trace::now();
+#endif
 		info = decoder.Info();
 		stats.audioOnly = audioFile;
 		primed = tail = drained = false;
@@ -294,6 +303,7 @@ struct VideoView::State
 #endif
 			rc = options.frameLimit && count >= options.frameLimit ? 0 : decoder.Next( frame );
 #ifdef PLAYBACK_TRACE
+			if( !count ) trace::stats.decoded = trace::now();
 			trace::stats.next.add( since( readStart ) );
 			trace::stats.waits[trace::resumed.load()].add( since( readStart ) );
 #endif
@@ -396,6 +406,9 @@ struct VideoView::State
 				w = src.width;
 				h = src.height;
 			}
+#ifdef PLAYBACK_TRACE
+			if( count == 1 ) trace::stats.allocating = trace::now();
+#endif
 			int back = front == 0 ? 1 : 0;
 			auto &slot = slots[back];
 			if( !slot.image || slot.w != w || slot.h != h )
@@ -409,6 +422,9 @@ struct VideoView::State
 				if( interrupted() )
 					continue;
 			}
+#ifdef PLAYBACK_TRACE
+			if( count == 1 ) trace::stats.raster = trace::now();
+#endif
 			slot.ratio = double( src.width ) * src.aspectNum / ( double( src.height ) * src.aspectDen );
 			slot.pts = pts;
 			slot.frameUs = duration.count();
@@ -424,6 +440,7 @@ struct VideoView::State
 			if( rc < 0 )
 				return rc;
 #ifdef PLAYBACK_TRACE
+			if( count == 1 ) trace::stats.converted = trace::now();
 			trace::stats.conversion.add( elapsed );
 			if( trace::stats.conversion.count == 2 )
 				trace::stats.second = elapsed;
