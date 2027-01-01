@@ -130,7 +130,7 @@ struct Track
 	int64_t correction = 0;
 	bool started = false;
 
-	int Open( AVFormatContext *file, int stream, int threads )
+	int Open( AVFormatContext *file, int stream, int threads, bool defer = false )
 	{
 		if( stream < 0 )
 			return stream == -1 ? 0 : stream;
@@ -145,7 +145,7 @@ struct Track
 			return status;
 		codec->pkt_timebase = st->time_base;
 		codec->thread_count = threads;
-		return avcodec_open2( codec, decoder, nullptr );
+		return defer ? 0 : avcodec_open2( codec, decoder, nullptr );
 	}
 };
 }
@@ -161,6 +161,7 @@ struct Playback::Session
 	int capacity = maximum, peak = 0;
 	AVFrame *queue[maximum] = {};
 	int head = 0, count = 0, result = 0;
+	int opening = 0;
 	int64_t origin = 0, target = 0;
 	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
@@ -325,8 +326,11 @@ struct Playback::Session
 		if( audioStream < -1 )
 			return audioStream;
 		hasAudio = audioStream >= 0;
+		// FFmpeg creates its helpers in avcodec_open2. Open split video on
+		// its own worker so they inherit its priority, never the UI's.
+		bool defer = tracks == VideoOnly || tracks == Presentation;
 		if( tracks != AudioOnly )
-			status = video.Open( file, choose( AVMEDIA_TYPE_VIDEO, videoIndex ), threads );
+			status = video.Open( file, choose( AVMEDIA_TYPE_VIDEO, videoIndex ), threads, defer );
 		if( status >= 0 && ( tracks == Both || tracks == AudioOnly ) )
 			status = audio.Open( file, audioStream, 1 );
 		if( status < 0 )
@@ -354,22 +358,33 @@ struct Playback::Session
 		for( int i = 0; i < capacity; ++i )
 			if( !( queue[i] = av_frame_alloc() ) )
 				return AVERROR( ENOMEM );
-		return Start();
+		return Start( defer && video.codec );
 	}
 
-	int Start()
+	int Start( bool openVideo = false )
 	{
 		if( interrupted() )
 			return -ECANCELED;
 		finished = false;
 		stop = false;
 		result = 0;
+		opening = openVideo;
 		int error = pthread_create( &worker, nullptr, []( void *p ) -> void * {
 			Session *s = static_cast<Session *>( p );
 			if( s->tracks == AudioOnly )
 				setpriority( PRIO_PROCESS, 0, -10 );
 			else if( s->tracks == VideoOnly )
 				setpriority( PRIO_PROCESS, 0, 5 );
+			if( s->opening )
+			{
+				int rc = avcodec_open2( s->video.codec, nullptr, nullptr );
+				pthread_mutex_lock( &s->lock );
+				s->opening = rc;
+				pthread_cond_signal( &s->changed );
+				pthread_mutex_unlock( &s->lock );
+				if( rc < 0 )
+					return nullptr;
+			}
 			int status = s->Decode();
 			pthread_mutex_lock( &s->lock );
 			s->result = status;
@@ -379,7 +394,15 @@ struct Playback::Session
 			return nullptr;
 		}, this );
 		running = error == 0;
-		return -error;
+		if( !running || !openVideo )
+			return -error;
+		// Preserve synchronous Open errors. Seeks reuse the open codec.
+		pthread_mutex_lock( &lock );
+		while( opening > 0 )
+			pthread_cond_wait( &changed, &lock );
+		int status = opening;
+		pthread_mutex_unlock( &lock );
+		return status;
 	}
 
 	void Stop()
