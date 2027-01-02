@@ -12,6 +12,7 @@
 #include <thread>
 #ifdef MIX_TRACE
 #include <grp.h>
+#include <poll.h>
 #endif
 #include <signal.h>
 #include <sys/resource.h>
@@ -335,6 +336,9 @@ static void bench( int count, int period, AudioOutput *direct = nullptr, int sec
 	printf( "mix %s n=%d period=%d ms=%.1f cpu=%.2f gaps=%u rate=%d setup_us=%lld device=%u starve=%u empty=%u primes=%u drains=%u\n", direct ? "direct" : "shared",
 	        count, period, elapsed/1e3, 100.0*active/(elapsed*after.nCPUCount), gaps, rate, (long long)( start-opened ),
 	        events.deviceUnderruns, events.starvations, events.emptyStops, events.primes, events.drains );
+#ifdef MIX_TRACE
+	fflush( stdout );
+#endif
 	if( direct )
 		direct->Close();
 }
@@ -343,6 +347,25 @@ int main( int argc, char **argv )
 {
 	for( int i = 0; i < 8192; ++i )
 		samples[i] = i%2 ? -20000 : 20000;
+#ifdef MIX_TRACE
+	if( argc == 2 && !strcmp( argv[1], "--refill" ) )
+	{
+		CHECK( pipe( audio::reportPipe ) == 0 );
+		auto pid = server( -1, true );
+		close( audio::reportPipe[1] );
+		for( int count : { 1, 8 } )
+		{
+			bench( count, 512, nullptr, 5 );
+			pollfd fd{ audio::reportPipe[0], POLLIN, 0 };
+			char ack;
+			CHECK( poll( &fd, 1, 5000 ) == 1 && read( fd.fd, &ack, 1 ) == 1 && ack == '!' );
+		}
+		close( audio::reportPipe[0] );
+		stop( pid );
+		puts( "refill passed" );
+		return 0;
+	}
+#endif
 	bool trace = false;
 #ifdef MIX_TRACE
 	trace = argc == 2 && ( !strcmp( argv[1], "--trace" ) || !strcmp( argv[1], "--trace-timed" ) );

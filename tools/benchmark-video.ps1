@@ -47,6 +47,7 @@ foreach ($clip in '1280x720p60 window','1280x720p60 full','1920x1080p30 full','1
 }
 if ($Mode -ne 'bench') {
     Assert-PlaybackLines 'backlog .* audio_end_ms=\d+.*' 4
+    Assert-PlaybackLines 'mix_work polls=\d+ sockets=\d+ timeouts=\d+ requests=\d+ pushes=\d+ positions=\d+ published=\d+ writes=\d+ switches=\d+ cpu_us=\d+ cpu_per_write_us=[\d.]+' 4
     Assert-PlaybackLines 'startup fps=\d+ .* total_us=\d+' 4
 }
 if ($Mode -eq 'overload') {

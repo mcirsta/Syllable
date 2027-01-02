@@ -24,6 +24,38 @@ int64_t now()
 	return int64_t( t.tv_sec ) * 1000000 + t.tv_nsec / 1000;
 }
 
+#ifdef MIX_TRACE
+// One mixer thread. Sample CPU and voluntary switches only at the
+// session boundaries so the probe itself does not change the waits.
+struct Work
+{
+	unsigned polls = 0, sockets = 0, timeouts = 0, requests = 0, pushes = 0;
+	unsigned positions = 0, published = 0, writes = 0;
+	rusage start{};
+	static int64_t cpu( const rusage &u )
+	{
+		return ( u.ru_utime.tv_sec+u.ru_stime.tv_sec )*1000000LL + u.ru_utime.tv_usec+u.ru_stime.tv_usec;
+	}
+	void begin()
+	{
+		*this = {};
+		if( getrusage( RUSAGE_THREAD, &start ) )
+			_exit( 1 );
+	}
+	void report()
+	{
+		rusage end{};
+		if( getrusage( RUSAGE_THREAD, &end ) )
+			_exit( 1 );
+		auto elapsed = cpu( end )-cpu( start );
+		printf( "mix_work polls=%u sockets=%u timeouts=%u requests=%u pushes=%u positions=%u "
+		        "published=%u writes=%u switches=%ld cpu_us=%lld cpu_per_write_us=%.2f\n",
+		        polls, sockets, timeouts, requests, pushes, positions, published, writes,
+		        end.ru_nvcsw-start.ru_nvcsw, (long long)elapsed, writes ? double( elapsed )/writes : 0. );
+	}
+} work;
+#endif
+
 struct Span
 {
 	uint64_t start;
@@ -104,6 +136,9 @@ struct Client
 		t.advance( hw.played );
 		bool running = hw.running && t.count && t.spans[0].start <= hw.played;
 		auto &e = t.events;
+#ifdef MIX_TRACE
+		++work.published;
+#endif
 		clock->publish( { t.played, hw.observedUs, uint32_t( t.sent-t.played ),
 		                  e.deviceUnderruns + e.starvations + e.emptyStops, running, e } );
 	}
@@ -146,6 +181,8 @@ struct Mixer
 			unsigned queued, step;
 			bool ready;
 		} gap[8]{};
+		// In the registration control the PCM writer never signals POLLIN.
+		bool registerOnly = getenv( "PACE_REGISTER" ) != nullptr;
 		bool irq = false;
 		unsigned waits = 0, signals = 0, expired = 0;
 		bool early = getenv( "PACE_EARLY" ) != nullptr;
@@ -190,6 +227,7 @@ struct Mixer
 		if( rate && !streams() )
 		{
 #ifdef MIX_TRACE
+			work.report();
 			timing.report( period, rate, hw.underruns );
 #endif
 			device.Close();
@@ -220,9 +258,10 @@ struct Mixer
 				period = device.Period();
 				refill = device.RefillDescriptor();
 #ifdef MIX_TRACE
+				work.begin();
 				if( getenv( "PACE_TIMER" ) )
 					refill = -1;
-				timing.irq = refill >= 0;
+				timing.irq = refill >= 0 && !timing.registerOnly;
 #endif
 			}
 			else if( selected >= 0 && selected != device.Device() )
@@ -299,6 +338,10 @@ struct Mixer
 		if( c.bytes != sizeof( Request ) )
 			return;
 		c.bytes = 0;
+#ifdef MIX_TRACE
+		++work.requests;
+		work.pushes += c.request.op == Push;
+#endif
 		int rc = command( c );
 		if( c.clock )
 			c.publish( hw );
@@ -311,6 +354,7 @@ struct Mixer
 		bool running = hw.running;
 #ifdef MIX_TRACE
 		auto previous = hw;
+		work.positions += rate != 0;
 #endif
 		if( rate && device.Position( hw ) < 0 )
 			return false;
@@ -457,6 +501,7 @@ struct Mixer
 			timing.low = std::min( timing.low, hw.queued );
 			timing.late += hw.queued < unsigned( period );
 		}
+		++work.writes;
 #endif
 		return device.Write( out, period );
 	}
@@ -513,10 +558,17 @@ int run( int listener, os::AudioOutput &device )
 		if( watch )
 			fds[count] = { m.refill, POLLOUT, 0 };
 #ifdef MIX_TRACE
+		if( watch && m.timing.registerOnly )
+			fds[count].events = POLLIN;
 		auto pollStart = now();
 #endif
 		int rc = ppoll( fds, count+watch, delay < 0 ? nullptr : &timeout, nullptr );
 #ifdef MIX_TRACE
+		++work.polls;
+		work.timeouts += rc == 0;
+		if( rc > 0 )
+			for( int i = 1; i < count; ++i )
+				work.sockets += fds[i].revents != 0;
 		if( watch )
 		{
 			++m.timing.waits;
