@@ -8,6 +8,14 @@ case "$1" in
     *) exit 2 ;;
 esac
 case "${2:-short}" in
+    commands)
+        [ "$1" = device ] || exit 2
+        /boot/pcm /dev/audio/hda_*_pcm --commands
+        /boot/playercheck --commands
+        sleep 1
+        /boot/pcm /dev/audio/hda_*_pcm --stuck
+        echo "playback commands passed $1"
+        exit 0 ;;
     resume)
         [ "$1" = device ] || exit 2
         /boot/pcm /dev/audio/hda_*_pcm --suspend

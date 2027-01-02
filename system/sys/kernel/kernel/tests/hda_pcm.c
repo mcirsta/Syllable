@@ -44,7 +44,34 @@ int main( int argc, char **argv )
 	CHECK( ioctl( fd, HDA_SET_PERIOD, &period ) == 0 );
 	if( !( info.rates & HDA_48000 ) )
 		fmt.nSampleRate = 44100;
+	if( argc == 3 && !strcmp( argv[2], "--stuck" ) )
+	{
+		period = 128;
+		CHECK( !ioctl( fd, HDA_SET_PERIOD, &period ) );
+		CHECK( ioctl( fd, HDA_SET_FORMAT, &fmt ) < 0 && errno == EIO );
+		CHECK( !close( fd ) && open( argv[1], O_WRONLY ) < 0 && errno == EIO );
+		puts( "permanent codec failure bounded" );
+		return 0;
+	}
 	CHECK( ioctl( fd, HDA_SET_FORMAT, &fmt ) == 0 );
+	if( argc == 3 && !strcmp( argv[2], "--commands" ) )
+	{
+		CHECK( !ioctl( fd, HDA_CLEAR, NULL ) );
+		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm && !ioctl( fd, HDA_DRAIN, NULL ) );
+		CHECK( !ioctl( fd, HDA_POSITION, &pos ) && pos.played == 512 && !pos.queued );
+		puts( "late codec replies passed" );
+		CHECK( ioctl( fd, HDA_CLEAR, NULL ) < 0 && errno == EIO );
+		CHECK( ioctl( fd, HDA_POSITION, &pos ) < 0 && errno == EIO );
+		CHECK( write( fd, pcm, sizeof pcm ) < 0 && errno == EIO );
+		CHECK( !close( fd ) );
+		fd = open( argv[1], O_WRONLY );
+		CHECK( fd >= 0 && !ioctl( fd, HDA_SET_FORMAT, &fmt ) );
+		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm && !ioctl( fd, HDA_DRAIN, NULL ) );
+		CHECK( !ioctl( fd, HDA_POSITION, &pos ) && pos.played == 512 && !pos.queued && !pos.errors );
+		CHECK( !close( fd ) );
+		puts( "codec reopen and format retry passed" );
+		return 0;
+	}
 	CHECK( ioctl( fd, HDA_SET_PERIOD, &period ) < 0 && errno == EBUSY );
 	for( int i = 0; i < 5; ++i )
 		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm );

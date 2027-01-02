@@ -2,7 +2,7 @@
 # markers are mandatory even when the VM shut down successfully.
 param(
     [Parameter(Mandatory)][string]$Out,
-    [ValidateSet('bench','short','release','overload','soak','resume')][string]$Mode = 'short',
+    [ValidateSet('bench','short','release','overload','soak','resume','commands')][string]$Mode = 'short',
     [string]$Disk,
     [string]$VirtualBoxRunner,
     [switch]$VerifyOnly,
@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $audio = if ($VirtualBoxRunner -or $Device) { 'device' } else { 'timed' }
-if ($Mode -eq 'resume' -and $audio -ne 'device') { throw 'Resume needs a disposable HDA test guest' }
+if ($Mode -in 'commands','resume' -and $audio -ne 'device') { throw 'This mode needs a disposable HDA test guest' }
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 if (!$VerifyOnly) {
     if (!$Disk -or (Test-Path -LiteralPath $Out)) { throw 'Supply a disposable VHD and a new output directory' }
@@ -41,6 +41,27 @@ function Assert-PlaybackLines([string]$Pattern, [int]$Count = 1) {
     }
 }
 Assert-PlaybackLines 'playback_rc=0'
+if ($Mode -eq 'commands') {
+    Assert-PlaybackLines 'late codec replies passed'
+    Assert-PlaybackLines 'codec reopen and format retry passed'
+    Assert-PlaybackLines 'playing codec recovery passed .*'
+    Assert-PlaybackLines 'permanent codec failure bounded'
+    Assert-PlaybackLines 'playback commands passed device'
+    if ($kernel -notmatch 'HDA codec commands=\d+ irq=\d+ replies=\d+ max_us=\d+ resets=\d+ expired=7\b') {
+        throw 'Missing command measurements or unexpected timeout count'
+    }
+    foreach ($event in @('HDA test fault=1 pending=0 result=0', 'HDA test fault=2 pending=1 result=0',
+                         'HDA: codec recovered initial=1', 'HDA: codec recovery failed')) {
+        if ([regex]::Matches($kernel, $event).Count -ne 1) { throw "Expected one $event" }
+    }
+    if ([regex]::Matches($kernel, 'HDA: codec recovered initial=0').Count -ne 2 -or
+        [regex]::Matches($kernel, 'HDA test fault=3 pending=1 result=-\d+').Count -ne 3 -or
+        [regex]::Matches($kernel, 'HDA test fault=4 pending=1 result=-\d+').Count -ne 2) {
+        throw 'Unexpected codec retry count'
+    }
+    Write-Output "Verified codec timeout recovery in $Out"
+    return
+}
 if ($Mode -eq 'resume') {
     Assert-PlaybackLines 'paused suspend and reopen passed'
     Assert-PlaybackLines 'playing suspend and resume passed .*'

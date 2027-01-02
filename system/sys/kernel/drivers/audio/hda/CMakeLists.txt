@@ -8,3 +8,7 @@ option(SYLLABLE_HDA_RESUME_TEST "Interrupt paused and playing HDA streams on dis
 if(SYLLABLE_HDA_RESUME_TEST)
     target_compile_definitions(hda PRIVATE HDA_RESUME_TEST)
 endif()
+option(SYLLABLE_HDA_COMMAND_TEST "Inject HDA command faults on disposable guests" OFF)
+if(SYLLABLE_HDA_COMMAND_TEST)
+    target_compile_definitions(hda PRIVATE HDA_COMMAND_TEST HDA_TIMINGS)
+endif()

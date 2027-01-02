@@ -45,6 +45,12 @@
 
 static PCI_bus_s *g_psBus;
 
+#ifdef HDA_COMMAND_TEST
+/* Only the disposable single-controller test image runs this sequence.
+ * Discovery and normal release drivers never inject a fault. */
+enum { NO_FAULT, MISSED_WAKE, UNREAD_REPLY, MISSING_REPLY, STUCK_CODEC };
+#endif
+
 struct audio_device
 {
 	int nVendorID;
@@ -106,6 +112,19 @@ int hda_send_cmd( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nDirect
 	//printk( "Write pointer %x\n", nWp );
 	spinlock_saveflags( &psDriver->commandLock );
 	psDriver->sRirb.nCmds++;
+#ifdef HDA_TIMINGS
+	psDriver->codecTiming.sent = get_system_time();
+	++psDriver->codecTiming.commands;
+#endif
+#ifdef HDA_COMMAND_TEST
+	if( psDriver->fault >= MISSING_REPLY )
+	{
+		/* Leave one outstanding command with no hardware response. */
+		spinunlock_restoreflags( &psDriver->commandLock );
+		UNLOCK( psDriver->hLock );
+		return 0;
+	}
+#endif
 	psDriver->sCorb.pBuf[nWp] = nVal;
 	__asm__ volatile( "" ::: "memory" );
 	writew( nWp, psDriver->nBaseAddr + HDA_REG_CORBWP );
@@ -116,7 +135,7 @@ int hda_send_cmd( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nDirect
 	return( 0 );
 }
 
-void hda_update_rirb( HDAAudioDriver_s* psDriver )
+static void hda_update_rirb( HDAAudioDriver_s* psDriver )
 {
 	uint32 nWp = readb( psDriver->nBaseAddr + HDA_REG_RIRBWP );
 	uint32 nRp;
@@ -142,6 +161,12 @@ void hda_update_rirb( HDAAudioDriver_s* psDriver )
 		else if( psDriver->sRirb.nCmds && ( nValEx & 15 ) == psDriver->info.codec )
 		{
 			psDriver->sRirb.nCmds--;
+#ifdef HDA_TIMINGS
+			int64 elapsed = get_system_time() - psDriver->codecTiming.sent;
+			if( elapsed > psDriver->codecTiming.longest )
+				psDriver->codecTiming.longest = elapsed;
+			++psDriver->codecTiming.replies;
+#endif
 			psDriver->sRirb.nResult = nVal;
 			//printk( "Result %x\n", nVal );
 		}
@@ -149,26 +174,61 @@ void hda_update_rirb( HDAAudioDriver_s* psDriver )
 	}
 }
 
-uint32 hda_get_response( HDAAudioDriver_s* psDriver )
+/* One command at a time under hLock. A timeout describes the wait,
+ * not the controller. Check both the IRQ result and the response ring
+ * before abandoning this command. Never trust an overrun. */
+int hda_get_response( HDAAudioDriver_s *d, uint32 *value )
 {
-	for( ;; )
+	uint32 flags = spinlock_disable( &d->commandLock );
+	int rc = 0;
+	bool pending = d->sRirb.nCmds != 0;
+#ifdef HDA_COMMAND_TEST
+	if( d->fault == MISSED_WAKE )
+		pending = true;
+	int fault = d->fault, left = 0;
+#endif
+	if( !d->failed && pending )
 	{
-		uint32 flags = spinlock_disable( &psDriver->commandLock );
-		if( psDriver->failed || !psDriver->sRirb.nCmds )
+		rc = spinunlock_and_suspend_ex( d->response, &d->commandLock, flags, SEM_NOSIG, 50000 );
+		flags = spinlock_disable( &d->commandLock );
+		if( rc == -ETIME )
 		{
-			uint32 result = psDriver->sRirb.nResult;
-			spinunlock_enable( &psDriver->commandLock, flags );
-			return result;
-		}
-		if( spinunlock_and_suspend_ex( psDriver->response, &psDriver->commandLock, flags, SEM_NOSIG, 50000 ) < 0 )
-		{
-			spinlock_saveflags( &psDriver->commandLock );
-			psDriver->failed = true;
-			spinunlock_restoreflags( &psDriver->commandLock );
-			printk( "HDA: Timeout waiting for response!\n" );
-			return 0;
+#ifdef HDA_TIMINGS
+			++d->codecTiming.expired;
+#endif
+#ifdef HDA_COMMAND_TEST
+			left = d->sRirb.nCmds;
+			if( d->fault != STUCK_CODEC )
+				d->fault = NO_FAULT;
+#endif
+			uint8 status = readb( d->nBaseAddr + HDA_REG_RIRBSTS ) & RIRB_INT_MASK;
+			if( status )
+				writeb( status, d->nBaseAddr + HDA_REG_RIRBSTS );
+			if( status & RIRB_INT_OVERRUN )
+				d->failed = true;
+			if( !d->failed && d->sRirb.nCmds )
+				hda_update_rirb( d );
+			if( !d->sRirb.nCmds )
+				rc = 0;
 		}
 	}
+	if( d->failed || ( rc >= 0 && d->sRirb.nCmds ) )
+		rc = -EIO;
+	if( rc < 0 )
+		d->failed = true;
+	else if( value )
+		*value = d->sRirb.nResult;
+	spinunlock_enable( &d->commandLock, flags );
+#ifdef HDA_COMMAND_TEST
+	if( fault )
+	{
+		printk( "HDA test fault=%d pending=%d result=%d\n", fault, left, rc );
+		return rc;
+	}
+#endif
+	if( rc == -ETIME )
+		printk( "HDA: Timeout waiting for response!\n" );
+	return rc;
 }
 
 /* Streams */
@@ -179,14 +239,28 @@ static int hda_check_format( HDAAudioDriver_s *d, const HDAFormat_s *f )
 	return f->nChannels == 2 && f->nResolution == 16 && ( bit & d->info.rates ) ? 0 : -EINVAL;
 }
 
-status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int nChannels, int nSampleRate, int nResolution )
+static int program_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int nChannels, int nSampleRate )
 {
 	int nTimeout;
 	uint8 nVal;
 	uint32 nFormat = 0;
 	int i;
-	LOCK( psDriver->hLock );
-	
+#ifdef HDA_TIMINGS
+	++psDriver->codecTiming.resets;
+#endif
+#ifdef HDA_COMMAND_TEST
+	/* The first writer sets format, then issues two CLEARs. The next
+	 * writer exercises a lost initial command. */
+	spinlock_saveflags( &psDriver->commandLock );
+	if( psDriver->testStep < 4 )
+	{
+		++psDriver->testStep;
+		psDriver->fault = psDriver->testStep <= 2 ? psDriver->testStep : MISSING_REPLY;
+	}
+	else if( psDriver->testStep == 5 && psStream->periodFrames == 128 )
+		psDriver->fault = STUCK_CODEC;
+	spinunlock_restoreflags( &psDriver->commandLock );
+#endif
 	/* Stream format */
 	if( nSampleRate == 44100 )
 		nFormat = 0x4000;
@@ -209,7 +283,7 @@ status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int 
 	while( !( ( nVal = readb( psStream->nIoBase + HDA_REG_SD_CTL ) ) & SD_CTL_STREAM_RESET ) && --nTimeout )
 	;
 	
-	if( !nTimeout ) { UNLOCK( psDriver->hLock ); return -EIO; }
+	if( !nTimeout ) return -EIO;
 	nVal &= ~SD_CTL_STREAM_RESET;
 	writeb( nVal, psStream->nIoBase + HDA_REG_SD_CTL );
 	
@@ -217,7 +291,7 @@ status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int 
 	while( ( ( nVal = readb( psStream->nIoBase + HDA_REG_SD_CTL ) ) & SD_CTL_STREAM_RESET ) && --nTimeout )
 	;
 	
-	if( !nTimeout ) { UNLOCK( psDriver->hLock ); return -EIO; }
+	if( !nTimeout ) return -EIO;
 
 	/* Stream tag */
 	writel( ( readl( psStream->nIoBase + HDA_REG_SD_CTL ) &~ SD_CTL_STREAM_TAG_MASK )
@@ -239,17 +313,20 @@ status_t hda_set_format( HDAAudioDriver_s* psDriver, HDAStream_s* psStream, int 
 	writeb( SD_INT_MASK, psStream->nIoBase + HDA_REG_SD_STS );
 	
 	/* Enable codec */
-	for( i = 0; i < psDriver->nOutputPaths; i++ )
+	int rc = 0;
+	for( i = 0; i < psDriver->nOutputPaths && !rc; i++ )
 	{
 		int dac = psDriver->pasOutputPaths[i].nDacNode;
-		hda_send_cmd( psDriver, psDriver->info.codec, dac, 0, AC_VERB_SET_CHANNEL_STREAMID,
-		              psStream->nStreamTag << 4 );
-		hda_get_response( psDriver );
-		hda_send_cmd( psDriver, psDriver->info.codec, dac, 0, AC_VERB_SET_STREAM_FORMAT, nFormat );
-		hda_get_response( psDriver );
+		rc = hda_send_cmd( psDriver, psDriver->info.codec, dac, 0, AC_VERB_SET_CHANNEL_STREAMID,
+		                   psStream->nStreamTag << 4 );
+		if( !rc )
+			rc = hda_get_response( psDriver, NULL );
+		if( !rc )
+			rc = hda_send_cmd( psDriver, psDriver->info.codec, dac, 0, AC_VERB_SET_STREAM_FORMAT, nFormat );
+		if( !rc )
+			rc = hda_get_response( psDriver, NULL );
 	}
-	UNLOCK( psDriver->hLock );
-	return psDriver->failed ? -EIO : 0;
+	return rc;
 }
 
 static void free_buffers( HDAStream_s *s )
@@ -411,6 +488,14 @@ status_t hda_close( void *pNode, void *pCookie )
 		if( !psStream->psDriver->suspended && ( readb( psStream->nIoBase + HDA_REG_SD_CTL ) & SD_CTL_DMA_START ) )
 			disable_dma( psStream->psDriver );
 		free_buffers( psStream );
+#ifdef HDA_TIMINGS
+		HDAAudioDriver_s *d = psStream->psDriver;
+		spinlock_saveflags( &d->commandLock );
+		typeof( d->codecTiming ) timing = d->codecTiming;
+		spinunlock_restoreflags( &d->commandLock );
+		printk( "HDA codec commands=%u irq=%u replies=%u max_us=%Ld resets=%u expired=%u\n",
+		        timing.commands, timing.interrupts, timing.replies, timing.longest, timing.resets, timing.expired );
+#endif
 		psStream->bIsLocked = false;
 		UNLOCK( psStream->psDriver->hLock );
 	}
@@ -481,7 +566,7 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 				return( nError );
 			nError = hda_create_buffers( psStream->psDriver, psStream, sFormat.nChannels, sFormat.nSampleRate, sFormat.nResolution );
 			if( nError >= 0 )
-				nError = hda_reset_pcm( psStream, sFormat.nChannels, sFormat.nSampleRate );
+				nError = hda_reset_pcm( psStream, sFormat.nChannels, sFormat.nSampleRate, true );
 			if( nError < 0 )
 				free_buffers( psStream );
 			return nError;
@@ -498,6 +583,18 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 		case HDA_GET_DELAY:
 		{
 			HDAPosition_s pos = hda_position( psStream );
+#ifdef HDA_COMMAND_TEST
+			if( psDriver->testStep == 4 && pos.running && pos.played >= psStream->nSampleRate )
+			{
+				/* Let the queue run dry. The next write must reprogram
+				 * the stopped stream through the real underrun path. */
+				++psDriver->testStep;
+				spinlock_saveflags( &psDriver->commandLock );
+				psDriver->fault = MISSING_REPLY;
+				spinunlock_restoreflags( &psDriver->commandLock );
+				snooze( 120000 );
+			}
+#endif
 			if( nCommand == HDA_POSITION )
 				return memcpy_to_user( pArgs, &pos, sizeof( pos ) );
 			uint32 delay = pos.queued * 2 * psStream->nChannels;
@@ -505,7 +602,7 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 		}
 		case HDA_CLEAR:
 			hda_clear( psStream );
-			return hda_reset_pcm( psStream, psStream->nChannels, psStream->nSampleRate );
+			return hda_reset_pcm( psStream, psStream->nChannels, psStream->nSampleRate, false );
 		case HDA_PAUSE:
 		case HDA_RESUME:
 			spinlock_saveflags( &psStream->lock );
@@ -689,17 +786,36 @@ int hda_interrupt( int irq, void *dev_id, SysCallRegs_s *regs )
 	}
 
 	/* Check RIRB status */
-	nStatus = readb( psDriver->nBaseAddr + HDA_REG_RIRBSTS );
-	if( nStatus & RIRB_INT_MASK )
+	if( nStatus & HDA_INT_CTRL_EN )
 	{
-		//printk( "Got RIRB interrupt!\n" );
-		writeb( RIRB_INT_MASK, psDriver->nBaseAddr + HDA_REG_RIRBSTS );
 		spinlock_saveflags( &psDriver->commandLock );
+		nStatus = readb( psDriver->nBaseAddr + HDA_REG_RIRBSTS ) & RIRB_INT_MASK;
+		if( !nStatus )
+		{
+			spinunlock_restoreflags( &psDriver->commandLock );
+			return 0;
+		}
+		writeb( nStatus, psDriver->nBaseAddr + HDA_REG_RIRBSTS );
+#ifdef HDA_TIMINGS
+		++psDriver->codecTiming.interrupts;
+#endif
+#ifdef HDA_COMMAND_TEST
+		if( psDriver->fault == UNREAD_REPLY )
+		{
+			spinunlock_restoreflags( &psDriver->commandLock );
+			return 0;
+		}
+#endif
 		if( nStatus & RIRB_INT_OVERRUN )
 			psDriver->failed = true;
 		else
 			hda_update_rirb( psDriver );
-		if( psDriver->failed || !psDriver->sRirb.nCmds )
+		bool notify = psDriver->failed || !psDriver->sRirb.nCmds;
+#ifdef HDA_COMMAND_TEST
+		if( psDriver->fault == MISSED_WAKE )
+			notify = false;
+#endif
+		if( notify )
 			wakeup_sem( psDriver->response, false );
 		spinunlock_restoreflags( &psDriver->commandLock );
 	}
@@ -829,6 +945,51 @@ static int discover( HDAAudioDriver_s *d )
 		}
 	}
 	return -ENODEV;
+}
+
+/* Called with hLock held and the PCM stream stopped. Only re-probe
+ * for a genuinely missing format response. Discovery and the one
+ * startup retry cannot recurse into recovery. */
+int hda_set_format( HDAStream_s *s, int channels, int rate, bool initial )
+{
+	HDAAudioDriver_s *d = s->psDriver;
+	int rc = program_format( d, s, channels, rate );
+	if( rc != -ETIME )
+		return rc;
+
+	HDAOutputInfo_s previous = d->info;
+	spinlock_saveflags( &s->lock );
+	bool stopped = !s->bIsActive && !s->interrupted && !s->errors;
+	spinunlock_restoreflags( &s->lock );
+	if( !stopped || d->suspended || ( readb( s->nIoBase + HDA_REG_SD_CTL ) & SD_CTL_DMA_START ) )
+		return -EIO;
+
+	rc = discover( d );
+	if( !rc && ( d->info.codec != previous.codec || d->info.codec_id != previous.codec_id ||
+	             d->info.routes != previous.routes || d->info.rates != previous.rates ) )
+		rc = -ENODEV;
+	if( !rc && initial )
+		rc = program_format( d, s, channels, rate );
+	if( rc < 0 )
+	{
+		quiesce( d );
+		d->failed = true;
+		printk( "HDA: codec recovery failed (%d)\n", rc );
+		return -EIO;
+	}
+
+	/* An established stream has lost its position. Reject this writer
+	 * and let the mixer and player reopen from the last observed clock. */
+	if( !initial )
+	{
+		spinlock_saveflags( &s->lock );
+		s->interrupted = true;
+		hda_signal_refill( s );
+		wakeup_sem( s->wake, true );
+		spinunlock_restoreflags( &s->lock );
+	}
+	printk( "HDA: codec recovered initial=%d\n", initial );
+	return initial ? 0 : -EIO;
 }
 
 static status_t hda_init( int nDeviceID, PCI_Info_s sPCI, char* zName, bool known )

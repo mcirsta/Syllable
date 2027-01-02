@@ -71,12 +71,12 @@ void hda_clear( HDAStream_s *s )
 #endif
 }
 
-int hda_reset_pcm( HDAStream_s *s, int channels, int rate )
+int hda_reset_pcm( HDAStream_s *s, int channels, int rate, bool initial )
 {
 	/* A controller can coast into the next descriptor before STOP.
 	 * Reset LPIB as well as software indices before reusing the ring. */
 	memset( s->pBuffer, 0, s->nFragSize * s->nFragNumber );
-	int rc = hda_set_format( s->psDriver, s, channels, rate, 16 );
+	int rc = hda_set_format( s, channels, rate, initial );
 	s->reset = rc < 0;
 	s->nCIV = 0;
 	return rc;
@@ -196,7 +196,7 @@ static int hda_submit( HDAStream_s *s, bool last )
 		if( s->reset && s->partial )
 		{
 			spinunlock_enable( &s->lock, flags );
-			int rc = hda_reset_pcm( s, s->nChannels, s->nSampleRate );
+			int rc = hda_reset_pcm( s, s->nChannels, s->nSampleRate, false );
 			if( rc < 0 )
 				return rc;
 			continue;

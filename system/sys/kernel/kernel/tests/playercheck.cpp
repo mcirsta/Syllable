@@ -593,7 +593,8 @@ int main( int argc, char **argv )
 		transitions( win, settings, timed );
 		_exit( 0 );
 	}
-	if( mode && !strcmp( mode, "--resume" ) )
+	bool commands = mode && !strcmp( mode, "--commands" );
+	if( commands || ( mode && !strcmp( mode, "--resume" ) ) )
 	{
 		CHECK( !timed );
 		{
@@ -610,8 +611,8 @@ int main( int argc, char **argv )
 		auto s = view->Stats();
 		CHECK( resumed.audio.timeUs >= before.audio.timeUs && !s.finished && !s.error && !s.audio.error &&
 		       s.audio.device == before.audio.device && s.audio.recoveries == 1 && s.positionUs > before.positionUs );
-		printf( "playing suspend and resume passed device=%d time_us=%lld,%lld,%lld\n",
-		        s.audio.device, (long long)before.audio.timeUs, (long long)resumed.audio.timeUs, (long long)s.audio.timeUs );
+		printf( "%s passed device=%d time_us=%lld,%lld,%lld\n",
+		        commands ? "playing codec recovery" : "playing suspend and resume", s.audio.device, (long long)before.audio.timeUs, (long long)resumed.audio.timeUs, (long long)s.audio.timeUs );
 		_exit( 0 );
 	}
 	// Explicit only, on a disposable guest. Interrupt its activated mixer.

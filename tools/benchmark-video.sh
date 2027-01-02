@@ -1,5 +1,5 @@
 #!/bin/sh
-# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|outputs|outputs-vhd|pacing|pacing-vhd|resume|soak|release|associations|large]
+# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|outputs|outputs-vhd|pacing|pacing-vhd|commands|resume|soak|release|associations|large]
 # vhd prepares a separate, disposable Hyper-V disk with both workloads.
 set -eu
 tests=$(dirname "$(readlink -f "$0")")/../system/sys/kernel/kernel/tests
@@ -10,13 +10,13 @@ request=$mode
 desktop=OFF
 case "$request" in
     outputs-vhd|pacing-vhd) mode=player-vhd ;;
-    pacing|resume|soak) mode=player ;;
+    pacing|commands|resume|soak) mode=player ;;
     outputs) mode=player ;;
     stress-vhd) mode=formats-vhd ;;
     stress|release|large) mode=formats ;;
     associations) mode=formats; desktop=ON ;;
 esac
-case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], outputs[-vhd], pacing[-vhd], resume, soak, release, associations or large" >&2; exit 2 ;; esac
+case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], outputs[-vhd], pacing[-vhd], commands, resume, soak, release, associations or large" >&2; exit 2 ;; esac
 set -- video_checks av_checks disk_image
 case "$request" in pacing*) set -- "$@" pacing_checks mixer_trace cpu_state_dynamic ;; esac
 case "$mode" in
@@ -70,7 +70,7 @@ case "$request" in
         ;;
 esac
 case "$request" in
-    resume)
+    commands|resume)
         set -- "$@" "$samples/h-hd.mp4" "$tests/playback-checks.sh"
         talk=talk_pacing.sh
         ;;

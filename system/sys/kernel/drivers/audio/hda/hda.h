@@ -239,6 +239,15 @@ typedef struct _HDAAudioDriver
 	HDAOutputInfo_s info;
 	uint16 pciCommand;
 	bool suspended, failed;
+#ifdef HDA_TIMINGS
+	struct {
+		int64 sent, longest;
+		uint32 commands, interrupts, replies, resets, expired;
+	} codecTiming;
+#endif
+#ifdef HDA_COMMAND_TEST
+	int testStep, fault;
+#endif
 #ifdef HDA_RESUME_TEST
 	bool testedPause, testedPlayback;
 #endif
@@ -265,7 +274,7 @@ typedef struct _HDAAudioDriver
 status_t hda_initialize_codec( HDAAudioDriver_s* psDriver, int nCodec );
 int hda_send_cmd( HDAAudioDriver_s* psDriver, int nCodec, int nNode, int nDirect,
 				int nVerb, int nPara );
-uint32 hda_get_response( HDAAudioDriver_s* psDriver );
+int hda_get_response( HDAAudioDriver_s *d, uint32 *value );
 
 #include "audio.h"
 #endif

@@ -42,7 +42,8 @@ static uint32 hda_codec_read( HDAAudioDriver_s* psDriver, int nCodec, int nNode,
 {
 	if( hda_send_cmd( psDriver, nCodec, nNode, nDirect, nVerb, nPara ) != 0 )
 		return( 0 );
-	return( hda_get_response( psDriver ) );
+	uint32 value;
+	return hda_get_response( psDriver, &value ) < 0 ? 0 : value;
 }
 
 /* Return the number of subnodes of one node */

@@ -147,6 +147,9 @@ timing changes alone do not justify another implementation.
   Run sustained three-client playback, real desktop transitions, HDA
   interruption and memory pressure checks on disposable guests. Item 203
   tracks physical sleep, output timing and outstanding observations.
+- [x] **[Stage 3S, HDA command recovery](playback-hda-recovery.md)**.
+  Recheck late replies, bound controller recovery and verify player
+  reconnection. Keep timing diagnostics and fault injection off by default.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
