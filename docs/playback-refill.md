@@ -1,9 +1,10 @@
 # Stage 3P — HDA refill notifications and first frames
 
-**Review pending.** HDA interrupts improved refill timing in VirtualBox.
+**Follow-up.** HDA interrupts improved refill timing in VirtualBox.
 The [matched mixer checks](#matched-mixer-checks) also showed a repeatable
-CPU cost. Keep this change local pending resolution or acceptance of
-that cost. The conditional changes to buffering and startup were omitted.
+CPU cost. [Stage 3Q](playback-mixer-cpu.md) measured the work per refill
+and removed redundant position reads. The conditional changes to
+buffering and startup were omitted.
 
 ## 3P.1 — first-picture measurements
 
@@ -259,10 +260,10 @@ isolate the cost of wakeups, position queries or virtual device access.
 Repeat on an idle host and measure wakeups and CPU per refill before
 changing the threshold or adding heuristics.
 
-The single-client regression exceeds 5% relative to the old mixer.
-Although these manual mixer workloads have no entry in budgets.csv,
-hold the change for review under the [lightweight policy](lightweight-policy.md).
-No exception or new baseline is assumed.
+The single-client regression exceeded 5% relative to the old mixer.
+It prompted the [Stage 3Q comparison](playback-mixer-cpu.md#longer-virtualbox-check-against-3o)
+under the [lightweight policy](lightweight-policy.md). No exception
+or budget change was made.
 
 ### Tests and footprint
 

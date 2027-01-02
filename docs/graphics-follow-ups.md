@@ -135,12 +135,14 @@ timing changes alone do not justify another implementation.
   Charge descriptor setup to the timeout, trace late waits on demand and
   distinguish resize, repaint and new pictures. Keep scheduler policy and
   video catch-up unchanged. Item 203 tracks delays after dispatch.
-- [ ] **[Stage 3P, interrupt-driven audio refill](playback-refill.md)**.
+- [x] **[Stage 3P, interrupt-driven audio refill](playback-refill.md)**.
   Wake the mixer on HDA progress with a bounded timeout. Measure
   first-picture phases and correlate device progress with mixer waits.
-  Buffering and decoder startup are unchanged. Implementation and
-  tests are complete. Resolve the VirtualBox mixer CPU regression in
-  item 203 before merging.
+  Buffering and decoder startup are unchanged.
+- [x] **[Stage 3Q, mixer CPU cost](playback-mixer-cpu.md)**.
+  Reuse device samples between refills. The final matched VirtualBox
+  medians passed the 5% limit against 3O. Keep the kernel and writer
+  protocol unchanged. Item 203 tracks multi-client and hardware checks.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.
