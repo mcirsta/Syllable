@@ -2,7 +2,7 @@
 # markers are mandatory even when the VM shut down successfully.
 param(
     [Parameter(Mandatory)][string]$Out,
-    [ValidateSet('bench','short','release','overload')][string]$Mode = 'short',
+    [ValidateSet('bench','short','release','overload','soak','resume')][string]$Mode = 'short',
     [string]$Disk,
     [string]$VirtualBoxRunner,
     [switch]$VerifyOnly,
@@ -10,6 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $audio = if ($VirtualBoxRunner -or $Device) { 'device' } else { 'timed' }
+if ($Mode -eq 'resume' -and $audio -ne 'device') { throw 'Resume needs a disposable HDA test guest' }
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 if (!$VerifyOnly) {
     if (!$Disk -or (Test-Path -LiteralPath $Out)) { throw 'Supply a disposable VHD and a new output directory' }
@@ -31,7 +32,7 @@ if (!$log -or $log -match 'core dumped|[a-z]+ failure (line )?\d+|(?m)^playback_
     throw "Guest failure in $Out"
 }
 $kernel = Get-Content -Raw -LiteralPath (Join-Path $Out 'serial2.txt')
-if (!$kernel -or $kernel -match 'panic|general protection fault|invalid pagefault|floating-point error|assertion failure|killed by signal|unimplemented system call|TLB flush timeout') {
+if (!$kernel -or $kernel -match 'panic|general protection fault|invalid pagefault|floating-point error|assertion failure|killed by signal|unimplemented system call|TLB flush timeout|HDA: Timeout waiting for response') {
     throw "Missing or failed kernel log in $Out"
 }
 function Assert-PlaybackLines([string]$Pattern, [int]$Count = 1) {
@@ -40,6 +41,27 @@ function Assert-PlaybackLines([string]$Pattern, [int]$Count = 1) {
     }
 }
 Assert-PlaybackLines 'playback_rc=0'
+if ($Mode -eq 'resume') {
+    Assert-PlaybackLines 'paused suspend and reopen passed'
+    Assert-PlaybackLines 'playing suspend and resume passed .*'
+    Assert-PlaybackLines 'playback resume passed device'
+    if ([regex]::Matches($kernel, 'HDA resume test status=0').Count -ne 2) { throw 'Expected two HDA resumes' }
+    Write-Output "Verified both HDA interruptions in $Out"
+    return
+}
+if ($Mode -eq 'soak') {
+    Assert-PlaybackLines 'sustained seconds=300 .* error=0,0'
+    foreach ($id in 0,1) {
+        Assert-PlaybackLines "companion $id played=\d+ underruns=\d+ starved=\d+"
+    }
+    Assert-PlaybackLines 'soak passed drift_ms=[\d.-]+ growth_KiB=-?\d+ cache_KiB=-?\d+ other_KiB=-?\d+ starved=\d+ recoveries=\d+'
+    Assert-PlaybackLines "playback soak passed $audio"
+    if ($log -match '(?m)^(sustained |companion |soak passed ).*(underruns|recoveries)=[1-9]') {
+        Write-Warning "Playback completed with interruptions. Review the stream counters in $Out"
+    }
+    Write-Output "Verified five-minute playback and drain on $audio output in $Out"
+    return
+}
 Assert-PlaybackLines 'pacing passed'
 Assert-PlaybackLines 'phases startup=\d+ startup_slow=\d+ startup_max_ms=[\d.]+ steady=\d+ steady_slow=\d+( steady_ms=[\d./]+)?' 4
 foreach ($clip in '1280x720p60 window','1280x720p60 full','1920x1080p30 full','1920x1080p60 full') {
@@ -68,6 +90,8 @@ if ($Mode -eq 'overload') {
     Assert-PlaybackLines 'events passed' $(if ($audio -eq 'device') { 2 } else { 1 })
     Assert-PlaybackLines 'resize geometry_us=\d+ paint_us=\d+ cached_us=-?\d+ fresh_us=\d+ .* error=0,0'
     Assert-PlaybackLines 'transitions passed .*'
+    Assert-PlaybackLines 'pressure recovery passed'
+    Assert-PlaybackLines 'fullscreen desktop round trip passed'
     Assert-PlaybackLines 'background playlist, tail and minimized completion passed'
     if ($audio -eq 'device') { Assert-PlaybackLines 'recovery passed' }
     Assert-PlaybackLines 'decoder video .*' 4

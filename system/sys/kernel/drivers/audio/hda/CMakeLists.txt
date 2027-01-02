@@ -4,3 +4,7 @@ option(SYLLABLE_HDA_TIMINGS "Report HDA service intervals on disposable test gue
 if(SYLLABLE_HDA_TIMINGS)
     target_compile_definitions(hda PRIVATE HDA_TIMINGS)
 endif()
+option(SYLLABLE_HDA_RESUME_TEST "Interrupt paused and playing HDA streams on disposable guests" OFF)
+if(SYLLABLE_HDA_RESUME_TEST)
+    target_compile_definitions(hda PRIVATE HDA_RESUME_TEST)
+endif()

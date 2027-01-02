@@ -530,6 +530,22 @@ static status_t hda_control( void *pNode, void *pCookie, uint32 nCommand, void *
 	return 0;
 }
 
+#ifdef HDA_RESUME_TEST
+/* Disposable guest only. Fire once per case on the writer's thread.
+ * Reserve the event under the existing locks, then drop both before PM. */
+static bool test_interruption( HDAStream_s *s )
+{
+	HDAAudioDriver_s *d = s->psDriver;
+	spinlock_saveflags( &s->lock );
+	bool paused = s->paused && s->queued && !d->testedPause;
+	bool playing = s->bIsActive && s->completed >= s->nSampleRate && !d->testedPlayback;
+	d->testedPause |= paused;
+	d->testedPlayback |= playing;
+	spinunlock_restoreflags( &s->lock );
+	return paused || playing;
+}
+#endif
+
 status_t hda_ioctl( void *node, void *cookie, uint32 cmd, void *args, bool kernel )
 {
 	HDAStream_s *s = node;
@@ -540,7 +556,20 @@ status_t hda_ioctl( void *node, void *cookie, uint32 cmd, void *args, bool kerne
 	int rc = s->psDriver->suspended || s->psDriver->failed || ( pcm && s->interrupted ) ? -EIO :
 		pcm && cmd != HDA_SET_FORMAT && cmd != HDA_SET_PERIOD && s->hBufArea < 0 ? -EINVAL :
 		hda_control( node, cookie, cmd, args, kernel );
+#ifdef HDA_RESUME_TEST
+	bool interrupt = !rc && cmd == HDA_POSITION && test_interruption( s );
+#endif
 	UNLOCK( s->psDriver->hLock );
+#ifdef HDA_RESUME_TEST
+	if( interrupt )
+	{
+		int status = device_suspend( 0, 0, s->psDriver );
+		if( !status )
+			status = device_resume( 0, 0, s->psDriver );
+		printk( "HDA resume test status=%d\n", status );
+		return -EIO;
+	}
+#endif
 	return rc;
 }
 

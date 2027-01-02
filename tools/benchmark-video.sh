@@ -1,5 +1,5 @@
 #!/bin/sh
-# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|outputs|outputs-vhd|pacing|pacing-vhd|release|associations|large]
+# sh tools/benchmark-video.sh BUILD SAMPLES [check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd|stress|stress-vhd|outputs|outputs-vhd|pacing|pacing-vhd|resume|soak|release|associations|large]
 # vhd prepares a separate, disposable Hyper-V disk with both workloads.
 set -eu
 tests=$(dirname "$(readlink -f "$0")")/../system/sys/kernel/kernel/tests
@@ -10,13 +10,13 @@ request=$mode
 desktop=OFF
 case "$request" in
     outputs-vhd|pacing-vhd) mode=player-vhd ;;
-    pacing) mode=player ;;
+    pacing|resume|soak) mode=player ;;
     outputs) mode=player ;;
     stress-vhd) mode=formats-vhd ;;
     stress|release|large) mode=formats ;;
     associations) mode=formats; desktop=ON ;;
 esac
-case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], outputs[-vhd], pacing[-vhd], release, associations or large" >&2; exit 2 ;; esac
+case "$mode" in check|quick|bench|overlay|overlay-quick|av|av-long|hda|hda-long|mix|vhd|player|player-vhd|formats|formats-vhd) ;; *) echo "expected check, quick, bench, overlay, overlay-quick, av[-long], hda[-long], mix, vhd, player[-vhd], formats[-vhd], stress[-vhd], outputs[-vhd], pacing[-vhd], resume, soak, release, associations or large" >&2; exit 2 ;; esac
 set -- video_checks av_checks disk_image
 case "$request" in pacing*) set -- "$@" pacing_checks mixer_trace cpu_state_dynamic ;; esac
 case "$mode" in
@@ -70,7 +70,18 @@ case "$request" in
         ;;
 esac
 case "$request" in
+    resume)
+        set -- "$@" "$samples/h-hd.mp4" "$tests/playback-checks.sh"
+        talk=talk_pacing.sh
+        ;;
+    soak)
+        set -- "$@" "$samples/h-long.mp4" "$tests/playback-checks.sh"
+        talk=talk_pacing.sh
+        ;;
     pacing|pacing-vhd)
+        if [ "$request" = pacing-vhd ] && [ -f "$samples/h-long.mp4" ]; then
+            set -- "$@" "$samples/h-long.mp4"
+        fi
         set -- "$@" "$build/playback/pacecheck" "$build/playback/pacetrace" "$build/audio/mixtrace" \
             "$build/cpu_state_dynamic_test/cpu_state" "$tests/playback-checks.sh" \
             "$samples/j-1280x720-60.mp4" \
@@ -117,4 +128,4 @@ cmake -DCPUS=2 -DCPU_MODEL="${CPU_MODEL:-}" -DDISK="$disk" -DAFSCP="$afscp" \
     -DWORK="$dir/run" -P "$tests/disk_program_test.cmake"
 # A console reset can precede a timing line, including on QEMU.
 sed 's/\x1b\[[0-9;]*m//g' "$dir/run/run/test.out" |
-    grep -E '^(mix_work |startup |delivery |decoder |refill_irq |gap id=|refills |CPU state |pace |phases |resize |profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) '
+    grep -E '^(pressure |companion |soak |mix_work |startup |delivery |decoder |refill_irq |gap id=|refills |CPU state |pace |phases |resize |profile |queue |cycles |sustained |extra |preview |av |format |formats |player |pcm |mono |audio |mix )|passed|MediaPlayer|overlay |video (before|after|paced|client) '

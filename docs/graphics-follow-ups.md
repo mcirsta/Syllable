@@ -143,6 +143,10 @@ timing changes alone do not justify another implementation.
   Reuse device samples between refills. The final matched VirtualBox
   medians passed the 5% limit against 3O. Keep the kernel and writer
   protocol unchanged. Item 203 tracks multi-client and hardware checks.
+- [x] **[Stage 3R, playback reliability](playback-readiness.md)**.
+  Run sustained three-client playback, real desktop transitions, HDA
+  interruption and memory pressure checks on disposable guests. Item 203
+  tracks physical sleep, output timing and outstanding observations.
 - [ ] **AV1**. Deferred by the owner. Evaluate the decoder, CPU cost,
   image size and hardware options separately.
 - [ ] **Player on hardware** (items 150 and 159). Validate sustained A/V playback.

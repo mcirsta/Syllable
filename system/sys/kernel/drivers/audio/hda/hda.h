@@ -239,6 +239,9 @@ typedef struct _HDAAudioDriver
 	HDAOutputInfo_s info;
 	uint16 pciCommand;
 	bool suspended, failed;
+#ifdef HDA_RESUME_TEST
+	bool testedPause, testedPlayback;
+#endif
 	uint32* pCmdBufAddr;
 	area_id hCmdBufArea;
 	uint32 nBaseAddr;

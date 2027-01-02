@@ -4,6 +4,7 @@
 #include <syllable/sysinfo.h>
 #include <syllable/threads.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <util/application.h>
 #include <gui/desktop.h>
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <thread>
 #include <unistd.h>
 
 using namespace os;
@@ -203,9 +205,26 @@ static void bench( MPWindow *win, const char *path )
 		CHECK( s.displayed >= 40 && !s.audio.underruns );
 }
 
+static void companion( bool timed, int seconds, AudioPosition *result )
+{
+	std::unique_ptr<AudioOutput> out( AudioOutput::Shared( timed ? "/run/audio-test" : "/run/audio" ) );
+	CHECK( out );
+	int rate = out->Open( 48000 );
+	CHECK( rate == 44100 || rate == 48000 );
+	int16_t silence[1024]{};
+	for( int left = rate*seconds; left > 0; )
+	{
+		int count = std::min( left, 512 );
+		CHECK( !out->Write( silence, count ) );
+		left -= count;
+	}
+	CHECK( !out->Drain() && !out->Position( *result ) );
+	CHECK( !result->queued && result->played == unsigned( rate*seconds ) );
+}
+
 // Sample from the off-image test process only. Measure the age of the
 // visible frame on the audio timeline, including normal frame hold time.
-static void sustained( MPWindow *win, int seconds )
+static void sustained( MPWindow *win, int seconds, bool timed, bool soak )
 {
 	auto view = win->screen;
 	system_info before, sample;
@@ -217,7 +236,9 @@ static void sustained( MPWindow *win, int seconds )
 	}
 	int peak = 0, first = -1, last = -1;
 	int64_t worst = 0, begin = 0, end = 0;
-	int nb = 0, ne = 0;
+	int nb = 0, ne = 0, firstCache = 0, lastCache = 0;
+	std::thread peers[2];
+	AudioPosition results[2];
 	for( ;; )
 	{
 		auto s = view->Stats();
@@ -228,11 +249,26 @@ static void sustained( MPWindow *win, int seconds )
 			break;
 		if( s.displayed && s.audio.started && !s.audio.finished )
 		{
+			if( soak && !peers[0].joinable() && s.audio.played )
+				for( int i = 0; i < 2; ++i )
+					peers[i] = std::thread( companion, timed, seconds, &results[i] );
 			auto age = s.audio.timeUs - s.positionUs;
 			auto sec = s.audio.timeUs / 1000000;
 			worst = std::max( worst, std::abs( age ) );
-			if( sec >= 3 && sec < 8 ) { begin += age; ++nb; first = used; }
-			if( sec >= seconds-6 && sec < seconds-1 ) { end += age; ++ne; last = used; }
+			if( sec >= 3 && sec < 8 )
+			{
+				begin += age;
+				++nb;
+				first = used;
+				firstCache = sample.nBlockCacheSize;
+			}
+			if( sec >= seconds-6 && sec < seconds-1 )
+			{
+				end += age;
+				++ne;
+				last = used;
+				lastCache = sample.nBlockCacheSize;
+			}
 		}
 		CHECK( now()-start < seconds*6000000LL );
 		usleep( 50000 );
@@ -248,6 +284,23 @@ static void sustained( MPWindow *win, int seconds )
 	        peak, first, last, nb ? begin/1e3/nb : -1., ne ? end/1e3/ne : -1., worst/1e3,
 	        (unsigned long long)s.audio.played, s.audio.underruns, s.error, s.audio.error );
 	CHECK( s.displayed && !s.error && !s.audio.error && s.audio.rate > 0 && s.audio.played == seconds*unsigned( s.audio.rate ) && !s.audio.queued );
+	if( soak )
+	{
+		CHECK( nb && ne );
+		for( int i = 0; i < 2; ++i )
+		{
+			CHECK( peers[i].joinable() );
+			peers[i].join();
+			CHECK( results[i].played == s.audio.played );
+			auto &pos = results[i];
+			printf( "companion %d played=%llu underruns=%u starved=%u\n", i,
+			        (unsigned long long)pos.played, pos.underruns, pos.events.starvations );
+		}
+		int cache = ( lastCache-firstCache )/1024;
+		printf( "soak passed drift_ms=%.1f growth_KiB=%d cache_KiB=%d other_KiB=%d starved=%u recoveries=%u\n",
+		        ( end/double( ne )-begin/double( nb ) )/1e3, last-first, cache, last-first-cache,
+		        s.audio.events.starvations, s.audio.recoveries );
+	}
 	Locked lock( win );
 	view->Close();
 }
@@ -292,7 +345,87 @@ static void cycles( MPWindow *win, int count )
 	}
 }
 
-static void transitions( MPWindow *win, Settings &settings, bool timed )
+// Disposable 512 MiB guests. Stop well above the page-out threshold.
+// Check actual residency as well as a bounded video working set.
+static void pressure( MPWindow *win )
+{
+	auto view = win->screen;
+	system_info sample;
+	auto freeKiB = [&] {
+		get_system_info( &sample );
+		return sample.nFreePages*4;
+	};
+	int before = freeKiB();
+	constexpr int chunk = 4096;
+	std::vector<void *> blocks;
+	while( blocks.size() < 96 && freeKiB() >= 65536+chunk )
+	{
+		auto block = mmap( nullptr, chunk*1024, PROT_READ | PROT_WRITE,
+		                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_POPULATE, -1, 0 );
+		CHECK( block != MAP_FAILED );
+		blocks.push_back( block );
+	}
+	int low = freeKiB(), peak = 0;
+	CHECK( low <= 128*1024 && before-low >= 128*1024 );
+	{
+		Locked lock( win );
+		win->Files( { "/boot/h-hd.mp4" } );
+	}
+	EXPECT( view->Stats().displayed && view->Stats().audio.played );
+	for( int pass = 0; pass < 4; ++pass )
+	{
+		auto previous = view->Stats();
+		{
+			Locked lock( win );
+			win->Command( ToggleFull );
+		}
+		EXPECT( view->Stats().displayed >= previous.displayed+2 &&
+		        view->Stats().audio.played > previous.audio.played &&
+		        ( pass%2 ? view->Stats().width == 640 : view->Stats().width > 640 ) );
+		auto s = view->Stats();
+		CHECK( !s.error && !s.audio.error && s.width <= 1920 && s.height <= 1080 );
+		peak = std::max( peak, low-freeKiB() );
+	}
+	auto played = view->Stats().audio;
+	for( auto block : blocks )
+		CHECK( !munmap( block, chunk*1024 ) );
+	int restored = freeKiB();
+	printf( "pressure held_KiB=%u free_KiB=%d,%d,%d sampled_peak_KiB=%d gaps=%u\n",
+	        unsigned( blocks.size() )*chunk, before, low, restored, peak, played.underruns );
+	CHECK( peak < 48*1024 && restored >= before-48*1024 );
+	EXPECT( view->Stats().audio.played > played.played );
+	{
+		Locked lock( win );
+		win->Files( { "/boot/sample.mp4" } );
+	}
+	// Load retires the HD worker asynchronously. Its completion cannot
+	// stand in for the end of the new two-second clip.
+	EXPECT( view->Info().durationUs > 0 && view->Info().durationUs < 3000000 &&
+	        view->Stats().displayed && view->Stats().audio.played );
+	CHECK( view->WaitForEnd( 10 ) );
+	auto done = view->Stats();
+	CHECK( !done.error && !done.audio.error && done.displayed && done.audio.finished && !done.audio.queued );
+	puts( "pressure recovery passed" );
+}
+
+class CheckWindow : public MPWindow
+{
+	std::atomic<bool> active{ true };
+public:
+	using MPWindow::MPWindow;
+	void DesktopActivated( int desktop, bool value ) override
+	{
+		MPWindow::DesktopActivated( desktop, value );
+		active = value;
+	}
+	void Switch( const Desktop &target, bool visible )
+	{
+		CHECK( target.Activate() );
+		EXPECT( active == visible && Desktop().GetDesktop() == target.GetDesktop() );
+	}
+};
+
+static void transitions( CheckWindow *win, Settings &settings, bool timed )
 {
 	auto v = win->screen;
 	{
@@ -360,22 +493,22 @@ static void transitions( MPWindow *win, Settings &settings, bool timed )
 		CHECK( win->GetFlags() & WND_NO_BORDER );
 	}
 	EXPECT( v->Stats().width > 520 && v->Stats().audio.played > joined.audio.played );
-	{
-		Locked lock( win );
-		win->Command( ToggleFull );
-		CHECK( win->GetFrame() == saved && !( win->GetFlags() & WND_NO_BORDER ) );
-		win->DesktopActivated( 0, false );
-	}
+	Desktop home;
+	Desktop away( home.GetDesktop() == 0 ? 1 : 0 );
+	win->Switch( away, false );
 	auto background = v->Stats();
 	usleep( 300000 );
 	auto hidden = v->Stats();
 	CHECK( hidden.audio.played > background.audio.played && hidden.displayed == background.displayed );
 	CHECK( hidden.playbackUs == hidden.audio.timeUs && hidden.playbackUs > hidden.positionUs );
+	win->Switch( home, true );
+	EXPECT( v->Stats().displayed > hidden.displayed && v->Stats().positionUs > background.positionUs );
 	{
 		Locked lock( win );
-		win->DesktopActivated( 0, true );
+		CHECK( win->GetFlags() & WND_NO_BORDER );
+		win->Command( ToggleFull );
+		CHECK( win->GetFrame() == saved && !( win->GetFlags() & WND_NO_BORDER ) );
 	}
-	EXPECT( v->Stats().displayed > hidden.displayed && v->Stats().positionUs > background.positionUs );
 	CHECK( other->screen->WaitForEnd( 10 ) );
 	auto peer = other->screen->Stats().audio;
 	CHECK( !peer.error && peer.rate == initial.audio.rate && peer.played == 2u*peer.rate && !peer.queued );
@@ -404,9 +537,9 @@ static void transitions( MPWindow *win, Settings &settings, bool timed )
 	EXPECT( v->Stats().finished );
 	// The first entry must advance the playlist while off desktop. The
 	// second has a real video tail that must not end with its audio.
+	win->Switch( away, false );
 	{
 		Locked lock( win );
-		win->DesktopActivated( 0, false );
 		win->Files( { "/boot/short-v.mp4", "/boot/short-a.mp4" } );
 	}
 	EXPECT( v->Stats().audio.played && !v->Stats().finished );
@@ -417,9 +550,9 @@ static void transitions( MPWindow *win, Settings &settings, bool timed )
 	auto tail = v->Stats();
 	CHECK( !tail.error && !tail.audio.error && !tail.displayed && tail.audio.finished &&
 	       tail.audio.timeUs < 1100000 && now()-start >= 3300000 );
+	win->Switch( home, true );
 	{
 		Locked lock( win );
-		win->DesktopActivated( 0, true );
 		win->Files( { "/boot/sample.mp4" } );
 	}
 	EXPECT( v->Stats().displayed && v->Stats().audio.played );
@@ -427,6 +560,7 @@ static void transitions( MPWindow *win, Settings &settings, bool timed )
 	CHECK( v->WaitForEnd( 8 ) );
 	auto done = v->Stats();
 	CHECK( !done.error && !done.audio.error && done.audio.finished && done.playbackUs >= 1900000 );
+	puts( "fullscreen desktop round trip passed" );
 	puts( "background playlist, tail and minimized completion passed" );
 	printf( "transitions passed rate=%d peer=%llu shown=%d dropped=%d gaps=%u\n",
 	        peer.rate, (unsigned long long)peer.played, restored.displayed, restored.dropped, restored.audio.underruns );
@@ -441,7 +575,7 @@ int main( int argc, char **argv )
 	app->SetCatalog( "mediaplayer.catalog" );
 	std::unique_ptr<AudioOutput> out( timed ? AudioOutput::Shared( "/run/audio-test" ) : nullptr );
 	Settings settings;
-	auto win = new MPWindow( Rect( 20,40,659,416 ), settings, out.get() );
+	auto win = new CheckWindow( Rect( 20,40,659,416 ), settings, out.get() );
 	// Match the reference view after subtracting the native menu bar.
 	win->ResizeBy( 0, 359-win->screen->GetBounds().Height() );
 	app->Unlock();
@@ -449,9 +583,35 @@ int main( int argc, char **argv )
 	printf( "player window_us=%lld\n", (long long)( now()-start ) );
 	usleep( 250000 );
 	const char *mode = argv[1+timed];
+	if( mode && !strcmp( mode, "--pressure" ) )
+	{
+		pressure( win );
+		_exit( 0 );
+	}
 	if( mode && !strcmp( mode, "--transitions" ) )
 	{
 		transitions( win, settings, timed );
+		_exit( 0 );
+	}
+	if( mode && !strcmp( mode, "--resume" ) )
+	{
+		CHECK( !timed );
+		{
+			Locked lock( win );
+			win->Files( { "/boot/h-hd.mp4" } );
+		}
+		auto view = win->screen;
+		EXPECT( view->Stats().audio.played > 10000 );
+		auto before = view->Stats();
+		EXPECT( view->Stats().audio.recoveries == 1 || view->Stats().finished );
+		auto resumed = view->Stats();
+		EXPECT( view->Stats().audio.timeUs > resumed.audio.timeUs+500000 &&
+		        view->Stats().displayed > resumed.displayed );
+		auto s = view->Stats();
+		CHECK( resumed.audio.timeUs >= before.audio.timeUs && !s.finished && !s.error && !s.audio.error &&
+		       s.audio.device == before.audio.device && s.audio.recoveries == 1 && s.positionUs > before.positionUs );
+		printf( "playing suspend and resume passed device=%d time_us=%lld,%lld,%lld\n",
+		        s.audio.device, (long long)before.audio.timeUs, (long long)resumed.audio.timeUs, (long long)s.audio.timeUs );
 		_exit( 0 );
 	}
 	// Explicit only, on a disposable guest. Interrupt its activated mixer.
@@ -513,9 +673,10 @@ int main( int argc, char **argv )
 		puts( "recovery passed" );
 		_exit( 0 );
 	}
-	if( mode && ( !strcmp( mode, "--sustained" ) || !strcmp( mode, "--release" ) ) )
+	bool soak = mode && !strcmp( mode, "--soak" );
+	if( mode && ( soak || !strcmp( mode, "--sustained" ) || !strcmp( mode, "--release" ) ) )
 	{
-		sustained( win, !strcmp( mode, "--release" ) ? 300 : 30 );
+		sustained( win, soak || !strcmp( mode, "--release" ) ? 300 : 30, timed, soak );
 		_exit( 0 );
 	}
 	if( mode && ( !strcmp( mode, "--cycles" ) || !strcmp( mode, "--repeat" ) ) )
@@ -541,7 +702,7 @@ int main( int argc, char **argv )
 		for( auto path : { "/boot/g-hd-vp9.webm", "/boot/g-hd-hevc.mp4", "/boot/g-hd-main10.mp4" } )
 			bench( win, path );
 	std::unique_ptr<AudioOutput> second( timed ? AudioOutput::Shared( "/run/audio-test" ) : nullptr );
-	auto other = new MPWindow( Rect( 30,440,669,619 ), settings, second.get() );
+	auto other = new CheckWindow( Rect( 30,440,669,619 ), settings, second.get() );
 	other->Show();
 	for( auto w : { win, other } )
 	{

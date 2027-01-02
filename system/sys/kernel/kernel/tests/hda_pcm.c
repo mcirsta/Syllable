@@ -49,6 +49,31 @@ int main( int argc, char **argv )
 	for( int i = 0; i < 5; ++i )
 		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm );
 	CHECK( ioctl( fd, HDA_PAUSE, NULL ) == 0 );
+	if( argc == 3 && !strcmp( argv[2], "--suspend" ) )
+	{
+		struct pollfd waiter = { fd, POLLOUT, 0 };
+		CHECK( !poll( &waiter, 1, 0 ) );
+		pid_t child = fork();
+		CHECK( child >= 0 );
+		if( !child )
+		{
+			usleep( 20000 );
+			_exit( !( ioctl( fd, HDA_POSITION, &pos ) < 0 && errno == EIO ) );
+		}
+		int status;
+		CHECK( poll( &waiter, 1, 2000 ) == 1 && waiter.revents == POLLOUT );
+		CHECK( waitpid( child, &status, 0 ) == child && !status );
+		CHECK( ioctl( fd, HDA_POSITION, &pos ) < 0 && errno == EIO );
+		CHECK( write( fd, pcm, sizeof pcm ) < 0 && errno == EIO );
+		CHECK( !close( fd ) );
+		fd = open( argv[1], O_WRONLY );
+		CHECK( fd >= 0 && !ioctl( fd, HDA_SET_FORMAT, &fmt ) );
+		CHECK( write( fd, pcm, sizeof pcm ) == sizeof pcm && !ioctl( fd, HDA_DRAIN, NULL ) );
+		CHECK( !ioctl( fd, HDA_POSITION, &pos ) && pos.played == 512 && !pos.queued && !pos.errors );
+		CHECK( !close( fd ) );
+		puts( "paused suspend and reopen passed" );
+		return 0;
+	}
 	CHECK( ioctl( fd, HDA_POSITION, &pos ) == 0 && !pos.running && pos.played + pos.queued == 2560 );
 	struct pollfd waits[2] = { { fd, POLLOUT, 0 }, { fd, POLLOUT, 0 } };
 	CHECK( poll( waits, 2, 0 ) == 0 && poll( waits, 2, 5 ) == 0 );
