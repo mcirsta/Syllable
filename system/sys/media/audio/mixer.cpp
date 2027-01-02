@@ -513,8 +513,6 @@ int run( int listener, os::AudioOutput &device )
 	Mixer m{ device };
 	for( ;; )
 	{
-		if( !m.update() )
-			return 1;
 		pollfd fds[limit+2] = { { listener, POLLIN, 0 } };
 		Client *map[limit+1];
 		int count = 1;
@@ -592,7 +590,10 @@ int run( int listener, os::AudioOutput &device )
 		}
 		if( !rc && count == 1 )
 			return 0;
-		if( refresh && !m.update() )
+		// With more than two periods queued, a socket alone cannot
+		// require a refill. Keep the original sample and its deadline.
+		// The next wait still rechecks on expiry or device readiness.
+		if( refresh && ( !watch || !rc || fds[count].revents ) && !m.update() )
 			return 1;
 		// A backend with unconditional write readiness cannot provide
 		// a low-water event. Fall back to the deadline for this open.
@@ -630,10 +631,28 @@ int run( int listener, os::AudioOutput &device )
 		target = m.refillTarget( map, count );
 		if( target )
 		{
-			if( ( !m.hw.running || m.hw.queued <= unsigned( target ) ) && m.mix() < 0 )
+			if( m.hw.running && m.hw.queued > unsigned( target ) )
+				continue;
+			if( m.mix() < 0 )
+				return 1;
+			// A full period extends the sampled queue by exactly
+			// this much. Never extrapolate playback or move the
+			// deadline origin. Resample before another write.
+			if( m.refill >= 0 && m.hw.running && m.hw.queued > unsigned( m.period ) &&
+			    m.hw.queued <= unsigned( 2*m.period ) )
+			{
+				m.hw.queued += m.period;
+				continue;
+			}
+		}
+		else
+		{
+			if( !m.hw.queued || ( m.hw.running && !m.finishing() ) )
+				continue;
+			if( m.device.Drain() < 0 )
 				return 1;
 		}
-		else if( m.hw.queued && ( !m.hw.running || m.finishing() ) && m.device.Drain() < 0 )
+		if( !m.update() )
 			return 1;
 	}
 }
